@@ -20,6 +20,38 @@ partial class Dashboard {
         if(row.Str("observed")!="Masked") return false;
         return status=="No declaration" || (status=="Masked" && row.Str("declared")=="masked" && row.Items("declarations").Length==1);
     }
+    static string SettingOwner(Obj field) {
+        if(field.Str("containerUid")!="") return field.Str("containerUid");
+        string adapter=field.Str("adapter");
+        return adapter=="media" || adapter=="compose"?field.Str("target"):adapter;
+    }
+    string OwnerTitle(string id,Obj field) {
+        if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
+        if(id=="settings") return "Homelab Visualizer";
+        if(id=="startup") return "Sign-in tasks";
+        if(id=="windows") return "Windows";
+        if(field==null) return "Unavailable";
+        if(field.Str("adapter")=="media") return AppName(field.Str("owner"));
+        if(field.Str("adapter")=="compose") return ComposeName(field.Str("target"));
+        return ServiceName(field.Str("owner"));
+    }
+    void SettingOwners(Obj[] entries) {
+        Columns("By owner","Owner","Fields","Settings","Access","Review");
+        grid.Columns[0].FillWeight=150; grid.Columns[1].FillWeight=50;
+        grid.Columns[2].FillWeight=205; grid.Columns[3].FillWeight=118; grid.Columns[4].FillWeight=110;
+        var groups=entries.GroupBy(SettingOwner).Where(g=>g.Any(n=>n.Str("status")!="Default"))
+            .OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenByDescending(g=>g.Key=="settings")
+            .ThenBy(g=>OwnerTitle(g.Key,g.First()));
+        foreach(var group in groups) {
+            var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
+            var scopes=group.Select(n=>n.Str("adapter")=="ram"?"RAM alert":n.Str("scope")).Distinct();
+            int edits=group.Count(n=>n.Str("access")=="Edit"),drafts=group.Count(n=>n.Str("access")=="Draft");
+            string access=edits>0 && drafts>0?"Edit + draft":edits>0?edits+" editable":drafts>0?"Draft only":
+                group.All(n=>n.Str("access")=="Read only")?"Read only":"Tracking only";
+            Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},OwnerTitle(group.Key,group.First()),
+                group.Count().ToString(),String.Join(", ",scopes),access,issues.Length>0?String.Join(", ",issues):"—");
+        }
+    }
     void EnvironmentRows() {
         showOwners=GroupVariables;
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || n.Str("uid","windows")==variableOwner).ToArray();
@@ -463,7 +495,7 @@ partial class Dashboard {
     }
     void FilterVariables(string term,bool all=false,string ownerId="") {
         search.Focus();
-        reviewOnly=false; review.Text="Review";
+        reviewOnly=false; review.Text=page=="Settings"?"Needs review":"Review";
         variableOwner=ownerId; allVariables=all; compareFiles=expandedKeys=false;
         updatingRows=true; search.Text=term; updatingRows=false;
         sortField=null; offset=0; Populate();

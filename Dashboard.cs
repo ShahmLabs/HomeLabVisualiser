@@ -186,7 +186,7 @@ partial class Dashboard : Form {
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,alerts,ownerList});
-        ownerList.Click+=delegate { if(page=="Settings") Navigate("Settings"); else FilterVariables(""); };
+        ownerList.Click+=delegate { FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
         tray.Icon=Icon;
         EventHandler showLog=delegate {
@@ -255,6 +255,7 @@ partial class Dashboard : Form {
         environment.Click+=delegate {
             var row=Selected;
             if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
+            else if(page=="Settings" && showOwners) FilterVariables("",true);
             else if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
             else if(showOwners) FilterVariables("",true);
             else if(page=="Environment") OpenRow();
@@ -280,6 +281,7 @@ partial class Dashboard : Form {
             reviewOnly=!reviewOnly;
             offset=0;
             review.Text=reviewOnly?"Show all":page=="Environment"?"Review":"Needs review";
+            if(page=="Settings" && showOwners!=GroupSettings) { sortField=null; Populate(); return; }
             Filter(); Arrange();
         };
         refresh.Click+=delegate { Reload(true); };
@@ -287,7 +289,9 @@ partial class Dashboard : Form {
             offset=0;
             if(updatingRows) return;
             if(page=="Topology map" && finding!=(search.Text.Trim().Length!=0)) Populate();
-            else if(page=="Environment" && showOwners!=GroupVariables) { sortField=null; Populate(); }
+            else if((page=="Environment" && showOwners!=GroupVariables) || (page=="Settings" && showOwners!=GroupSettings)) {
+                sortField=null; Populate();
+            }
             else Filter();
         };
         Shown+=delegate {
@@ -317,7 +321,7 @@ partial class Dashboard : Form {
             else if(e.KeyCode==Keys.Escape && viewFilter!=null) Navigate("Inventory");
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
             else if(e.KeyCode==Keys.Escape && page=="Environment" && !showOwners) FilterVariables("");
-            else if(e.KeyCode==Keys.Escape && page=="Settings" && variableOwner!="") Navigate("Settings");
+            else if(e.KeyCode==Keys.Escape && page=="Settings" && !showOwners) FilterVariables("");
             else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
             else return;
             e.SuppressKeyPress=true;
@@ -408,7 +412,6 @@ partial class Dashboard : Form {
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; compareFiles=false; extra=new Obj();
         variableOwner=ownerId; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
-        ownerList.Text=page=="Settings"?"All settings":"All owners";
         viewFilter=view;
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
@@ -581,6 +584,7 @@ partial class Dashboard : Form {
     bool reviewOnly,compareFiles,allVariables,showOwners,expandedKeys;
     string variableOwner="",ownerNote="";
     bool GroupVariables { get { return variableOwner=="" && !allVariables && !compareFiles && search.Text.Trim()==""; } }
+    bool GroupSettings { get { return GroupVariables && !reviewOnly; } }
     void Filter(int step=0) {
         if(grid.Columns.Count==0) return;
         string term=search.Text.Trim();
@@ -606,8 +610,6 @@ partial class Dashboard : Form {
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Settings" || page=="Environment") {
-            if(page=="Settings" && variableOwner=="" && term=="")
-                query=query.Where(r=>r.record.Str("adapter")!="ram" || r.record.Str("status")!="Default");
             if(page=="Environment") {
                 bool canFilter=variableOwner=="";
                 if(variableOwner!="" && term=="") {
@@ -675,7 +677,7 @@ partial class Dashboard : Form {
             else if(page=="Environment" && variableOwner!="" && rows.Count==0)
                 footer.Text=compareFiles?"No declarations found for this owner.":"Owner unavailable or no variables recorded. Choose All owners to refresh your selection.";
             else if(page=="Settings" && variableOwner!="" && rows.Count==0)
-                footer.Text="No supported settings found for this container. Check Environment for observed keys.";
+                footer.Text="No supported settings found for this owner. Press F5 to refresh.";
             footer.ForeColor=missing.Length>0?Amber:Hint;
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
         } else footer.ForeColor=Hint;
@@ -744,6 +746,37 @@ partial class Dashboard : Form {
             return parts.Last()+"   ·   "+parts[parts.Length-2];
         return String.Join("  ›  ",parts);
     }
+    void SettingRows() {
+        var entries=extra.Rows("rows").Where(n=>variableOwner=="" || SettingOwner(n)==variableOwner).ToArray();
+        title.Text=variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
+        showOwners=GroupSettings;
+        if(showOwners) { SettingOwners(entries); return; }
+        Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
+        grid.Columns[1].HeaderText=variableOwner==""?"Owner / scope":variableOwner=="startup"?"Application":"Scope";
+        grid.Columns[4].Visible=variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
+        grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
+        grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
+        grid.Columns[3].MinimumWidth=D(105);
+        grid.Columns[5].MinimumWidth=D(109);
+        foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
+            string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
+            if(adapter=="windows") owner+=" · "+n.Str("scope");
+            if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
+            if(adapter=="ram") owner=ServiceName(owner);
+            if(variableOwner!="" && variableOwner!="startup") owner=adapter=="ram"?"RAM alert":n.Str("scope");
+            if(adapter=="media" && variableOwner=="") owner=AppName(owner);
+            string field=adapter=="windows"?"stored":n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
+            string basis=adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field);
+            if(adapter=="windows" && n.Str("effectiveSource")=="Unverified") basis="Unverified";
+            else if(adapter=="windows" && n.Str("scope")=="Machine" && n.Str("effectiveSource")=="User" && n.Get("stored")!=null)
+                basis="Overridden";
+            else if(adapter=="windows" && n.Str("scope")=="User" && n.Str("effectiveSource")=="Machine") {
+                basis="Inherited"; field="effective";
+            }
+            Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
+                SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
+        }
+    }
     void Populate() {
         rows.Clear();
         var docker=Sources.Map("Docker");
@@ -799,33 +832,8 @@ partial class Dashboard : Form {
             updatingRows=true;
             try { EnvironmentRows(); } finally { updatingRows=false; }
         } else if(page=="Settings") {
-            var entries=extra.Rows("rows").Where(n=>variableOwner=="" || n.Str("containerUid")==variableOwner).ToArray();
-            if(variableOwner!="") title.Text="Settings   ·   "+(nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner)):"Unavailable");
-            Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
-            grid.Columns[1].HeaderText=variableOwner==""?"Owner / scope":"Scope";
-            grid.Columns[4].Visible=variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
-            grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
-            grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
-            grid.Columns[3].MinimumWidth=D(105);
-            grid.Columns[5].MinimumWidth=D(109);
-            foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
-                string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
-                if(adapter=="windows") owner+=" · "+n.Str("scope");
-                if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
-                if(adapter=="ram") owner=ServiceName(owner);
-                if(variableOwner!="") owner=n.Str("scope");
-                if(adapter=="media") owner=AppName(owner);
-                string field=adapter=="windows"?"stored":n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
-                string basis=adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field);
-                if(adapter=="windows" && n.Str("effectiveSource")=="Unverified") basis="Unverified";
-                else if(adapter=="windows" && n.Str("scope")=="Machine" && n.Str("effectiveSource")=="User" && n.Get("stored")!=null)
-                    basis="Overridden";
-                else if(adapter=="windows" && n.Str("scope")=="User" && n.Str("effectiveSource")=="Machine") {
-                    basis="Inherited"; field="effective";
-                }
-                Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
-                    SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
-            }
+            updatingRows=true;
+            try { SettingRows(); } finally { updatingRows=false; }
         } else if(page=="Windows") {
             Columns("Preferences","Preference","Scope","Stored","New session","Source","Desired");
             grid.Columns[3].MinimumWidth=D(113); grid.Columns[4].MinimumWidth=D(105);
@@ -879,12 +887,15 @@ partial class Dashboard : Form {
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":"Environment";
-        bool scoped=page=="Settings" && variableOwner!="";
-        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || scoped;
-        environment.Enabled=scoped || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
-        if(scoped) {
-            ownerList.Visible=true; subtitle.Visible=false;
+        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose";
+        environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        if(page=="Settings") {
+            ownerList.Visible=!showOwners && (variableOwner!="" || allVariables || reviewOnly);
+            subtitle.Visible=!ownerList.Visible;
             review.Visible=reviewOnly || rows.Any(item=>item.record.Yes("review"));
+            environment.Visible=showOwners || variableOwner.StartsWith("container:") || variableOwner=="windows";
+            environment.Enabled=true;
+            if(showOwners) environment.Text="All fields";
         }
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
@@ -892,7 +903,7 @@ partial class Dashboard : Form {
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=r!=null || page=="Verification" || page=="Backups";
-        secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
+        secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?(showOwners?"":"Details"):page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
             page=="Startup" || page=="Windows"?"Admin session":
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":

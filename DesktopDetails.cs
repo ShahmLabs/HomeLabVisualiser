@@ -303,7 +303,7 @@ partial class Dashboard {
                 if(n.Str("adapter")=="windows") Fact(origin,"Purpose",n.Str("label"));
                 foreach(string key in new[]{"machine","user","process","precedence"})
                     if(n.ContainsKey(key)) Fact(origin,key=="process"?"Collector process":Sentence(key),Val(n.Get(key)));
-                if(n.ContainsKey("lastApplied")) Fact(origin,"Last applied",SettingValue(n,"lastApplied")+"    ·    "+When(n.Get("appliedAt")));
+                if(n.ContainsKey("lastApplied")) Fact(origin,n.Str("adapter")=="ram"?"Last measured":"Last applied",SettingValue(n,"lastApplied")+"    ·    "+When(n.Get("appliedAt")));
                 if(n.ContainsKey("uid") && env) Fact(origin,"File priority","Compose environment overrides env files. Later entries within a source win. A project .env may supply interpolation values.");
             } else {
                 if(component && Board=="") ComponentSummary(summary,id,node);

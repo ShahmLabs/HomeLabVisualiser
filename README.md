@@ -30,11 +30,15 @@ Open **Homelab Visualizer** from Start. The native window uses the existing loca
 
 Choose **Find** or press **Ctrl+P** from any dashboard page. Type a service, variable, setting or Operations view. Results match all search words, including exact names and keys. For example, `radarr rss` selects the correct schedule in Settings. Use Up and Down to choose, Enter to open or Esc to cancel. Results include up to 60 matches. The first search in each dialog reads setting names from the current Settings page or requests the local registry once.
 
-Open a container's details and choose **Settings** to see media preferences and Compose fields bound to that exact Docker ID. Environment uses the same ID. A replacement container needs a new selection. Choose All settings or press Esc with the filter empty to leave this scope.
+Open a container's details and choose **Settings** to see the RAM alert, media preferences and Compose fields bound to that exact Docker ID. Environment uses the same ID. A replacement container needs a new selection. Choose All owners or press Esc with the filter empty to leave this scope.
 
 Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Search still matches exact component names. Inspect shows raw paths where needed. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
 
-Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Press Ctrl+K to search Settings by name, key, owner and scope. Combine terms like `radarr rss` or filter to entries requiring review. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Jobs & backups and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
+Press **Ctrl+K** for Settings. Open an owner to see its fields or start typing to search all owners by name, key or scope. Combine terms like `radarr rss`. **Needs review** goes straight to affected fields. **All fields** includes containers with only a default RAM alert. **All owners** returns to the summary. Press F5 to refresh the registry.
+
+Windows shows which scope supplies a new session's value. Inherited means the user has no override. Overridden means the user setting takes precedence over the stored machine value. An unverified source prevents editing.
+
+Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Jobs & backups and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
 
 ## Native tools
 
@@ -84,7 +88,7 @@ Health history shows the fraction of passing Docker and Kuma observations with e
 
 Use Operations for full-screen health, storage, workload and filtered dashboards. The matrix maps up to 60 containers to networks, images and mounts.
 
-Press Ctrl+K to find settings, dashboards, components, saved filters, notes and environment key names. Try `backup`, `seerr settings`, `env radarr` or `key PUID`. Use the arrow keys and Enter to open a result. Key results show consumers across scopes. Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
+Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
 
 A separate Docker events client follows lifecycle and health changes. It requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 entries and serves the latest 50. Event-triggered Docker refreshes reuse the other collectors' original observations. The engine's own buffer can lose events. Full scans continue after gaps. The activity panel polls each second while visible.
 

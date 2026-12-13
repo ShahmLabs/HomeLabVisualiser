@@ -58,6 +58,9 @@ partial class Dashboard : Form {
     }) { Timeout=TimeSpan.FromSeconds(115) };
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval=5000 };
     readonly Table grid = new Table();
+    readonly Button priorPage=ActionButton("Previous"), nextPage=ActionButton("Next");
+    const int PageSize=100;
+    int offset;
     readonly TextBox search = new TextBox { BorderStyle=BorderStyle.FixedSingle, AccessibleName="Filter rows" };
     readonly Panel content = new Panel(), metrics = new Panel(), toolbar = new Panel();
     readonly Label title = Caption("",new Font("Segoe UI Semibold",17),Ink), status = Caption("",Small,Hint),
@@ -171,7 +174,9 @@ partial class Dashboard : Form {
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
-        content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer});
+        content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer,priorPage,nextPage});
+        priorPage.Click+=delegate { Filter(-1); };
+        nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review});
         Accent(primary);
         for(int i=0;i<4;i++) {
@@ -227,6 +232,7 @@ partial class Dashboard : Form {
             if(e.ColumnIndex<0) return;
             string field=grid.Columns[e.ColumnIndex].Name;
             reverse=field==sortField?!reverse:field.Contains("%"); sortField=field;
+            offset=0;
             Filter();
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
@@ -254,11 +260,12 @@ partial class Dashboard : Form {
         secondary.Click+=delegate { More(); };
         review.Click+=delegate {
             reviewOnly=!reviewOnly;
+            offset=0;
             review.Text=reviewOnly?"Show all":"Needs review";
             Filter(); Arrange();
         };
         refresh.Click+=delegate { Reload(true); };
-        search.TextChanged+=delegate { Filter(); };
+        search.TextChanged+=delegate { offset=0; Filter(); };
         Shown+=delegate {
             SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
             Navigate("Overview"); timer.Start();
@@ -268,6 +275,8 @@ partial class Dashboard : Form {
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
+            else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
+            else if(e.Control && e.KeyCode==Keys.PageUp && priorPage.Enabled) Filter(-1);
             else if(e.KeyCode==Keys.F5) Reload(true);
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
             else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
@@ -310,7 +319,9 @@ partial class Dashboard : Form {
         subtitle.SetBounds(0,D(3),right-width-D(6),D(36));
         top+=D(48);
         grid.SetBounds(D(24),top,w,h-top-D(39));
-        footer.SetBounds(D(24),h-D(35),w,D(28));
+        footer.SetBounds(D(24),h-D(35),w-D(176),D(28));
+        priorPage.SetBounds(D(24)+w-D(166),h-D(34),D(87),D(29));
+        nextPage.SetBounds(D(24)+w-D(72),h-D(34),D(72),D(29));
     }
 
     static string DataFolder {
@@ -360,6 +371,8 @@ partial class Dashboard : Form {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; extra=new Obj();
+        offset=0;
+        priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=false; review.Visible=key=="Settings"; review.Text="Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
@@ -498,7 +511,7 @@ partial class Dashboard : Form {
         rows.Add(new Entry { id=id,record=item,cells=cells });
     }
     bool reviewOnly;
-    void Filter() {
+    void Filter(int step=0) {
         if(grid.Columns.Count==0) return;
         string term=search.Text.Trim();
         string last=Selected==null?null:Selected.id;
@@ -528,7 +541,14 @@ partial class Dashboard : Form {
             col.HeaderCell.SortGlyphDirection=reverse?SortOrder.Descending:SortOrder.Ascending;
         }
         updatingRows=true;
-        visible=query.ToList();
+        // Bound the accessibility tree as well as the painted rows. Filtering and sorting cover the entire result.
+        var matches=query.ToList();
+        int total=matches.Count;
+        offset=Math.Max(0,Math.Min(offset+step*PageSize,((total-1)/PageSize)*PageSize));
+        visible=total>PageSize?matches.GetRange(offset,Math.Min(PageSize,total-offset)):matches;
+        priorPage.Visible=nextPage.Visible=total>PageSize;
+        priorPage.Enabled=offset>0;
+        nextPage.Enabled=offset+visible.Count<total;
         grid.RowCount=visible.Count;
         if(visible.Count>0) {
             grid.CurrentCell=grid[0,Math.Max(0,visible.FindIndex(r=>r.id==last))];
@@ -536,7 +556,8 @@ partial class Dashboard : Form {
         }
         updatingRows=false;
         grid.Invalidate(); Actions();
-        footer.Text=(visible.Count==0?"No matches":visible.Count+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Ctrl+K settings    ·    Enter to open    ·    F5 to refresh";
+        footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
+            (total==0?"No matches":total+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Ctrl+K settings    ·    Enter to open    ·    F5 to refresh";
         if(page=="Settings") {
             var missing=extra.Items("missing");
             footer.ForeColor=missing.Length>0?Amber:Hint;

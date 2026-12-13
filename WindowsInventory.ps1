@@ -55,6 +55,9 @@ function Get-TaskInventory {
             Name = $task.TaskPath + $task.TaskName
             state = [string]$task.State
             principal = $task.Principal.UserId
+            runLevel = [string]$task.Principal.RunLevel
+            logonType = [string]$task.Principal.LogonType
+            catchUp = $task.Settings.StartWhenAvailable
             overlap = [string]$task.Settings.MultipleInstances
             timeout = $task.Settings.ExecutionTimeLimit
             networkRequired = $task.Settings.RunOnlyIfNetworkAvailable

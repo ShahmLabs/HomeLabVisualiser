@@ -138,6 +138,36 @@ class WindowsPreferences(unittest.TestCase):
         self.write.assert_called_once()
 
 
+    def test_startup_binding_running_approval_and_verified_reversal(self):
+        settings.initialize_settings(self.db)
+        task = dict(key="toolbox", name="test", publisher="test", path="test", delay="PT2M",
+                    idle=True, binding="A"*64, enabled=False)
+        state = dict(rows=[task], broker=True)
+        self.enterContext(patch.object(control, "startup_state", return_value=state))
+        draft = dict(target="startup/toolbox", version=0, action="set", observed=False, value=True,
+                     binding=task["binding"])
+        request = control.startup_preview(self.db,draft)
+        for override in [dict(idle=False),dict(binding="B"*64),dict(enabled=True),dict(unavailable=True)]:
+            with patch.dict(task,override), self.assertRaises(ValueError):
+                control.apply(self.db,request)
+        with patch.dict(state,broker=False), self.assertRaisesRegex(ValueError,"broker"):
+            control.apply(self.db,request)
+        self.machine.assert_not_called()
+        self.machine.side_effect = lambda p,h: task.update(enabled=p["after"])
+        self.assertEqual(control.apply(self.db,request)["outcome"],"Verified")
+        rollback = control.startup_preview(self.db,dict(draft,observed=True,value=False,version=1))
+        control.apply(self.db,rollback)
+        self.assertFalse(task["enabled"])
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            control.apply(self.db,request)
+        self.assertEqual(self.machine.call_count,2)
+        self.machine.side_effect = control.BrokerUncertain("timeout")
+        with self.assertRaisesRegex(ValueError,"Recovery required"):
+            control.apply(self.db,control.startup_preview(self.db,dict(draft,version=2)))
+        with self.assertRaisesRegex(ValueError,"interrupted"):
+            control.startup_preview(self.db,dict(draft,version=3))
+
+
 class SeerrSettings(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")

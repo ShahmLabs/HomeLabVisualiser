@@ -5,6 +5,8 @@ param(
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
+    [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
+    [Parameter(ParameterSetName='StartupDraft',Mandatory)][hashtable]$StartupDraft,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
     [Parameter(ParameterSetName='Connect',Mandatory)][switch]$ConnectSeerr,
     [Parameter(ParameterSetName='Connect')][ValidateRange(1,365)][int]$Days=90,
@@ -60,6 +62,8 @@ if ($Stop) {
 }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
+if ($Startup) { return Invoke-VisualizerApi 'startup' }
+if ($StartupDraft) { return Invoke-VisualizerApi 'startup/preview' $StartupDraft }
 if ($Media) { return Invoke-VisualizerApi 'media' }
 if ($ConnectSeerr -or $DisconnectSeerr) {
     $item = (Invoke-VisualizerApi 'media').apps | Where-Object app -eq 'seerr'
@@ -89,7 +93,7 @@ if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerA
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }
-if ($Approve -and $Approve.plan.scope -in 'machine','user') { return Invoke-VisualizerApi 'windows/apply' $Approve }
+if ($Approve -and $Approve.plan.scope -in 'machine','user','startup') { return Invoke-VisualizerApi 'windows/apply' $Approve }
 if ($Approve) { return Invoke-VisualizerApi 'settings/apply' $Approve }
 $current = Invoke-VisualizerApi 'settings'
 if ($Preview) {

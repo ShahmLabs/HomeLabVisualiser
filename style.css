@@ -35,6 +35,9 @@ header button {width:auto;padding:5px 10px}
 #tiles.verification button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
 #tiles.reliability td {vertical-align:top;font-variant-numeric:tabular-nums}
 #tiles.reliability td:last-child div + div {margin-top:6px}
+#operations .filters:has(#taskScope:not([hidden])) {grid-template-columns:1fr 1fr 1.5fr}
+#tiles.schedules td {vertical-align:top;max-width:310px}
+#tiles.schedules td:nth-child(4),#tiles.schedules td:nth-child(5) {font-variant-numeric:tabular-nums}
 @media(max-width:640px) {
   #tiles.verification :is(td,th) {padding:5px 3px}
   #tiles.verification :is(td,th):last-child {display:none}
@@ -46,6 +49,14 @@ header button {width:auto;padding:5px 10px}
   #tiles.reliability td {border:0}
   #tiles.reliability td:nth-child(2) {text-align:right}
   #tiles.reliability td:nth-child(n+3) {display:block;grid-column:1/-1}
+  #operations .filters:has(#taskScope:not([hidden])) {grid-template-columns:1fr 1fr;gap:6px}
+  #taskScope:not([hidden])+input {grid-column:1/-1}
+  #tiles.schedules table,#tiles.schedules tbody {display:block}
+  #tiles.schedules thead {display:none}
+  #tiles.schedules tr {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #435261;padding:6px 0}
+  #tiles.schedules td {max-width:none;border:none}
+  #tiles.schedules td:first-child,#tiles.schedules td:last-child {display:block;grid-column:1/-1}
+  #tiles.schedules td[data-label]::before {content:attr(data-label) ' · ';color:#a4b8c6}
 }
 @media(max-width:640px){header{padding:8px 12px}header button,#explore{font-size:12px;padding:5px 6px}
 #operations .filters{grid-template-columns:1fr;gap:0}#operations {padding:14px}#opsStatus {margin-top:0}}
@@ -144,8 +155,12 @@ dialog label input {margin:0}
 #editor {width:min(690px,96vw)}
 #fields h2 {border-top:1px solid #35424c;padding-top:12px}
 #fields h2 + small {margin:4px 0 12px}
-#settingsNav {margin:16px 0;flex-wrap:wrap}
-#settingsNav button {flex:1 1 auto;min-width:80px}
+#settingsNav {margin:16px 0;flex-wrap:wrap;gap:5px}
+#settingsNav button {flex:1 1 auto;min-width:0;padding-inline:6px;font-size:13px}
+#startupReview:not(:empty) {margin:14px 0;overflow-wrap:anywhere}
+#startupReview small {margin-top:6px}
+#startupReview button {margin-top:12px;text-align:center;background:#20564e}
+#preferenceList .serviceRow .startupLinks button {color:#78dfca;padding:0;margin-right:6px;background:none;border:none;font-size:12px}
 #preferenceList {max-height:60dvh;overflow:auto}
 #preferenceList table {border-collapse:collapse;width:100%;font-size:13px;text-align:left}
 #preferenceList th {position:sticky;top:0;background:#243541}
@@ -184,7 +199,7 @@ dialog label input {margin:0}
 @media(max-width:550px){
   #editor{padding:12px}
   #preferenceForm dl{grid-template-columns:104px 1fr}
-  #settingsNav button{font-size:12px;padding:6px 4px;min-width:0;flex-basis:29%}
+  #settingsNav button{font-size:12px;padding:6px 2px;min-width:0;flex-basis:22%}
   #preferenceList table,#preferenceList tbody{display:block}
   #preferenceList thead{display:none}
   #preferenceList tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid #435261;padding:8px 0}

@@ -35,6 +35,8 @@ try {
     if ($denied.StatusCode -ne 401) { throw 'Unauthorized request was not rejected' }
     $settings = .\Configure.ps1 -Portable:$Portable
     $windows = .\Configure.ps1 -Portable:$Portable -Windows
+    $startup = .\Configure.ps1 -Portable:$Portable -Startup
+    if ($startup.rows.Count -ne 2 -or $startup.broker -isnot [bool]) { throw 'Incomplete startup inspection' }
     $media = .\Configure.ps1 -Portable:$Portable -Media
     $compose = .\Configure.ps1 -Portable:$Portable -Compose
     $eligible = @($compose.psobject.Properties | Where-Object { $_.Value.uid })
@@ -79,6 +81,8 @@ try {
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count
+        StartupTasks=@($startup.rows | Where-Object { !$_.unavailable }).Count
+        StartupBroker=$startup.broker
         ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |
             ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state

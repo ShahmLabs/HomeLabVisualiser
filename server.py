@@ -258,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
-                             "/api/compose/preview", "/api/compose/apply",
+                             "/api/compose/preview", "/api/compose/apply", "/api/startup/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
@@ -312,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":
                     result = media.apply(db, request, PROBES["Docker"])
+                elif self.path == "/api/startup/preview":
+                    result = control.startup_preview(db, request)
                 elif self.path == "/api/windows/preview":
                     result = control.preview(db, request)
                 elif self.path == "/api/windows/apply":
@@ -339,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
-                         "/api/backups"):
+                         "/api/backups", "/api/startup"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -365,6 +367,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(verification.report(db,ROOT,json.loads(latest))).encode())
                     if self.path == "/api/media":
                         return self.respond(json.dumps(media.registry(db, PROBES["Docker"]())).encode())
+                    if self.path == "/api/startup":
+                        return self.respond(json.dumps(control.startup_registry(db)).encode())
                     if self.path == "/api/windows":
                         return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/history":

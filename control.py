@@ -193,22 +193,89 @@ def write_user(key, value):
             winreg.SetValueEx(handle, key, 0, winreg.REG_SZ, value)
 
 
+def startup_state():
+    try:
+        result = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-File",
+                                 str(Path(__file__).with_name("WindowsBroker.ps1")), "-Startup"],
+                                encoding="utf8", timeout=12, capture_output=True, check=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        return json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise ValueError("Windows startup inspection failed. Refresh settings.") from None
+
+
+def startup_registry(db):
+    state = startup_state()
+    for item in state["rows"]:
+        target = "startup/" + item["key"]
+        last = latest(db, target)
+        item.update(target=target, version=last[0] if last else 0)
+        if last:
+            item["outcome"] = last[2]
+        if item.get("unavailable"):
+            continue
+        desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
+            AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
+        if desired:
+            saved = json.loads(desired[0])
+            if saved["action"] != "external":
+                item.update(desired=saved["after"], drift=saved["after"] != item["enabled"],
+                            sourceChanged=saved["binding"] != item["binding"])
+    return state
+
+
+def startup_preview(db, draft):
+    row = next((r for r in startup_registry(db)["rows"] if r["target"] == draft.get("target")), None)
+    if (not row or row.get("unavailable") or row["binding"] != draft.get("binding")
+            or type(draft.get("version")) is not int or row["version"] != draft["version"]
+            or draft.get("observed") is not row["enabled"]):
+        raise ValueError("Startup task or program changed. Refresh before previewing.")
+    action = draft.get("action")
+    if action not in ("set", "adopt", "external"):
+        raise ValueError("Unsupported startup action")
+    check_recovery(latest(db, row["target"]), action)
+    before = row["enabled"]
+    after = draft.get("value") if action == "set" else before
+    if action == "set" and (type(after) is not bool or before == after or not row["idle"]):
+        raise ValueError("Only idle tasks can change their next sign-in setting.")
+    plan = {k: row[k] for k in ("target","version","key","name","binding","path","publisher","delay")}
+    plan.update(scope="startup", action=action, before=before, after=after,
+                expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    return dict(plan=plan, fingerprint=sign({"windows":plan}))
+
+
+class BrokerUncertain(ValueError):
+    pass
+
+
 def write_machine(plan, fingerprint):
     payload = {k: plan[k] for k in ("key", "before", "after", "expires")}
+    if plan["scope"] == "startup":
+        payload["binding"] = plan["binding"]
     payload["fingerprint"] = fingerprint
     try:
         result = subprocess.run([PS, "-NoProfile", "-NonInteractive",
                                  "-File", str(Path(__file__).with_name("WindowsBroker.ps1")), "-Client"],
                                 input=json.dumps(payload), text=True, timeout=100, capture_output=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+    except subprocess.TimeoutExpired:
+        raise BrokerUncertain("Broker verification timed out") from None
     except (OSError, subprocess.SubprocessError):
         raise ValueError("Windows broker unavailable or timed out. Check the receipt and refresh.") from None
+    if result.stdout.strip() == "Recovery required":
+        raise BrokerUncertain("Check the administrator journal")
     if result.stdout.strip() != "Verified":
         raise ValueError("Machine change declined or not verified. Check the local broker.")
 
 
-def verify(plan, value):
+def verify(plan, value, require_broker=False):
     key, scope = plan["key"], plan["scope"]
+    if scope == "startup":
+        state = startup_state()
+        if require_broker and plan["action"] == "set" and not state["broker"]:
+            raise ValueError("Start the reviewed administrator broker and refresh Startup.")
+        return any(not row.get("unavailable") and row["key"] == key and row.get("binding") == plan["binding"] and row["enabled"] is value
+                   and (row["idle"] or plan["action"] != "set") for row in state["rows"])
     expected = {**plan["source"], scope: value}
     state = observe(key, fresh_environment())
     effective = expected["user"] if expected["user"] is not None else expected["machine"]
@@ -228,12 +295,14 @@ def apply(db, request):
         raise ValueError("Another Windows preference is being verified")
     try:
         key, scope = plan["key"], plan["scope"]
+        if scope == "startup" and not verify(plan, plan["before"], require_broker=True):
+            raise ValueError("Task or application changed since preview")
         with db:
             db.execute("BEGIN IMMEDIATE")
             last = latest(db, plan["target"])
             if (last[0] if last else 0) != plan["version"] or plan["expires"] <= time.time():
                 raise ValueError("Stale or expired approval")
-            if not verify(plan, plan["before"]):
+            if scope != "startup" and not verify(plan, plan["before"]):
                 raise ValueError("Source or effective value changed since preview")
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES(?,?,?,?,?,'Pending')""", (plan["target"], time.time(), fingerprint, json.dumps(plan),
@@ -243,7 +312,7 @@ def apply(db, request):
             outcome = "Recovery required"
             wrote = False
             try:
-                if not verify(plan, plan["before"]):
+                if scope != "startup" and not verify(plan, plan["before"]):
                     raise ValueError("Source changed before write")
                 if scope == "user":
                     write_user(key, plan["after"])
@@ -251,15 +320,15 @@ def apply(db, request):
                     write_machine(plan, fingerprint)
                 wrote = True
                 if not verify(plan, plan["after"]):
-                    raise ValueError("Windows did not verify the new environment")
+                    raise ValueError("Windows did not verify the new setting")
                 outcome = "Verified"
             except (ValueError, OSError) as exc:
                 try:
                     if wrote and scope == "user" and stored(scope, key) == plan["after"]:
                         write_user(key, plan["before"])
-                    if verify(plan, plan["before"]):
+                    if not isinstance(exc, BrokerUncertain) and verify(plan, plan["before"]):
                         outcome = "Rolled back" if wrote else "Unchanged"
-                except OSError:
+                except (ValueError, OSError):
                     pass
                 finish(db, change, outcome)
                 reason = str(exc) if isinstance(exc, ValueError) else "Windows registry operation failed"

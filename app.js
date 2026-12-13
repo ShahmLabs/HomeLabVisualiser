@@ -314,6 +314,7 @@ function render() {
     add($('status'),'small','Container links match by name only. Check current image identity and policy with the coordinator before maintenance.')
   }
   if (kind === 'script') add($('status'),'small','Static references only. Commands, paths and branches may never execute.')
+  if (kind === 'task' && startupTask(name)) add($('status'),'button','Startup settings').onclick = openStartup
   if (kind === 'container' && details.privileged)
     add($('status'),'small','Privileged container. Verify that this workload requires elevated access.').className = 'warn'
   if (kind === 'container') {
@@ -1599,7 +1600,7 @@ function commands() {
         if (page === 'monitoring') return editSettings()
         $('editor').showModal()
         settingsPage(page)
-      },page)
+      },page === 'startup' ? 'startup steam jetbrains toolbox logon sign-in tasks' : page)
     }
     for (const board of $('board').options) {
       action('Operations · ' + board.text,() => openBoard(board.value),board.value === 'verification' ? 'verify checks' : board.value)
@@ -1706,6 +1707,7 @@ $('operations').onclose = () => { if (document.fullscreenElement) document.exitF
 $('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('operations').requestFullscreen()
 document.onfullscreenchange = () => { $('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' }
 $('board').onchange = () => { $('findTile').value = ''; dashboard() }
+$('taskScope').onchange = dashboard
 $('findTile').oninput = () => $('board').value === 'verification' ? checkResults() : dashboard()
 let verification, checkGeneration = 0
 $('runChecks').onclick = () => loadChecks(true)
@@ -1804,10 +1806,73 @@ function reliability(grid,term,inspect) {
   }
   if (!services.length) add(add(body,'tr',''),'td','No matching services').colSpan = 4
 }
+const startupTask = name => ['\\Custom - Startup - Steam','\\Custom - Startup - JetBrains Toolbox'].includes(name)
+function openStartup() {
+  if ($('operations').open) $('operations').close()
+  $('editor').showModal()
+  settingsPage('startup')
+}
+function scheduledTasks(grid,term,inspect) {
+  grid.className = 'verification schedules'
+  const scope = $('taskScope').value
+  const windows = snapshot?.sources.Windows, events = snapshot?.sources.Events
+  const tasks = new Map()
+  for (const [id,node] of Object.entries(nodes)) {
+    if (!['task','execution'].includes(node.kind)) continue
+    const key = node.name.toLowerCase()
+    if (!tasks.has(key)) tasks.set(key,{name:node.name})
+    const row = tasks.get(key)
+    if (node.kind === 'task') Object.assign(row,{task:node,id})
+    else Object.assign(row,{run:node,runId:id})
+  }
+  const date = value => value ? new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '—'
+  const now = Date.now()
+  const visible = [...tasks.values()].filter(({name,task,run}) => {
+    if (![name,task?.principal,task?.state,task?.runLevel,task?.lastResult,run?.state,...(task?.triggers || [])]
+      .join(' ').toLowerCase().includes(term.trim())) return false
+    if (scope === 'upcoming') return task && !stale(task.source) && task.state !== 'Disabled' && Date.parse(task.nextRun) > now
+    if (scope === 'logon') return task?.triggers.some(t => t.startsWith('Logon '))
+    if (scope === 'missed') return task?.missed > 0
+    if (scope === 'review') return run?.review
+    if (scope === 'unavailable') return !task
+    return scope === 'all' || task?.state.toLowerCase() === scope
+  })
+  visible.sort((a,b) => scope === 'upcoming' ? Date.parse(a.task.nextRun)-Date.parse(b.task.nextRun) :
+    Number(!!b.run?.review)-Number(!!a.run?.review) || a.name.localeCompare(b.name))
+  $('opsStatus').textContent = visible.length + ' of ' + tasks.size + ' tasks · Windows ' +
+    (!windows || stale(windows) ? 'stale or unavailable' : clock(windows.observed)) + ' · Event log ' +
+    (!events || stale(events) ? 'stale or unavailable' : clock(events.observed))
+  const table = add(grid,'table','')
+  const head = add(add(table,'thead',''),'tr','')
+  for (const label of ['Task','State','Triggers','Next run','Last run','Event evidence']) add(head,'th',label)
+  const body = add(table,'tbody','')
+  for (const {id,name,task,run,runId} of visible) {
+    const row = add(body,'tr','')
+    const title = add(row,'td','')
+    add(title,'button',name).onclick = () => inspect(id || runId)
+    if (task) add(title,'small',[task.principal,task.runLevel].filter(Boolean).join(' · '))
+    const state = add(row,'td',task?.state || 'Event log only')
+    if (task?.missed) add(state,'small',task.missed + ' missed').className = 'warn'
+    if (task && startupTask(name)) add(state,'button','Startup settings').onclick = openStartup
+    const triggers = task?.triggers.map(t => t.split(' ')[0] + (t.includes('enabled=False') ? ' (off)' : ''))
+    add(row,'td',triggers?.length ? [...new Set(triggers)].join(', ') : '—')
+    add(row,'td',date(task?.nextRun)).dataset.label = 'Next'
+    const last = add(row,'td',date(task?.lastRun))
+    last.dataset.label = 'Last'
+    if (task?.lastResult) add(last,'small',task.lastResult)
+    const evidence = add(row,'td',run ? '' : 'No retained run')
+    if (run) {
+      add(evidence,'button',run.state).onclick = () => inspect(runId)
+      add(evidence,'small',run.binding).className = run.review ? 'warn' : ''
+    }
+  }
+  if (!visible.length) add(add(body,'tr',''),'td','No matching tasks').colSpan = 6
+}
 function dashboard() {
   const mode = $('board').value
   const grid = $('tiles')
   $('runChecks').hidden = mode !== 'verification'
+  $('taskScope').hidden = mode !== 'task'
   if (mode === 'verification') {
     grid.className = 'verification'
     checkResults()
@@ -1818,6 +1883,7 @@ function dashboard() {
   grid.className = mode === 'matrix' ? 'matrix' : ''
   const term = $('findTile').value.toLowerCase()
   const inspect = id => { $('operations').close(); choose(id) }
+  if (mode === 'task') return scheduledTasks(grid,term,inspect)
   if (mode === 'reliability') return reliability(grid,term,inspect)
   const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model','coordinator'],
     update:['update','coordinator'],matrix:['container']}
@@ -1947,6 +2013,82 @@ $('settingsNav').onclick = e => {
   else if (page) settingsPage(page)
 }
 $('returnPreferences').onclick = () => settingsPage('windows')
+const startupState = value => value ? 'Enabled' : 'Disabled'
+function showStartup(list,data,generation) {
+  const top = add(list,'div','')
+  top.className = 'bar'
+  add(top,'b','Next sign-in')
+  add(top,'small',data.broker ? 'Administrator broker ready' : 'Broker offline · Preview only')
+  add(top,'button','Refresh').onclick = () => settingsPage('startup')
+  const review = document.createElement('div')
+  review.id = 'startupReview'
+  for (const row of data.rows) {
+    const line = add(list,'div','')
+    line.className = 'serviceRow'
+    const name = add(line,'div',row.title)
+    if (row.unavailable) {
+      add(line,'small','Task or application could not be verified').className = 'warn'
+      continue
+    }
+    add(name,'small',row.publisher)
+    const state = add(line,'div',startupState(row.enabled))
+    add(state,'small',row.idle ? 'Delay · ' + row.delay.slice(2,-1) + ' min' : 'Busy · Read only')
+    if (row.drift) add(state,'small','Desired · ' + startupState(row.desired)).className = 'warn'
+    if (row.sourceChanged) add(state,'small','Source changed').className = 'warn'
+    const recovery = row.outcome === 'Recovery required'
+    if (recovery || row.outcome === 'Pending') add(state,'small',row.outcome).className = 'warn'
+    const action = add(line,'button',recovery ? 'Reconcile' : row.enabled ? 'Disable…' : 'Enable…')
+    action.disabled = row.outcome === 'Pending' || (!recovery && !row.idle)
+    action.onclick = () => preview(row,recovery ? 'adopt' : 'set')
+    if (!recovery && (row.drift || row.sourceChanged || 'desired' in row)) {
+      const controls = add(name,'div','')
+      controls.className = 'startupLinks'
+      if (row.drift || row.sourceChanged) add(controls,'button','Adopt observed').onclick = () => preview(row,'adopt')
+      add(controls,'button','Stop tracking').onclick = () => preview(row,'external')
+    }
+  }
+  list.append(review)
+  async function preview(row,action) {
+    review.textContent = 'Checking task and publisher…'
+    const check = review.firstChild
+    try {
+      const draft = await api('startup/preview',{target:row.target,version:row.version,observed:row.enabled,
+        binding:row.binding,action,value:!row.enabled})
+      if (generation !== settingsGeneration || check !== review.firstChild) return
+      const {plan,fingerprint} = draft
+      review.replaceChildren()
+      add(review,'b',plan.name)
+      add(review,'small',plan.path)
+      if (action === 'set') {
+        add(review,'p',startupState(plan.before) + ' → ' + startupState(plan.after) + ' at sign-in for this account.')
+        add(review,'small','No immediate launch or stop. To reverse, preview and approve ' +
+          (plan.before ? 'Enable' : 'Disable') + ' on the idle task.')
+      } else add(review,'p',(action === 'external' ? 'Stop tracking this task.' :
+        'Adopt ' + startupState(plan.before) + ' as desired.') + ' Only the visualizer journal changes.')
+      add(review,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
+      if (action === 'set' && !data.broker) {
+        add(review,'p','Start WindowsBroker.ps1 from the reviewed release as administrator, then refresh and preview again.').className = 'warn'
+        return
+      }
+      const approve = add(review,'button',action === 'set' ? 'Request administrator approval' : 'Approve this plan')
+      approve.onclick = async () => {
+        for (const button of list.querySelectorAll('button')) button.disabled = true
+        $('message').textContent = action === 'set' ? 'Match the fingerprint in the Windows prompt…' : 'Verifying…'
+        try {
+          const result = await api('windows/apply',draft)
+          if (generation !== settingsGeneration) return
+          await settingsPage('startup')
+          if (generation+1 === settingsGeneration) $('message').textContent = row.title + ' · ' + result.outcome + ' · Receipt ' + result.id
+        } catch (e) {
+          if (generation !== settingsGeneration) return
+          top.querySelector('button').disabled = false
+          $('message').textContent = e.message
+        }
+      }
+    } catch (e) { if (check === review.firstChild) review.textContent = e.message }
+  }
+}
+
 function showBackups(list,data,generation) {
   const bar = add(list,'div','')
   bar.className = 'bar recoveryBar'
@@ -2013,11 +2155,13 @@ async function settingsPage(page, uid) {
   list.replaceChildren()
   if (page === 'monitoring') return
   try {
-    $('message').textContent = page === 'media' ? 'Reading application identities and preferences…' : ''
+    $('message').textContent = page === 'media' ? 'Reading application identities and preferences…' :
+      page === 'startup' ? 'Checking sign-in tasks and publishers…' : ''
     const data = await api(page === 'receipts' ? 'history' : page)
     if (generation !== settingsGeneration) return
     $('message').textContent = ''
     if (page === 'media') return mediaList(data.apps,uid)
+    if (page === 'startup') return showStartup(list,data,generation)
     if (page === 'backups') return showBackups(list,data,generation)
     if (page === 'compose') {
       add(list,'p','Overrides are staged locally. Deployment stays with the stack owner.')
@@ -2048,7 +2192,8 @@ async function settingsPage(page, uid) {
             if (receipt.before[key] !== receipt.after[key])
               add(item,'small',(registry?.schema?.[key]?.label ?? key) + ' · ' + receipt.before[key] + ' → ' + receipt.after[key])
           }
-        } else if (receipt.target.startsWith('compose/')) composeDiff(item,receipt.before,receipt.after)
+        } else if (receipt.target.startsWith('startup/')) add(item,'small',startupState(receipt.before) + ' → ' + startupState(receipt.after))
+        else if (receipt.target.startsWith('compose/')) composeDiff(item,receipt.before,receipt.after)
         else if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
         else add(item,'small',preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))
         add(item,'small','Receipt ' + receipt.id + ' · ' + receipt.actor + ' · ' + (receipt.finished ? clock(receipt.finished) : 'Unfinished'))

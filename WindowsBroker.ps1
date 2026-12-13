@@ -3,12 +3,60 @@
 param(
     [Parameter(ParameterSetName='Client')][switch]$Client,
     [Parameter(ParameterSetName='Check')][switch]$Check,
+    [Parameter(ParameterSetName='Startup')][switch]$Startup,
     [Parameter(ParameterSetName='Server')][ValidateRange(1,480)][int]$Minutes=60
 )
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $name = 'HomelabVisualizer.Preferences.' + $identity.User.Value
 $encoding = [Text.UTF8Encoding]::new($false,$true)
+$startupTasks = @{
+    steam = @{title='Steam'; publisher='Valve Corp.'; delay='PT1M'; arguments='-silent'
+              path=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Steam\steam.exe'}
+    toolbox = @{title='JetBrains Toolbox'; publisher='JetBrains s.r.o.'; delay='PT2M'; arguments='--minimize'
+                path=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'JetBrains\Toolbox\bin\jetbrains-toolbox.exe'}
+}
+function Get-StartupSetting([string]$Key) {
+    $rule = $startupTasks[$Key]
+    $name = 'Custom - Startup - ' + $rule.title
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $task = $scheduler.GetFolder('\').GetTask($name)
+    $definition = $task.Definition
+    $xml = [xml]$task.Xml
+    $trigger = $definition.Triggers.Item(1)
+    $action = $definition.Actions.Item(1)
+    if ($task.Path -cne ('\' + $name) -or $xml.Task.version -ne '1.3' -or
+        $xml.Task.Principals.Principal.UserId -ne $identity.User.Value -or
+        $definition.Principal.RunLevel -ne 0 -or $definition.Principal.LogonType -ne 3 -or
+        $definition.Settings.Hidden -or $definition.Settings.StartWhenAvailable -or
+        $definition.Settings.DeleteExpiredTaskAfter -or $definition.Settings.MultipleInstances -ne 2 -or
+        $definition.Triggers.Count -ne 1 -or $trigger.Type -ne 9 -or !$trigger.Enabled -or
+        $trigger.UserId -ne $identity.Name -or $trigger.Delay -cne $rule.delay -or
+        $trigger.Repetition.Interval -or $trigger.StartBoundary -or $trigger.EndBoundary -or
+        $definition.Actions.Count -ne 1 -or $action.Type -ne 0 -or $action.Path -ne $rule.path -or
+        $action.Arguments -cne $rule.arguments -or $action.WorkingDirectory) { throw 'Unsupported task identity' }
+    $file = Get-Item -LiteralPath $rule.path -Force
+    if ($file.Length -gt 128MB) { throw 'Unexpected executable size' }
+    for ($part = $file; $part; $part = $part -is [IO.FileInfo] ? $part.Directory : $part.Parent) {
+        if ($part.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked application' }
+    }
+    $hash = (Get-FileHash -LiteralPath $rule.path).Hash
+    $sig = Get-AuthenticodeSignature -LiteralPath $rule.path
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -cne $rule.publisher -or
+        $hash -ne (Get-FileHash -LiteralPath $rule.path).Hash) { throw 'Unverified application' }
+    # Remove only the flag being changed. All other task XML, ACL and binary must match after a toggle.
+    $flag = $xml.Task.Settings.SelectSingleNode("*[local-name()='Enabled']")
+    if ($flag) { [void]$flag.ParentNode.RemoveChild($flag) }
+    $body = $xml.OuterXml + '|' + $task.GetSecurityDescriptor(7) + '|' + $hash
+    $binding = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($body)))
+    $enabled = [bool]$task.Enabled
+    $state = $task.State
+    $idle = $state -eq ($enabled ? 3 : 1) -and $task.GetInstances(0).Count -eq 0
+    if ($definition.Settings.Enabled -ne $enabled) { throw 'Inconsistent setting' }
+    @{key=$Key; title=$rule.title; name=$name; binding=$binding; enabled=$enabled; idle=$idle
+      delay=$rule.delay; publisher=$rule.publisher; path=$rule.path; task=$task}
+}
 function Read-BrokerMessage($Connection, [int]$Timeout) {
     $buffer = [byte[]]::new(1024)
     $cancel = [Threading.CancellationTokenSource]::new($Timeout)
@@ -17,6 +65,25 @@ function Read-BrokerMessage($Connection, [int]$Timeout) {
         if (!$length -or $length -ge $buffer.Length) { throw 'Invalid message' }
         return $encoding.GetString($buffer,0,$length)
     } finally { $cancel.Dispose() }
+}
+if ($Startup) {
+    $rows = foreach ($key in $startupTasks.Keys | Sort-Object) {
+        try {
+            $item = Get-StartupSetting $key
+            $item.Remove('task')
+            $item
+        } catch { @{key=$key; title=$startupTasks[$key].title; unavailable=$true} }
+    }
+    $online = $false
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.',$name,'InOut','Asynchronous','Identification')
+    try {
+        $pipe.Connect(150)
+        $pipe.Write($encoding.GetBytes('startup-status'))
+        $online = (Read-BrokerMessage $pipe 1500) -ceq 'Ready'
+        $pipe.Write($encoding.GetBytes('ack'))
+    } catch { $online = $false } finally { $pipe.Dispose() }
+    @{rows=@($rows); broker=$online} | ConvertTo-Json -Depth 4 -Compress
+    return
 }
 if ($Client -or $Check) {
     $connection = [IO.Pipes.NamedPipeClientStream]::new('.',$name,'InOut','Asynchronous','Identification')
@@ -41,6 +108,7 @@ $allow = @{DOCKER_CLI_HINTS=@('false','true'); POWERSHELL_TELEMETRY_OPTOUT=@('0'
 function Write-BrokerReceipt($Plan, [string]$Outcome) {
     $record = @{utc=[DateTime]::UtcNow.ToString('o'); operator=$identity.User.Value; outcome=$Outcome
                 key=$Plan.key; before=$Plan.before; after=$Plan.after; fingerprint=$Plan.fingerprint}
+    if ($Plan.binding) { $record.binding = $Plan.binding }
     [IO.File]::AppendAllText($journal, ($record | ConvertTo-Json -Compress) + [Environment]::NewLine, $encoding)
 }
 function Test-MachinePreference($Registry, $Key, $Value) {
@@ -48,14 +116,55 @@ function Test-MachinePreference($Registry, $Key, $Value) {
     if ($null -eq $stored) { return $null -eq $Value }
     return $Registry.GetValueKind($Key) -eq 'String' -and $null -ne $Value -and $stored -ceq $Value
 }
+function Test-StartupState($Item,$Plan,[bool]$Value) {
+    return $Item.binding -ceq $Plan.binding -and $Item.idle -and $Item.enabled -eq $Value
+}
+function Invoke-StartupPreference($Plan) {
+    if ($Plan.Count -ne 6 -or $Plan.key -cnotin $startupTasks.Keys -or $Plan.binding -isnot [string] -or
+        $Plan.binding -cnotmatch '\A[A-F0-9]{64}\z' -or $Plan.before -isnot [bool] -or
+        $Plan.after -isnot [bool] -or $Plan.before -eq $Plan.after) { return 'Rejected' }
+    $item = Get-StartupSetting $Plan.key
+    if (!(Test-StartupState $item $Plan $Plan.before)) { return 'Stale' }
+    $verb = $Plan.after ? 'Enable' : 'Disable'
+    $message = "$verb at next sign-in for $($identity.Name)?" + [Environment]::NewLine +
+               "$($item.name) · $($item.publisher)" + [Environment]::NewLine + $item.path +
+               [Environment]::NewLine + "Match the plan fingerprint" + [Environment]::NewLine + $Plan.fingerprint
+    $answer = (New-Object -ComObject WScript.Shell).Popup($message,60,'Homelab Visualizer · Startup approval',0x134)
+    if ($answer -ne 6) { return 'Declined' }
+    $item = Get-StartupSetting $Plan.key
+    if (!(Test-StartupState $item $Plan $Plan.before) -or
+        $Plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { return 'Stale' }
+    Write-BrokerReceipt $Plan 'Pending'
+    $outcome = 'Recovery required'
+    $changed = $false
+    try {
+        $item.task.Enabled = $Plan.after
+        $changed = $true
+        if (Test-StartupState (Get-StartupSetting $Plan.key) $Plan $Plan.after) {
+            Write-BrokerReceipt $Plan 'Verified'
+            return 'Verified'
+        }
+    } catch {}
+    try {
+        $current = Get-StartupSetting $Plan.key
+        if ($changed -and (Test-StartupState $current $Plan $Plan.after)) { $current.task.Enabled = $Plan.before }
+        if (Test-StartupState (Get-StartupSetting $Plan.key) $Plan $Plan.before) { $outcome = 'Restored' }
+    } catch {}
+    Write-BrokerReceipt $Plan $outcome
+    return $outcome
+}
 function Invoke-MachinePreference([string]$Body) {
-    if ($Body -ceq 'status') { return 'Ready' }
+    if ($Body -cin 'status','startup-status') { return 'Ready' }
     $plan = ConvertFrom-Json -InputObject $Body -AsHashtable -Depth 3
-    if ($plan -isnot [Collections.IDictionary] -or $plan.Count -ne 5 -or
+    if ($plan -isnot [Collections.IDictionary] -or
         !$plan.Contains('before') -or !$plan.Contains('after') -or $plan.key -isnot [string] -or
-        $plan.key -cnotin $allow.Keys -or $plan.fingerprint -isnot [string] -or
+        $plan.fingerprint -isnot [string] -or
         $plan.fingerprint -cnotmatch '\A[a-f0-9]{64}\z' -or $plan.expires -isnot [long] -or
+        $plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -or
         $plan.expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+300) { return 'Rejected' }
+    if ((Test-Path -LiteralPath $journal) -and (Select-String -LiteralPath $journal -SimpleMatch $plan.fingerprint -Quiet)) { return 'Replay' }
+    if ($plan.Contains('binding')) { return Invoke-StartupPreference $plan }
+    if ($plan.Count -ne 5 -or $plan.key -cnotin $allow.Keys) { return 'Rejected' }
     foreach ($value in $plan.before,$plan.after) {
         if ($null -ne $value -and ($value -isnot [string] -or $value -cnotin $allow[$plan.key])) { return 'Rejected' }
     }
@@ -63,7 +172,6 @@ function Invoke-MachinePreference([string]$Body) {
     $registry = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment',$true)
     try {
         if (!(Test-MachinePreference $registry $plan.key $plan.before)) { return 'Stale' }
-        if ((Test-Path -LiteralPath $journal) -and (Select-String -LiteralPath $journal -SimpleMatch $plan.fingerprint -Quiet)) { return 'Replay' }
         $old = $plan.before ?? '(unset)'
         $new = $plan.after ?? '(unset)'
         $message = "Change machine-wide environment preference for future sessions?" + [Environment]::NewLine +

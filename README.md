@@ -1,6 +1,6 @@
-# Homelab Visualizer 0.8
+# Homelab Visualizer 0.9
 
-Windows companion to AWAC. Discovery is read-only for the homelab. Local writes are limited to the visualizer's own data and deployment. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
+Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
 ## Run
 
@@ -23,6 +23,8 @@ Run .\Backup.ps1 -Path .\inventory.dpapi from a private directory with space for
 Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt and validate in a new isolated directory. For actual restoration, stop the collector and preserve the entire current data folder first. Reinstall the corresponding release in a fresh data directory, copy the validated inventory.sqlite there before first launch and start the collector. Never combine restored databases with old WAL or SHM files. Check Settings and collector coverage after restart.
 
 ## Navigation
+
+Overview opens on host utilization, free disk space and containers. Select a disk or service for evidence and dependencies. Sort by status, CPU or memory. Env filters the registry to that container. Open follows a configured HTTPS route in a new tab when the proxy, Docker and local DNS evidence agree. A configured route does not establish availability. Host is the initial focus for impact, map, brief and selection exports.
 
 Search by name, address, image, mount or environment key. Select a node to navigate incoming and outgoing links. The diagram previews six neighbors per side, with paged links below. Select an environment key to filter consumers. Trace dependents simulates loss or degradation without live changes. Expand a result to see one shortest recorded path and its evidence. The count includes resources as well as services. Conditional paths include drive letters inferred from file names, mounts, network membership, startup conditions and possible remaining replicas. Drive letters can traverse junctions and volume mount points. The simulation excludes stale links, parent process history, matching port numbers and group membership. The proposed maintenance order follows recorded dependencies and is withheld on cycles. It cannot establish actual outage impact, traffic, failover or readiness. A running task or container does not establish application health.
 
@@ -54,7 +56,7 @@ A separate Docker events client follows lifecycle and health changes. It request
 
 The local process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. SQLite writes remain serialized. No remote scans or automatic inference. Missing sources show errors and retain last known data. The visible browser checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
 
-GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Only the two visualizer settings below support configuration writes. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
+GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Windows and media settings are queried separately on demand. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
 
 The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Full exports and the database include internal names, paths, addresses and environment key names. Keep them private. Docker CLI output excludes environment values. Compose and .env parsers read local files in memory and retain recognized key names and value states only. Local SQLite is ACL-protected on new installs. It is not encrypted at rest.
 
@@ -78,9 +80,11 @@ Scheduled script discovery permits literal local paths under D:/Docker/Automatio
 
 ## Environment registry
 
-Environment searches machine, user, collector process, Docker runtime and supported Compose declarations. The Docker collector reads labeled files under D:/Docker/Compose, D:/Docker/private-dns and D:/Docker/rustdesk. Supported sources include JSON, simple two-space YAML service blocks, same-directory env_file lists and project .env candidates. Complex quoting, aliases, overrides and alternate paths can be skipped or incomplete. Runtime names come from Docker inspect. A stored key does not prove the effective value or ownership. No value comparison or automatic propagation occurs.
+Search Windows machine, user and process keys, Docker container keys and Compose declarations. Select a key for its consumers across scopes. Sources are labeled files under D:/Docker/Compose, D:/Docker/private-dns and D:/Docker/rustdesk. Additional labeled overrides are permitted under D:/Docker/Maintenance/WUD-Custom-Updates and D:/Docker/Maintenance/Container-Renames/overrides. The parser accepts JSON, simple two-space YAML and bounded env_file references. It resolves relative paths from the first file's directory and rejects traversal and linked files.
 
-Select a container to export a blank template for the filtered keys or compare a UTF-8 .env file locally in the browser. Comparison is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and simple braced references within that draft. External references, cycles and duplicate keys are rejected. Values stay in the browser. No production environment or container change is available.
+Within the observed declarations, explicit environment entries take precedence over env_file entries, then later entries win. Highest observed means only the highest recognized declaration. Shell overrides, alternate project directories, resets, aliases, complex quoting and interpolation can change the result. Project .env candidates are excluded from blank templates unless a key has another source. Docker inspect shows the environment at container creation. Equality of masked values is unknown.
+
+Select a container to export a blank template for the filtered keys or compare a UTF-8 .env file locally in the browser. Comparison is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and simple braced references within that draft. External references, cycles and duplicate keys are rejected. Values stay in the browser. Try the included .env.example. Comparison never publishes a file or recreates a container.
 
 ## Local assistant
 
@@ -94,6 +98,18 @@ Open Settings to edit seconds between scans (30–600) or the low disk threshold
 
 GET /api/settings returns the schema, current saved revision and most recent receipt. POST /api/settings/preview with application/json and a body such as {"revision":0,"values":{"pollSeconds":90,"diskFreePercent":10}}. The server returns a signed plan valid for five minutes in the current process. POST that exact response to /api/settings/apply only after reviewing it. Both routes require the launch bearer token. Stale, invalid and replayed plans are rejected. SQLite serializes approval and records the old and new values together. The receipt verifies saved values. GET /api/topology exposes the revision and effective values used by the last scan. This local journal does not provide tamper resistance against the Windows account.
 
+## Windows and media settings
+
+Use Settings → Windows or Media apps. Review the current owner, scope, effective value and impact. Edit one target, preview the exact diff and approve the matching fingerprint within five minutes. Opening settings or previewing never changes the target. The server rechecks identity, values and revision, serializes approved Windows and media writes, journals the attempt and reads back the result. History lists the latest 50 receipts including local monitoring revisions. Protect the local account and database. These records are local evidence and can be modified by that account.
+
+Windows supports DOCKER_CLI_HINTS, POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT at machine and user scopes. PYTHONUTF8 and PYTHONUNBUFFERED are user-only. Only the listed string choices and removal are supported. The fresh session estimate uses Windows CreateEnvironmentBlock. User values override machine values. Existing processes keep their original environment. Sign out and back in to refresh inherited values.
+
+Machine changes require PowerShell 7.4 or newer and a separate temporary broker. After checking the release hashes, an administrator can copy WindowsBroker.ps1 to an administrator-controlled directory and run it there in an elevated interactive terminal under the same account with -Minutes 60. Check availability with .\WindowsBroker.ps1 -Check from the package. Match the fingerprint, key and values in the local prompt. Decline mismatches. The broker uses a local named pipe, accepts only three machine keys and closes at timeout. It registers no service. Machine write receipts are retained under %ProgramFiles%\HomelabVisualizer\machine-changes.jsonl. The per-user uninstaller leaves the separate administrator copy and journal in place. Let the session end before replacing or removing that copy.
+
+Media apps displays API version evidence, health report counts and available queue counts. Only matching loopback Docker publications with the expected local config mount, image, app identity, version and UI schema are eligible for editing. The API key stays in the native config.xml and is read into memory for local requests. Theme, first weekday, relative dates and color accessibility affect all app users. The UI configuration endpoints are described in the [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/develop/src/Sonarr.Api.V3/openapi.json), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/develop/src/Radarr.Api.V3/openapi.json), [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/develop/src/Lidarr.Api.V1/openapi.json) and [Prowlarr](https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/Prowlarr.Api.V1/openapi.json) OpenAPI specifications. Compatibility still depends on the live version and fields.
+
+Use Load previous after a verified change to preview a compensating change. On drift, compare the desired value to the observed one. Adopt observed records the current state locally. Mark externally managed ends tracking for that target. Both require approval. No automatic reconciliation runs. Recheck the native app when a change fails. Failed verification triggers a conditional restore only if the written state is still identifiable. A machine readback failure can require manual recovery. Interrupted operations are marked Recovery required on startup. Review History and the original source, wait for the plan to expire, then adopt the verified observation before planning another change. Never restore a whole database to undo external writes.
+
 ## CLI and additional API routes
 
 Run Configure.ps1 with no switches to read settings or with -Topology for the private snapshot. To preview, inspect and then approve a specific local revision in PowerShell use the following commands individually. Only run the last line after reviewing the exact plan. Use another preview with the prior values for rollback.
@@ -106,6 +122,10 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 
 | Method and path | Data and behavior |
 |---|---|
+| GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
+| POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
+| POST /api/media/preview | Supply app, revision, source, action and all four values for set. CLI -MediaDraft accepts a hashtable |
+| POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, recent events and AI counters |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |
 | POST /api/explain | Supply id, fingerprint, topic, endpoint, model, digest and optional refresh. Topics are health, resources, dependencies, operations, faster and lighter. Endpoint is loopback or https |

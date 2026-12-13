@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.8
+# Homelab Visualizer 0.9
 
 December 13, 2026 · Windows per-user preview
 
@@ -6,9 +6,25 @@ December 13, 2026 · Windows per-user preview
 
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
-The backend combines periodic snapshots with Docker event refresh, a bounded SQLite history and bearer-authenticated loopback API. The browser renders observed and configured relationships, simulations and masked comparisons. Production workload writes remain unavailable. The per-user collector has the current account's Docker permissions. There is no elevated broker or remote listener.
+The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## Changes from 0.7
+## Changes from 0.8
+
+- Host overview with disk navigation, searchable Docker services, resource sorting, scoped environment inspection and configured HTTPS shortcuts.
+- Compose override precedence, additional approved declaration roots and key-to-consumer navigation.
+- Reviewed Windows environment changes, media app display preferences, drift reporting and a shared history. Native integrations are intentionally limited to specific settings and versions.
+- Interruption recovery, guarded shutdown, diagnostics and read-only live acceptance for the new adapters.
+
+## 0.9 verification
+
+- 30 Python and 5 Node tests passed. Isolated cases include stale approvals, replay, changed source and version, conditional rollback, interrupted approval recovery, Compose precedence and masking.
+- A portable upgrade from 0.8 passed 13 collector checks. All 36 Docker IDs matched, 81 Kuma monitors were observed, one model was resident and a request without authorization returned HTTP 401. A scan took 4.34 seconds. Counts and timings are workload dependent.
+- Eight Windows scope and key combinations were readable. The local machine broker answered a readiness request and rejected invalid plans. The registry was unchanged. All four native apps returned compatible UI settings. Sonarr 4.0.20.3014, Radarr 7.0.3.10918, Lidarr 3.1.6.5079 and Prowlarr 3.1.0.5799 were observed.
+- Desktop and 390-pixel Chromium checks covered filtering, media preview, scoped environment, exact key lookup, host map, receipts and loss of connectivity. The overview removed 17 configured links when the connection failed.
+- The isolated installation adopted an observed preference locally, applied a 65-second monitoring interval, restored 60 seconds and passed file and database checks. A code rollback to 0.8 preserved revision two. The portable uninstaller retained data.
+- Production write and rollback acceptance remains outstanding for monitoring, Windows and media. No production application setting, service, container, DNS or AWAC policy was changed for testing. The broker is optional and session-only. Docker environment publication, bulk writes and cross-app rollback are unavailable.
+
+## Previous 0.8 coverage
 
 - Component briefs with evidence IDs, opt-in AWAC reviews, placement validation and monitoring proposals.
 - Script fingerprints and static operation categories, physical drive mapping, backup placement, UDP bindings and Tailscale peers.
@@ -16,7 +32,7 @@ The backend combines periodic snapshots with Docker event refresh, a bounded SQL
 - Operations dashboards, dependency matrix, keyboard search, saved filters, notes, local incident acknowledgment and optional desktop alerts.
 - Docker event ingestion, sampled check history, bounded capacity estimation, background startup, CLI, protected backups, diagnostics and release checks.
 
-## Test report
+## Historical 0.8 test report
 
 | Check | Evidence and limits |
 |---|---|
@@ -30,6 +46,6 @@ The backend combines periodic snapshots with Docker event refresh, a bounded SQL
 
 ## Operating limits
 
-The WUD API required authentication. Existing Kuma checks are visible, pending update counts are unknown. Directory presence and heartbeat labels do not prove a restore. The observed PhotoPrism root and a candidate source mount shared a reported disk. Review independent copies. Windows scripts and Compose files are analyzed within bounded allowlists. There were 42 skipped Compose references in one live scan. No conclusion about missing keys is justified by partial coverage.
+The WUD API required authentication. Existing Kuma checks are visible, pending update counts are unknown. Directory presence and heartbeat labels do not prove a restore. The observed PhotoPrism root and a candidate source mount shared a reported disk. Review independent copies. Windows scripts and Compose files are analyzed within bounded allowlists. Two Compose references remained outside approved roots in the 0.9 scan, down from 42 in 0.8. No conclusion about missing keys is justified by partial coverage.
 
 The assistant ranks scoped evidence and proposes a polling delay. It cannot read arbitrary files, invoke shell tools, chat over raw logs or apply changes. Forecasts require sufficient history. No forecast or health sample ratio is a guarantee of future availability. See progress.json for outstanding work and README.md for installation, API, recovery and rollback instructions.

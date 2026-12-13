@@ -7,7 +7,7 @@ $files = @(
     'control.py','media.py','test_control.py',
     'app.js','index.html','style.css','topology.mjs','server.py','discovery.py','environment.py',
     'local_ai.py','monitoring.py','network.py','settings.py','test_inventory.py','test_local_ai.py',
-    'test_network.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md'
+    'test_network.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md','.env.example'
 )
 $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if (Test-Path -LiteralPath $destination) { throw 'Choose a new output ZIP.' }

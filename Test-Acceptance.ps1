@@ -34,6 +34,12 @@ try {
     $denied = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri $uri -SkipHttpErrorCheck
     if ($denied.StatusCode -ne 401) { throw 'Unauthorized request was not rejected' }
     $settings = .\Configure.ps1 -Portable:$Portable
+    $windows = .\Configure.ps1 -Portable:$Portable -Windows
+    $media = .\Configure.ps1 -Portable:$Portable -Media
+    $history = .\Configure.ps1 -Portable:$Portable -History
+    if ($windows.rows.Count -ne 8 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
+    $supported = @($media.apps | Where-Object supported)
+    if ($supported.Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
     if ($null -eq $inventory.scanMs -or $inventory.collectorError -or $inventory.revision -ne $settings.revision -or
         $inventory.effective.pollSeconds -ne $settings.values.pollSeconds -or
@@ -54,5 +60,7 @@ try {
     $resident = @($inventory.sources.Ollama.nodes.psobject.Properties.Value | Where-Object state -eq resident)
     [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
-        Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode}
+        Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
+        WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; Receipts=$history.receipts.Count
+        SkippedComposeReferences=$inventory.sources.Docker.skipped}
 } finally { Pop-Location }

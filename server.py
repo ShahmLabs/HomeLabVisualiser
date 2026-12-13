@@ -22,6 +22,7 @@ import local_ai
 import media
 import network
 import settings
+import verification
 from discovery import DOCKER, PROBES, PS, WUD_TASK, admission, graph
 from environment import profiles, save_profile
 from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs
@@ -256,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
-                             "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles",
+                             "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
@@ -291,7 +292,12 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path == "/api/compose/preview":
+                if self.path == "/api/verification":
+                    if request != {"run": True}:
+                        raise ValueError("Expected a verification request")
+                    verification.run(db,ROOT,json.loads(latest),PROBES)
+                    result = verification.report(db,ROOT,json.loads(latest))
+                elif self.path == "/api/compose/preview":
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":
                     result = compose.apply(db, request, PROBES["Docker"])
@@ -325,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_host():
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
-                         "/api/media", "/api/history", "/api/compose", "/api/profiles"):
+                         "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -345,6 +351,8 @@ class Handler(BaseHTTPRequestHandler):
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                     if self.path == "/api/compose":
                         return self.respond(json.dumps(compose.registry(db, PROBES["Docker"]())).encode())
+                    if self.path == "/api/verification":
+                        return self.respond(json.dumps(verification.report(db,ROOT,json.loads(latest))).encode())
                     if self.path == "/api/media":
                         return self.respond(json.dumps(media.registry(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/windows":

@@ -613,7 +613,7 @@ setInterval(showActivity, 1000)
 let registry
 async function api(path, data) {
   const response = await fetch('/api/' + path, {
-    signal:AbortSignal.timeout(path === 'windows/apply' || path === 'media/apply' ? 110000 : 45000),
+    signal:AbortSignal.timeout(['windows/apply','media/apply','verification'].includes(path) ? 110000 : 45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
@@ -1484,10 +1484,73 @@ $('operations').onclose = () => { if (document.fullscreenElement) document.exitF
 $('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('operations').requestFullscreen()
 document.onfullscreenchange = () => { $('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' }
 $('board').onchange = () => { $('findTile').value = ''; dashboard() }
-$('findTile').oninput = dashboard
+$('findTile').oninput = () => $('board').value === 'verification' ? checkResults() : dashboard()
+let verification, checkGeneration = 0
+$('runChecks').onclick = () => loadChecks(true)
+async function loadChecks(run = false) {
+  if (!run && $('runChecks').disabled) return
+  const generation = ++checkGeneration
+  if (run) $('runChecks').disabled = true
+  $('opsStatus').textContent = run ? 'Checking installed files, database, settings, Docker and Kuma…' : 'Reading latest checks…'
+  try {
+    const data = await api('verification',run ? {run:true} : undefined)
+    if (generation !== checkGeneration) return
+    verification = data
+    if ($('board').value === 'verification') checkResults()
+  } catch (e) {
+    if (generation !== checkGeneration || $('board').value !== 'verification') return
+    verification = null
+    $('tiles').replaceChildren()
+    $('opsStatus').textContent = e.message
+  } finally { if (run) $('runChecks').disabled = false }
+}
+function checkResults() {
+  const grid = $('tiles')
+  const status = $('opsStatus')
+  grid.replaceChildren()
+  if (!verification?.checked) {
+    status.textContent = 'Run checks to verify the installation, SQLite database, active settings, Docker probes and stored Kuma heartbeats.'
+    return
+  }
+  const term = $('findTile').value.trim().toLowerCase()
+  const ranks = ['Failed','Review','Outdated','Unknown','Passed']
+  const counts = Object.fromEntries(ranks.map(label => [label,0]))
+  const checks = Object.entries(verification.checks).map(([id,result]) => {
+    const label = result.invalid ? 'Outdated' : result.status
+    counts[label]++
+    return {...result,id,label}
+  })
+  status.textContent = 'Run ' + verification.id + ' · Check v' + verification.version + ' · ' + clock(verification.checked) + ' · ' +
+    ranks.filter(label => counts[label]).map(label => counts[label] + ' ' + label.toLowerCase()).join(' / ') +
+    ' · Evidence expires after 15 minutes.'
+  const table = add(grid,'table','')
+  const head = add(add(table,'thead',''),'tr','')
+  for (const title of ['Component','Result','Evidence','Observed']) add(head,'th',title)
+  const body = add(table,'tbody','')
+  for (const row of checks.sort((a,b) => ranks.indexOf(a.label)-ranks.indexOf(b.label) || a.name.localeCompare(b.name))) {
+    if (![row.name,row.source,row.label,row.detail,row.invalid].join(' ').toLowerCase().includes(term)) continue
+    const tr = add(body,'tr','')
+    const name = add(tr,'td','')
+    if (nodes[row.id]) add(name,'button',row.name).onclick = () => { $('operations').close(); choose(row.id) }
+    else name.textContent = row.name
+    add(name,'small',row.source)
+    add(tr,'td',row.label).className = row.label === 'Passed' ? 'good' : row.label === 'Unknown' ? '' : 'warn'
+    const detail = add(tr,'td',row.invalid || row.detail)
+    if (row.invalid) add(detail,'small','At check · ' + row.detail)
+    add(tr,'td',row.observed ? clock(row.observed) : '—')
+  }
+  if (!body.rows.length) add(add(body,'tr',''),'td','No matching checks').colSpan = 4
+}
 function dashboard() {
   const mode = $('board').value
   const grid = $('tiles')
+  $('runChecks').hidden = mode !== 'verification'
+  if (mode === 'verification') {
+    grid.className = 'verification'
+    checkResults()
+    loadChecks()
+    return
+  }
   grid.replaceChildren()
   grid.className = mode === 'matrix' ? 'matrix' : ''
   const term = $('findTile').value.toLowerCase()

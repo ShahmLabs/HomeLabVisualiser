@@ -21,12 +21,23 @@ header button {width:auto;padding:5px 10px}
 #tiles button.warn {border-color:#ffbb75;background:#3c2c21}
 #tiles button:hover {outline:1px solid #8baedd}
 #tiles.matrix {display:block;overflow:auto;max-height:65dvh}
-#tiles table {border-collapse:separate;border-spacing:1px;font-size:12px}
-#tiles th {background:#1e2b36;position:sticky;top:0;z-index:1}
-#tiles tr>*:first-child {position:sticky;left:0;background:#1e2b36;min-width:150px}
-#tiles th:not(:first-child) {writing-mode:vertical-rl;padding:6px;max-height:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#tiles td {text-align:center;background:#19232c;min-width:29px}
-#tiles td.linked {background:#20564e}
+#tiles.matrix table {border-collapse:separate;border-spacing:1px;font-size:12px}
+#tiles.matrix th {background:#1e2b36;position:sticky;top:0;z-index:1}
+#tiles.matrix tr>*:first-child {position:sticky;left:0;background:#1e2b36;min-width:150px}
+#tiles.matrix th:not(:first-child) {writing-mode:vertical-rl;padding:6px;max-height:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tiles.matrix td {text-align:center;background:#19232c;min-width:29px}
+#tiles.matrix td.linked {background:#20564e}
+#tiles.verification {display:block;overflow:auto;max-height:calc(91dvh - 190px)}
+#tiles.verification table {width:100%;text-align:left;border-spacing:0;font-size:13px}
+#tiles.verification :is(td,th) {padding:6px 10px;border-bottom:1px solid #293641}
+#tiles.verification th {position:sticky;top:0;background:#243541}
+#tiles.verification td.good {color:#67dbc4}
+#tiles.verification button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
+@media(max-width:640px) {
+  #tiles.verification :is(td,th) {padding:5px 3px}
+  #tiles.verification :is(td,th):last-child {display:none}
+  #tiles.verification {max-height:calc(93dvh - 270px)}
+}
 @media(max-width:640px){header{padding:8px 12px}header button,#explore{font-size:12px;padding:5px 6px}
 #operations .filters{grid-template-columns:1fr;gap:0}#operations {padding:14px}#opsStatus {margin-top:0}}
 main {display:grid;grid-template-columns:260px minmax(0,1fr) 276px;height:calc(100dvh - 60px)}

@@ -39,6 +39,13 @@ if path.is_file():
                         for name in ('samples','settings','incidents','changes','events','hourly','acknowledgments','views','profiles','docker_events') if name in tables}
     if 'control_changes' in tables:
         report['controlChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
+    if 'verification' in tables:
+        latest = db.execute('SELECT checked,version,results FROM verification ORDER BY id DESC LIMIT 1').fetchone()
+        if latest:
+            checks = json.loads(latest[2])
+            report['verificationAtRun'] = dict(checked=latest[0],version=latest[1],counts={
+                label:sum(row.get('status') == label for row in checks.values())
+                for label in ('Passed','Failed','Review','Unknown')})
     if 'snapshot' in tables:
         report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
                                        links=len(data['edges']))

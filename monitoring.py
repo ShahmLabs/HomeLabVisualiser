@@ -35,6 +35,9 @@ def initialize(db):
             name TEXT, change TEXT
         );
         CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS verification(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, checked REAL, version INTEGER, results TEXT
+        );
         CREATE TABLE IF NOT EXISTS profiles(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
             project TEXT NOT NULL, parent INTEGER, settings TEXT NOT NULL

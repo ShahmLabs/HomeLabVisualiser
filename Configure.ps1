@@ -10,6 +10,8 @@ param(
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
     [Parameter(ParameterSetName='Profiles',Mandatory)][switch]$Profiles,
+    [Parameter(ParameterSetName='Verify',Mandatory)][switch]$Verify,
+    [Parameter(ParameterSetName='Report',Mandatory)][switch]$Report,
     [Parameter(ParameterSetName='SaveProfile',Mandatory)][hashtable]$SaveProfile,
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
@@ -56,6 +58,8 @@ if ($Media) { return Invoke-VisualizerApi 'media' }
 if ($History) { return Invoke-VisualizerApi 'history' }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
 if ($Profiles) { return Invoke-VisualizerApi 'profiles' }
+if ($Verify) { return Invoke-VisualizerApi 'verification' @{run=$true} }
+if ($Report) { return Invoke-VisualizerApi 'verification' }
 if ($SaveProfile) { return Invoke-VisualizerApi 'profiles' $SaveProfile }
 if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }

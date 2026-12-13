@@ -74,12 +74,13 @@
 <small id="viewStatus" role="status"></small>
 </dialog>
 <dialog id="operations" aria-labelledby="opsTitle">
-<div class="bar"><h2 id="opsTitle">Operations</h2><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
+<div class="bar"><h2 id="opsTitle">Operations</h2><button id="runChecks" hidden>Run checks</button><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
 <div class="filters"><select id="board" aria-label="Dashboard">
 <option value="monitor">Kuma health</option><option value="container">Docker health</option>
 <option value="storage">Storage and backups</option><option value="maintenance">Workload coordination</option>
 <option value="update">WUD registry report</option>
 <option value="execution">Task verification</option>
+<option value="verification">Live verification</option>
 <option value="matrix">Dependency matrix</option><option value="filtered">Filtered inventory</option>
 </select><input type="search" id="findTile" aria-label="Filter dashboard" placeholder="Filter components"></div>
 <p id="opsStatus"></p><div id="tiles"></div>

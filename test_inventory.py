@@ -14,6 +14,25 @@ class InventoryTests(unittest.TestCase):
     def collect(self, probe):
         return json.loads(scan(self.db, {"Docker": probe}))
 
+    def test_verification_expires_and_never_transfers_to_a_new_container(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        import verification
+        row = ["first","/api","image","api:v1","running",None,None,None,None,{}, {},[],[None],0,"start"]
+        probes = {"Docker":lambda:[row],"Kuma":lambda:[]}
+        root = Path(__file__).parent.parent
+        snapshot = self.collect(probes["Docker"])
+        verification.run(self.db,root,snapshot,probes)
+        report = verification.report(self.db,root,snapshot)
+        self.assertEqual(report["checks"]["container:first"]["status"],"Unknown")
+        with patch("verification.time.time",return_value=report["checked"]+901):
+            self.assertEqual(verification.report(self.db,root,snapshot)["checks"]["database"]["invalid"],"Expired")
+        row[0] = "replacement"
+        current = self.collect(probes["Docker"])
+        checks = verification.report(self.db,root,current)["checks"]
+        self.assertIn("invalid",checks["container:first"])
+        self.assertEqual(checks["container:replacement"]["detail"],"Not checked in this run")
+
     def test_coordinator_report_redacts_unrecognized_fields_and_preserves_file_age(self):
         from discovery import update_report
         row = dict(Container="app", Status="DigestChangedReview", Mode="ManualRegistry", Source="private")

@@ -90,10 +90,12 @@ def fresh(snapshot, source):
 # Model inputs use an explicit vocabulary. No component names, raw logs, user text,
 # task arguments, file contents, environment names or values cross this boundary.
 KINDS = set("backup drive partition peer udp container compose service process disk host task wsl program script network image bind volume "
-            "port controller monitor group proxy certificate dns listener interface route model device".split())
+            "port controller monitor group proxy certificate dns listener interface route model device execution coordinator update".split())
 STATES = set("running stopped exited disabled ready healthy unhealthy down up pending maintenance "
              "resident installed configured expired stale unknown paused restarting dead starting".split())
 STATES.update({"ready flag set", "within validity dates", "not yet valid", "expires within 30 days"})
+STATES.update({"action returned zero", "action needs review", "start failed", "terminated", "preflight blocked",
+               "trial failed or withheld", "no deployment performed", "route trial passed"})
 RELATIONS = {
     "runs on", "mounts", "joins", "publishes", "depends on", "instantiated by", "uses image", "located on",
     "proxies to", "hosted by", "opened by", "configured on", "configured to launch", "references script",
@@ -166,12 +168,19 @@ def brief(snapshot, uid):
         add(f"Static try blocks: {int(node['tryBlocks'])}.",
             "Review failure propagation and retries. A try block does not verify recovery.")
     events = sources.get("Events")
-    if kind == "task" and events and fresh(snapshot, events):
+    if kind == "coordinator" and available:
+        add(f"Maintenance waits timed out in {int(node['waitTimeouts'])} of {int(node['reportsChecked'])} reports.",
+            "Review the coordinator reports and current maintenance owners. Earlier waits do not prove a current lock.")
+    if kind in ("task","execution") and events and fresh(snapshot, events):
         runs = events["runs"].get(node["name"], [])
         if runs:
-            failures = sum(r["outcome"] in ("Start failed", "Terminated", "Action needs review") for r in runs)
+            failures = sum(bool(r.get("holds")) or r["outcome"] in ("Start failed", "Terminated", "Action needs review") for r in runs)
             add(f"Retained scheduler runs: {len(runs)}. Runs needing review: {failures}.",
                 "Open Task Scheduler runs and compare event IDs and completion receipts.", "Events")
+            timed_out = sum(any(h["category"] == "Pipe read timeout" for h in r.get("holds",[])) for r in runs)
+            if timed_out:
+                add(f"Sync log pipe read timeouts overlapped {timed_out} retained runs.",
+                    "Compare hold times with the scheduler actions. The log does not identify the pipe or cause.", "Events")
     metrics = sources.get("Stats", {}) if kind == "container" else source
     sample = metrics.get("samples", {}).get(uid)
     if sample and fresh(snapshot, metrics):

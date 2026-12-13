@@ -185,7 +185,7 @@ class InventoryTests(unittest.TestCase):
             return dict(task="Example", run=run, record=record, at=record * 1000, event=code, result=result)
 
         def collect(events):
-            return json.loads(scan(self.db, {"Events": lambda: events}))["sources"]["Events"]
+            return json.loads(scan(self.db, {"Events": lambda: dict(events=events)}))["sources"]["Events"]
 
         first = [event(1, "one", 100), event(2, "two", 100)]
         collect(first)
@@ -201,6 +201,29 @@ class InventoryTests(unittest.TestCase):
         gap = collect([event(i, str(i), 100) for i in range(10, 510)])
         self.assertIn("gap", gap)
 
+    def test_sync_holds_are_redacted_and_only_link_to_unique_completed_runs(self):
+        import discovery
+        from io import BytesIO
+        from unittest.mock import patch
+        lines = (b"1970-01-01T00:00:02+00:00 HOLD: Pipe read timeout\n"
+                 b"1970-01-01T00:00:03+00:00 HOLD: private detail\n")
+        with patch.object(discovery,"SYNC_LOG") as path:
+            path.resolve.return_value = path
+            path.open.return_value = BytesIO(lines)
+            holds = discovery.sync_holds()
+        task = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
+        events = [dict(task=task,run="one",record=i,at=i*1000,event=e,result="0")
+                  for i,e in enumerate([100,200,201,102],1)]
+        def collect():
+            return json.loads(scan(self.db, {"Events":lambda:dict(events=events,syncHolds=holds)}))["sources"]["Events"]
+        result = collect()
+        self.assertNotIn("private",json.dumps(result))
+        self.assertEqual(result["syncLog"]["timeouts"],1)
+        self.assertEqual(result["runs"][task][0]["holds"][1]["category"],"Other hold")
+        self.assertTrue(result["nodes"]["execution:"+task.lower()]["review"])
+        events.extend([dict(events[0],run="two",record=5),dict(events[3],run="two",record=6)])
+        self.assertFalse(any("holds" in run for run in collect()["runs"][task]))
+
     def test_time_trigger_and_action_are_distinct_from_scheduler_completion(self):
         def collect(correlation,code,trigger):
             batch = [dict(task="Example",run=correlation,record=i,at=i*1000,event=event,
@@ -208,7 +231,7 @@ class InventoryTests(unittest.TestCase):
                      for i,event in enumerate([107,100,200,201,102],1 if correlation=="a" else 6)]
             windows = dict(resources=dict(total=100,free=50,cpu=0),
                            task=[dict(Name="Example",triggers=[trigger])])
-            return json.loads(scan(self.db, {"Windows":lambda:windows,"Events":lambda:batch}))
+            return json.loads(scan(self.db, {"Windows":lambda:windows,"Events":lambda:dict(events=batch)}))
 
         failed = collect("a","2147942401","Daily")
         evidence = failed["sources"]["Events"]["nodes"]["execution:example"]

@@ -98,6 +98,40 @@ def kuma():
     return rows
 
 
+SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
+
+
+def sync_holds():
+    try:
+        if SYNC_LOG.resolve(strict=True) != SYNC_LOG or not SYNC_LOG.is_file():
+            return None
+        with SYNC_LOG.open("rb") as stream:
+            start = max(0,stream.seek(0,2)-65536)
+            stream.seek(start)
+            lines = stream.read(65536).splitlines()[int(start>0):]
+    except (OSError,ValueError):
+        return None
+    result = []
+    for line in lines[-180:]:
+        stamp,sep,reason = line.partition(b" HOLD: ")
+        if not sep or not stamp.endswith(b"+00:00"):
+            continue
+        try:
+            at = int(datetime.fromisoformat(stamp.decode("ascii")).timestamp()*1000)
+        except (ValueError,OverflowError,OSError):
+            continue
+        if reason == b"Pipe read timeout":
+            category = "Pipe read timeout"
+        elif reason.startswith(b"[WinError 231]"):
+            category = "Pipe busy"
+        elif reason.startswith(b"[WinError 2]"):
+            category = "File not found"
+        else:
+            category = "Other hold"
+        result.append(dict(at=at,category=category))
+    return result
+
+
 def monitor_state(row, now):
     if row["active"] == 0:
         return "disabled"
@@ -239,7 +273,7 @@ def graph(source, rows):
     if source == "Network":
         return network.local_graph(rows)
     if source == "Events":
-        return dict(nodes={}, edges=[], events=rows, observed=time.time())
+        return dict(nodes={}, edges=[], events=rows["events"], syncHolds=rows.get("syncHolds"), observed=time.time())
     if source == "Stats":
         return dict(nodes={}, edges=[], samples=rows, observed=time.time())
     nodes, edges = {}, []
@@ -455,7 +489,8 @@ PROBES = {
     "Stats": docker_stats,
     "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
     "Docker": docker,
-    "Events": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
+    "Events": lambda: dict(events=json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
+                           syncHolds=sync_holds()),
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Kuma": kuma,
     "Ollama": local_ai.catalog,

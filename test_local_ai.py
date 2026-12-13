@@ -29,6 +29,18 @@ class BriefTests(unittest.TestCase):
             return self.reply
         return dict(models=[self.model] if method == "tags" else [self.resident])
 
+    def test_execution_brief_only_reports_scoped_sync_counts(self):
+        name = "private"
+        node = dict(name=name,kind="execution",state="Action needs review")
+        runs = [dict(outcome="Action needs review",holds=[dict(category="Pipe read timeout"),dict(category="secret")])]
+        events = dict(observed=time.time(),nodes={"execution:id":node},edges=[],runs={name:runs,"other":runs})
+        self.snapshot["sources"]["Events"] = events
+        context = ai.brief(self.snapshot,"execution:id")
+        self.assertIn("overlapped 1 retained",str(context["facts"]))
+        self.assertNotRegex(json.dumps(context),"private|secret")
+        events["error"] = "TimeoutError"
+        self.assertNotIn("overlapped",str(ai.brief(self.snapshot,"execution:id")["facts"]))
+
     def test_scoped_cache_refresh_and_stale(self):
         with patch.object(ai, "request", side_effect=self.gateway) as gateway:
             self.assertEqual(self.explain()["answer"], ["E1"])

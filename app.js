@@ -783,6 +783,14 @@ function showRuns(id) {
       add(box,'small','Task configuration changed. Verify a new run before relying on previous results.').className = 'warn'
   }
   if (!source || stale(source)) add(box,'small','Event log unavailable or stale').className = 'warn'
+  if (source?.syncLog?.task === node.name) {
+    const log = source.syncLog
+    add(box,'p','Kuma sync log · ' + log.entries + ' holds in the last 180 lines · ' + log.timeouts + ' pipe read timeouts')
+    if (log.latest) add(box,'small','Latest hold ' + clock(log.latest/1000) +
+      ' · Matches use run times only. The affected pipe and cause are unverified.')
+  } else if (node.name === '\\Custom - AWAC - WhisperSubs Kuma Maintenance') {
+    add(box,'small','Kuma sync log unavailable.')
+  }
   if (source?.gap) add(box,'small','Possible gap detected ' + clock(source.gap)).className = 'warn'
   if (!runs.length) {
     add(box,'small','No matching runs in the retained event window.')
@@ -794,7 +802,11 @@ function showRuns(id) {
     const duration = run.durationMs == null ? '' : ' · ' + (run.durationMs / 1000).toFixed(2) + ' s'
     const heading = add(row,'summary',clock(run.events[0].at / 1000) + ' · ' + (run.trigger || 'Trigger unknown') +
       ' · ' + run.outcome + duration)
-    if (run.outcome !== 'Scheduler completed') heading.className = 'warn'
+    if (run.holds?.length) heading.append(' · ' + run.holds[0].category)
+    if (run.outcome !== 'Scheduler completed' || run.holds?.length) heading.className = 'warn'
+    for (const hold of run.holds || []) {
+      add(row,'small',clock(hold.at/1000) + ' · Concurrent sync hold · ' + hold.category).className = 'warn'
+    }
     add(row,'small',run.correlation)
     for (const event of run.events) {
       const result = event.result == null ? '' : ' · Code ' + event.result +

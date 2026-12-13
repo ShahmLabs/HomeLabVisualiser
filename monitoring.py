@@ -349,6 +349,17 @@ def task_runs(current, old, windows=None):
             else:
                 run["outcome"] = "Clock discrepancy"
         current["runs"].setdefault(run["task"], []).append(run)
+    holds = current.pop("syncHolds")
+    if holds is not None:
+        task = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
+        runs = current["runs"].get(task,[])
+        for hold in holds:
+            matches = [r for r in runs if "durationMs" in r and r["start"] <= hold["at"] <= r["end"]]
+            if len(matches) == 1:
+                matches[0].setdefault("holds",[]).append(hold)
+        current["syncLog"] = dict(task=task,entries=len(holds),
+            timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
+            latest=max((h["at"] for h in holds),default=None))
     execution_evidence(current,old,windows or {})
 
 
@@ -377,6 +388,8 @@ def execution_evidence(current, old, windows):
         if (state == "Scheduler completed" and finished and all(e["result"] in (0,"0") for e in finished)
                 and len(finished) == sum(e["label"] == TASK_EVENTS[200] for e in events)):
             state = "Action returned zero"
+        if run.get("holds") and state == "Action returned zero":
+            state = "Action needs review"
         observed = events[-1]["at"]/1000
         previous = old.get("nodes",{}).get(uid,{})
         key = run["correlation"]
@@ -384,8 +397,8 @@ def execution_evidence(current, old, windows):
         binding = ("Unavailable" if not definition or not bound else
                    "Changed since observation" if definition != bound else "Matched at observation")
         current["nodes"][uid] = dict(kind="execution",name=name,state=state,trigger=run.get("trigger","Unknown"),
-            correlation=key, lastEvent=observed, definition=bound, binding=binding, checkVersion=1,
-            failedRuns=sum(r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
+            correlation=key, lastEvent=observed, definition=bound, binding=binding, checkVersion=2,
+            failedRuns=sum(bool(r.get("holds")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
             retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
             binding == "Changed since observation")
         if task:

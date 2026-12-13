@@ -52,6 +52,11 @@ if path.is_file():
                              for name,body in db.execute('SELECT source,body FROM snapshot')
                              if name in ('WUD','Windows','Docker','Stats','Kuma','Events','WSL','AWAC','Ollama','Backups','Tailscale','DNS','Proxy','Network')
                              for data in [json.loads(body)]}
+        row = db.execute("SELECT body FROM snapshot WHERE source='Events'").fetchone()
+        sync = json.loads(row[0]).get('syncLog') if row else None
+        if sync:
+            report['syncHoldsAtLastScan'] = {k:sync[k] for k in ('entries','timeouts','latest')
+                                              if type(sync.get(k)) is int}
     if 'settings' in tables:
         report['revision'] = db.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]
         source = 'monitoring_history' if 'alert_settings' in tables else 'settings'

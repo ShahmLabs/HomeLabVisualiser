@@ -4,9 +4,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Homelab · Topology</title>
 <link rel="stylesheet" href="/style.css">
-<header><strong>Homelab</strong><button id="explore" disabled>Explore map</button><button id="ops">Operations</button><button id="views">Views · Ctrl K</button><button id="coverage">Discovering infrastructure…</button></header>
+<header><strong>Homelab</strong><button id="home" disabled>Overview</button><button id="explore" disabled>Explore map</button><button id="ops">Operations</button><button id="views">Views · Ctrl K</button><button id="coverage">Discovering infrastructure…</button></header>
 <main>
-<aside>
+<button id="browse" aria-expanded="false" aria-controls="sidebar">Search inventory</button>
+<aside id="sidebar">
 <nav><button id="host" disabled>Host</button><button id="monitors" disabled>Kuma</button></nav>
 <input id="query" type="search" placeholder="Search inventory" aria-label="Search inventory">
 <select id="kind" aria-label="Component type"><option value="">All types</option></select>
@@ -21,10 +22,19 @@
 <div class="bar"><h1 id="title"></h1><button id="openBrief" disabled>Component brief</button></div>
 <div id="status"></div>
 <div id="metrics"></div>
+<div id="overview" hidden>
+<div id="space"></div>
+<div class="bar"><h2 id="serviceCount"></h2><input type="search" id="findService" placeholder="Filter services" aria-label="Filter services">
+<select id="serviceOrder" aria-label="Service order"><option value="state">Issues first</option><option value="name">Name</option><option value="cpu">Highest CPU</option><option value="memory">Highest memory</option></select></div>
+<small id="serviceSample"></small>
+<table><thead><tr><th>Container</th><th>State / probe</th><th>CPU</th><th>Memory</th><th>Actions</th></tr></thead><tbody id="services"></tbody></table>
+</div>
+<div id="component">
 <div id="runs"></div>
 <svg id="diagram" role="img"></svg>
 <div id="map"></div>
 <details open><summary>Evidence</summary><dl id="facts"></dl></details>
+</div>
 </section>
 <article>
 <h2 id="incidentCount">Incidents</h2>

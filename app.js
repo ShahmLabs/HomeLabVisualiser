@@ -5,7 +5,7 @@ if (location.hash) {
   sessionStorage.token = location.hash.slice(1)
   history.replaceState(null, '', '/')
 }
-let snapshot, selected, nodes = {}, edges = [], tracing = false
+let snapshot, selected, nodes = {}, edges = [], tracing = false, overview = true
 const clock = seconds => new Date(seconds * 1000).toLocaleString()
 const stale = source => source.pending || source.error || snapshot.collectorError || Date.now()/1000 - source.observed > 2 * (snapshot.effective?.pollSeconds || 60) + 30
 function add(parent, tag, text) {
@@ -113,13 +113,81 @@ function trace() {
   }
   more()
 }
-function render() {
-  inventory()
-  if (!nodes[selected]) {
-    selected = Object.keys(nodes).find(id => nodes[id].name === 'awac-gateway') || Object.keys(nodes)[0]
-    tracing = false
-    inventory()
+const mediaApp = name => /^local-(sonarr|radarr|lidarr|prowlarr)$/.test(name)
+function openMedia(id) {
+  $('editor').showModal()
+  settingsPage('media',id)
+}
+function serviceTable() {
+  const {Docker,Stats,DNS,Proxy} = snapshot.sources
+  const current = Docker && !stale(Docker)
+  const samples = current && Stats && !stale(Stats) ? Stats.samples : null
+  const routes = new Map()
+  if (current && Proxy && !stale(Proxy) && DNS && !stale(DNS)) {
+    for (const {a,b,relation} of Proxy.edges) {
+      const route = nodes[a]
+      if (relation === 'proxies to' && route?.tls && route.listeners.includes(443) && route.address &&
+          /^[a-z0-9-]+\.lab\.home\.arpa$/.test(route.name)) routes.set(b,route.name)
+    }
   }
+  const term = $('findService').value.trim().toLowerCase()
+  const order = $('serviceOrder').value
+  const issue = id => nodes[id].state !== 'running' || ['unhealthy','starting'].includes(nodes[id].health)
+  const rank = id => order === 'state' ? Number(issue(id)) : order === 'name' ? 0 : samples?.[id]?.[order] ?? -1
+  const containers = Object.keys(nodes).filter(id => nodes[id].kind === 'container')
+  const ids = containers.filter(id => [nodes[id].name,routes.get(id)].join(' ').toLowerCase().includes(term))
+    .sort((a,b) => rank(b)-rank(a) || nodes[a].name.localeCompare(nodes[b].name))
+  $('serviceCount').textContent = 'Docker · ' + (current ? containers.filter(id => nodes[id].state === 'running').length + '/' + containers.length + ' running' : 'Unavailable or stale')
+  $('serviceSample').textContent = (samples ? 'Stats · ' + clock(Stats.observed) : 'Stats unavailable') +
+    (routes.size ? ' · Links use configured HTTPS routes' : '')
+  const rows = $('services')
+  rows.replaceChildren()
+  for (const id of ids) {
+    const {name,health,state} = nodes[id]
+    const row = add(rows,'tr','')
+    const first = add(row,'td','')
+    add(first,'button',name).onclick = () => choose(id)
+    const status = add(row,'td',current ? state : 'Stale')
+    if (current) add(status,'small',health || 'No probe')
+    if (!current || issue(id)) status.className = 'warn'
+    else if (health === 'healthy') status.className = 'good'
+    for (const key of ['cpu','memory']) {
+      const value = samples?.[id]?.[key]
+      const cell = add(row,'td',Number.isFinite(value) ? value + '%' : '—')
+      if (key === 'memory' && samples?.[id]?.usage) cell.title = samples[id].usage
+    }
+    const actions = add(row,'td','')
+    add(actions,'button','Env').onclick = () => environment(id)
+    if (mediaApp(name)) add(actions,'button','Settings').onclick = () => openMedia(id)
+    if (routes.has(id)) {
+      const open = add(actions,'a','Open ↗')
+      open.title = routes.get(id)
+      open.href = 'https://' + open.title + '/'
+      open.target = '_blank'
+      open.rel = 'noopener noreferrer'
+    }
+  }
+  if (!ids.length) add(add(rows,'tr',''),'td',term ? 'No matching services' : 'No containers observed').colSpan = 5
+}
+$('findService').oninput = $('serviceOrder').onchange = serviceTable
+$('home').onclick = () => choose(null)
+$('browse').onclick = () => {
+  const expanded = $('browse').ariaExpanded !== 'true'
+  $('browse').ariaExpanded = String(expanded)
+  $('browse').textContent = expanded ? 'Close inventory' : 'Search inventory'
+  if (expanded) $('query').focus()
+}
+function render() {
+  if (!overview && !nodes[selected]) {
+    overview = true
+    tracing = false
+  }
+  if (overview) selected = Object.keys(nodes).find(id => nodes[id].kind === 'host')
+  inventory()
+  $('home').disabled = false
+  $('home').classList.toggle('active',overview)
+  $('overview').hidden = !overview
+  $('component').hidden = overview
   for (const id of ['map','facts','impact','title','status']) $(id).replaceChildren()
   document.getElementById("diagram").replaceChildren()
   $('openBrief').disabled = $('explore').disabled = !selected
@@ -129,6 +197,21 @@ function render() {
     else $('explorer').close()
   }
   showMetrics(selected)
+  if (overview) {
+    $('title').textContent = nodes[selected]?.name || 'Overview'
+    $('status').textContent = selected && !stale(nodes[selected].source) ? 'Windows host' : 'Host unavailable or stale'
+    if (selected) add($('status'),'button','Inspect host').onclick = () => choose(selected)
+    $('space').replaceChildren()
+    for (const [id,disk] of Object.entries(nodes)) {
+      if (disk.kind !== 'disk' || stale(disk.source) || disk.FreeSpace == null || !disk.Size) continue
+      const button = add($('space'),'button',disk.name + ' ' + (disk.FreeSpace/2**30).toFixed(1) + ' GiB free')
+      if (100*disk.FreeSpace/disk.Size < snapshot.effective?.diskFreePercent) button.className = 'warn'
+      button.onclick = () => choose(id)
+    }
+    serviceTable()
+    trace()
+    return
+  }
   showRuns(selected)
   if (!selected) return
   diagram()
@@ -189,9 +272,9 @@ function render() {
   if (kind === 'script') add($('status'),'small','Static references only. Commands, paths and branches may never execute.')
   if (kind === 'container' && details.privileged)
     add($('status'),'small','Privileged container. Verify that this workload requires elevated access.').className = 'warn'
-  if (kind === 'container' && /^local-(sonarr|radarr|lidarr|prowlarr)$/.test(name)) {
-    const open = add($('status'),'button','Application settings')
-    open.onclick = () => { $('editor').showModal(); settingsPage('media',selected) }
+  if (kind === 'container') {
+    if (mediaApp(name)) add($('status'),'button','Application settings').onclick = () => openMedia(selected)
+    add($('status'),'button','Environment').onclick = () => environment(selected)
   }
   if (kind === 'certificate')
     add($('status'),'small', 'Configured leaf certificate only. Hostname, trust chain and served certificate are unverified.')
@@ -296,6 +379,8 @@ async function refresh() {
     $('coverage').textContent = 'Disconnected · displayed data may be stale'
     if (snapshot) {
       snapshot.collectorError = 'Disconnected'
+      $('monitors').textContent = 'Kuma · stale'
+      render()
       if ($('operations').open) dashboard()
     }
   } finally { refresh.busy = false }
@@ -396,6 +481,8 @@ function diagram() {
   svg.setAttribute('aria-label','First six neighbors in each direction. All links listed below.')
 }
 function choose(id) {
+  if ($('browse').ariaExpanded === 'true') $('browse').click()
+  overview = !id
   selected = id
   tracing = false
   render()
@@ -911,7 +998,8 @@ $('rankFacts').onsubmit = async event => {
 }
 
 $('closeRegistry').onclick = () => $('registry').close()
-$('environment').onclick = () => {
+$('environment').onclick = () => environment()
+function environment(uid) {
   if (!snapshot) return
   const {Docker,Windows} = snapshot.sources
   const rows = []
@@ -1008,7 +1096,8 @@ $('environment').onclick = () => {
     } catch (e) { add(comparison,'p',e.message).className = 'warn' }
   }
   search.oninput = filter
-  filter()
+  if (uid) scope.value = uid
+  scope.onchange()
   $('registry').showModal()
 }
 
@@ -1018,7 +1107,7 @@ function commands() {
   const box = $('commands')
   const term = $('command').value.trim().toLowerCase()
   box.replaceChildren()
-  for (const id of ['explore','ops','environment','settings','openBrief','export','coverage']) {
+  for (const id of ['home','explore','ops','environment','settings','openBrief','export','coverage']) {
     const button = $(id)
     if (button.disabled || !button.textContent.toLowerCase().includes(term)) continue
     add(box,'button',button.textContent).onclick = () => { $('viewPicker').close(); button.click() }

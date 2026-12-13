@@ -137,7 +137,7 @@ function render() {
   $('status').textContent = [kind, details.state, details.health, stale(source) ? 'Stale' : clock(source.observed)].filter(Boolean).join(' · ')
   for (const [key,value] of Object.entries({identity:selected, method:source.method, ...details})) {
     add($('facts'),'dt',key)
-    if (['heartbeat','expires','validFrom'].includes(key)) {
+    if (['heartbeat','expires','validFrom','modified'].includes(key)) {
       add($('facts'),'dd',value ? clock(value) : 'None observed')
     } else if (Array.isArray(value) && key !== 'environment') {
       const cell = add($('facts'),'dd',value.length ? '' : 'None observed')
@@ -171,6 +171,13 @@ function render() {
     add($('status'),'small',details.mapping || 'Docker mapping unavailable')
     add($('status'),'small','Configuration only. Traffic and external reachability are unverified.')
   }
+  if (kind === 'backup') {
+    add($('status'),'small','Directory metadata only. Source inferred from the backup root. Integrity and restore unverified.')
+    if (details.sharedDrive) add($('status'),'small',details.sharedDrive).className = 'warn'
+  }
+  if (kind === 'script') add($('status'),'small','Static references only. Commands, paths and branches may never execute.')
+  if (kind === 'container' && details.privileged)
+    add($('status'),'small','Privileged container. Verify that this workload requires elevated access.').className = 'warn'
   if (kind === 'certificate')
     add($('status'),'small', 'Configured leaf certificate only. Hostname, trust chain and served certificate are unverified.')
   if (kind === 'listener') add($('status'),'small',details.scope + '. Firewall reachability is unverified.')
@@ -223,7 +230,7 @@ async function refresh() {
     edges = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
       source.key = key
-      source.method = ({Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      source.method = ({Backups:'PhotoPrism backup directory metadata', Tailscale:'Tailscale status', Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges.map(e => ({...e,source})))
     }

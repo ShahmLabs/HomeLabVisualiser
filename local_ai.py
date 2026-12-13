@@ -85,13 +85,13 @@ def fresh(snapshot, source):
 
 # Model inputs use an explicit vocabulary. No component names, raw logs, user text,
 # task arguments, file contents, environment names or values cross this boundary.
-KINDS = set("container compose service process disk host task wsl program script network image bind volume "
+KINDS = set("backup drive partition peer udp container compose service process disk host task wsl program script network image bind volume "
             "port controller monitor group proxy certificate dns listener interface route model device".split())
 STATES = set("running stopped exited disabled ready healthy unhealthy down up pending maintenance "
              "resident installed configured expired stale unknown paused restarting dead starting".split())
 STATES.update({"ready flag set", "within validity dates", "not yet valid", "expires within 30 days"})
 RELATIONS = {
-    "runs on", "mounts", "joins", "publishes", "depends on", "instantiated by", "uses image",
+    "runs on", "mounts", "joins", "publishes", "depends on", "instantiated by", "uses image", "located on",
     "proxies to", "hosted by", "opened by", "configured on", "configured to launch", "references script",
     "path on", "matches A template", "configured certificate", "managed by", "placed on", "mentions script",
 }
@@ -130,6 +130,12 @@ def brief(snapshot, uid):
             add(f"{a} -> {relation} -> {b}. Link count: {count}.",
                 "Inspect the outgoing links for current dependencies and configuration evidence."
                 if side == "a" else "Review incoming links and trace dependents before maintenance.", origin)
+    if kind == "backup":
+        add("Backup directory observed. Contents and restore capability unverified.",
+            "Review the backup receipt and the latest isolated restore test.")
+        if node.get("sharedDrive"):
+            add("Possible source mount and backup share a reported drive.",
+                "Verify the backup source and an independent copy before maintenance.")
     if kind == "model" and node.get("state") == "resident":
         if type(node.get("allocatedVRAM")) is int:
             add(f"Gateway-reported VRAM allocation: {node['allocatedVRAM'] / 2**20:.0f} MiB.",

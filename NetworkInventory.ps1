@@ -21,6 +21,11 @@ $tcp = Get-NetTCPConnection
     routes = @(Get-NetRoute -PolicyStore ActiveStore |
         Select-Object InterfaceIndex,DestinationPrefix,NextHop,RouteMetric,InterfaceMetric)
     states = @($tcp | Group-Object State | Select-Object Name,Count)
+    udp = @(Get-NetUDPEndpoint | Group-Object LocalAddress,OwningProcess | ForEach-Object {
+        $first = $_.Group[0]
+        @{LocalAddress=$first.LocalAddress; OwningProcess=$first.OwningProcess
+          ports=@($_.Group.LocalPort | Sort-Object -Unique)}
+    })
     listeners = @($tcp | Where-Object State -eq 'Listen' |
         Select-Object LocalAddress,LocalPort,OwningProcess,@{n='created';e={
             if ($_.CreationTime) { $_.CreationTime.ToUniversalTime().ToString('o') }

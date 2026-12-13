@@ -105,7 +105,23 @@ foreach ($path in @($scripts.Values.references)) {
     catch { $scripts[$path] = @{analysis='Analysis unavailable'} }
 }
 $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
+$storage = try {
+    @{
+        drives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {
+            $identity = [Text.Encoding]::UTF8.GetBytes("$($_.PNPDeviceID)|$($_.SerialNumber)")
+            @{index=$_.Index; model=$_.Model; size=$_.Size; status=$_.Status
+              id=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($identity))}
+        })
+        partitions = @(Get-CimInstance Win32_DiskPartition | Select-Object Name,DiskIndex,StartingOffset,Size)
+        volumes = @(Get-CimInstance Win32_LogicalDiskToPartition | ForEach-Object {
+            @{disk=$_.Dependent.DeviceID; partition=$_.Antecedent.DeviceID}
+        })
+        counters = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk |
+            Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
+    }
+} catch { $null }
 @{
+    storage = $storage
     resources = @{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     service = @(Get-CimInstance Win32_Service -Property Name,State,StartMode,ProcessId |

@@ -153,6 +153,24 @@ def correlate(sources):
     proxy = sources.get("Proxy", {})
     local = sources.get("Network", {})
     windows = sources.get("Windows", {})
+    backups = sources.get("Backups", {})
+    if not backups.get("error") and not windows.get("error"):
+        for uid, backup in backups.get("nodes", {}).items():
+            disk = "disk:" + ntpath.splitdrive(backup["path"])[0].upper()
+            if disk in windows.get("nodes", {}):
+                backups["edges"].append(dict(a=uid, relation="path on", b=disk))
+                origin = windows["nodes"][disk].get("driveId")
+                for cid, service in docker.get("nodes", {}).items():
+                    if docker.get("error") or service["kind"] != "container" or service["name"] != "photoprism":
+                        continue
+                    backups["edges"].append(dict(a=uid, relation="possible backup of", b=cid))
+                    for edge in docker["edges"]:
+                        if edge["a"] != cid or edge["relation"] != "mounts":
+                            continue
+                        path = docker["nodes"][edge["b"]]["name"]
+                        volume = "disk:" + ntpath.splitdrive(path)[0].upper()
+                        if origin and origin == windows["nodes"].get(volume, {}).get("driveId"):
+                            backup["sharedDrive"] = "Same reported disk as a PhotoPrism mount. Verify independent copies."
     if windows and not windows.get("error"):
         disks = {node["name"].upper(): uid for uid, node in windows["nodes"].items() if node["kind"] == "disk"}
         for source in (windows, docker):
@@ -257,6 +275,14 @@ def local_graph(rows):
         scope = "All local addresses" if ip.is_unspecified else "Loopback" if ip.is_loopback else "Specific address"
         nodes[uid] = dict(kind="listener", name=name, state="Listen", pid=pid,
                           scope=scope, created=sock.get("created"))
+        for item in rows["interfaces"]:
+            if addr in item["addresses"]:
+                edges.append(dict(a=uid, relation="bound on", b=interfaces[item["index"]]))
+    for sock in rows.get("udp", []):
+        addr, pid = sock["LocalAddress"], sock["OwningProcess"]
+        uid = f"udp:{addr}:{pid}"
+        nodes[uid] = dict(kind="udp", name=f"[{addr}] UDP · PID {pid}", pid=pid,
+                          ports=sock["ports"], state="Bound")
         for item in rows["interfaces"]:
             if addr in item["addresses"]:
                 edges.append(dict(a=uid, relation="bound on", b=interfaces[item["index"]]))

@@ -1,4 +1,5 @@
 import json
+import itertools
 import ntpath
 import re
 from pathlib import Path
@@ -101,6 +102,36 @@ def wsl():
     return rows
 
 
+def backups():
+    root = Path("D:/Docker/Backups/PhotoPrism")
+    if root.resolve(strict=True) != root:
+        raise ValueError("Unexpected backup root")
+    candidates = list(itertools.islice(root.iterdir(), 101))
+    if len(candidates) > 100:
+        raise ValueError("Backup enumeration limit")
+    rows = []
+    for path in candidates:
+        if (re.fullmatch(r"auto-\d{8}-\d{6}", path.name) and path.resolve(strict=True) == path
+                and path.is_dir()):
+            sections = [name for name in ("database", "storage", "deployment")
+                        if (path/name).is_dir() and (path/name).resolve() == path/name]
+            rows.append(dict(name="PhotoPrism / " + path.name, path=str(path), sections=sections,
+                             modified=path.stat().st_mtime, state="Directory observed",
+                             integrity="Unknown", restoreTest="Unknown"))
+    return rows
+
+
+def tailscale():
+    data = json.loads(run(r"C:\Program Files\Tailscale\tailscale.exe", "status", "--json"))
+    if data["BackendState"] != "Running":
+        raise ValueError("Tailscale unavailable")
+    return [dict(name=p["HostName"], key=p["ID"], addresses=p["TailscaleIPs"],
+                 state="Online" if p["Online"] else "Offline",
+                 connection=("Direct" if p.get("CurAddr") else "Relay" if p.get("Relay") else "Unknown")
+                 if p.get("Active") else "No active connection reported")
+            for p in data["Peer"].values()]
+
+
 def graph(source, rows):
     if source in ("DNS", "Proxy"):
         return rows
@@ -119,6 +150,11 @@ def graph(source, rows):
 
     def edge(a, relation, b, **details):
         edges.append(dict(a=a, b=b, relation=relation, **details))
+
+    if source in ("Backups", "Tailscale"):
+        for row in rows:
+            node("backup" if source == "Backups" else "peer", **row)
+        return dict(nodes=nodes, edges=edges, observed=time.time())
 
     if source == "Ollama":
         for row in rows:
@@ -164,7 +200,7 @@ def graph(source, rows):
             if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
                 edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind in ("resources", "process", "serviceObserved", "scripts", "environment"):
+            if kind in ("resources", "process", "serviceObserved", "scripts", "environment", "storage"):
                 continue
             for item in items:
                 name = item["Name"]
@@ -188,6 +224,30 @@ def graph(source, rows):
                             nodes[target].update(rows.get("scripts", {}).get(path, {"analysis": "Not indexed"}))
                         edge(uid, "configured to launch" if role == "program" else "references script",
                              target, action=index)
+        storage = rows.get("storage") or {}
+        drives, partitions = {}, {}
+        for item in storage.get("drives", []):
+            drive = node("drive", item["model"], item["id"], Size=item["size"], state=item["status"])
+            drives[item["index"]] = drive
+            edge(drive, "attached to", host)
+        for item in storage.get("partitions", []):
+            drive = drives.get(item["DiskIndex"])
+            if drive:
+                part = node("partition", item["Name"], drive + ":" + str(item["StartingOffset"]), Size=item["Size"])
+                partitions[item["Name"]] = (part, drive)
+                edge(part, "located on", drive)
+        for item in storage.get("volumes", []):
+            uid = "disk:" + item["disk"]
+            if uid in nodes and item["partition"] in partitions:
+                part, drive = partitions[item["partition"]]
+                nodes[uid]["driveId"] = drive
+                edge(uid, "located on", part)
+        for item in storage.get("counters", []):
+            uid = "disk:" + item["Name"]
+            if uid in nodes:
+                nodes[uid].update(readBytesPerSecond=item["DiskReadBytesPersec"],
+                                  writeBytesPerSecond=item["DiskWriteBytesPersec"])
+        nodes[host]["storageMapping"] = "Windows CIM" if storage else "Unavailable"
         for uid, script in list(nodes.items()):
             for path in script.pop("references", []):
                 target = "script:" + ntpath.normcase(ntpath.normpath(path))
@@ -294,6 +354,8 @@ PROBES = {
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Kuma": kuma,
     "Ollama": local_ai.catalog,
+    "Backups": backups,
+    "Tailscale": tailscale,
     "WSL": wsl,
     "Proxy": network.proxies,
     "DNS": lambda: network.dns_templates(*network.read_config(network.COREFILE)),

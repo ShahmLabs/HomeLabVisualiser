@@ -33,10 +33,19 @@ header button {width:auto;padding:5px 10px}
 #tiles.verification th {position:sticky;top:0;background:#243541}
 #tiles.verification td.good {color:#67dbc4}
 #tiles.verification button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
+#tiles.reliability td {vertical-align:top;font-variant-numeric:tabular-nums}
+#tiles.reliability td:last-child div + div {margin-top:6px}
 @media(max-width:640px) {
   #tiles.verification :is(td,th) {padding:5px 3px}
   #tiles.verification :is(td,th):last-child {display:none}
   #tiles.verification {max-height:calc(93dvh - 270px)}
+  #tiles.reliability {max-height:calc(93dvh - 330px)}
+  #tiles.reliability table,#tiles.reliability tbody {display:block}
+  #tiles.reliability thead {display:none}
+  #tiles.reliability tr {display:grid;grid-template-columns:1fr auto;border-bottom:1px solid #435261;padding:6px 0}
+  #tiles.reliability td {border:0}
+  #tiles.reliability td:nth-child(2) {text-align:right}
+  #tiles.reliability td:nth-child(n+3) {display:block;grid-column:1/-1}
 }
 @media(max-width:640px){header{padding:8px 12px}header button,#explore{font-size:12px;padding:5px 6px}
 #operations .filters{grid-template-columns:1fr;gap:0}#operations {padding:14px}#opsStatus {margin-top:0}}

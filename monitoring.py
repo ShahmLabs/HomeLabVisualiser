@@ -111,9 +111,11 @@ def record(db, source, current, settings, old):
     else:
         now = current["observed"]
         observations["collector:" + source] = (source, None)
+        readings = []
         if source == "Windows":
             host_alerts(db,current,old,settings,observations)
-        readings = []
+        if source == "Docker":
+            service_readings(db,current,old,settings,readings)
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
@@ -191,6 +193,38 @@ def acknowledge(db, request):
     return dict(acknowledged=now)
 
 
+def service_readings(db, current, old, settings, readings):
+    contiguous = (0 < current["observed"]-old.get("observed",0) <= 2*settings["pollSeconds"]+30
+                  and not db.execute("""SELECT 1 FROM incidents WHERE source='Docker'
+                      AND uid='collector:Docker' AND ended IS NULL""").fetchone())
+    instances = defaultdict(list)
+    dependencies = defaultdict(set)
+    for edge in current["edges"]:
+        if edge["relation"] == "instantiated by":
+            instances[edge["a"]].append(edge["b"])
+        elif edge["relation"] == "depends on":
+            dependencies[edge["a"]].add(edge["b"])
+    for uid,node in current["nodes"].items():
+        if node["kind"] != "container":
+            continue
+        running = node["state"] == "running"
+        readings.append((uid,"running",int(running)))
+        if running and node.get("health") in ("healthy","unhealthy"):
+            readings.append((uid,"probe",int(node["health"] == "healthy")))
+        prior = old["nodes"].get(uid)
+        if contiguous and running and prior and prior["state"] == "running" and node["started"] and prior["started"]:
+            stable = node["started"] == prior["started"] and node["restarts"] == prior["restarts"]
+            readings.append((uid,"stable",int(stable)))
+    for service,required in dependencies.items():
+        if any(len(instances[dep]) != 1 for dep in required):
+            continue
+        children = [current["nodes"][instances[dep][0]] for dep in required]
+        if any(n["state"] != "running" or n.get("health") not in ("healthy","unhealthy") for n in children):
+            continue
+        for uid in instances[service]:
+            readings.append((uid,"dependencies",int(all(n["health"] == "healthy" for n in children))))
+
+
 def forecast(rows):
     # Fit completed hourly averages only. Avoid extrapolating sparse or bursty series.
     hours, values = zip(*rows)
@@ -219,6 +253,12 @@ def summaries(db, now):
             entry["passing"] = entry.get("passing", 0) + int(total)
             entry["checks"] = entry.get("checks", 0) + count
             entry.setdefault("since", bucket*3600)
+        elif metric in ("running","stable","probe","dependencies"):
+            group = entry.setdefault("reliability",{})
+            item = group.setdefault(metric,dict(since=bucket*3600,passed=0,total=0))
+            item["passed"] += int(total)
+            item["total"] += count
+            item["lastHour"] = bucket*3600
         elif bucket < hour:
             series[uid, metric].append((bucket, total/count))
     for (uid, metric), rows in series.items():
@@ -226,6 +266,11 @@ def summaries(db, now):
             prediction = forecast(rows)
             if prediction:
                 result[uid][metric] = prediction
+    for entry in result.values():
+        group = entry.get("reliability",{})
+        if len(group) >= 2 and group.get("running",{}).get("total",0) >= 3:
+            ratios = [v["passed"]/v["total"] for v in group.values()]
+            entry["score"] = round(100*sum(ratios)/len(ratios),2)
     return {uid: entry for uid, entry in result.items() if entry}
 
 

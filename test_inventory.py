@@ -100,6 +100,27 @@ class InventoryTests(unittest.TestCase):
         removed = self.collect(lambda: [])
         self.assertEqual(removed["incidents"][0]["outcome"], "No longer observed")
 
+    def test_service_reliability_separates_missing_checks_and_restarts(self):
+        app = ["id", "/web","image","web:v1","running",None,"demo","web","db:service_healthy",{}, {},[],[],0,"a"]
+        db = ["data","/db","image","db:v1","running","healthy","demo","db","",{}, {},[],[],0,"a"]
+        def observe():
+            return self.collect(lambda:[app,db])["summaries"]["container:id"]
+        self.assertNotIn("score",observe())
+        app[14] = "b"
+        db[5] = "unhealthy"
+        observe()
+        def missing():
+            raise TimeoutError()
+        self.collect(missing)
+        db[5] = "starting"
+        row = observe()
+        self.assertEqual(row["score"],50)
+        self.assertEqual(row["reliability"]["dependencies"]["total"],2)
+        self.assertEqual(row["reliability"]["stable"]["total"],1)
+        self.assertNotIn("probe",row["reliability"])
+        app[0] = "replacement"
+        self.assertNotIn("score",self.collect(lambda:[app,db])["summaries"]["container:replacement"])
+
     def test_stats_gap_does_not_duplicate_a_stale_sample(self):
         samples = {"container:id": {"cpu": 220, "memory": 95}}
         snapshot = json.loads(scan(self.db, {"Stats": lambda: samples}))

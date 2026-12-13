@@ -1606,6 +1606,47 @@ function checkResults() {
   }
   if (!body.rows.length) add(add(body,'tr',''),'td','No matching checks').colSpan = 4
 }
+function reliability(grid,term,inspect) {
+  grid.className = 'verification reliability'
+  const matches = monitorTargets()
+  const labels = {running:'Running',probe:'Healthy probes',stable:'No restart observed',dependencies:'Dependencies healthy'}
+  const services = Object.keys(nodes).filter(id => nodes[id].kind === 'container').map(id => {
+    const node = nodes[id], summary = snapshot.summaries?.[id]
+    return {id,node,measures:summary?.reliability || {},score:summary?.score,monitors:matches.get(id) || []}
+  }).filter(({node,monitors}) => [node.name,node.tag,...monitors.map(id => nodes[id].name)]
+    .join(' ').toLowerCase().includes(term))
+  services.sort((a,b) => (a.score ?? -1)-(b.score ?? -1) || a.node.name.localeCompare(b.node.name))
+  $('opsStatus').textContent = services.length + (services.length === 1 ? ' service' : ' services') +
+    ' · Equal weight per measured ratio over up to 7 days. Scores need 3 samples and 2 ratios. ' +
+    'Kuma, recovery and configuration integrity are outside this score.'
+  const table = add(grid,'table','')
+  const head = add(add(table,'thead',''),'tr','')
+  for (const name of ['Container','Score','Docker observations','Possible Kuma checks']) add(head,'th',name)
+  const body = add(table,'tbody','')
+  for (const {id,node,score,measures,monitors} of services) {
+    const row = add(body,'tr','')
+    const name = add(row,'td','')
+    add(name,'button',node.name).onclick = () => inspect(id)
+    add(name,'small',stale(node.source) ? 'Stale' : node.state + ' · ' + (node.health || 'No probe'))
+    const value = add(row,'td',stale(node.source) ? 'Stale' : score == null ? 'Pending' : score + '%')
+    if (score < 100) value.className = 'warn'
+    add(value,'small',Object.keys(measures).length + '/4 ratios' + (!measures.probe ? ' · No probe data' : ''))
+    const observations = add(row,'td','')
+    for (const [key,label] of Object.entries(labels)) {
+      const m = measures[key]
+      const line = add(observations,'div',label + ' · ' + (m ? m.passed + '/' + m.total : '—'))
+      if (m) {
+        line.title = 'Hourly buckets · ' + clock(m.since) + ' – ' + clock(m.lastHour)
+        if (m.passed < m.total) line.className = 'warn'
+      }
+    }
+    if (measures.running) add(observations,'small','Since hour of ' + clock(measures.running.since))
+    const checks = add(row,'td','')
+    if (monitors.length) showMonitors(checks,monitors,inspect)
+    else add(checks,'small',!snapshot.sources.Kuma || stale(snapshot.sources.Kuma) ? 'Kuma unavailable' : 'No endpoint match')
+  }
+  if (!services.length) add(add(body,'tr',''),'td','No matching services').colSpan = 4
+}
 function dashboard() {
   const mode = $('board').value
   const grid = $('tiles')
@@ -1619,13 +1660,14 @@ function dashboard() {
   grid.replaceChildren()
   grid.className = mode === 'matrix' ? 'matrix' : ''
   const term = $('findTile').value.toLowerCase()
+  const inspect = id => { $('operations').close(); choose(id) }
+  if (mode === 'reliability') return reliability(grid,term,inspect)
   const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model','coordinator'],
     update:['update','coordinator'],matrix:['container']}
   const list = (mode === 'filtered' ? matchingIds() : Object.keys(nodes).filter(id =>
     (kinds[mode] || [mode]).includes(nodes[id].kind) ||
     (mode === 'maintenance' && nodes[id].kind === 'monitor' && /^(WUD\b|.*\| .*?(Backup|Maintenance) Task)/i.test(nodes[id].name))
   )).filter(id => nodes[id].name.toLowerCase().includes(term))
-  const inspect = id => { $('operations').close(); choose(id) }
   const status = $('opsStatus')
   const warnings = id => nodes[id].review || ['unhealthy','down','stale','expired','dead','restarting','exited'].includes(state(nodes[id])) ||
     nodes[id].sharedDrive || (nodes[id].kind === 'disk' && nodes[id].Size && nodes[id].FreeSpace != null &&

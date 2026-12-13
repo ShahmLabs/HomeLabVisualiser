@@ -189,6 +189,10 @@ function render() {
   if (kind === 'script') add($('status'),'small','Static references only. Commands, paths and branches may never execute.')
   if (kind === 'container' && details.privileged)
     add($('status'),'small','Privileged container. Verify that this workload requires elevated access.').className = 'warn'
+  if (kind === 'container' && /^local-(sonarr|radarr|lidarr|prowlarr)$/.test(name)) {
+    const open = add($('status'),'button','Application settings')
+    open.onclick = () => { $('editor').showModal(); settingsPage('media',selected) }
+  }
   if (kind === 'certificate')
     add($('status'),'small', 'Configured leaf certificate only. Hostname, trust chain and served certificate are unverified.')
   if (kind === 'listener') add($('status'),'small',details.scope + '. Firewall reachability is unverified.')
@@ -501,7 +505,7 @@ setInterval(showActivity, 1000)
 let registry
 async function api(path, data) {
   const response = await fetch('/api/' + path, {
-    signal:AbortSignal.timeout(path === 'windows/apply' ? 110000 : 45000),
+    signal:AbortSignal.timeout(path === 'windows/apply' || path === 'media/apply' ? 110000 : 45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
@@ -1209,7 +1213,7 @@ $('settingsNav').onclick = e => {
   else if (page) settingsPage(page)
 }
 $('returnPreferences').onclick = () => settingsPage('windows')
-async function settingsPage(page) {
+async function settingsPage(page, uid) {
   const generation = ++settingsGeneration
   preference = null
   for (const button of $('settingsNav').children) {
@@ -1220,20 +1224,26 @@ async function settingsPage(page) {
   $('monitoring').hidden = page !== 'monitoring'
   $('preferences').hidden = page === 'monitoring'
   $('preferenceForm').hidden = true
+  $('mediaForm').hidden = true
   const list = $('preferenceList')
   list.hidden = false
   list.replaceChildren()
   if (page === 'monitoring') return
   try {
-    const data = await api('windows')
+    $('message').textContent = page === 'media' ? 'Reading application identities and preferences…' : ''
+    const data = await api(page === 'media' ? 'media' : 'windows')
     if (generation !== settingsGeneration) return
+    $('message').textContent = ''
+    if (page === 'media') return mediaList(data.apps,uid)
     if (page === 'receipts') {
-      if (!data.receipts.length) add(list,'p','No Windows preferences changed.')
+      if (!data.receipts.length) add(list,'p','No Windows or media changes recorded.')
       for (const receipt of data.receipts) {
         const item = add(list,'details','')
         const summary = add(item,'summary',receipt.target + ' · ' + receipt.outcome)
         if (['Pending','Recovery required'].includes(receipt.outcome)) summary.className = 'warn'
-        add(summary,'small',clock(receipt.approved) + ' · ' + preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))
+        add(summary,'small',clock(receipt.approved))
+        if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
+        else add(item,'small',preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))
         add(item,'small','Receipt ' + receipt.id + ' · ' + receipt.actor + ' · ' + (receipt.finished ? clock(receipt.finished) : 'Unfinished'))
         add(item,'small',receipt.fingerprint)
       }
@@ -1329,6 +1339,113 @@ async function previewPreference(action) {
         await settingsPage('windows')
         $('message').textContent = row.key + ' · ' + result.outcome + ' · Receipt ' + result.id
       } catch (e) { if (preference === row) $('message').textContent = e.message }
+    }
+  } catch (e) { if (generation === settingsGeneration) $('message').textContent = e.message }
+}
+
+const mediaFields = {
+  theme:['Appearance',['auto','dark','light'],['Automatic','Dark','Light']],
+  firstDayOfWeek:['Week starts on',[0,1,2,3,4,5,6],['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']],
+  showRelativeDates:['Relative dates',[true,false],['On','Off']],
+  enableColorImpairedMode:['Color vision accessibility',[true,false],['On','Off']]
+}
+const appName = key => key[0].toUpperCase() + key.slice(1)
+function mediaValue(key,value) {
+  const [,values,labels] = mediaFields[key]
+  return labels[values.indexOf(value)]
+}
+function mediaDiff(box,before,after) {
+  for (const [key,[label]] of Object.entries(mediaFields)) {
+    if (before[key] !== after[key]) add(box,'p',label + ' · ' + mediaValue(key,before[key]) + ' → ' + mediaValue(key,after[key]))
+  }
+}
+function mediaList(apps,uid) {
+  const list = $('preferenceList')
+  for (const item of apps) {
+    const row = add(list,'div','')
+    row.className = 'serviceRow'
+    const name = add(row,'div',appName(item.app))
+    if (item.unavailable) {
+      add(row,'small','API unavailable or identity unverified').className = 'warn'
+      continue
+    }
+    add(name,'small','v' + item.version + (item.drift ? ' · Drift' : ''))
+    const health = add(row,'div',item.reports == null ? 'Health unavailable' : item.reports + ' health reports')
+    if (item.reports || item.queueWarning) health.className = 'warn'
+    if (item.queued != null) add(health,'small',item.queued + ' queued' + (item.queueWarning ? ' · Check queue' : ''))
+    const edit = add(row,'button',item.supported ? 'Edit' : 'Inspect')
+    edit.onclick = () => inspectMedia(item)
+    if (uid === item.binding.uid) inspectMedia(item)
+  }
+  add(list,'p','Changes affect display preferences for all users of the selected application. No restart is required.')
+}
+$('returnMedia').onclick = () => settingsPage('media')
+function inspectMedia(item) {
+  preference = item
+  $('preferenceList').hidden = true
+  $('mediaForm').hidden = false
+  $('mediaName').textContent = appName(item.app) + ' · ' + item.version
+  $('mediaStatus').textContent = item.supported ? 'Read from the application at ' + clock(item.observed) +
+    (item.drift ? ' · External changes detected' : '') : 'Read only · This version or schema has not been verified.'
+  const form = $('mediaFields')
+  form.replaceChildren()
+  $('mediaReview').replaceChildren()
+  for (const [key,[title,values,labels]] of Object.entries(mediaFields)) {
+    const label = add(form,'label',title)
+    const input = add(label,'select','')
+    input.name = key
+    input.disabled = !item.supported
+    values.forEach((v,i) => input.add(new Option(labels[i],JSON.stringify(v))))
+    input.value = JSON.stringify(item.values[key])
+    if (item.desired && item.values[key] !== item.desired[key]) add(label,'small','Desired · ' + mediaValue(key,item.desired[key])).className = 'warn'
+  }
+  $('mediaForm').querySelector('[type=submit]').disabled = !item.supported
+  $('mediaRestore').disabled = !item.supported || !item.restore
+  const drift = $('mediaDrift')
+  drift.replaceChildren()
+  if (item.supported) {
+    for (const [label,action] of [['Adopt observed','adopt'],['Mark externally managed','external']]) {
+      const button = add(drift,'button',label)
+      button.type = 'button'
+      button.onclick = () => previewMedia(action)
+    }
+  }
+}
+$('mediaRestore').onclick = () => {
+  for (const [k,v] of Object.entries(preference.restore)) $('mediaForm').elements[k].value = JSON.stringify(v)
+  $('mediaForm').onchange()
+}
+$('mediaForm').onchange = () => { settingsGeneration++; $('mediaReview').replaceChildren(); $('message').textContent = '' }
+$('mediaForm').onsubmit = e => { e.preventDefault(); previewMedia('set') }
+async function previewMedia(action) {
+  const generation = ++settingsGeneration
+  const item = preference
+  const box = $('mediaReview')
+  box.replaceChildren()
+  $('message').textContent = 'Checking the application…'
+  try {
+    const values = Object.fromEntries([...new FormData($('mediaForm'))].map(([k,v]) => [k,JSON.parse(v)]))
+    const draft = await api('media/preview',{app:item.app,action,revision:item.revision,source:item.source,values})
+    if (generation !== settingsGeneration) return
+    $('message').textContent = ''
+    const {plan,fingerprint} = draft
+    if (action === 'set') {
+      mediaDiff(box,plan.before,plan.after)
+      add(box,'small','All ' + appName(item.app) + ' users · ' + plan.path + ' · Reload the application to see changes.')
+      add(box,'small','The previous preferences are recorded for rollback. Unrelated changes block automatic restoration.')
+    } else add(box,'p',action === 'adopt' ? 'Track these values as desired. No application write.' : 'Stop tracking drift. No application write.')
+    add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
+    const approve = add(box,'button','Approve this plan')
+    approve.type = 'button'
+    approve.onclick = async () => {
+      approve.disabled = true
+      $('message').textContent = 'Verifying application…'
+      try {
+        const result = await api('media/apply',draft)
+        if (preference !== item) return
+        await settingsPage('media')
+        $('message').textContent = appName(item.app) + ' · ' + result.outcome + ' · Receipt ' + result.id
+      } catch (e) { if (preference === item) $('message').textContent = e.message }
     }
   } catch (e) { if (generation === settingsGeneration) $('message').textContent = e.message }
 }

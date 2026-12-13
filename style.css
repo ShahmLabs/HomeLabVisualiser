@@ -101,6 +101,14 @@ dialog label input {margin:0}
 #preferenceImpact {margin:4px 0 16px}
 #driftActions {display:flex;gap:12px;margin-top:10px}
 #driftActions button {width:auto}
+#mediaForm label {grid-template-columns:1fr minmax(120px,40%);gap:6px;margin-bottom:12px}
+#mediaForm select {margin:0}
+#mediaReview button {background:#20564e;text-align:center;margin-top:12px}
+#mediaDrift {display:flex;gap:10px;margin-top:12px}
+#mediaDrift button {width:auto;background:none;color:#78dfca;border:none;padding:0;text-decoration:underline}
+#mediaReview small {margin:6px 0}
+#preferenceList .serviceRow {display:grid;grid-template-columns:minmax(135px,1fr) minmax(110px,1fr) auto;align-items:center;gap:8px;border-bottom:1px solid #35424c;padding:12px 0}
+#preferenceList .serviceRow button {width:auto;padding:6px 10px}
 @media(max-width:550px){
   #editor{padding:12px}
   #preferenceForm dl{grid-template-columns:104px 1fr}
@@ -189,3 +197,5 @@ dialog label input {margin:0}
 #registry td button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
 #registry td:last-child {color:#a4b8c6}
 @media(max-width:600px){#registry {padding:12px}#registry table {min-width:600px}#registry .filters {grid-template-columns:1fr}}
+#status button {width:auto;padding:4px 9px;margin-left:8px;color:#78dfca}
+@media(max-width:520px){#preferenceList .serviceRow{grid-template-columns:1fr 1fr auto;font-size:13px}}

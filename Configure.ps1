@@ -5,6 +5,8 @@ param(
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
+    [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
+    [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
     [Parameter(ParameterSetName='Approve',Mandatory)][psobject]$Approve
@@ -45,6 +47,9 @@ if ($Stop) {
 }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
+if ($Media) { return Invoke-VisualizerApi 'media' }
+if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
+if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }
 if ($Approve -and $Approve.plan.scope -in 'machine','user') { return Invoke-VisualizerApi 'windows/apply' $Approve }
 if ($Approve) { return Invoke-VisualizerApi 'settings/apply' $Approve }

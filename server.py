@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import control
 import local_ai
+import media
 import network
 import settings
 from discovery import DOCKER, PROBES, PS, admission, graph
@@ -240,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views",
-                             "/api/windows/preview", "/api/windows/apply"):
+                             "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -269,7 +270,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path == "/api/windows/preview":
+                if self.path == "/api/media/preview":
+                    result = media.preview(db, request, PROBES["Docker"])
+                elif self.path == "/api/media/apply":
+                    result = media.apply(db, request, PROBES["Docker"])
+                elif self.path == "/api/windows/preview":
                     result = control.preview(db, request)
                 elif self.path == "/api/windows/apply":
                     result = control.apply(db, request)
@@ -292,7 +297,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/media"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -310,13 +315,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                    if self.path == "/api/media":
+                        return self.respond(json.dumps(media.registry(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/windows":
                         return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/views":
                         rows = db.execute("SELECT name,body FROM views ORDER BY name COLLATE NOCASE")
                         return self.respond(json.dumps([dict(name=k, **json.loads(v)) for k,v in rows]).encode())
                     return self.respond(json.dumps(dict(schema=settings.SCHEMA, **settings.read(db))).encode())
-            except (sqlite3.Error, OSError):
+            except (sqlite3.Error, OSError, subprocess.SubprocessError, ValueError):
                 return self.send_error(503)
         elif self.path in ("/", "/app.js", "/topology.mjs", "/style.css"):
             file, mime = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),

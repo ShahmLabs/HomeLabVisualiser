@@ -152,7 +152,7 @@
 <dialog id="editor" aria-labelledby="settingsTitle">
 <div class="bar"><h2 id="settingsTitle">Settings</h2><button id="close">Close</button></div>
 <nav id="settingsNav" aria-label="Settings sections">
-<button data-page="monitoring">Monitoring</button><button data-page="windows">Windows environment</button><button data-page="receipts">History</button>
+<button data-page="monitoring">Monitoring</button><button data-page="windows">Windows</button><button data-page="media">Media apps</button><button data-page="receipts">History</button>
 </nav>
 <div id="monitoring">
 <p id="revision"></p>
@@ -164,6 +164,14 @@
 </div>
 <div id="preferences" hidden>
 <div id="preferenceList"></div>
+<form id="mediaForm" hidden>
+<div class="bar"><h2 id="mediaName"></h2><button id="returnMedia" type="button">Back</button></div>
+<p id="mediaStatus"></p>
+<div id="mediaFields"></div>
+<div class="bar"><button type="submit">Preview changes</button><button type="button" id="mediaRestore">Load previous</button></div>
+<div id="mediaDrift"></div>
+<div id="mediaReview"></div>
+</form>
 <form id="preferenceForm" hidden>
 <div class="bar"><h2 id="preferenceName"></h2><button id="returnPreferences" type="button">Back</button></div>
 <dl id="preferenceFacts"></dl>

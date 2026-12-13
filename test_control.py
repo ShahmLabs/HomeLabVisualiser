@@ -68,3 +68,68 @@ class WindowsPreferences(unittest.TestCase):
         self.write.assert_not_called()
         with self.assertRaisesRegex(ValueError, "interrupted"):
             control.preview(self.db, dict(self.draft,target="machine/"+self.key,version=1))
+
+
+class MediaSettings(unittest.TestCase):
+    def setUp(self):
+        import media
+        self.media = media
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        control.initialize(self.db)
+        self.container = ["runtime", "/local-sonarr", "image", "lscr.io/linuxserver/sonarr:latest", "running",
+                          None,None,None,None,{},{"8989/tcp":[{"HostIp":"127.0.0.1","HostPort":"8989"}]},
+                          [{"Type":"bind","Destination":"/config","Source":str(media.CONFIG/"sonarr")}]]
+        self.docker = lambda: [self.container]
+        self.config = dict(id=1,theme="auto",showRelativeDates=True,enableColorImpairedMode=False,
+                           firstDayOfWeek=0,uiLanguage=1,calendarWeekColumnHeader="ddd",shortDateFormat="MM/DD",
+                           longDateFormat="MMMM DD",timeFormat="HH:mm")
+        self.status = dict(appName="Sonarr",version=media.APPS["sonarr"][2],isDocker=True)
+        self.health = []
+        self.writes = []
+        self.enterContext(patch.object(media,"request",side_effect=self.respond))
+        row = media.read("sonarr",self.docker())[0]
+        self.draft = dict(action="set",app="sonarr",values=dict(row["values"],theme="dark"),source=row["source"],revision=0)
+
+    def respond(self,app,binding,path,body=None):
+        if body:
+            self.assertEqual(path,"config/ui/1")
+            self.writes.append(body)
+            self.config = body.copy()
+        if path == "system/status":
+            return self.status
+        if path == "health":
+            return self.health
+        return self.config.copy()
+
+    def test_roundtrip_preserves_unrelated_fields_and_rejects_replay(self):
+        request = self.media.preview(self.db,self.draft,self.docker)
+        before = self.config.copy()
+        self.assertEqual(self.media.apply(self.db,request,self.docker)["outcome"],"Verified")
+        self.assertEqual(self.config,dict(before,theme="dark"))
+        with self.assertRaises(ValueError):
+            self.media.apply(self.db,request,self.docker)
+        self.assertEqual(len(self.writes),1)
+        self.assertNotIn("calendarWeekColumnHeader",str(control.registry(self.db)["receipts"]))
+
+    def test_reject_version_host_binding_and_external_edits(self):
+        request = self.media.preview(self.db,self.draft,self.docker)
+        self.config["shortDateFormat"] = "DD/MM"
+        with self.assertRaises(ValueError):
+            self.media.apply(self.db,request,self.docker)
+        self.status["version"] = "99.1.2.3"
+        with self.assertRaises(ValueError):
+            self.media.preview(self.db,self.draft,self.docker)
+        self.container[10]["8989/tcp"][0]["HostIp"] = "0.0.0.0"
+        with self.assertRaises(ValueError):
+            self.media.endpoint("sonarr",self.docker())
+        self.assertFalse(self.writes)
+
+    def test_failed_follow_up_restores_original_config(self):
+        request = self.media.preview(self.db,self.draft,self.docker)
+        before = self.config.copy()
+        self.health = None
+        with self.assertRaisesRegex(ValueError, "Rolled back"):
+            self.media.apply(self.db,request,self.docker)
+        self.assertEqual(self.config,before)
+        self.assertEqual(len(self.writes),2)

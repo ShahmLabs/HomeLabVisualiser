@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.22.2
+# Homelab Visualizer 0.23
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -126,6 +126,10 @@ Scheduled script discovery permits literal local paths under D:/Docker/Automatio
 
 ## Environment registry
 
+Open Environment for one row per container and variable, or per Windows scope and variable. The table combines the last scan with live adapter checks. Use Review to see incomplete coverage, differing values and stale evidence. Filter by multiple terms such as `radarr tz`, use `=TZ` for an exact key or `@local-radarr` for an exact owner. Inspect shows the declaration chain, coverage and scan time. Same key and Same owner reset the filter. Enter opens the available editor or the evidence when read-only. Edit draft stages Compose preferences locally after review. Compare files opens the local file tools for the selected container.
+
+Declared is the highest recognized declaration or Windows scope value. Observed refers to Docker's creation environment, the new-process environment for supported Windows settings, or key presence in the inventory process. A dash indicates missing evidence. Name only indicates masked Windows presence. No declaration means none was found in the inspected sources. Partial means a source was skipped. Not compared keeps protected values opaque. File-only and interpolation candidates do not prove runtime use.
+
 Search Windows machine, user and process keys, Docker container keys and Compose declarations. Select a key for its consumers across scopes. Sources are labeled files under D:/Docker/Compose, D:/Docker/private-dns and D:/Docker/rustdesk. Additional labeled overrides are permitted under D:/Docker/Maintenance/WUD-Custom-Updates and D:/Docker/Maintenance/Container-Renames/overrides. The parser accepts JSON, simple two-space YAML and bounded env_file references. It resolves relative paths from the first file's directory and rejects traversal and linked files.
 
 Within the observed declarations, explicit environment entries take precedence over env_file entries, then later entries win. Highest observed means only the highest recognized declaration. Shell overrides, alternate project directories, resets, aliases, complex quoting and interpolation can change the result. Project .env candidates are excluded from blank templates unless a key has another source. Docker inspect shows the environment at container creation. Equality of masked values is unknown.
@@ -138,7 +142,7 @@ For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, 
 
 ### Compose recreation review
 
-In Settings → Compose, select Review and choose Review recreation. Leave all keys on Inherit to check the deployment map alone, or select preferences to examine a proposed override. Review the observed values, mapped values and proposed result. Compare source order shows which files Docker recorded at creation and which files the owner maps today. Additional project layers may only affect other services.
+In Compose, select a service and choose Check impact to review its staged settings. To review an unsaved proposal, choose Edit draft and then Check impact. Back preserves the form. Copy review includes local source paths. Leave all keys on Inherit to check the deployment map alone, or select preferences to examine a proposed override. Review the observed values, mapped values and proposed result. Compare source order shows which files Docker recorded at creation and which files the owner maps today. Additional project layers may only affect other services.
 
 The owner map is D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json. Staging checks its project record and mapped input hashes as well as the original Docker labels. Recheck overrides saved before 0.19. An unreadable map leaves the project unverified.
 
@@ -236,6 +240,8 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 
 | Method and path | Data and behavior |
 |---|---|
+| GET /api/registry | Supported settings, scoped editing data, access, drift and missing adapters. CLI -Registry |
+| GET /api/environment | Scoped key inventory with declarations, observations, coverage, review flags and supported editors. CLI -Environment |
 | GET /api/compose | Current bindings, source fingerprints, observations, staged revisions, comparisons and eligible overrides. CLI -Compose |
 | POST /api/compose/review | Single target, source, version and values as for preview. Empty values check the baseline. CLI -ComposeReview. The result cannot authorize a write |
 | POST /api/compose/preview | Supply target, source, version (zero initially) and a complete values object. An empty object removes an existing override. For a batch send only changes, an array of 2–8 distinct service drafts. CLI -ComposeDraft |

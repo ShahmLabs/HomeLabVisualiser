@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.22.2
+# Homelab Visualizer 0.23
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.23 changes and verification
+
+Native Environment combines runtime evidence with file precedence and Windows scope. Inspect shows source order, coverage and exact-key and owner filters. Compose and its editor now offer a read-only Check impact action. Unsupported stacks show their limitations. The comparison cannot deploy changes.
+
+A live scan returned 731 scoped variables, including 22 draftable Docker preferences and eight Windows preferences. Three machine preferences allowed tracking only while the broker was offline. Sixteen rows had partial coverage across two containers whose recorded overlays were outside the reader's allowed roots. One overlay was inaccessible to the current account and the other was missing. No ownership or access rules were changed.
+
+Verified a Radarr lookup, cancellation, Windows details and an 18-row exact TZ search. The native comparison found a Compose hash mismatch. A separate unsaved UTC proposal through PowerShell changed only TZ in the model, with six siblings unchanged. Docker recorded two files and the deployment map listed eight. No receipt was created.
 
 ## 0.22.2 changes
 

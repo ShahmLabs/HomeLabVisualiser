@@ -290,7 +290,9 @@ def read(db, docker, snapshot, variables_only=False):
                         if item.get("unverified"):
                             row["status"] = "Unverified"
                         elif item.get("blockedBy"):
-                            row.update(status="Blocked",impact="Review indexer receipt "+str(item["blockedBy"])+" in History.")
+                            other = "rss" if section=="limits" else "limits"
+                            row.update(status="Blocked",blockingTarget=f"media/{name}/{other}",
+                                       impact="Review indexer receipt "+str(item["blockedBy"])+" in History.")
                         elif "effective" in row and "stored" in row and row["effective"] != row["stored"]:
                             row["status"] = "Mismatch"
         try:

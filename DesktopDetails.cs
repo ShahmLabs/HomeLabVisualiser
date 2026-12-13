@@ -313,6 +313,9 @@ partial class Dashboard {
                     if(variableOwner=="") action("Same owner",133,()=>FilterVariables("",ownerId:n.Str("uid","windows")));
                 } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose")
                     action("Find consumers",161,()=>Navigate("Environment","="+n.Str("key")));
+                if(n.ContainsKey("blockingTarget"))
+                    action("Blocking receipt",154,()=>Navigate("History",ownerId:n.Str("blockingTarget")));
+                if(n.Str("target")!="") action("History",100,()=>Navigate("History",ownerId:n.Str("target")));
                 if(n.Items("declarations").Length>0) {
                     var files=DetailPage(f,"Declarations","File","Priority","Value");
                     files.Columns[0].FillWeight=210;
@@ -346,6 +349,8 @@ partial class Dashboard {
                 }
                 if(page=="History") {
                     if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
+                    if(variableOwner=="" && n.Str("targetKey")!="")
+                        action("Target history",146,()=>Navigate("History",ownerId:n.Str("targetKey"),selectId:row.id));
                     bool tracking=n.Map("tracking").Count>0;
                     var diff=DetailPage(f,tracking?"Tracking":"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
@@ -357,7 +362,7 @@ partial class Dashboard {
                         if(!Object.Equals(before.Get(key),after.Get(key))) diff.Rows.Add(LabelFor(key),LimitValue(key,before.Get(key)),LimitValue(key,after.Get(key)));
                     if(diff.Rows.Count==0) diff.Rows.Add("Value",Val(n.Get("before")),Val(n.Get("after")));
                     var receipt=DetailPage(f,"Approval");
-                    Fact(receipt,"Target",n.Str("target"));
+                    Fact(receipt,"Target",n.Str("targetKey",n.Str("target")));
                     Fact(receipt,"Fingerprint",n.Str("fingerprint"));
                 }
             }

@@ -214,7 +214,7 @@ def ram_apply(db, approval, docker):
     return saved
 
 
-def receipts(db):
+def receipts(db, target=None, receipt_id=None):
     changes = db.execute("""SELECT id,CASE WHEN target LIKE 'ram/%' THEN 'ram/'||json_extract(plan,'$.name')||'/'||substr(target,15,12)
                             ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after'),json_extract(plan,'$.tracking'),
@@ -228,17 +228,20 @@ def receipts(db):
                                                     WHEN 'media' THEN CASE WHEN json_extract(plan,'$.instance') IS NOT NULL THEN 'media' END
                                                 END
                                        END
-                                   END
+                                   END, c.target
                             FROM control_changes c
+                            WHERE (:target IS NULL OR c.target=:target) AND (:receipt IS NULL OR c.id=:receipt)
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
-                                   CASE WHEN revision=(SELECT max(revision) FROM monitoring_history) THEN 'settings' END
-                            FROM monitoring_history ORDER BY approved DESC LIMIT 50""")
-    return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
+                                   CASE WHEN revision=(SELECT max(revision) FROM monitoring_history) THEN 'settings' END,'monitoring'
+                            FROM monitoring_history
+                            WHERE (:target IS NULL OR :target='monitoring') AND (:receipt IS NULL OR revision=:receipt)
+                            ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
+    return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,
                  before=json.loads(old) if old and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else old,
                  after=json.loads(new) if new and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else new)
-            for i,t,a,f,h,u,o,old,new,tracking,route in changes]
+            for i,t,a,f,h,u,o,old,new,tracking,route,key in changes]
 
 
 def registry(db):

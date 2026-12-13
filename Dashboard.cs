@@ -186,7 +186,7 @@ partial class Dashboard : Form {
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,alerts,ownerList});
-        ownerList.Click+=delegate { FilterVariables(""); };
+        ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
         tray.Icon=Icon;
         EventHandler showLog=delegate {
@@ -322,6 +322,7 @@ partial class Dashboard : Form {
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
             else if(e.KeyCode==Keys.Escape && page=="Environment" && !showOwners) FilterVariables("");
             else if(e.KeyCode==Keys.Escape && page=="Settings" && !showOwners) FilterVariables("");
+            else if(e.KeyCode==Keys.Escape && page=="History" && variableOwner!="") Navigate("History");
             else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
             else return;
             e.SuppressKeyPress=true;
@@ -412,6 +413,7 @@ partial class Dashboard : Form {
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
+        ownerList.Text=page=="History"?"All changes":"All owners";
         viewFilter=view;
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
@@ -442,7 +444,7 @@ partial class Dashboard : Form {
         string route=endpoints[page];
         subtitle.Text="Reading…";
         try {
-            var result=await Api(route,null,true);
+            var result=await Api(route,page=="History" && variableOwner!=""?new {target=variableOwner}:null,true);
             if(id!=generation || IsDisposed) return;
             extra=result; Populate();
         } catch(Exception ex) {
@@ -606,6 +608,7 @@ partial class Dashboard : Form {
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
             || (page=="Compose" && r.id.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
+            || (page=="History" && (r.record.Str("targetKey")+" "+r.record.Str("fingerprint")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || ((page=="Windows" || page=="History") && (r.record.Str("key")+" "+r.record.Str("target")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
@@ -669,6 +672,8 @@ partial class Dashboard : Form {
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
             total==0?"No matches":total==rows.Count?total+(total==1?" result":" results"):total+" of "+rows.Count;
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
+        if(page=="History") footer.Text=rows.Count==0?(variableOwner==""?"No changes recorded.":"No receipts for this target."):
+            total+" of "+rows.Count+" recent changes"+(rows.Count==50?"    ·    Latest 50":"")+"    ·    Enter for details";
         if(page=="Backups") {
             footer.ForeColor=extra.Get("blocked")==null?Hint:Amber;
             footer.Text=extra.Str("blocked",extra.Num("count")==0?"No local archives found.":
@@ -868,6 +873,12 @@ partial class Dashboard : Form {
                 n.Str("queued","—"),n.Get("tasks")==null?"—":n.Map("tasks").Count.ToString(),
                 n.Get("rss")==null?"—":n.Map("rss").Str("effective")+" min");
         } else if(page=="History") {
+            ownerList.Visible=variableOwner!="";
+            subtitle.Visible=!ownerList.Visible;
+            if(variableOwner!="") {
+                string fallback=variableOwner.StartsWith("ram/")?"RAM alert":variableOwner;
+                title.Text="History   ·   "+ReceiptName(extra.Rows("receipts").FirstOrDefault().Str("target",fallback));
+            }
             Columns("Change receipts","Target","Result","Approved","Actor","Revision");
             grid.Columns[2].FillWeight=130;
             foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,ReceiptName(n.Str("target")),n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));

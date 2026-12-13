@@ -25,6 +25,7 @@ param(
     [Parameter(ParameterSetName='Disconnect',Mandatory)][switch]$DisconnectSeerr,
     [Parameter(ParameterSetName='DisconnectTransfer',Mandatory)][switch]$DisconnectQbittorrent,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
+    [Parameter(ParameterSetName='History')][ValidateLength(1,512)][string]$HistoryTarget,
     [Parameter(ParameterSetName='History')][hashtable]$RestoreReceipt,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='Compose')][switch]$ReviewAll,
@@ -112,7 +113,9 @@ if ($Approve -and $Approve.plan.scope -eq 'connection') {
     $route = if ($Approve.plan.target -eq 'connection/qbittorrent') { 'qbittorrent/apply' } else { 'seerr/apply' }
     return Invoke-VisualizerApi $route $Approve
 }
+if ($RestoreReceipt -and $HistoryTarget) { throw 'Choose a target lookup or a restore preview.' }
 if ($RestoreReceipt) { return Invoke-VisualizerApi 'history/preview' $RestoreReceipt }
+if ($HistoryTarget) { return Invoke-VisualizerApi 'history' @{target=$HistoryTarget} }
 if ($History) { return Invoke-VisualizerApi 'history' }
 if ($ReviewAll) { return Invoke-VisualizerApi 'compose/survey' @{run=$true} }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }

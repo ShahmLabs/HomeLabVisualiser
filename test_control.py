@@ -225,6 +225,23 @@ class WindowsPreferences(unittest.TestCase):
             control.preview(self.db,dict(self.draft,version=2,action="adopt"))
         self.write.assert_called_once()
 
+    def test_target_history_and_restore_survive_unrelated_receipts(self):
+        settings.initialize_settings(self.db)
+        approval = control.preview(self.db,self.draft)
+        control.apply(self.db,approval)
+        self.db.executemany("""INSERT INTO control_changes(target,approved,plan,outcome)
+            VALUES('other',?,'{}','Unchanged')""",[(approval["plan"]["expires"]+i,) for i in range(51)])
+        self.db.commit()
+        self.assertTrue(all(r["targetKey"]=="other" for r in control.receipts(self.db)))
+        receipt, = control.receipts(self.db,target=self.draft["target"])
+        request = dict(id=receipt["id"],fingerprint=receipt["fingerprint"])
+        self.assertEqual(restore_preview(self.db,request,None)["plan"]["after"],"false")
+        with self.assertRaises(ValueError):
+            restore_preview(self.db,dict(request,fingerprint="wrong"),None)
+        control.apply(self.db,control.preview(self.db,dict(self.draft,version=1,action="external",observed="true")))
+        with self.assertRaises(ValueError):
+            restore_preview(self.db,request,None)
+
     def test_unset_is_tracked_and_failed_tracking_readback_rolls_back_the_receipt(self):
         self.values["user"] = None
         draft = dict(self.draft,observed=None,action="adopt")

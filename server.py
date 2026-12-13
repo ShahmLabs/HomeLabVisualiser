@@ -248,7 +248,10 @@ def save_view(db, request):
 
 def restore_preview(db,request,docker):
     # A receipt identifies the change. Never take the old values or write target from the client.
-    receipt = next((r for r in control.receipts(db) if r["restore"] and
+    receipt_id = request.get("id")
+    if type(receipt_id) is not int or not 0 < receipt_id < 2**63:
+        raise ValueError("Select a receipt from History.")
+    receipt = next((r for r in control.receipts(db,receipt_id=receipt_id) if r["restore"] and
                     request==dict(id=r["id"],fingerprint=r["fingerprint"])),None)
     if not receipt:
         raise ValueError("Select a current reversible receipt. Refresh History.")
@@ -314,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/ram/preview", "/api/ram/apply",
-                             "/api/startup/preview", "/api/maintenance", "/api/history/preview",
+                             "/api/startup/preview", "/api/maintenance", "/api/history", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply",
@@ -363,6 +366,11 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a maintenance review request")
                     result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
+                elif self.path == "/api/history":
+                    target = request.get("target")
+                    if set(request)!={"target"} or not isinstance(target,str) or not 1 <= len(target) <= 512:
+                        raise ValueError("Choose one settings target.")
+                    result = dict(receipts=control.receipts(db,target=target))
                 elif self.path == "/api/history/preview":
                     result = restore_preview(db,request,PROBES["Docker"])
                 elif self.path == "/api/ram/preview":

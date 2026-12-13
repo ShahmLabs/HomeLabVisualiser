@@ -51,6 +51,10 @@ header button {width:auto;padding:5px 10px}
   #tiles.reliability td:nth-child(n+3) {display:block;grid-column:1/-1}
   #operations .filters:has(#taskScope:not([hidden])) {grid-template-columns:1fr 1fr;gap:6px}
   #taskScope:not([hidden])+input {grid-column:1/-1}
+  #operations:has(#taskScope:not([hidden])) .bar button {padding:5px 7px;font-size:12px}
+  #readSchedules {order:1;width:100%}
+  #tiles.schedules {max-height:calc(93dvh - 326px)}
+  #tiles.schedules td {overflow-wrap:anywhere;min-width:0}
   #tiles.schedules table,#tiles.schedules tbody {display:block}
   #tiles.schedules thead {display:none}
   #tiles.schedules tr {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #435261;padding:6px 0}

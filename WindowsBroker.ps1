@@ -57,8 +57,8 @@ function Get-StartupSetting([string]$Key) {
     @{key=$Key; title=$rule.title; name=$name; binding=$binding; enabled=$enabled; idle=$idle
       delay=$rule.delay; publisher=$rule.publisher; path=$rule.path; task=$task}
 }
-function Read-BrokerMessage($Connection, [int]$Timeout) {
-    $buffer = [byte[]]::new(1024)
+function Read-BrokerMessage($Connection, [int]$Timeout, [int]$Limit=1024) {
+    $buffer = [byte[]]::new($Limit)
     $cancel = [Threading.CancellationTokenSource]::new($Timeout)
     try {
         $length = $Connection.ReadAsync($buffer,0,$buffer.Length,$cancel.Token).GetAwaiter().GetResult()
@@ -91,7 +91,7 @@ if ($Client -or $Check) {
         $connection.Connect(1500)
         $body = if ($Check) { 'status' } else { [Console]::In.ReadToEnd() }
         $connection.Write($encoding.GetBytes($body))
-        $reply = Read-BrokerMessage $connection 80000
+        $reply = Read-BrokerMessage $connection 80000 8192
         $connection.Write($encoding.GetBytes('ack'))
         $reply
     } finally { $connection.Dispose() }
@@ -153,8 +153,45 @@ function Invoke-StartupPreference($Plan) {
     Write-BrokerReceipt $Plan $outcome
     return $outcome
 }
+function Get-MaintenanceSchedules {
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $root = $scheduler.GetFolder('\')
+    $tasks = @('AWAC - WhisperSubs Kuma Maintenance','AWAC - Controller Recovery Watchdog',
+               'AWAC - Memory Observer','Dynamic Island - AWAC ReadOnly Status','WUD - Scan Staleness Monitor',
+               'WhisperSubs - Translation Progress','WhisperSubs - AI Subtitle Quality Review')
+    $rows = foreach ($title in $tasks) {
+        $taskName = 'Custom - ' + $title
+        try {
+            $task = $root.GetTask($taskName)
+            if ($task.Path -cne ('\' + $taskName)) { continue }
+            $triggers = $task.Definition.Triggers
+            $item = @{
+                name=$task.Path
+                state=@('Unknown','Disabled','Queued','Ready','Running')[$task.State]
+                missed=$task.NumberOfMissedRuns
+                lastResult='0x{0:X8}' -f [int]$task.LastTaskResult
+                triggers=@(foreach ($trigger in $triggers | Select-Object -First 6) {
+                    $kind = switch ($trigger.Type) {
+                        0 {'Event'} 1 {'Time'} 2 {'Daily'} 3 {'Weekly'} 4 {'Monthly'}
+                        8 {'Boot'} 9 {'Logon'} default {'Other'}
+                    }
+                    $repeat = $trigger.Repetition.Interval
+                    if ($repeat -cnotmatch '\AP[0-9DTHMS.]{1,24}\z') { $repeat = '' }
+                    "$kind enabled=$($trigger.Enabled) repeat=$repeat"
+                })
+            }
+            if ($task.LastRunTime.Year -gt 1900) { $item.lastRun = $task.LastRunTime.ToString('o') }
+            if ($task.NextRunTime.Year -gt 1900) { $item.nextRun = $task.NextRunTime.ToString('o') }
+            $item
+        } catch { continue }
+    }
+    return @{observed=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); rows=@($rows); expected=$tasks.Count} |
+        ConvertTo-Json -Depth 4 -Compress
+}
 function Invoke-MachinePreference([string]$Body) {
     if ($Body -cin 'status','startup-status') { return 'Ready' }
+    if ($Body -ceq 'schedules') { return Get-MaintenanceSchedules }
     $plan = ConvertFrom-Json -InputObject $Body -AsHashtable -Depth 3
     if ($plan -isnot [Collections.IDictionary] -or
         !$plan.Contains('before') -or !$plan.Contains('after') -or $plan.key -isnot [string] -or

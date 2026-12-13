@@ -341,12 +341,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
-                         "/api/backups", "/api/startup"):
+                         "/api/backups", "/api/startup", "/api/schedules"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
                 return self.respond(json.dumps(dict(status=stream_status, events=activity,
                                                    ai=dict(local_ai.USAGE), busy=local_ai.LOCK.locked())).encode())
+            if self.path == "/api/schedules":
+                try:
+                    return self.respond(json.dumps(control.maintenance_schedules()).encode())
+                except ValueError as exc:
+                    return self.respond(json.dumps({"error":str(exc)}).encode(), status=503)
             if self.path == "/api/topology":
                 body = latest
                 tag = etag(body)

@@ -74,7 +74,7 @@
 <small id="viewStatus" role="status"></small>
 </dialog>
 <dialog id="operations" aria-labelledby="opsTitle">
-<div class="bar"><h2 id="opsTitle">Operations</h2><button id="runChecks" hidden>Run checks</button><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
+<div class="bar"><h2 id="opsTitle">Operations</h2><button id="readSchedules" hidden>Read broker schedules</button><button id="runChecks" hidden>Run checks</button><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
 <div class="filters"><select id="board" aria-label="Dashboard">
 <option value="monitor">Kuma health</option><option value="container">Docker health</option>
 <option value="reliability">Service reliability</option>
@@ -87,6 +87,7 @@
 <option value="all">All tasks</option><option value="upcoming">Upcoming</option><option value="logon">Sign-in triggers</option>
 <option value="running">Running</option><option value="disabled">Disabled</option><option value="missed">Missed runs</option>
 <option value="review">Event review</option><option value="unavailable">Event log only</option>
+<option value="broker">Broker schedules</option>
 </select><input type="search" id="findTile" aria-label="Filter dashboard" placeholder="Filter components"></div>
 <p id="opsStatus"></p><div id="tiles"></div>
 </dialog>

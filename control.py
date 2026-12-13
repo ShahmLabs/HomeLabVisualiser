@@ -204,6 +204,21 @@ def startup_state():
         raise ValueError("Windows startup inspection failed. Refresh settings.") from None
 
 
+def maintenance_schedules():
+    try:
+        result = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-File",
+                                 str(Path(__file__).with_name("WindowsBroker.ps1")), "-Client"],
+                                input="schedules", encoding="utf8", timeout=8, capture_output=True,
+                                check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        data = json.loads(result.stdout)
+        if (not isinstance(data,dict) or data.get("expected") != 7 or not isinstance(data.get("rows"),list)
+                or len(data["rows"]) > 7 or type(data.get("observed")) is not int):
+            raise ValueError
+        return data
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise ValueError("Schedule read unavailable. Check the installed administrator broker.") from None
+
+
 def startup_registry(db):
     state = startup_state()
     for item in state["rows"]:

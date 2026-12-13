@@ -1812,6 +1812,29 @@ function openStartup() {
   $('editor').showModal()
   settingsPage('startup')
 }
+let schedules, scheduleExpiry, scheduleError
+$('readSchedules').onclick = async () => {
+  const button = $('readSchedules')
+  button.disabled = true
+  button.textContent = 'Reading schedules…'
+  clearTimeout(scheduleExpiry)
+  schedules = scheduleError = null
+  try {
+    schedules = await api('schedules')
+    scheduleExpiry = setTimeout(() => {
+      schedules = null
+      scheduleError = 'Broker observations expired. Read again for current schedules.'
+      if ($('operations').open && $('board').value === 'task') dashboard()
+    },90000)
+    if ($('board').value === 'task') {
+      $('taskScope').value = 'broker'
+      $('findTile').value = ''
+    }
+  } catch (e) { scheduleError = e.message }
+  button.disabled = false
+  button.textContent = 'Read broker schedules'
+  if ($('board').value === 'task') dashboard()
+}
 function scheduledTasks(grid,term,inspect) {
   grid.className = 'verification schedules'
   const scope = $('taskScope').value
@@ -1825,12 +1848,22 @@ function scheduledTasks(grid,term,inspect) {
     if (node.kind === 'task') Object.assign(row,{task:node,id})
     else Object.assign(row,{run:node,runId:id})
   }
-  const date = value => value ? new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '—'
+  for (const task of schedules?.rows || []) {
+    const key = task.name.toLowerCase()
+    if (!tasks.has(key)) tasks.set(key,{name:task.name})
+    const row = tasks.get(key)
+    if (!row.task || scope === 'broker') {
+      row.task = task
+      row.broker = true
+    }
+  }
+  const date = value => value ? new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'medium'}) : '—'
   const now = Date.now()
-  const visible = [...tasks.values()].filter(({name,task,run}) => {
+  const visible = [...tasks.values()].filter(({name,task,run,broker}) => {
     if (![name,task?.principal,task?.state,task?.runLevel,task?.lastResult,run?.state,...(task?.triggers || [])]
       .join(' ').toLowerCase().includes(term.trim())) return false
-    if (scope === 'upcoming') return task && !stale(task.source) && task.state !== 'Disabled' && Date.parse(task.nextRun) > now
+    if (scope === 'broker') return broker
+    if (scope === 'upcoming') return task && (broker || !stale(task.source)) && task.state !== 'Disabled' && Date.parse(task.nextRun) > now
     if (scope === 'logon') return task?.triggers.some(t => t.startsWith('Logon '))
     if (scope === 'missed') return task?.missed > 0
     if (scope === 'review') return run?.review
@@ -1842,19 +1875,28 @@ function scheduledTasks(grid,term,inspect) {
   $('opsStatus').textContent = visible.length + ' of ' + tasks.size + ' tasks · Windows ' +
     (!windows || stale(windows) ? 'stale or unavailable' : clock(windows.observed)) + ' · Event log ' +
     (!events || stale(events) ? 'stale or unavailable' : clock(events.observed))
+  if (schedules) $('opsStatus').append(' · Broker ' + schedules.rows.length + '/' + schedules.expected + ' · ' + clock(schedules.observed))
+  else if (scheduleError || scope === 'broker') add($('opsStatus'),'small',scheduleError || 'Read broker schedules to inspect restricted tasks.').className = 'warn'
   const table = add(grid,'table','')
   const head = add(add(table,'thead',''),'tr','')
   for (const label of ['Task','State','Triggers','Next run','Last run','Event evidence']) add(head,'th',label)
   const body = add(table,'tbody','')
-  for (const {id,name,task,run,runId} of visible) {
+  for (const {id,name,task,run,runId,broker} of visible) {
     const row = add(body,'tr','')
     const title = add(row,'td','')
-    add(title,'button',name).onclick = () => inspect(id || runId)
-    if (task) add(title,'small',[task.principal,task.runLevel].filter(Boolean).join(' · '))
+    if (id || runId) add(title,'button',name).onclick = () => inspect(id || runId)
+    else title.textContent = name
+    if (broker) add(title,'small','Broker · Schedule only')
+    else if (task) add(title,'small',[task.principal,task.runLevel].filter(Boolean).join(' · '))
     const state = add(row,'td',task?.state || 'Event log only')
     if (task?.missed) add(state,'small',task.missed + ' missed').className = 'warn'
     if (task && startupTask(name)) add(state,'button','Startup settings').onclick = openStartup
-    const triggers = task?.triggers.map(t => t.split(' ')[0] + (t.includes('enabled=False') ? ' (off)' : ''))
+    const triggers = task?.triggers.map(t => {
+      const interval = t.match(/repeat=PT(\d+)([HMS])\b/)
+      const unit = {H:'h',M:'min',S:'s'}
+      return t.split(' ')[0] + (interval ? ' / ' + interval[1] + ' ' + unit[interval[2]] : '') +
+        (t.includes('enabled=False') ? ' (off)' : '')
+    })
     add(row,'td',triggers?.length ? [...new Set(triggers)].join(', ') : '—')
     add(row,'td',date(task?.nextRun)).dataset.label = 'Next'
     const last = add(row,'td',date(task?.lastRun))
@@ -1863,7 +1905,7 @@ function scheduledTasks(grid,term,inspect) {
     const evidence = add(row,'td',run ? '' : 'No retained run')
     if (run) {
       add(evidence,'button',run.state).onclick = () => inspect(runId)
-      add(evidence,'small',run.binding).className = run.review ? 'warn' : ''
+      add(evidence,'small',run.binding === 'Unavailable' ? 'Definition unavailable' : run.binding).className = run.review ? 'warn' : ''
     }
   }
   if (!visible.length) add(add(body,'tr',''),'td','No matching tasks').colSpan = 6
@@ -1873,6 +1915,7 @@ function dashboard() {
   const grid = $('tiles')
   $('runChecks').hidden = mode !== 'verification'
   $('taskScope').hidden = mode !== 'task'
+  $('readSchedules').hidden = mode !== 'task'
   if (mode === 'verification') {
     grid.className = 'verification'
     checkResults()

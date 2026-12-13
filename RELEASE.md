@@ -10,6 +10,26 @@ The per-user collector has the current account's Docker permissions and binds to
 
 ## 0.10 changes and verification
 
+Installed on December 13 with per-user logon startup retained. All 35 release checksums matched. All 33 Python and five Node tests passed. The installed live check matched 36 Docker IDs, 81 Kuma monitors, one resident model, eight supported Windows preferences, four compatible media apps and 14 collectors. Unauthorized inventory access returned 401. Installed Chromium opened a populated dashboard in 145 ms. Cold launch and sign-in timings remain unmeasured.
+
+### Approved live monitoring change
+
+The owner approved the forward and rollback fingerprints together. Saved and effective values matched at each step. Revision 1 moved the interval from 60 to 65 seconds and the scan took 4.183 seconds. Revision 2 restored 60 seconds and the scan took 3.990 seconds. The low-space threshold stayed at 10%. Docker and monitor IDs, model residency, supported Windows observations, app configuration fingerprints, proxy and DNS fingerprints matched before, during and after the change. The installed History showed both receipts. A current-user DPAPI backup restored to isolated storage passed SQLite integrity validation with revision 2 and all 14 collector snapshots.
+
+### Resource sample
+
+On this 24-logical-CPU host, 78 one-second Windows counter samples during normal use gave the following results. CPU is a percentage of total machine capacity. Host CPU includes unrelated activity.
+
+| Metric | Mean | Median | P95 | Peak |
+|---|---:|---:|---:|---:|
+| Host CPU | 13.941% | 12.103% | 27.703% | 34.025% |
+| Backend CPU | 0.010% | 0% | 0.064% | 0.254% |
+| Backend working set | 53.82 MiB | 52.99 MiB | 55.04 MiB | 55.04 MiB |
+
+Short-lived children can escape one-second sampling. A separate full scan in an isolated Windows job with an in-memory database covered 24 processes, including the test process. It collected 14 sources in 4.24 seconds and used 8.31 CPU seconds, or 8.16% of machine capacity during the scan. At one scan per minute this single observation projects to 0.58% CPU for scan work. It excludes external service costs, background event handling, browser work and inference. A controlled idle baseline, gaming and GPU measurements remain open.
+
+### Collector and interface coverage
+
 - The WUD coordinator now contributes report timestamps, per-container results, policy names and correlated links. The live report had 33 entries, 21 digest changes and one source change. This is historical evidence. The authenticated update API remains unavailable.
 - Docker inspection matched 37 non-secret preferences across 22 containers. Scoped draft downloads include only changed keys and the target comment. No Compose files or workloads were modified.
 - Monitoring previews include a separately signed rollback tied to the forward fingerprint. The parent must remain the current revision.
@@ -29,7 +49,7 @@ The per-user collector has the current account's Docker permissions and binds to
 - Eight Windows scope and key combinations were readable. The local machine broker answered a readiness request and rejected invalid plans. The registry was unchanged. All four native apps returned compatible UI settings. Sonarr 4.0.20.3014, Radarr 7.0.3.10918, Lidarr 3.1.6.5079 and Prowlarr 3.1.0.5799 were observed.
 - Desktop and 390-pixel Chromium checks covered filtering, media preview, scoped environment, exact key lookup, host map, receipts and loss of connectivity. The overview removed 17 configured links when the connection failed.
 - The isolated installation adopted an observed preference locally, applied a 65-second monitoring interval, restored 60 seconds and passed file and database checks. A code rollback to 0.8 preserved revision two. The portable uninstaller retained data.
-- Production write and rollback acceptance remains outstanding for monitoring, Windows and media. No production application setting, service, container, DNS or AWAC policy was changed for testing. The broker is optional and session-only. Docker environment publication, bulk writes and cross-app rollback are unavailable.
+- Production write and rollback acceptance was outstanding for monitoring, Windows and media at 0.9. No production media application setting, service, container, DNS or AWAC policy was changed for testing. The broker is optional and session-only. Docker environment publication, bulk writes and cross-app rollback are unavailable.
 
 ## Previous 0.8 coverage
 

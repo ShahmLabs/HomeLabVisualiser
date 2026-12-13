@@ -97,7 +97,11 @@ partial class Dashboard {
         string name=row.cells[0],context=Board==""?page:Board,state="";
         if(incident) { context=n.Str("source")+"    ·    Last seen "+When(n.Get("last_seen")); state=row.cells[2]; }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
-        else if(page=="Settings") { context=row.cells[1]+"    ·    "+n.Str("access"); state=n.Str("status"); }
+        else if(page=="Settings") {
+            context=(variableOwner!="" && nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner))+"    ·    ":"")+
+                row.cells[1]+"    ·    "+n.Str("access");
+            state=n.Str("status");
+        }
         else if(component) {
             context=Sentence(kind)+"    ·    "+source+"    ·    "+When(Sources.Map(source).Get("observed"));
             state=Sentence(State(id));
@@ -243,7 +247,10 @@ partial class Dashboard {
                             show(group.Key,group.Count()==1?ComponentName(nodes.Map(group.First().other)):group.Count()+" components");
                     }
                 }
-                if(kind=="container") action("Environment",142,()=>Navigate("Environment",ownerId:id));
+                if(kind=="container") {
+                    if(!incident) action("Settings",105,()=>Navigate("Settings",ownerId:id));
+                    action("Environment",142,()=>Navigate("Environment",ownerId:id));
+                }
                 action("Topology",116,()=>FocusMap(id));
                 action("AI brief",105,()=>ComponentBrief(id));
             }

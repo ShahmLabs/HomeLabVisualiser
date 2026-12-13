@@ -190,7 +190,7 @@ partial class Dashboard : Form {
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,alerts,ownerList});
-        ownerList.Click+=delegate { FilterVariables(""); };
+        ownerList.Click+=delegate { if(page=="Settings") Navigate("Settings"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
         tray.Icon=Icon;
         EventHandler showLog=delegate {
@@ -277,7 +277,8 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
-            if(showOwners) FilterVariables("",true);
+            if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
+            else if(showOwners) FilterVariables("",true);
             else if(page=="Environment") OpenRow();
             else if(page=="Compose" && row!=null) {
                 var n=row.record;
@@ -338,6 +339,7 @@ partial class Dashboard : Form {
             else if(e.KeyCode==Keys.Escape && viewFilter!=null) Navigate("Inventory");
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
             else if(e.KeyCode==Keys.Escape && page=="Environment" && !showOwners) FilterVariables("");
+            else if(e.KeyCode==Keys.Escape && page=="Settings" && variableOwner!="") Navigate("Settings");
             else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
             else return;
             e.SuppressKeyPress=true;
@@ -438,6 +440,7 @@ partial class Dashboard : Form {
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; compareFiles=false; extra=new Obj();
         variableOwner=ownerId; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
+        ownerList.Text=page=="Settings"?"All settings":"All owners";
         viewFilter=view;
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
@@ -742,6 +745,8 @@ partial class Dashboard : Form {
                 footer.Text+="    ·    "+(rows.Count-total)+" masked entries collapsed";
             else if(page=="Environment" && variableOwner!="" && rows.Count==0)
                 footer.Text=compareFiles?"No declarations found for this owner.":"Owner unavailable or no variables recorded. Choose All owners to refresh your selection.";
+            else if(page=="Settings" && variableOwner!="" && rows.Count==0)
+                footer.Text="No supported settings found for this container. Check Environment for observed keys.";
             footer.ForeColor=missing.Length>0?Amber:Hint;
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
         } else footer.ForeColor=Hint;
@@ -866,8 +871,11 @@ partial class Dashboard : Form {
             updatingRows=true;
             try { EnvironmentRows(); } finally { updatingRows=false; }
         } else if(page=="Settings") {
-            var entries=extra.Rows("rows").ToArray();
+            var entries=extra.Rows("rows").Where(n=>variableOwner=="" || n.Str("containerUid")==variableOwner).ToArray();
+            if(variableOwner!="") title.Text="Settings   ·   "+(nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner)):"Unavailable");
             Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
+            grid.Columns[1].HeaderText=variableOwner==""?"Owner / scope":"Scope";
+            grid.Columns[4].Visible=variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
             grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
             grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
             grid.Columns[5].MinimumWidth=D(109);
@@ -875,6 +883,7 @@ partial class Dashboard : Form {
                 string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
                 if(adapter=="windows") owner+=" · "+n.Str("scope");
                 if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
+                if(variableOwner!="") owner=n.Str("scope");
                 if(adapter=="media") owner=AppName(owner);
                 string field=n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
                 Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
@@ -931,8 +940,13 @@ partial class Dashboard : Form {
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":"Environment";
-        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose";
-        environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        bool scoped=page=="Settings" && variableOwner!="";
+        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || scoped;
+        environment.Enabled=scoped || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        if(scoped) {
+            ownerList.Visible=true; subtitle.Visible=false;
+            review.Visible=reviewOnly || rows.Any(item=>item.record.Yes("review"));
+        }
         if(page=="Containers") {
             title.Text=r==null?"Containers":r.cells[0];
             Plot(r==null?"":r.id);

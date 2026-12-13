@@ -41,6 +41,7 @@ partial class Dashboard {
                 string name=ComponentName(node).Replace(" | "," · "),kind=node.Str("kind");
                 if(kind=="container") {
                     add(2,name,"Environment",node.Str("name")+" variables",()=>Navigate("Environment",ownerId:id));
+                    add(2,name,"Settings",node.Str("name")+" preferences",()=>Navigate("Settings",ownerId:id));
                     foreach(string key in node.Items("environment").OfType<string>()) keys.Add(key);
                 }
                 string source=owners.Str(id);

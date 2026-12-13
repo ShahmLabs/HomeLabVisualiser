@@ -91,6 +91,7 @@ partial class Dashboard {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
+        if(n.Str("key")=="theme" && v is string) return (string)v=="auto"?"Automatic":Sentence((string)v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(v);
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
@@ -401,6 +402,10 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "TZ":return "Time zone";
+            case "LANG":return "Language and locale";
+            case "S6_VERBOSITY":return "s6 log verbosity";
+            case "AIO_LOG_LEVEL":return "AIO log level";
             case "MinResumePct":return "Resume from";
             case "MaxResumePct":return "Mark watched after";
             case "MinResumeDurationSeconds":return "Minimum item duration";

@@ -76,6 +76,14 @@ try {
             $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
     $index = .\Configure.ps1 -Portable:$Portable -Registry
+    foreach ($field in $index.rows) {
+        if ($field.adapter -eq 'compose') {
+            $expected = $compose.($field.target).uid
+        } elseif ($field.adapter -eq 'media' -and $field.owner -ne 'jellyfin') {
+            $expected = ($media.apps | Where-Object app -eq $field.owner).binding.uid
+        } else { $expected = $null }
+        if ($field.containerUid -cne $expected) { throw 'Settings disagree with the current container binding' }
+    }
     $jellyfin = $media.apps | Where-Object app -eq jellyfin
     if (!$jellyfin -or $jellyfin.unavailable) { Write-Warning 'Jellyfin settings unavailable.' }
     else {

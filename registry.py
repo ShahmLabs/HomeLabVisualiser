@@ -182,7 +182,8 @@ def read(db, docker, snapshot, variables_only=False):
                     state = "Unavailable" if key not in observed else "Staged" if key in staged else "No draft"
                     row = field("compose",target,key,target[8:],"Compose",item.get("files",[]),
                                 "Local draft only. Deployment requires recreation by the stack owner.",
-                                item if key in observed else None,choices=PREFERENCES[key],status=state)
+                                item if key in observed else None,choices=PREFERENCES[key],status=state,
+                                containerUid=item.get("uid"))
                     if key in observed:
                         row["effective"] = observed[key]
                     if key in staged:
@@ -217,7 +218,8 @@ def read(db, docker, snapshot, variables_only=False):
                         edit = item["supported"] and key in rules
                         row = field("media",target,key,name,"RSS" if rss else "Application",source,
                                     "Indexer schedule" if rss else "All transfers" if name=="qbittorrent" else "All users",
-                                    item if edit else None,**({"stored":stored[key]} if key in stored else {}))
+                                    item if edit else None,containerUid=item["binding"].get("uid"),
+                                    **({"stored":stored[key]} if key in stored else {}))
                         row["observedAt"] = item["observed"]
                         if key in rules:
                             if rss or name=="qbittorrent":

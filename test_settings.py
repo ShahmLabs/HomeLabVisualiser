@@ -144,6 +144,35 @@ class SettingsTests(unittest.TestCase):
                 settings.apply(self.db,second["rollback"])
 
 class EnvironmentTests(unittest.TestCase):
+    def test_environment_rows_bind_to_owner_and_keep_uncertain_values_masked(self):
+        import registry
+        from time import time
+        uid = "container:one"
+        node = dict(kind="container",name="web",environment=["TZ","TOKEN","BLANK"],emptyKeys=["BLANK"])
+        base = dict(uid=uid,path="app.env",scope="env_file",keys={"TZ":"UTC","TOKEN":"private"},shadowed=["TZ"])
+        docker = dict(nodes={uid:node},preferences={uid:{"TZ":"UTC","TOKEN":"private"}},observed=time(),
+                      environment=[base,dict(base,scope="environment",keys={"TZ":"Asia/Amman","BLANK":"empty"},shadowed=[]),
+                                   dict(base,scope="interpolation candidate",keys={"OTHER":"private"})])
+        snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
+        target = "compose/test/web"
+        entry = dict(adapter="compose",target=target,access="Draft",status="Staged",key="TZ",desired="Etc/UTC",effective="UTC")
+        index = dict(missing=[],editors={target:dict(uid=uid)},rows=[entry],broker=False)
+        def read():
+            return {r["key"]:r for r in registry.environment(snapshot,index)["rows"]}
+        rows = read()
+        self.assertNotIn("private",str(rows))
+        self.assertEqual(rows["TZ"]["status"],"Differs")
+        self.assertEqual(rows["TZ"]["desired"],"Etc/UTC")
+        self.assertEqual(rows["TOKEN"]["status"],"Masked")
+        self.assertEqual(rows["BLANK"]["status"],"Both empty")
+        self.assertEqual(rows["OTHER"]["status"],"Candidate")
+        index["editors"][target]["uid"] = "container:replacement"
+        docker["gaps"] = {uid:{"Missing env_file":1}}
+        self.assertEqual(read()["TZ"]["access"],"Read only")
+        self.assertEqual(read()["TZ"]["status"],"Partial")
+        docker["pending"] = True
+        self.assertEqual(read()["TZ"]["status"],"Stale")
+
     def test_profile_scope_and_explicit_overrides(self):
         from environment import save_profile
         db = sqlite3.connect(":memory:")

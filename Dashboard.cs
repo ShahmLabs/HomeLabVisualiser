@@ -226,7 +226,7 @@ partial class Dashboard : Form {
         grid.CellFormatting+=delegate(object s,DataGridViewCellFormattingEventArgs e) {
             var value=Convert.ToString(e.Value).ToLowerInvariant();
             if(new[]{"healthy","up","running","passed","verified","current","matches"}.Contains(value)) e.CellStyle.ForeColor=Sea;
-            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","drift","source changed","unverified","mismatch","pending","unavailable"}.Contains(value)) e.CellStyle.ForeColor=Amber;
+            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved"}.Contains(value)) e.CellStyle.ForeColor=Amber;
         };
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
@@ -250,18 +250,20 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
-            if(row!=null) Navigate("Environment",row.cells[0]);
+            if(page=="Environment") OpenRow();
+            else if(row!=null) Navigate("Environment","@"+row.cells[0]);
         };
         primary.Click+=delegate {
             if(page=="Verification") Run("verification",new {run=true});
             else if(page=="Backups") Run("backups",new {action="create"});
+            else if(page=="Environment" && Selected!=null) Inspect(Selected);
             else OpenRow();
         };
         secondary.Click+=delegate { More(); };
         review.Click+=delegate {
             reviewOnly=!reviewOnly;
             offset=0;
-            review.Text=reviewOnly?"Show all":"Needs review";
+            review.Text=reviewOnly?"Show all":page=="Environment"?"Review":"Needs review";
             Filter(); Arrange();
         };
         refresh.Click+=delegate { Reload(true); };
@@ -364,7 +366,7 @@ partial class Dashboard : Form {
         }
     }
     static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
-        {"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
+        {"Environment","environment"},{"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
     void Navigate(string key,string filter="") {
@@ -373,7 +375,7 @@ partial class Dashboard : Form {
         page=key; generation++; sortField=null; reverse=false; extra=new Obj();
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
-        reviewOnly=false; review.Visible=key=="Settings"; review.Text="Needs review";
+        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment"; review.Text=key=="Environment"?"Review":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -398,6 +400,7 @@ partial class Dashboard : Form {
             extra=result; Populate();
         } catch(Exception ex) {
             if(id!=generation || IsDisposed) return;
+            if(page=="Environment") { extra=new Obj(); Populate(); }
             subtitle.Text="Unavailable";
             footer.Text=ex is ApiError?ex.Message:"Cannot read "+page+". Check the local collector and refresh.";
         }
@@ -423,7 +426,10 @@ partial class Dashboard : Form {
             status.Text=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="host")
                 .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(Stats.Get("observed")):"Check  "+next);
             status.ForeColor=next==""?Hint:Amber;
-            if((data!=null || next!=freshness) && !endpoints.ContainsKey(page)) Populate();
+            if(data!=null || next!=freshness) {
+                if(page=="Environment" && subtitle.Text!="Reading…") LoadSection();
+                else if(!endpoints.ContainsKey(page)) Populate();
+            }
             freshness=next;
         } catch(Exception) {
             if(IsDisposed) return;
@@ -517,15 +523,23 @@ partial class Dashboard : Form {
         string last=Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=rows;
-        if(reviewOnly) query=query.Where(r=>r.record.Yes("review"));
-        if(term.Length!=0 && page=="Settings") {
+        if(page=="Environment" && term.StartsWith("=")) {
+            query=query.Where(r=>String.Equals(r.cells[0],term.Substring(1),r.record.ContainsKey("uid")?StringComparison.Ordinal:StringComparison.OrdinalIgnoreCase));
+        } else if(page=="Environment" && term.StartsWith("@")) {
+            query=query.Where(r=>String.Equals(r.cells[1],term.Substring(1),StringComparison.OrdinalIgnoreCase));
+        } else if(term.Length!=0 && (page=="Settings" || page=="Environment")) {
             var tokens=term.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
             query=query.Where(r=>{
-                string text=String.Join(" ",r.cells)+" "+r.id+" "+r.record.Str("label")+" "+r.record.Str("scope")+" "+r.record.Str("adapter");
+                string text=String.Join(" ",r.cells)+" "+(page=="Settings"?r.id:r.record.Str("access"))+" "+r.record.Str("label")+" "+r.record.Str("scope")+" "+r.record.Str("adapter");
                 return tokens.All(t=>text.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
+        if(page=="Settings" || page=="Environment") {
+            int count=query.Count(r=>r.record.Yes("review"));
+            subtitle.Text=count>0 || reviewOnly?count+" to review":term!=""?"Search results":page=="Environment"?"All variables":"All settings";
+            if(reviewOnly) query=query.Where(r=>r.record.Yes("review"));
+        }
         var col=sortField!=null?grid.Columns[sortField]:null;
         foreach(DataGridViewColumn c in grid.Columns) c.HeaderCell.SortGlyphDirection=SortOrder.None;
         if(col!=null) {
@@ -558,7 +572,7 @@ partial class Dashboard : Form {
         grid.Invalidate(); Actions();
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
             (total==0?"No matches":total+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Ctrl+K settings    ·    Enter to open    ·    F5 to refresh";
-        if(page=="Settings") {
+        if(page=="Settings" || page=="Environment") {
             var missing=extra.Items("missing");
             footer.ForeColor=missing.Length>0?Amber:Hint;
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
@@ -635,23 +649,19 @@ partial class Dashboard : Form {
                 Row(p.Key,n,DisplayName(n.Str("name")),n.Str("kind"),owners.Str(p.Key),State(p.Key),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
             }
         } else if(page=="Environment") {
-            Columns("Registry","Variable","Owner","Source","Observed value");
-            grid.Columns[1].FillWeight=140;
-            foreach(var p in containers) {
-                var n=(Obj)p.Value;
-                var prefs=docker.Map("preferences").Map(p.Key);
-                foreach(string k in n.Items("environment").OfType<string>()) Row(p.Key+"/"+k,n,k,n.Str("name"),"Docker",
-                    !Fresh("Docker")?"Stale":prefs.Str(k,n.Items("emptyKeys").Contains(k)?"Empty":"Present · masked"));
+            var entries=extra.Rows("rows").ToArray();
+            Columns("All variables","Variable","Owner","Source","Declared","Observed","Status");
+            grid.Columns[0].FillWeight=178; grid.Columns[1].FillWeight=122;
+            grid.Columns[2].FillWeight=103; grid.Columns[5].FillWeight=112;
+            foreach(var n in entries.OrderByDescending(p=>p.Yes("review")).ThenBy(p=>p.Str("key")).ThenBy(p=>p.Str("owner"))) {
+                string key=n.Str("key"),source=n.Str("source");
+                string id=n.Str("uid",source)+"/"+key;
+                Row(id,n,key,n.Str("owner"),source=="environment"?"Compose":source=="env_file"?"Env file":source,
+                    SettingValue(n,"declared"),SettingValue(n,"observed"),n.Str("status")=="Masked"?"Not compared":n.Str("status"));
             }
-            foreach(var p in Sources.Map("Windows").Map("environment"))
-                foreach(string k in ((object[])p.Value).OfType<string>()) Row(p.Key+"/"+k,null,k,"Windows",p.Key,Fresh("Windows")?"Present · masked":"Stale");
-            foreach(var d in docker.Rows("environment")) foreach(var pair in d.Map("keys"))
-                Row(d.Str("uid")+"/"+d.Str("path")+"/"+pair.Key,d,pair.Key,nodes.Map(d.Str("uid")).Str("name"),d.Str("scope"),
-                    !Fresh("Docker")?"Stale":Val(pair.Value)+(d.Items("shadowed").Contains(pair.Key)?" · Overridden":""));
         } else if(page=="Settings") {
             var entries=extra.Rows("rows").ToArray();
-            int count=entries.Count(n=>n.Yes("review"));
-            Columns(count==0?"All settings":count+" to review","Setting","Owner / scope","Stored","Effective","Desired","Status","Access");
+            Columns("All settings","Setting","Owner / scope","Stored","Effective","Desired","Status","Access");
             grid.Columns[0].FillWeight=193; grid.Columns[1].FillWeight=151;
             grid.Columns[0].MinimumWidth=D(176); grid.Columns[1].MinimumWidth=D(127);
             grid.Columns[5].MinimumWidth=D(92); grid.Columns[6].MinimumWidth=D(99);
@@ -703,15 +713,15 @@ partial class Dashboard : Form {
     }
     void Actions() {
         var r=Selected;
-        environment.Visible=page=="Overview" || page=="Containers";
+        environment.Text="Environment";
+        environment.Visible=page=="Overview" || page=="Containers" || page=="Environment";
         environment.Enabled=r!=null;
         if(page=="Containers") {
             title.Text=r==null?"Containers":r.cells[0];
             Plot(r==null?"":r.id);
         }
         primary.Text=page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
-            page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":
-            page=="Environment"?"Open variable":"Inspect";
+            page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=r!=null || page=="Verification" || page=="Backups";
         secondary.Text=page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
@@ -719,6 +729,13 @@ partial class Dashboard : Form {
             page=="Overview" || page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
         secondary.Enabled=r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        if(page=="Environment") {
+            string access=r==null?"Read only":r.record.Str("access","Read only");
+            environment.Text=access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":"Edit";
+            environment.Enabled=access!="Read only";
+            secondary.Enabled=true;
+            Arrange();
+        }
         if(page=="Media apps") {
             secondary.Enabled=r!=null && (r.record.ContainsKey("connection") || r.record.ContainsKey("tasks") || r.record.ContainsKey("backups"));
             Arrange();

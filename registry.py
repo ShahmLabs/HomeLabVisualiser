@@ -13,7 +13,110 @@ import seerr
 import settings
 
 
-def read(db, docker, snapshot):
+def environment(snapshot, index):
+    """Compare like-for-like observations only. Never resolve interpolations from the host."""
+    now = time.time()
+    sources = snapshot.get("sources", {})
+    lifetime = 2*(snapshot.get("effective") or {}).get("pollSeconds",60)+30
+    rows, missing = [], list(index["missing"])
+    drafts = {(index["editors"][r["target"]]["uid"],r["key"]):r for r in index["rows"]
+              if r["adapter"]=="compose" and r["access"]=="Draft"}
+    for name in ("Docker","Windows"):
+        source = sources.get(name,{})
+        age = now - source.get("observed",0)
+        if snapshot.get("collectorError") or source.get("error") or source.get("pending") or not -5 <= age <= lifetime:
+            if name not in missing:
+                missing.append(name)
+
+    docker = sources.get("Docker",{})
+    files = {}
+    for item in docker.get("environment",[]):
+        files.setdefault(item["uid"],[]).append(item)
+    for uid,node in docker.get("nodes",{}).items():
+        if node.get("kind") != "container":
+            continue
+        runtime = set(node.get("environment",[]))
+        empty = set(node.get("emptyKeys",[]))
+        known = docker.get("preferences",{}).get(uid,{})
+        gaps = docker.get("gaps",{}).get(uid,{})
+        chain = {}
+        for item in files.get(uid,[]):
+            for key,value in item["keys"].items():
+                rank = ("Candidate" if item["scope"]=="interpolation candidate" else
+                        "Overridden" if key in item["shadowed"] else "Highest observed")
+                if value not in PREFERENCES.get(key,()) and value not in ("empty","null","unresolved"):
+                    value = "masked"
+                chain.setdefault(key,[]).append(dict(scope=item["scope"],path=item["path"],rank=rank,value=value))
+        for key in sorted(runtime | chain.keys()):
+            entries = chain.get(key,[])
+            top = next((e for e in entries if e["rank"]=="Highest observed"),None)
+            choices = PREFERENCES.get(key,())
+            observed = ("Absent" if key not in runtime else "Empty" if key in empty else
+                        known[key] if known.get(key) in choices else "Masked")
+            row = dict(uid=uid,key=key,owner=node["name"],observed=observed,observedAt=docker.get("observed"),access="Read only",
+                       source=top["scope"] if top else "Docker" if key in runtime else ".env candidate",
+                       declarations=entries,gaps=gaps)
+            if top:
+                row["declared"] = top["value"]
+            if "Docker" in missing:
+                status = "Stale"
+            elif gaps:
+                status = "Partial"
+            elif not top:
+                status = "No declaration" if key in runtime else "Candidate"
+            elif top["value"] in ("null","unresolved"):
+                status = "Unresolved"
+            elif top["value"]=="masked" and observed!="Absent":
+                status = "Masked"
+            elif observed=="Absent":
+                status = "File only"
+            elif top["value"]=="empty" or observed=="Empty":
+                status = "Both empty" if top["value"]=="empty" and observed=="Empty" else "Differs"
+            elif top["value"] in choices and observed in choices:
+                status = "Matches" if top["value"]==observed else "Differs"
+            else:
+                status = "Masked"
+            row.update(status=status,review=status in ("Partial","Stale","Differs","File only","Unresolved"))
+            draft = drafts.get((uid,key))
+            if draft and draft.get("effective")==observed and status!="Stale":
+                row.update(adapter="compose",target=draft["target"],access="Draft")
+                if "desired" in draft:
+                    row["desired"] = draft["desired"]
+                if draft["status"]=="Source changed":
+                    row.update(status="Source changed",review=True)
+            rows.append(row)
+
+    windows = sources.get("Windows",{})
+    supported = set()
+    for item in index["rows"]:
+        if item["adapter"]!="windows":
+            continue
+        scope,key = item["scope"],item["key"]
+        supported.add((scope.lower(),key))
+        status = item["status"]
+        if not item["review"]:
+            if scope=="Machine" and item["stored"] is not None and item["user"] is not None:
+                status = "Overridden"
+            elif item["stored"] is None:
+                status = "Inherited" if item["effective"] is not None else "Unset"
+            else:
+                status = "Matches" if item["stored"]==item["effective"] else "Differs"
+        row = dict(item,source=scope,path=item["source"],declared=item["stored"],observed=item["effective"],
+                   status=status,review=item["review"] or status=="Differs")
+        rows.append(row)
+    for scope,keys in windows.get("environment",{}).items():
+        for key in keys:
+            if (scope,key.upper()) in supported:
+                continue
+            stale = "Windows" in missing
+            row = dict(key=key,owner="Windows",source="Probe process" if scope=="process" else scope.title(),access="Read only",
+                       observedAt=windows.get("observed"),status="Stale" if stale else "Name only",review=stale)
+            row["observed" if scope=="process" else "declared"] = "Masked"
+            rows.append(row)
+    return dict(rows=rows,missing=missing,editors=index["editors"],broker=index["broker"])
+
+
+def read(db, docker, snapshot, variables_only=False):
     rows, editors, missing = [], {}, []
 
     def field(adapter, target, key, owner, scope, source, impact, editor, **values):
@@ -34,16 +137,17 @@ def read(db, docker, snapshot):
         rows.append(row)
         return row
 
-    config = settings.read(db)
-    config["schema"] = settings.SCHEMA
-    for key, rule in settings.SCHEMA.items():
-        value = config["values"][key]
-        current = (snapshot.get("effective") or {}).get(key)
-        ready = not snapshot.get("collectorError") and config["revision"] == snapshot.get("revision") and current == value
-        row = field("settings","monitoring",key,"Visualizer","Monitoring","inventory.sqlite",
-                    "Collector reload",config,stored=value,desired=value,status="Current" if ready else "Awaiting scan",**rule)
-        if current is not None:
-            row["effective"] = current
+    if not variables_only:
+        config = settings.read(db)
+        config["schema"] = settings.SCHEMA
+        for key, rule in settings.SCHEMA.items():
+            value = config["values"][key]
+            current = (snapshot.get("effective") or {}).get(key)
+            ready = not snapshot.get("collectorError") and config["revision"] == snapshot.get("revision") and current == value
+            row = field("settings","monitoring",key,"Visualizer","Monitoring","inventory.sqlite",
+                        "Collector reload",config,stored=value,desired=value,status="Current" if ready else "Awaiting scan",**rule)
+            if current is not None:
+                row["effective"] = current
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         tasks = pool.submit(control.startup_state)
@@ -59,7 +163,7 @@ def read(db, docker, snapshot):
             row = field("windows",item["target"],item["key"],"Windows",scope.title(),
                         ("HKCU" if scope == "user" else "HKLM") + "\\" + control.SCOPES[scope][1],
                         "New processes only",item if valid else None,stored=item[scope],effective=item["effective"],
-                        process=item["process"],label=item["label"],choices=item["choices"],
+                        process=item["process"],machine=item["machine"],user=item["user"],label=item["label"],choices=item["choices"],
                         precedence="User overrides machine" if overridden else "User, then machine")
             if not valid:
                 row["status"] = "Unverified"
@@ -83,6 +187,7 @@ def read(db, docker, snapshot):
                         row["effective"] = observed[key]
                     if key in staged:
                         row["desired"] = staged[key]
+        if containers is not None and not variables_only:
             for app in media.registry(db,containers,docker)["apps"]:
                 if app.get("unavailable"):
                     missing.append(app["app"])
@@ -126,7 +231,7 @@ def read(db, docker, snapshot):
         except (OSError,ValueError):
             state = dict(rows=[],broker=False)
             missing.append("Startup")
-        for item in state["rows"]:
+        for item in ([] if variables_only else state["rows"]):
             available = not item.get("unavailable")
             row = field("startup",item["target"],"enabled",item["title"],"Sign-in",item.get("name","Task Scheduler"),
                         "Next sign-in",item if available else None,choices=[True,False],
@@ -169,4 +274,5 @@ def read(db, docker, snapshot):
                          "Tracking only" if row.get("busy") or row["status"]=="Source changed" or
                          (adapter=="startup" or row["scope"]=="Machine") and not state["broker"]
                          else "Edit")
-    return dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
+    index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
+    return environment(snapshot,index) if variables_only else index

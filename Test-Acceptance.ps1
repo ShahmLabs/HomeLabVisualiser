@@ -72,6 +72,12 @@ try {
             $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
     $index = .\Configure.ps1 -Portable:$Portable -Registry
+    $variables = .\Configure.ps1 -Portable:$Portable -Environment
+    if (@($variables.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
+        @($variables.rows | Where-Object { $_.access -ne 'Read only' -and !$variables.editors.($_.target) }).Count -or
+        @($variables.rows | Where-Object { $_.uid -and $_.access -notin 'Read only','Draft' }).Count) {
+        throw 'Environment sources disagree with approved adapter scope'
+    }
     if (@($index.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
         @($index.rows | Where-Object adapter -eq settings).Count -ne $settings.schema.psobject.Properties.Name.Count -or
         @($index.rows | Where-Object { $_.access -ne 'Read only' -and !$index.editors.($_.target) }).Count -or
@@ -117,6 +123,8 @@ try {
             ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state
         RegistryFields=$index.rows.Count; RegistryMissing=$index.missing.Count
+        EnvironmentRows=$variables.rows.Count; EnvironmentReview=@($variables.rows | Where-Object review).Count
+        EnvironmentDrafts=@($variables.rows | Where-Object access -eq Draft).Count
         QbittorrentConnection=$qb.connection.state
         MediaJobs=@($media.apps | ForEach-Object { if ($_.tasks) { $_.tasks.psobject.Properties.Name } }).Count
         ScheduledBackups=@($media.apps | ForEach-Object { if ($_.backups) { $_.backups } }).Count

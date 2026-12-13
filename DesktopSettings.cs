@@ -11,6 +11,10 @@ partial class Dashboard {
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
+        if(field=="declared" && n.ContainsKey("uid") && v is string) {
+            string s=(string)v;
+            if(s=="masked" || s=="empty" || s=="null" || s=="unresolved") return Char.ToUpperInvariant(s[0])+s.Substring(1);
+        }
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
         return Val(v);
@@ -51,7 +55,7 @@ partial class Dashboard {
                 text.AppendLine("Effect    "+n.Str("impact")).AppendLine("Read    "+When(n.Get("observedAt")));
                 if(n.ContainsKey("lastApplied")) text.AppendLine("Last applied    "+SettingValue(n,"lastApplied")+"   ·   "+When(n.Get("appliedAt")));
                 if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose") {
-                    Command(f,"Find consumers",22,424,158).Click+=delegate { f.Close(); Navigate("Environment",n.Str("key")); };
+                    Command(f,"Find consumers",22,424,158).Click+=delegate { f.Close(); Navigate("Environment","="+n.Str("key")); };
                 }
             } else if(page=="Media apps") {
                 text.AppendLine(n.Get("stored")!=null?"Stored configuration":"Preferences");
@@ -62,8 +66,30 @@ partial class Dashboard {
                 text.AppendLine("Before    "+Val(n.Get("before"))).AppendLine("After    "+Val(n.Get("after")))
                     .AppendLine().AppendLine("Approval").AppendLine(n.Str("fingerprint"));
             } else if(page=="Environment") {
-                if(n.Get("path")!=null) text.AppendLine(n.Str("path"));
-                text.AppendLine("Only recognized non-secret settings can be edited here.");
+                text.AppendLine("Read    "+When(n.Get("observedAt"))).AppendLine("Access    "+n.Str("access","Read only"));
+                if(n.ContainsKey("desired")) text.AppendLine("Desired    "+Val(n.Get("desired")));
+                if(n.ContainsKey("uid")) {
+                    text.AppendLine("Evidence    Docker environment at container creation");
+                    if(n.Map("gaps").Count>0) text.AppendLine("Coverage gaps    "+Val(n.Get("gaps")));
+                    if(n.Items("declarations").Length==0) text.AppendLine("No declaration found in the files inspected.");
+                    else {
+                        text.AppendLine().AppendLine("Observed declarations");
+                        foreach(var d in n.Rows("declarations")) {
+                            text.AppendLine(d.Str("rank")+"   ·   "+d.Str("scope")+"   ·   "+d.Str("value"));
+                            text.AppendLine(d.Str("path")).AppendLine();
+                        }
+                        text.AppendLine("Compose environment takes priority over env files. Later entries win within a source type. A project .env is only an interpolation candidate.");
+                    }
+                    if(n.Str("access")=="Draft") text.AppendLine("The stack owner must recreate the service to apply a draft.");
+                } else if(n.ContainsKey("path")) {
+                    text.AppendLine("Registry    "+n.Str("path")).AppendLine("Machine    "+Val(n.Get("machine")))
+                        .AppendLine("User    "+Val(n.Get("user"))).AppendLine("Collector    "+Val(n.Get("process")))
+                        .AppendLine("New process    "+Val(n.Get("observed"))).AppendLine(n.Str("precedence"));
+                    if(n.Str("source")=="Machine" && !extra.Yes("broker")) text.AppendLine("Administrator broker offline.");
+                } else text.AppendLine("Only the key name was collected. Its value and precedence are unknown.");
+                if(n.Str("status")=="Masked") text.AppendLine("Masked values cannot be compared.");
+                Command(f,"Same key",22,424,125).Click+=delegate { f.Close(); FilterVariables("="+n.Str("key")); };
+                Command(f,"Same owner",155,424,135).Click+=delegate { f.Close(); FilterVariables("@"+n.Str("owner")); };
             } else if(component) {
                 text.AppendLine("Observed    "+When(Sources.Map(owners.Str(row.id)).Get("observed")));
                 foreach(string key in new[]{"image","address","port","protocol","mapping","restartPolicy","oomKilled","privileged","path","publisher","description"})
@@ -84,7 +110,7 @@ partial class Dashboard {
                 Command(f,"AI brief",141,424,108).Click+=delegate { f.Close(); LocalTool("brief",row.id); };
                 if(n.Str("kind")=="container") {
                     Command(f,"Environment",258,424,125).Click+=delegate {
-                        f.Close(); Navigate("Environment",n.Str("name"));
+                        f.Close(); Navigate("Environment","@"+n.Str("name"));
                     };
                 }
             }
@@ -113,12 +139,12 @@ partial class Dashboard {
     }
     void More() {
         var r=Selected;
+        if(page=="Environment") { LocalTool("environment",r==null?"":r.record.Str("uid")); return; }
         if(r==null) return;
         switch(page) {
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
             case "Inventory": LocalTool("map",r.id); break;
-            case "Environment": LocalTool("environment"); break;
             case "Compose": LocalTool("compose"); break;
             case "Media apps":
                 if(r.record.ContainsKey("connection")) Connection(r.record);
@@ -210,11 +236,12 @@ partial class Dashboard {
         var row=Selected;
         if(row==null) return;
         switch(page) {
+            case "Environment":
             case "Settings":
                 var field=row.record;
                 string target=field.Str("target"),route=field.Str("adapter");
                 var editor=extra.Map("editors").Map(target);
-                if(field.Str("access")=="Read only" || editor.Count==0) { Inspect(row); break; }
+                if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
                 string title=route=="windows"?field.Str("key"):field.Str("owner");
                 if(route=="media") title=AppName(title)+(field.Str("scope")=="RSS"?" · RSS":"");
                 Edit(new Entry{id=target,record=editor,cells=new[]{title}},route,field.Str("key"),field.Str("access"));
@@ -222,41 +249,14 @@ partial class Dashboard {
             case "Startup": Edit(row,"startup"); break;
             case "Windows": Edit(row,"windows"); break;
             case "Compose": Edit(row,"compose"); break;
-            case "Environment": OpenVariable(row); break;
             case "Media apps": if(row.record.Yes("supported")) Edit(row,"media"); else Inspect(row); break;
             default: Inspect(row); break;
         }
     }
-    async void OpenVariable(Entry row) {
-        bool windows=row.cells[1]=="Windows";
-        if(windows && row.cells[2]=="process" || !windows && !Sources.Map("Docker").Map("choices").ContainsKey(row.cells[0])) {
-            Inspect(row); return;
-        }
-        int id=generation;
-        string route=windows?"windows":"compose";
-        primary.Enabled=false;
-        try {
-            var data=await Api(route);
-            if(id!=generation || IsDisposed || row!=Selected) return;
-            if(windows) {
-                var pref=data.Rows("rows").FirstOrDefault(p=>p.Str("target")==row.id);
-                if(pref!=null) {
-                    Edit(new Entry{id=row.id,record=pref,cells=row.cells},route);
-                    return;
-                }
-            } else {
-                string uid=row.record.Str("uid",row.id.Split('/')[0]);
-                foreach(var pair in data) {
-                    var n=(Obj)pair.Value;
-                    if(n.Str("uid")!=uid || !n.Map("observed").ContainsKey(row.cells[0])) continue;
-                    Edit(new Entry{id=pair.Key,record=n,cells=new[]{pair.Key.Substring(8)}},route);
-                    return;
-                }
-            }
-            Inspect(row);
-        } catch(Exception ex) {
-            if(!IsDisposed && id==generation) footer.Text=ex is ApiError?ex.Message:"Cannot verify the source. Refresh and retry.";
-        } finally { if(!IsDisposed && id==generation) Actions(); }
+    void FilterVariables(string term) {
+        reviewOnly=false; review.Text="Review";
+        if(search.Text==term) Filter(); else search.Text=term;
+        search.Focus(); search.SelectAll();
     }
     static string AppName(string name) {
         return name=="qbittorrent"?"qBittorrent":Char.ToUpperInvariant(name[0])+name.Substring(1);

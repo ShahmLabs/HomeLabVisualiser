@@ -361,7 +361,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/environment",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
                          "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
             if not self.authorized():
@@ -386,8 +386,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                    if self.path == "/api/registry":
-                        return self.respond(json.dumps(registry.read(db, PROBES["Docker"], json.loads(latest))).encode())
+                    if self.path in ("/api/registry","/api/environment"):
+                        index = registry.read(db, PROBES["Docker"], json.loads(latest), self.path=="/api/environment")
+                        return self.respond(json.dumps(index).encode())
                     if self.path == "/api/backups":
                         return self.respond(json.dumps(verification.archives(db,ROOT)).encode())
                     if self.path == "/api/maintenance":

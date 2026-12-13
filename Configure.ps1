@@ -5,6 +5,7 @@ param(
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
     [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
+    [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
     [Parameter(ParameterSetName='Schedules',Mandatory)][switch]$Schedules,
@@ -70,6 +71,7 @@ if ($Stop) {
 }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Registry) { return Invoke-VisualizerApi 'registry' }
+if ($Environment) { return Invoke-VisualizerApi 'environment' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Startup) { return Invoke-VisualizerApi 'startup' }
 if ($Schedules) { return Invoke-VisualizerApi 'schedules' }

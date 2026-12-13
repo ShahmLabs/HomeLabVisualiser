@@ -118,3 +118,12 @@ dialog label input {margin:0}
 #rank:enabled {background:#20564e}
 #briefResult {margin-top:15px}
 #briefResult p {color:#d6e1e8;margin-bottom:0}
+#registry {width:min(970px,96vw)}
+#registryRows {max-height:48dvh;overflow:auto;margin:12px 0}
+#registry table {width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}
+#registry th {position:sticky;top:0;background:#243541}
+#registry th,#registry td {padding:7px;border-bottom:1px solid #35424c;vertical-align:top}
+#registry td:first-child {font-family:Consolas,monospace;color:#d6e1e8}
+#registry td button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
+#registry td:last-child {color:#a4b8c6}
+@media(max-width:600px){#registry {padding:12px}#registry table {min-width:600px}#registry .filters {grid-template-columns:1fr}}

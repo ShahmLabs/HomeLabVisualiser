@@ -48,3 +48,31 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(restored["effective"], initial["effective"])
         self.assertEqual(restored["revision"], 2)
         self.assertEqual(restored["incidents"][0]["outcome"], "Closed after threshold change")
+
+class EnvironmentTests(unittest.TestCase):
+    def test_masked_compose_declarations_and_empty_values(self):
+        from environment import declarations, service_block
+        self.assertEqual(declarations(["TOKEN=private", "EMPTY=", "PASS"]),
+                         {"TOKEN": "masked", "EMPTY": "empty", "PASS": "unresolved"})
+        with self.assertRaises(ValueError):
+            declarations(['TOKEN="abc', 'private', 'end"'])
+        keys, files = service_block("""services:
+  web:
+    env_file: app.env
+    environment:
+      TOKEN: private
+      EMPTY: ""
+  worker:
+    environment:
+      OTHER: private""", "web")
+        self.assertEqual(files, ["app.env"])
+        self.assertEqual(keys, {"TOKEN": "masked", "EMPTY": "empty"})
+        keys, _ = service_block('{"services":{"db":{"environment":{"TOKEN":"secret","PASS":null}}}}', "db")
+        self.assertEqual(keys, {"TOKEN": "masked", "PASS": "null"})
+
+    def test_outside_roots_and_traversal(self):
+        from environment import compose_inventory
+        row = ["id"] + [None]*6 + ["service"] + [None]*7 + ["D:/Docker/Compose/../other.yml,C:/other.json"]
+        with patch("environment.read_config") as read:
+            self.assertEqual(compose_inventory([row]), ([], 2))
+            read.assert_not_called()

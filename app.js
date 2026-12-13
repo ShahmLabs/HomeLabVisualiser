@@ -540,7 +540,7 @@ $('coverage').onclick = () => $('sources').showModal()
 $('dismiss').onclick = () => $('sources').close()
 function showSources() {
   const entries = Object.entries(snapshot.sources)
-  const fresh = entries.filter(([,s]) => !stale(s) && !s.skipped).length
+  const fresh = entries.filter(([,s]) => !stale(s)).length
   $('coverage').textContent = entries.length ? fresh + '/' + entries.length + ' collectors current' : 'Discovering infrastructure…'
   $('coverage').className = fresh === entries.length ? '' : 'warn'
   if (snapshot.collectorError) {
@@ -557,7 +557,7 @@ function showSources() {
   for (const [name,s] of entries) {
     add($('samples'),'dt',name)
     const time = s.observed ? clock(s.observed) : 'No successful scan'
-    const status = s.pending ? 'Cached' : s.error || (stale(s) ? 'Overdue' : s.skipped ? s.skipped + ' unsupported files' : '')
+    const status = s.pending ? 'Cached' : s.error || (stale(s) ? 'Overdue' : s.skipped ? s.skipped + ' skipped source references' : '')
     add($('samples'),'dd',[status,time,s.durationMs != null ? s.durationMs + ' ms' : ''].filter(Boolean).join(' · ')).className = status ? 'warn' : ''
   }
   const tcp = snapshot.sources.Network?.tcp
@@ -818,4 +818,79 @@ $('rankFacts').onsubmit = async event => {
     if (view === brief) for (const control of event.target.elements) control.disabled = false
     if (view === brief) result.scrollIntoView({block:'nearest'})
   }
+}
+
+$('closeRegistry').onclick = () => $('registry').close()
+$('environment').onclick = () => {
+  if (!snapshot) return
+  const {Docker,Windows} = snapshot.sources
+  const rows = []
+  const scope = $('consumer')
+  const search = $('findKey')
+  scope.replaceChildren(new Option('All scopes',''))
+  search.value = ''
+  function entry(id,key,state,source,collector) {
+    const owner = nodes[id]?.name || id
+    rows.push({id,key,owner,state:stale(collector) ? 'Stale · ' + state : state,source})
+  }
+  for (const [name,keys] of Object.entries(Windows?.environment || {})) {
+    const label = 'Windows ' + name
+    scope.add(new Option(label,label))
+    for (const key of keys) entry(label,key,'Present · masked',name === 'process' ? 'Collector process' : 'Registry',Windows)
+  }
+  for (const [id,node] of Object.entries(Docker?.nodes || {})) {
+    if (node.kind !== 'container') continue
+    scope.add(new Option(node.name,id))
+    for (const key of node.environment)
+      entry(id,key,node.emptyKeys?.includes(key) ? 'Empty' : 'Present · masked','Docker inspect',Docker)
+  }
+  for (const item of Docker?.environment || []) {
+    for (const [key,value] of Object.entries(item.keys)) entry(item.uid,key,item.scope + ' · ' + value,item.path,Docker)
+  }
+  rows.sort((a,b) => a.key.localeCompare(b.key) || a.owner.localeCompare(b.owner))
+  $('registryStatus').textContent = [Windows,Docker].map((s,i) =>
+    ['Windows','Docker'][i] + ' · ' + (!s || stale(s) ? 'Unavailable or stale' : clock(s.observed))).join(' / ') +
+    (Docker?.skipped ? ' / ' + Docker.skipped + ' Compose references skipped' : '')
+  function filter() {
+    const term = search.value.toLowerCase().trim()
+    const visible = rows.filter(r => (!scope.value || r.id === scope.value) &&
+      [r.key,r.owner,r.source,r.state].some(s => s.toLowerCase().includes(term)))
+    $('keyCount').textContent = new Set(visible.map(r => r.key)).size + ' keys / ' + visible.length + ' observations'
+    const keys = [...new Set(visible.map(r => r.key).filter(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)))]
+    $('template').disabled = !scope.value.startsWith('container:') || !keys.length
+    $('template').onclick = () => {
+      const a = document.createElement('a')
+      a.download = 'service.env.example'
+      a.href = URL.createObjectURL(new Blob([keys.map(k => k + '=').join("\n") + "\n"]))
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href),1000)
+    }
+    const body = $('keys')
+    body.replaceChildren()
+    $('registryRows').scrollTop = 0
+    function page(start) {
+      for (const r of visible.slice(start,start+100)) {
+        const tr = add(body,'tr','')
+        add(tr,'td',r.key)
+        const owner = add(tr,'td','')
+        if (nodes[r.id]) add(owner,'button',r.owner).onclick = () => {
+          $('registry').close()
+          if (nodes[r.id]) choose(r.id)
+        }
+        else owner.textContent = r.owner
+        add(tr,'td',r.state)
+        add(tr,'td',r.source)
+      }
+      if (visible.length > start + 100) {
+        const more = add(body,'tr','')
+        const cell = add(more,'td','')
+        cell.colSpan = 4
+        add(cell,'button','Show more').onclick = () => { more.remove(); page(start+100) }
+      }
+    }
+    page(0)
+  }
+  scope.onchange = search.oninput = filter
+  filter()
+  $('registry').showModal()
 }

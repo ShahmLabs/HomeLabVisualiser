@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+from environment import compose_inventory
 import local_ai
 import network
 
@@ -15,7 +16,7 @@ PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
 DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 ROOT = Path(__file__).parent
 # Only request selected fields. Environment values and command lines stay in Docker.
-FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null],{{json .RestartCount}},{{json .State.StartedAt}}"""
+FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null],{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Config.Labels "com.docker.compose.project.config_files")}},[{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if eq . (printf "%s=" $key)}}{{json $key}},{{end}}{{end}}null],{{json .HostConfig.Privileged}}"""
 
 
 def run(*args):
@@ -205,9 +206,13 @@ def graph(source, rows):
                     nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
         return dict(nodes=nodes, edges=edges, samples={host: sample}, environment=environment, observed=time.time())
     else:
-        for cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started in rows:
+        for row in rows:
+            cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started = row[:15]
             c = node("container", name.lstrip("/"), cid, state=state, health=health, tag=tag,
-                     restarts=restarts, started=started, environment=sorted({key for key in keys if key}))
+                     restarts=restarts, started=started, environment=sorted({key for key in keys if key and re.fullmatch(r"[\w.-]{1,128}", key)}))
+            if len(row) > 15:
+                nodes[c].update(emptyKeys=sorted(k for k in row[16] if k in nodes[c]["environment"]),
+                                privileged=row[17])
             edge(c, "runs on", host)
             edge(c, "uses image", node("image", image))
             if project and service:
@@ -231,7 +236,8 @@ def graph(source, rows):
                 if path:
                     edge(c, "mounts", node(mount["Type"], path),
                          destination=mount["Destination"], writable=mount["RW"])
-    return dict(nodes=nodes, edges=edges, observed=time.time())
+    entries, skipped = compose_inventory([r for r in rows if len(r) > 15])
+    return dict(nodes=nodes, edges=edges, observed=time.time(), environment=entries, skipped=skipped)
 
 
 AWAC = """

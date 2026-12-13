@@ -17,7 +17,7 @@
 <div id="inventory"></div>
 </aside>
 <section>
-<div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="settings">Settings</button><button id="export">Export</button></div>
+<div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="environment">Environment</button><button id="settings">Settings</button><button id="export">Export</button></div>
 <div class="bar"><h1 id="title"></h1><button id="openBrief" disabled>Component brief</button></div>
 <div id="status"></div>
 <div id="metrics"></div>
@@ -37,6 +37,15 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="registry" aria-labelledby="registryTitle">
+<div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="closeRegistry">Close</button></div>
+<p id="registryStatus"></p>
+<div class="filters"><input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
+<select id="consumer" aria-label="Environment scope"></select></div>
+<div class="bar"><span id="keyCount"></span><button id="template" disabled>Export blank template</button></div>
+<div id="registryRows"><table><thead><tr><th>Key</th><th>Consumer</th><th>Observed state</th><th>Source</th></tr></thead><tbody id="keys"></tbody></table></div>
+<small>Read only. Docker inspect shows the created container environment. Explicit Compose environment entries override env_file declarations. Project .env files are possible interpolation inputs. External overrides and value equality are unverified.</small>
+</dialog>
 <dialog id="brief" aria-labelledby="briefTitle">
 <div class="bar"><h2 id="briefTitle">Component brief</h2><button id="closeBrief">Close</button></div>
 <p id="briefSource"></p>

@@ -181,6 +181,16 @@ dialog label input {margin:0}
 #startupReview button {margin-top:12px;text-align:center;background:#20564e}
 #preferenceList .serviceRow .startupLinks button {color:#78dfca;padding:0;margin-right:6px;background:none;border:none;font-size:12px}
 #preferenceList {max-height:60dvh;overflow:auto}
+#preferenceList .bulkTools select {flex:1;min-width:90px;margin:0}
+#bulkCompose {font-size:13px;margin-top:12px}
+#bulkCompose label {display:grid;grid-template-columns:auto 1fr auto;gap:10px;margin:0;cursor:pointer}
+#bulkCompose label,#bulkCompose .bulkDiff {padding:10px 0;border-bottom:1px solid #35424c}
+#bulkCompose label:has(input:checked) {background:#20443f}
+#bulkCompose input {width:16px;height:16px;accent-color:#78dfca}
+#bulkCompose span {color:#a4b8c6}
+#bulkCompose .bar {margin-block:10px}
+#bulkCompose .bar:first-child {position:sticky;top:0;background:#141d25;padding:6px 0;border-bottom:1px solid #35424c}
+#bulkCompose .bar button:first-of-type {background:#20564e}
 #preferenceList table {border-collapse:collapse;width:100%;font-size:13px;text-align:left}
 #preferenceList th {position:sticky;top:0;background:#243541}
 #preferenceList th,#preferenceList td {padding:9px 6px;border-bottom:1px solid #35424c}

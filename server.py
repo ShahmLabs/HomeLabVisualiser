@@ -267,7 +267,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 4096:
+            limit = 16384 if self.path in ("/api/compose/preview","/api/compose/apply") else 4096
+            if not 0 < size <= limit:
                 return self.send_error(413)
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):

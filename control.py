@@ -114,7 +114,7 @@ def check_recovery(last, action):
 
 
 def receipts(db):
-    changes = db.execute("""SELECT id,target,approved,finished,fingerprint,actor,outcome,
+    changes = db.execute("""SELECT id,target,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after')
                             FROM control_changes
                             UNION ALL

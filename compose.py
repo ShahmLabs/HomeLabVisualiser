@@ -95,11 +95,11 @@ def registry(db, rows):
     return current
 
 
-def preview(db, draft, docker):
+def change(draft, services):
     target, after = draft.get("target"), draft.get("values")
     if not isinstance(target,str) or not isinstance(after,dict):
         raise ValueError("Choose a single Compose service and its desired settings")
-    current = registry(db,docker()).get(target)
+    current = services.get(target)
     if (not current or not current.get("uid") or current["source"] != draft.get("source")
             or current.get("version",0) != draft.get("version")):
         raise ValueError("Compose identity or configuration changed. Reopen Environment.")
@@ -109,10 +109,24 @@ def preview(db, draft, docker):
     if after == before and not (after and current.get("sourceChanged")):
         raise ValueError("No staging change to review")
     validate_override(target,after)
-    plan = dict(target=target, scope="compose", uid=current["uid"], source=current["source"],
+    return dict(target=target, scope="compose", uid=current["uid"], source=current["source"],
                 policy=current["policy"],baseline=current["baseline"],
                 version=current.get("version",0), observed=current["observed"], before=before,
-                after=after, expires=int(time.time())+300, nonce=secrets.token_hex(12))
+                after=after)
+
+
+def preview(db, draft, docker):
+    if "changes" in draft:
+        items = draft["changes"]
+        if (draft.keys() != {"changes"} or not isinstance(items,list) or not 2 <= len(items) <= 8
+                or not all(isinstance(item,dict) and isinstance(item.get("target"),str) for item in items)
+                or len({item["target"] for item in items}) != len(items)):
+            raise ValueError("Choose 2 to 8 distinct Compose services")
+        services = registry(db,docker())
+        plan = dict(scope="compose", changes=[change(item,services) for item in items])
+    else:
+        plan = change(draft,registry(db,docker()))
+    plan.update(expires=int(time.time())+300, nonce=secrets.token_hex(12))
     return dict(plan=plan, fingerprint=sign({"compose":plan}))
 
 
@@ -120,25 +134,35 @@ def apply(db, approval, docker):
     plan, fingerprint = approval.get("plan"), approval.get("fingerprint")
     if not isinstance(plan,dict) or fingerprint != sign({"compose":plan}):
         raise ValueError("Invalid Compose approval")
-    target = plan["target"]
+    changes = plan.get("changes",[plan])
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("A change is already in progress")
     try:
-        validate_override(target,plan["after"])
-        current = bindings(docker()).get(target)
+        for item in changes:
+            validate_override(item["target"],item["after"])
+        services = bindings(docker())
+        receipts = []
         with db:
             db.execute("BEGIN IMMEDIATE")
-            last = control.latest(db,target)
             now = time.time()
-            if (not current or current["source"] != plan["source"] or plan["expires"] <= now
-                    or (last[0] if last else 0) != plan["version"]):
-                raise ValueError("Stale or expired Compose plan")
-            outcome = "Staged" if plan["after"] else "Cleared"
-            change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
-                VALUES(?,?,?,?,?,?,?)""",(target,now,now,fingerprint,json.dumps(plan),os.getlogin(),outcome)).lastrowid
-            saved = control.latest(db,target)
-            if saved[0] != change or json.loads(saved[1]) != plan:
-                raise ValueError("Override verification failed. Transaction rolled back.")
-        return dict(id=change,outcome=outcome,fingerprint=fingerprint)
+            for item in changes:
+                target = item["target"]
+                current = services.get(target)
+                last = control.latest(db,target)
+                if (not current or current["source"] != item["source"] or plan["expires"] <= now
+                        or (last[0] if last else 0) != item["version"]):
+                    raise ValueError("Stale or expired Compose plan")
+                key = fingerprint
+                if "changes" in plan:
+                    item = dict(item,batch=fingerprint,expires=plan["expires"])
+                    key = sign({"batch":fingerprint,"target":target})
+                outcome = "Staged" if item["after"] else "Cleared"
+                uid = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,?,?)""",(target,now,now,key,json.dumps(item),os.getlogin(),outcome)).lastrowid
+                saved = control.latest(db,target)
+                if saved[0] != uid or json.loads(saved[1]) != item:
+                    raise ValueError("Override verification failed. Transaction rolled back.")
+                receipts.append(dict(id=uid,target=target,outcome=outcome,fingerprint=fingerprint))
+        return dict(receipts=receipts,fingerprint=fingerprint) if "changes" in plan else receipts[0]
     finally:
         control.LOCK.release()

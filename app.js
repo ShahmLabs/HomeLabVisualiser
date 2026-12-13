@@ -653,7 +653,7 @@ setInterval(showActivity, 1000)
 let registry
 async function api(path, data) {
   const response = await fetch('/api/' + path, {
-    signal:AbortSignal.timeout(['windows/apply','media/apply','verification','backups','maintenance'].includes(path) ? 110000 : 45000),
+    signal:AbortSignal.timeout(['windows/apply','media/apply','verification','backups','maintenance','compose/preview','compose/apply'].includes(path) ? 110000 : 45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
@@ -2290,6 +2290,115 @@ function showBackups(list,data,generation) {
     } finally { buttons.forEach(b => b.disabled = false) }
   }
 }
+function bulkCompose(list,data,generation) {
+  const choices = snapshot.sources.Docker?.choices || {}
+  const services = Object.entries(data).filter(([,row]) => row.uid && !row.sourceChanged).sort()
+  const keys = Object.keys(choices).filter(key => services.filter(([,row]) => key in row.observed).length >= 2)
+  list.replaceChildren()
+  const tools = add(list,'div','')
+  tools.className = 'bar bulkTools'
+  const key = add(tools,'select',''), value = add(tools,'select','')
+  key.setAttribute('aria-label','Compose preference')
+  value.setAttribute('aria-label','New override')
+  for (const name of keys) key.add(new Option(name,name))
+  const back = add(tools,'button','All services')
+  back.onclick = () => settingsPage('compose')
+  const content = add(list,'div','')
+  content.id = 'bulkCompose'
+  if (!keys.length) {
+    tools.replaceChildren(back)
+    add(content,'p','No shared supported preferences with unchanged sources.')
+    return
+  }
+  function selectKey() {
+    value.replaceChildren(new Option('Choose value',''))
+    for (const item of choices[key.value]) value.add(new Option(item,item))
+    value.add(new Option('Inherit','inherit'))
+    choose()
+  }
+  function choose(previous = []) {
+    key.disabled = value.disabled = false
+    const name = key.value
+    content.replaceChildren()
+    const bar = add(content,'div','')
+    bar.className = 'bar'
+    const count = add(bar,'small','')
+    const preview = add(bar,'button','Preview staging')
+    const selected = new Map()
+    const update = () => {
+      count.textContent = name + ' · ' + selected.size + ' selected · Choose 2–8'
+      preview.disabled = selected.size < 2 || selected.size > 8
+    }
+    update()
+    for (const [target,row] of services) {
+      if (!Object.hasOwn(row.observed,name)) continue
+      const next = value.value === 'inherit' ? '' : value.value
+      const values = {...row.desired}
+      const before = values[name] || ''
+      if (next) values[name] = next
+      else delete values[name]
+      const label = add(content,'label','')
+      const check = add(label,'input','')
+      check.type = 'checkbox'
+      check.disabled = !value.value || before === next
+      check.onchange = () => {
+        if (check.checked) selected.set(target,{target,values,version:row.version || 0,source:row.source})
+        else selected.delete(target)
+        update()
+      }
+      if (previous.some(item => item.target === target)) {
+        check.checked = true
+        check.onchange()
+      }
+      const service = add(label,'div',target.slice(8))
+      add(service,'small','Docker · ' + row.observed[name] + ' / Staged · ' + (before || 'Inherit'))
+      if (value.value) add(label,'span',before === next ? 'Unchanged' : '→ ' + (next || 'Inherit'))
+    }
+    preview.onclick = () => review([...selected.values()],false)
+    add(content,'small','Only services with a supported value and unchanged sources appear here.')
+  }
+  async function review(changes,undo) {
+    key.disabled = value.disabled = true
+    content.textContent = 'Checking sources and Compose syntax…'
+    list.scrollTop = 0
+    try {
+      const draft = await api('compose/preview',{changes})
+      if (generation !== settingsGeneration) return
+      content.replaceChildren()
+      add(content,'b',undo ? 'Restore previous overrides' : 'Review local overrides')
+      add(content,'small','All selected revisions save together. No deployment or restart.')
+      for (const item of draft.plan.changes) {
+        const line = add(content,'div','')
+        line.className = 'bulkDiff'
+        add(line,'b',item.target.slice(8))
+        composeDiff(line,item.before,item.after)
+        add(line,'small','Docker · ' + key.value + '=' + item.observed[key.value])
+        add(line,'small','WUD · ' + item.policy + ' · ' + item.baseline)
+      }
+      add(content,'small','Expires ' + clock(draft.plan.expires) + ' · ' + draft.fingerprint)
+      const actions = add(content,'div','')
+      actions.className = 'bar'
+      const approve = add(actions,'button',undo ? 'Approve restoration' : 'Approve staging')
+      if (!undo) add(actions,'button','Edit selection').onclick = () => choose(changes)
+      approve.onclick = async () => {
+        actions.textContent = 'Verifying selected services…'
+        try {
+          const result = await api('compose/apply',draft)
+          if (generation !== settingsGeneration) return
+          content.replaceChildren()
+          list.scrollTop = 0
+          add(content,'b',undo ? 'Previous overrides restored' : 'Local overrides saved')
+          for (const row of result.receipts) add(content,'p',row.target.slice(8) + ' · ' + row.outcome + ' · Receipt ' + row.id)
+          if (!undo) add(content,'button','Preview restoration').onclick = () => review(
+            draft.plan.changes.map(({target,source,before},i) => ({target,source,values:before,version:result.receipts[i].id})),true)
+        } catch (e) { actions.textContent = e.message }
+      }
+    } catch (e) { content.textContent = e.message }
+  }
+  key.onchange = selectKey
+  value.onchange = () => choose()
+  selectKey()
+}
 async function settingsPage(page, uid) {
   const generation = ++settingsGeneration
   preference = null
@@ -2321,7 +2430,8 @@ async function settingsPage(page, uid) {
     if (page === 'compose') {
       const tools = add(list,'div','')
       tools.className = 'bar'
-      add(tools,'small','Overrides stay local. The stack owner handles deployment.')
+      add(tools,'small','Local overrides only')
+      add(tools,'button','Bulk edit').onclick = () => bulkCompose(list,data,generation)
       add(tools,'button','Maintenance review').onclick = () => {
         $('editor').close()
         openBoard('readiness')

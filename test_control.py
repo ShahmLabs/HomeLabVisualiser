@@ -1,4 +1,5 @@
 import sqlite3
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -45,6 +46,31 @@ class ComposeOverrides(unittest.TestCase):
         receipts = control.receipts(self.db)
         self.assertEqual([r["outcome"] for r in receipts],["Cleared","Staged"])
         self.assertNotIn("private",str(receipts))
+
+    def test_batch_is_atomic_and_can_be_reversed(self):
+        other = self.row.copy()
+        other[0],other[1],other[7] = "worker-id","/worker","worker"
+        docker = lambda: [self.row,other]
+        target = "compose/stack/worker"
+        second = dict(self.draft,target=target,source=compose.bindings(docker())[target]["source"])
+        self.run.side_effect = lambda *args,**kw: SimpleNamespace(stdout=kw["input"])
+        with self.assertRaisesRegex(ValueError,"distinct"):
+            compose.preview(self.db,dict(changes=[second,second]),docker)
+        approval = compose.preview(self.db,dict(changes=[self.draft,second]),docker)
+        other[2] = "updated-image"
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,approval,docker)
+        self.assertEqual(control.receipts(self.db),[])
+        other[2] = "image"
+        result = compose.apply(self.db,approval,docker)
+        self.assertEqual([r["fingerprint"] for r in control.receipts(self.db)],[approval["fingerprint"]]*2)
+        rollback = [dict(change,version=row["id"],values=change["before"])
+                    for row,change in zip(result["receipts"],approval["plan"]["changes"])]
+        undo = compose.preview(self.db,dict(changes=rollback),docker)
+        compose.apply(self.db,undo,docker)
+        self.assertTrue(all(not row["desired"] for row in compose.registry(self.db,docker()).values()))
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,approval,docker)
 
     def test_staging_rechecks_coordinator_policy(self):
         request = compose.preview(self.db,self.draft,self.docker)

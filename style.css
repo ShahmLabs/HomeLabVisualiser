@@ -124,6 +124,7 @@ dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
 #status details button {margin:6px 0 0;padding:0;background:transparent;border:0;text-decoration:underline}
 #incidents button {background:transparent;border:0;border-bottom:1px solid #35424c;padding:6px 0}
 #incidents button:hover {background:#20443f}
+#incidents .ack {width:auto;color:#78dfca;font-size:13px;border:0;padding:2px 0;margin:0 0 16px}
 #changes button {padding:0;border:0;background:transparent;text-decoration:underline;color:#78dfca}
 #activity {overflow-wrap:anywhere}
 #brief .bar {position:sticky;top:-22px;background:#141d25;padding:6px 0}

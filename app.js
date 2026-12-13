@@ -124,11 +124,12 @@ function updateSummary() {
   return 'WUD · ' + (stale(source) ? 'Stale · ' : '') + clock(source.reported) +
     ' · ' + changes + ' changes / ' + rows.length + ' entries'
 }
-$('updates').onclick = () => {
-  $('board').value = 'update'
+function openBoard(board) {
+  $('board').value = board
   $('findTile').value = ''
   $('ops').click()
 }
+$('updates').onclick = () => openBoard('update')
 function openMedia(id) {
   $('editor').showModal()
   settingsPage('media',id)
@@ -601,7 +602,9 @@ function showIncidents() {
     add(row, 'small', (item.outcome || 'Last observed') + ' ' + clock(item.ended || item.last_seen))
     if (item.acknowledged) add(row,'small','Acknowledged ' + clock(item.acknowledged))
     else if (!item.ended) {
-      const ack = add(box,'button','Acknowledge ' + item.name)
+      const ack = add(box,'button','Acknowledge')
+      ack.className = 'ack'
+      ack.setAttribute('aria-label','Acknowledge ' + item.name)
       ack.onclick = async () => {
         ack.disabled = true
         try {
@@ -1343,7 +1346,7 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
   preview()
 }
 $('discardEnv').onclick = () => { $('envDraft').hidden = true }
-function environment(uid) {
+function environment(uid, key) {
   if (!snapshot) return
   const {Docker,Windows} = snapshot.sources
   const rows = []
@@ -1352,7 +1355,7 @@ function environment(uid) {
   const comparison = $('comparison')
   comparison.replaceChildren()
   scope.replaceChildren(new Option('All scopes',''))
-  search.value = ''
+  search.value = key || ''
   function entry(id,key,state,source,collector,template = true) {
     const owner = nodes[id]?.name || id
     rows.push({id,key,owner,state:stale(collector) ? 'Stale · ' + state : state,source,template})
@@ -1383,7 +1386,7 @@ function environment(uid) {
     }
   }
   rows.sort((a,b) => a.key.localeCompare(b.key) || a.owner.localeCompare(b.owner))
-  let exactKey
+  let exactKey = key
   $('registryStatus').textContent = [Windows,Docker].map((s,i) =>
     ['Windows','Docker'][i] + ' · ' + (!s || stale(s) ? 'Unavailable or stale' : clock(s.observed))).join(' / ') +
     (Docker?.skipped ? ' / ' + Docker.skipped + ' Compose references skipped' : '')
@@ -1494,14 +1497,33 @@ let savedViews = []
 function commands() {
   const box = $('commands')
   const term = $('command').value.trim().toLowerCase()
+  const words = term.split(/\s+/)
+  const matches = text => words.every(word => text.toLowerCase().includes(word))
   box.replaceChildren()
-  for (const id of ['home','explore','ops','environment','settings','openBrief','export','coverage']) {
+  box.scrollTop = 0
+  function action(label, run, keywords = '') {
+    if (!matches(label + ' ' + keywords)) return
+    add(box,'button',label).onclick = () => { $('viewPicker').close(); run() }
+  }
+  for (const id of ['home','explore','ops','environment','settings','routes','openBrief','export','coverage']) {
     const button = $(id)
-    if (button.disabled || !button.textContent.toLowerCase().includes(term)) continue
-    add(box,'button',button.textContent).onclick = () => { $('viewPicker').close(); button.click() }
+    if (!button.disabled) action(button.textContent,() => button.click())
+  }
+  if (term) {
+    for (const button of $('settingsNav').children) {
+      const page = button.dataset.page
+      action('Settings · ' + button.textContent,() => {
+        if (page === 'monitoring') return editSettings()
+        $('editor').showModal()
+        settingsPage(page)
+      },page)
+    }
+    for (const board of $('board').options) {
+      action('Operations · ' + board.text,() => openBoard(board.value),board.value === 'verification' ? 'verify checks' : board.value)
+    }
   }
   for (const view of savedViews) {
-    if (!(view.name + ' ' + view.note).toLowerCase().includes(term)) continue
+    if (!matches(view.name + ' ' + view.note)) continue
     const row = add(box,'div','')
     row.className = 'bar'
     const run = add(row,'button',view.name)
@@ -1515,7 +1537,9 @@ function commands() {
       if (nodes[view.uid]) choose(view.uid)
       else inventory()
     }
-    add(row,'button','Remove').onclick = async () => {
+    const remove = add(row,'button','Remove')
+    remove.className = 'remove'
+    remove.onclick = async () => {
       try {
         await api('views',{name:view.name,remove:true})
         savedViews = savedViews.filter(v => v !== view)
@@ -1524,19 +1548,52 @@ function commands() {
     }
   }
   if (!term) return
-  for (const id of Object.keys(nodes).filter(id => nodes[id].name.toLowerCase().includes(term)).slice(0,20)) {
+  for (const id of Object.keys(nodes).filter(id => matches(nodes[id].name)).slice(0,20)) {
     const hit = add(box,'button',nodes[id].name)
     add(hit,'small',nodes[id].kind + ' · ' + state(nodes[id]))
     hit.onclick = () => { $('viewPicker').close(); if (nodes[id]) choose(id) }
   }
+  const keys = new Set()
+  for (const list of Object.values(snapshot?.sources.Windows?.environment || {})) {
+    for (const key of list) keys.add(key)
+  }
+  for (const [id,node] of Object.entries(snapshot?.sources.Docker?.nodes || {})) {
+    if (node.kind !== 'container') continue
+    if (mediaApp(node.name)) action(node.name + ' · Settings',() => openMedia(id),'media')
+    action(node.name + ' · Environment',() => environment(id))
+    for (const key of node.environment) keys.add(key)
+  }
+  for (const declaration of snapshot?.sources.Docker?.environment || []) {
+    for (const key of Object.keys(declaration.keys)) keys.add(key)
+  }
+  const matchingKeys = [...keys].filter(key => matches('Key ' + key)).sort((a,b) => a.length - b.length)
+  for (const key of matchingKeys.slice(0,10)) {
+    action('Key · ' + key,() => environment(null,key))
+  }
+  if (!box.childElementCount) add(box,'p','No matching commands or components')
 }
 $('command').oninput = commands
-$('command').onkeydown = e => { if (e.key === 'Enter') $('commands').querySelector('button')?.click() }
+$('viewPicker').onkeydown = e => {
+  if (e.isComposing || (e.target !== $('command') && !$('commands').contains(e.target))) return
+  const buttons = [...$('commands').querySelectorAll('button:not(.remove)')]
+  if (e.key === 'Enter' && e.target === $('command')) {
+    e.preventDefault()
+    if (!e.repeat) buttons[0]?.click()
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const choices = [$('command'),...buttons]
+    const next = choices.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)
+    choices[(next + choices.length) % choices.length].focus()
+  }
+}
 $('views').onclick = async () => {
   $('command').value = $('viewStatus').textContent = ''
   $('viewPicker').showModal()
   commands()
-  try { savedViews = await api('views'); commands() }
+  try {
+    savedViews = await api('views')
+    if (document.activeElement === $('command')) commands()
+  }
   catch (e) { $('viewStatus').textContent = e.message }
 }
 $('closeViews').onclick = () => $('viewPicker').close()

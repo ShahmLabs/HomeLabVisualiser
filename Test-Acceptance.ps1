@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Build-Desktop.ps1','Dashboard.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopOperations.cs','DesktopBulk.cs','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','topology.mjs','local_ai.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Build-Desktop.ps1','Dashboard.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopOperations.cs','DesktopBulk.cs','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -23,8 +23,6 @@ try {
     }
     python.exe -B -m unittest
     if ($LASTEXITCODE) { throw 'Python tests failed' }
-    node.exe --check app.js
-    if ($LASTEXITCODE) { throw 'Browser module syntax failed' }
     node.exe --test test_topology.mjs
     if ($LASTEXITCODE) { throw 'Topology tests failed' }
     if (!$Live) { return }
@@ -33,6 +31,12 @@ try {
     $uri = 'http://127.0.0.1:' + [int]$instance.port + '/api/topology'
     $denied = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri $uri -SkipHttpErrorCheck
     if ($denied.StatusCode -ne 401) { throw 'Unauthorized request was not rejected' }
+    foreach ($path in '/','/index.html','/app.js','/style.css','/topology.mjs') {
+        $legacy = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri ([uri]::new([uri]$uri,$path)) -SkipHttpErrorCheck
+        if ($legacy.StatusCode -ne 404 -or [string]$legacy.Headers['Content-Type'] -notmatch 'application/json') {
+            throw "Unexpected UI response on $path"
+        }
+    }
     $settings = .\Configure.ps1 -Portable:$Portable
     $windows = .\Configure.ps1 -Portable:$Portable -Windows
     $startup = .\Configure.ps1 -Portable:$Portable -Startup

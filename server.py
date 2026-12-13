@@ -417,23 +417,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(json.dumps(dict(schema=settings.SCHEMA, **settings.read(db))).encode())
             except (sqlite3.Error, OSError, subprocess.SubprocessError, ValueError):
                 return self.send_error(503)
-        elif self.path in ("/", "/app.js", "/topology.mjs", "/style.css"):
-            file, mime = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-                          "/topology.mjs": ("topology.mjs", "text/javascript"),
-                          "/style.css": ("style.css", "text/css")}[self.path]
-            body = (ROOT / file).read_bytes()
-        else:
-            return self.send_error(404)
-        self.respond(body, mime)
+        return self.respond(b'{"error":"Not found"}',status=404)
 
-    def respond(self, body, mime="application/json", status=200, tag=None, encoded=False):
+    def respond(self, body, status=200, tag=None, encoded=False):
         self.send_response(status)
         if tag:
             self.send_header("ETag", tag)
             self.send_header("Vary", "Accept-Encoding")
         if encoded:
             self.send_header("Content-Encoding", "gzip")
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'")
         self.send_header("Referrer-Policy", "no-referrer")

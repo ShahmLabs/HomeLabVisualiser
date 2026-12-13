@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.27
+# Homelab Visualizer 0.28
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -28,6 +28,10 @@ Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt
 
 Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends and open incidents. Select Inspect for a summary. Ctrl+Tab switches between available detail tabs. Use Connections to inspect neighbors and Evidence for exact identifiers. In Settings, Source includes stored and desired values even when they match the effective value. Select Containers and choose a row to see one hour of CPU and memory for that instance. Hover over a line to read a sample. Missing samples leave gaps. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
+Choose **Find** or press **Ctrl+P** from any dashboard page. Type a service, variable, setting or Operations view. Results match all search words, including exact names and keys. For example, `radarr rss` selects the correct schedule in Settings. Use Up and Down to choose, Enter to open or Esc to cancel. Results include up to 60 matches. The first search in each dialog reads setting names from the current Settings page or requests the local registry once.
+
+Open a container's details and choose **Settings** to see media preferences and Compose fields bound to that exact Docker ID. Environment uses the same ID. A replacement container needs a new selection. Choose All settings or press Esc with the filter empty to leave this scope.
+
 Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Search still matches exact component names. Inspect shows raw paths where needed. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
 
 Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Press Ctrl+K to search Settings by name, key, owner and scope. Combine terms like `radarr rss` or filter to entries requiring review. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Jobs & backups and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
@@ -40,7 +44,9 @@ Select a container, monitor or inventory entry and click Topology map. The cente
 
 Operations provides a selector for schedules, event verification, maintenance evidence, workloads, WUD observations, container resources, reliability, declared dependencies, storage, scripts, recent changes and collector freshness. Read broker requests the supported administrator schedules if available. Check maintenance refreshes the saved observation. File presence alone cannot establish a lock.
 
-In Environment, Compare files lists observed declarations for the current filter. Select Variables to return. Inspect shows source paths and priority. An absent declaration, an unreadable layer and a masked value have different meanings. Compose → Bulk editor previews one supported key for two to eight services. Confirmation and restoration each require review.
+Environment starts with one row per owner. **Review** filters the owners with missing evidence or value differences. Compared counts only explicit matches, differences and pairs of empty values. Open an owner to see variables. Where other values are available, single-source masked entries collapse by default. Review items and competing declarations stay visible. Search includes collapsed entries. All rows expands names without revealing values. All owners returns to the summary. **All variables** opens the complete list.
+
+Compare files lists observed declarations for the current filter. Select Variables to return. Inspect shows source paths and priority. An absent declaration, an unreadable layer and a masked value have different meanings. Compose → Bulk editor previews one supported key for two to eight services. Confirmation and restoration each require review.
 
 Trace impact shows possible dependents of the center component. Choose loss or degradation, then select a row for its path and evidence. Excluded links have stale or missing evidence. Recovery steps assume the center is restored first and are withheld for cycles. Export saves JSON, GraphML, Markdown or Mermaid locally. The default scope includes the center and direct neighbors. The anonymous option omits names and paths. The graph structure remains visible. Choose a new filename.
 
@@ -257,7 +263,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 
 | Method and path | Data and behavior |
 |---|---|
-| GET /api/registry | Supported settings, scoped editing data, access, drift and missing adapters. CLI -Registry |
+| GET /api/registry | Supported settings, scoped editing data, access, drift and missing adapters. A containerUid identifies the Docker instance for bound Compose and media rows. CLI -Registry |
 | GET /api/environment | Scoped key inventory with declarations, observations, coverage, review flags and supported editors. CLI -Environment |
 | GET /api/compose | Current bindings, source fingerprints, observations, staged revisions, comparisons and eligible overrides. CLI -Compose |
 | POST /api/compose/survey | Compare eligible services on demand with {"run":true}. CLI -Compose -ReviewAll |

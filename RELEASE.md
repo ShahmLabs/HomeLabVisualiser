@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.27
+# Homelab Visualizer 0.28
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.28 changes and verification
+
+Ctrl+P searches local component names, settings, variables and views. The native container inspector links to settings and environment entries using the exact Docker instance. The registry identified 27 media and 22 Compose fields with container bindings. Selecting Radarr showed only its seven fields. The RSS editor opened with the recorded 120-minute interval and was canceled.
+
+Environment grouped 731 entries under 37 owners. The 16 partial entries came from two services with paths outside the permitted roots. These are coverage gaps. They do not establish configuration drift. Testing covered opening both owner and variable lists, returning to the summary, comparing files, finding a collapsed key while keeping its value masked and opening settings from a container. No service settings or approval records changed.
 
 ## 0.27 changes and verification
 

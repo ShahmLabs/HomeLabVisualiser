@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.11
+# Homelab Visualizer 0.12
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 

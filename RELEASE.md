@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.11
+# Homelab Visualizer 0.12
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,16 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.11 changes and verification
+## 0.12 changes and verification
+
+- Environment → Compare .env imports explicitly selected supported literals into one service draft. Compose deployment remains with the stack owner.
+- Settings → Monitoring adds optional host CPU and memory alerts, consecutive sample counts and separate clearing thresholds. Both alerts start disabled. Older versions ignore these fields. A new revision written by an older version will have both alerts disabled on upgrade.
+- Operations → Service reliability lists sample coverage and ratios by Docker ID. Possible Kuma matches are separate, contextual links. Verification v2 includes the observed monitor hostname hash, protocol and port. Older reports require a rerun.
+- All 43 Python and six Node tests passed. Chromium checks at desktop and 390 px covered selective import, redaction, downloads, monitoring approval and rollback, service filtering and navigation to monitor evidence. A live scan identified 19 shared-network alias matches and nine proxy matches. Two host-address checks remained unlinked.
+- An isolated upgrade from 0.11 opened a memory incident using a live Windows sample. Diagnostics confirmed file and database integrity. Rolling back the application to 0.11 and upgrading again preserved the threshold. Disabling the threshold closed the incident with the reason recorded. Portable uninstallation retained the database.
+- Production changes to applications, Windows preferences and Compose workloads remain untested. Reliability history starts on upgrade. Unknown coverage and gaps are excluded from the score. Longer observation, reboot, recovery and workload acceptance remain open.
+
+## Previous 0.11 changes and verification
 
 Settings now supports staged Compose overrides with explicit approvals, source checks and rollback. Profiles support shared defaults and project overrides. Operations includes live verification and separate scheduler evidence. WUD automatic reports are linked to the tasks named in recognized maintenance waits.
 

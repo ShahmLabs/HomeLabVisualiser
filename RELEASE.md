@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.23
+# Homelab Visualizer 0.24
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.24 changes and verification
+
+Topology and Operations are native dashboard pages. AI brief, environment file comparison and multi-service staging use Windows controls. The build no longer downloads or packages WebView2. Older releases remain eligible for verified rollback. Names and units are formatted for display. Search still accepts original names.
+
+Checked a live network hop, return navigation, exact container lookup, task results, unavailable broker, maintenance evidence and time zone comparison. Previewed two Compose overrides for Radarr and Sonarr then backed out. The portable journal stayed empty. Verified portable rollback, reactivation and removal. The local gateway deferred an inference during testing. The evidence viewer and bounded RAM proposal validation work independently of gateway availability.
+
+Native coverage still excludes some earlier client features including trace simulation, graph export, saved filters and profile import. The collector remains local. There is no automatic service deployment.
 
 ## 0.23 changes and verification
 

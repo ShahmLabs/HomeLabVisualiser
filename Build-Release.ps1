@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.23.zip'))
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.24.zip'))
 $ErrorActionPreference = 'Stop'
 $files = @(
     'Dashboard.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopOperations.cs','DesktopBulk.cs','Build-Desktop.ps1','Homelab.ico','HomelabVisualizer.exe',

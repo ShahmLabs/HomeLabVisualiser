@@ -1,10 +1,10 @@
-# Homelab Visualizer 0.23
+# Homelab Visualizer 0.24
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
 ## Run
 
-Use Windows 11 with the built-in .NET Framework Windows Forms chart library, Python 3.13 including pythonw.exe on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. The advanced tools use the Windows WebView2 runtime on demand. The ZIP includes the x64 loader, managed libraries and license. The first build from source downloads the [pinned Microsoft SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) from NuGet and checks its SHA-256. For an offline source build, place that package at `portable\Microsoft.Web.WebView2.1.0.3537.50.nupkg` first. The release installer needs no SDK download.
+Use Windows 11 with the built-in .NET Framework Windows Forms chart library, Python 3.13 including pythonw.exe on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. The native dashboard builds offline using the Windows .NET Framework compiler and includes no embedded browser.
 
 For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the dashboard leaves collection running. Source installs compile the dashboard with the Windows .NET Framework C# compiler. The release ZIP includes the compiled application.
 
@@ -28,13 +28,21 @@ Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt
 
 Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends. Select Containers and choose a row to see one hour of CPU and memory for that instance. Hover over a line to read a sample. Missing samples leave gaps. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
-Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Inspect shows the original name. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
+Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Search still matches exact component names. Inspect shows raw paths where needed. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
 
 Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Press Ctrl+K to search Settings by name, key, owner and scope. Combine terms like `radarr rss` or filter to entries requiring review. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Jobs & backups and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
 
-## Local tools
+## Native tools
 
-Topology map, Operations, AI briefs, file comparison and bulk editing open inside the app. Close the tool window to return to the dashboard. The renderer is disposed when its window closes. The app restricts navigation and resource access to the collector and blocks popups and external protocols. The following controls are available within these local views.
+Select a container, monitor or inventory entry and click Topology map. The center opens its details. A neighbor changes focus. Click a direction heading to cycle through additional links. The table contains all direct links. Type to search the full inventory, then press Enter to focus a result. Alt+Left goes back. A possible monitor target is an inference.
+
+Operations provides a selector for schedules, event verification, maintenance evidence, workloads, WUD observations, container resources, reliability, declared dependencies, storage, scripts, recent changes and collector freshness. Read broker requests the supported administrator schedules if available. Check maintenance refreshes the saved observation. File presence alone cannot establish a lock.
+
+In Environment, Compare files lists observed declarations for the current filter. Select Variables to return. Inspect shows source paths and priority. An absent declaration, an unreadable layer and a masked value have different meanings. Compose → Bulk editor previews one supported key for two to eight services. Confirmation and restoration each require review.
+
+## Retained local client
+
+The following graph and export instructions describe the earlier local client retained in source. The Windows dashboard never opens it. Trace simulation, graph exports, saved views, profile import and browser notifications are still specific to that client.
 
 Overview opens on host utilization, free disk space and containers. Select a disk or service for evidence and dependencies. Sort by status, CPU or memory. Env filters the registry to that container. Copy URL is available when the proxy, Docker and local DNS evidence agree. A configured route does not establish availability. Host is the initial focus for impact, map, brief and selection exports.
 
@@ -168,11 +176,13 @@ Store up to 50 named sets of supported choices in Reusable profiles. A profile i
 
 ## Local assistant
 
+New RAM alert requires a current running container, an explicit memory cap, no existing active rule and at least six Docker samples in the last hour. The peak must be at most 90%. The lower bound is five percentage points above the rounded-up peak or 60%, whichever is higher. The upper bound is ten points above that minimum, capped at 95%. The result must cite the observed peak. Changes affect only the visualizer alert. Use `Configure.ps1 -Brief <component-id>` for evidence. Add `-Explain` with a hashtable of topic, endpoint, model, digest and evidence fingerprint to request a review.
+
 For containers with supported settings or skipped inputs, choose Compose settings and coverage. The evidence includes counts specific to that container. Follow Compare settings or Review coverage gaps to inspect sources locally. Environment names, values and paths stay out of model requests. Diagnostics include counts across the last Docker snapshot.
 
-Open Component brief to inspect the selected component, linked evidence, health, incidents, task or script observations and relevant metrics. Expand an evidence ID to see its source and suggested check. Choose a focus, gateway and already resident 4B model for an optional review. The selectable gateways are AWAC loopback and its HTTPS endpoint. The local catalog comes from /api/tags and /api/ps. No model tag is assumed. Missing AI does not prevent monitoring or settings edits.
+Click AI brief or press Ctrl+I to inspect the selected component, linked evidence, health, incidents, task or script observations and relevant metrics. Select an evidence row to see its source and suggested check. Choose a focus, gateway and already resident 4B model for an optional review. The selectable gateways are AWAC loopback and its HTTPS endpoint. The local catalog comes from /api/tags and /api/ps. No model tag is assumed. Missing AI does not prevent monitoring or settings edits.
 
-Inference receives bounded facts from a fixed vocabulary and numeric observations. No names, raw files, logs, user notes or arbitrary prompts are forwarded. The chosen model name is required for routing. The assistant returns validated evidence IDs and optionally an integer polling suggestion. The local view shows the corresponding deterministic checks. Suggestions require a separate preview and approval. The model has no tools for executing commands, managing residency or applying changes. One request runs at a time. A 64-entry cache expires after ten minutes. Rank again bypasses it. Catalog reads use three-second socket timeouts and chat uses 25 seconds. Review is deferred on contention or unavailable admission. Placement changes cause rejection.
+Inference receives bounded facts from a fixed vocabulary and numeric observations. No names, raw files, logs, user notes or arbitrary prompts are forwarded. The chosen model name is required for routing. The assistant returns validated evidence IDs and optionally an integer polling or RAM alert suggestion. The local view shows the corresponding deterministic checks. Suggestions require a separate preview and approval. The model has no tools for executing commands, managing residency or applying changes. One request runs at a time. A 64-entry cache expires after ten minutes. Ask again bypasses it. Catalog reads use three-second socket timeouts and chat uses 25 seconds. Review is deferred on contention or unavailable admission. Placement changes cause rejection.
 
 ## Local settings
 

@@ -4,6 +4,7 @@ param(
     [Parameter(ParameterSetName='Start',Mandatory)][switch]$Start,
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
+    [Parameter(ParameterSetName='Inventory')][ValidateNotNull()][hashtable]$Trend,
     [Parameter(ParameterSetName='Read')][ValidateNotNullOrEmpty()][string]$Brief,
     [Parameter(ParameterSetName='Read')][hashtable]$Explain,
     [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
@@ -74,6 +75,7 @@ if ($Stop) {
     if (Get-Process -Id $instance.pid -ErrorAction SilentlyContinue) { throw 'Collector is still stopping.' }
     return
 }
+if ($Topology -and $null -ne $Trend) { return Invoke-VisualizerApi 'trend' $Trend }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Explain) {
     if (!$Brief -or $Explain.ContainsKey('id')) { throw 'Supply the component ID via -Brief.' }

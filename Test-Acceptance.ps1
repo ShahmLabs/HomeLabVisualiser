@@ -150,10 +150,34 @@ try {
         ForEach-Object { 'container:' + $_ })
     if ($LASTEXITCODE -or (Compare-Object $actual $observed)) { throw 'Docker IDs disagree with live inventory' }
     $kuma = @($inventory.sources.Kuma.nodes.psobject.Properties.Value | Where-Object kind -eq monitor)
+    $chartChecks = 0
+    foreach ($name in 'Windows','Stats') {
+        $source = $inventory.sources.$name
+        $reading = $source.samples.psobject.Properties | Select-Object -First 1
+        if (!$reading) { throw "No resource sample from $name" }
+        $historyData = .\Configure.ps1 -Portable:$Portable -Topology -Trend @{uid=$reading.Name;seconds=86400}
+        $matching = $historyData.points.Where({ $_[0] -eq $source.observed })
+        if ($matching.Count -ne 1 -or $matching[0][1] -ne $reading.Value.cpu -or $matching[0][2] -ne $reading.Value.memory) {
+            throw "Chart history disagrees with the $name sample"
+        }
+        $chartChecks++
+    }
+    $heartbeat = $inventory.sources.Kuma.nodes.psobject.Properties | Where-Object {
+        $_.Value.kind -eq 'monitor' -and $_.Value.state -eq 'up' -and $null -ne $_.Value.pingMs -and
+        $_.Value.heartbeat -le $inventory.sources.Kuma.observed -and $_.Value.heartbeat -ge $now-1800
+    } | Select-Object -First 1
+    if ($heartbeat) {
+        $historyData = .\Configure.ps1 -Portable:$Portable -Topology -Trend @{uid=$heartbeat.Name;seconds=3600}
+        $matching = $historyData.points.Where({ $_[0] -eq $heartbeat.Value.heartbeat })
+        if ($matching.Count -ne 1 -or $matching[0][1] -ne $heartbeat.Value.pingMs -or $matching[0][2] -ne 'up') {
+            throw 'Chart history disagrees with the Kuma heartbeat'
+        }
+        $chartChecks++
+    } else { Write-Warning 'No recent successful Kuma latency sample to compare.' }
     $resident = @($inventory.sources.Ollama.nodes.psobject.Properties.Value | Where-Object state -eq resident)
     [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
-        Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
+        Monitors=$kuma.Count; ChartChecks=$chartChecks; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
         WudReportEntries=@($wud.nodes.psobject.Properties.Value | Where-Object kind -eq update).Count
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count

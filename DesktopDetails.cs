@@ -257,6 +257,7 @@ partial class Dashboard {
                         if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
                         if(n.Str("access")=="Draft") show("To apply","The stack owner must recreate the service.");
                     } else if(n.ContainsKey("path")) {
+                        show("Value source",n.Str("effectiveSource"));
                         show("Precedence",n.Str("precedence"));
                         if(n.Str("source")=="Machine" && !extra.Yes("broker")) show("Administrator broker","Offline");
                     } else show("Coverage","Only the key name was collected.");
@@ -273,6 +274,7 @@ partial class Dashboard {
                         if(n.ContainsKey("consecutive")) show("Consecutive highs",n.Str("consecutive")+" of "+n.Map("stored").Str("required"));
                         if(n.ContainsKey("clearBelow")) show("Clears below",n.Str("clearBelow")+"%");
                     }
+                    if(n.Str("adapter")=="windows") show("Precedence",n.Str("precedence"));
                     show("Effect",n.Str("impact"));
                     if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max"));
                     if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));

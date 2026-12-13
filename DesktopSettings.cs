@@ -124,7 +124,7 @@ partial class Dashboard {
             if(n.Str("key")=="pollSeconds") return v+" s";
             if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
         }
-        if(n.Str("adapter")=="windows" && field!="observed" && field!="declared") return WindowsValue(v);
+        if(n.Str("adapter")=="windows") return WindowsValue(v);
         return Val(v);
     }
     Form Sheet(string caption,int h) {
@@ -452,7 +452,10 @@ partial class Dashboard {
                 Edit(new Entry{id=target,record=editor,cells=new[]{title}},route,field.Str("key"),field.Str("access"));
                 break;
             case "Startup": Edit(row,"startup"); break;
-            case "Windows": Edit(row,"windows"); break;
+            case "Windows":
+                if(row.record.Str("effectiveSource")=="Unverified") Inspect(row);
+                else Edit(row,"windows");
+                break;
             case "Compose": Edit(row,"compose"); break;
             case "Media apps": if(row.record.Yes("supported")) Edit(row,"media"); else Inspect(row); break;
             default: Inspect(row); break;
@@ -569,6 +572,10 @@ partial class Dashboard {
             if(startup) draft["binding"]=n.Get("binding");
             if(n.ContainsKey("restore")) previous["value"]=n.Get("restore");
             impact=startup?"Changes the next sign-in only. The Windows broker will ask for confirmation.":
+                n.Str("scope")=="machine" && n.Get("user")!=null?
+                "Your user override stays "+WindowsValue(n.Get("user"))+". This machine setting affects other users without an override.":
+                n.Str("scope")=="user" && n.Get("machine")!=null?
+                "Removing your override restores the machine value ("+WindowsValue(n.Get("machine"))+") for new sessions.":
                 "Existing processes keep their environment. User overrides take priority over machine settings.";
         } else if(route=="compose") {
             if(n.Get("uid")==null) { Inspect(r); return; }
@@ -932,10 +939,20 @@ partial class Dashboard {
                 impact+=" Key expires "+When(plan.Get("deadline"))+".";
             }
             if(route=="windows") {
-                Fact(exact,"New process",Val(plan.Get("effective")));
-                if(!adopt) impact+=" New process value: "+Val(plan.Get("effective"))+".";
+                Fact(exact,"Variable",plan.Str("key"));
+                Fact(exact,"Stored before",Val(before)); Fact(exact,"Stored after",Val(after));
+                Fact(exact,"User scope",Val(plan.Map("source").Get("user")));
+                Fact(exact,"Machine scope",Val(plan.Map("source").Get("machine")));
+                Fact(exact,"New session",Val(plan.Get("effective"))+" · "+plan.Str("originAfter"));
+                if(!adopt) impact=plan.Str("scope")=="machine" && plan.Str("originAfter")=="User"?
+                    "Your user override stays in effect. Other users without an override receive the machine setting at next sign-in.":
+                    "New sessions use the resulting value. Already running processes keep their environment.";
             }
-            if(route=="ram") {
+            if(route=="windows" && !adopt) {
+                changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
+                changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
+                changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
+            } else if(route=="ram") {
                 Fact(exact,"Current RAM cap",RamCap(plan.Get("limit")));
                 changes.Rows.Add("RAM alert",RamRule(before),RamRule(after));
                 if(before is Obj && !Object.Equals(plan.Map("before").Get("limit"),plan.Get("limit")))

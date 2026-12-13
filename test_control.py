@@ -254,9 +254,31 @@ class WindowsPreferences(unittest.TestCase):
         self.assertTrue(row["review"])
         self.assertEqual(self.write.call_count,1)
 
+    def test_windows_precedence_distinguishes_unset_override_and_unexplained_readback(self):
+        settings.initialize_settings(self.db)
+        def read():
+            with patch("control.startup_state",return_value={"rows":[],"broker":False}), patch("compose.registry",return_value={}):
+                report = registry.read(self.db,lambda:[],{},variables_only=True)
+            return {r["scope"]:r for r in report["rows"] if r["key"]==self.key}
+        self.assertEqual(read()["Machine"]["status"],"Unset")
+        self.values["machine"] = "true"
+        self.assertEqual(read()["Machine"]["status"],"Overridden")
+        plan = control.preview(self.db,dict(self.draft,value=None))["plan"]
+        self.assertEqual((plan["effectiveBefore"],plan["effective"],plan["originAfter"]),("false","true","Machine"))
+        self.values["user"] = None
+        self.assertEqual(read()["User"]["status"],"Inherited")
+        self.fresh.side_effect = lambda: {self.key:"false"}
+        unexpected = read()["User"]
+        self.assertEqual((unexpected["effectiveSource"],unexpected["access"]),("Unverified","Read only"))
+        self.assertTrue(unexpected["review"])
+        with self.assertRaisesRegex(ValueError,"another override"):
+            control.preview(self.db,dict(self.draft,observed=None))
+        self.write.assert_not_called()
+
     def test_machine_override_and_incomplete_recovery(self):
         request = control.preview(self.db, dict(self.draft,target="machine/"+self.key,observed=None))
         self.assertEqual(request["plan"]["effective"],"false")
+        self.assertEqual((request["plan"]["originBefore"],request["plan"]["originAfter"]),("User","User"))
         self.machine.side_effect = lambda p,h: self.values.update(machine="false")
         with self.assertRaisesRegex(ValueError, "Recovery required"):
             control.apply(self.db, request)

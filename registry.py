@@ -95,10 +95,10 @@ def environment(snapshot, index):
         supported.add((scope.lower(),key))
         status = item["status"]
         if not item["review"]:
-            if scope=="Machine" and item["stored"] is not None and item["user"] is not None:
+            if scope=="Machine" and item["stored"] is not None and item["effectiveSource"]=="User":
                 status = "Overridden"
             elif item["stored"] is None:
-                status = "Inherited" if item["effective"] is not None else "Unset"
+                status = "Inherited" if scope=="User" and item["effectiveSource"]=="Machine" else "Unset"
             else:
                 status = "Matches" if item["stored"]==item["effective"] else "Differs"
         row = dict(item,source=scope,path=item["source"],declared=item["stored"],observed=item["effective"],
@@ -188,13 +188,17 @@ def read(db, docker, snapshot, variables_only=False):
             missing.append("Windows")
         for item in windows:
             scope = item["scope"]
-            valid = all(item[s] != control.UNKNOWN for s in ("user","machine","effective"))
-            overridden = scope == "machine" and item["user"] is not None
+            origin = item["effectiveSource"]
+            valid = origin != "Unverified"
+            precedence = {"User":"The user value takes priority over the machine setting.",
+                          "Machine":"The user value is unset. New sessions inherit the machine value.",
+                          "Unset":"Neither Windows scope sets this variable.",
+                          "Unverified":"The stored values cannot explain the new session value."}[origin]
             row = field("windows",item["target"],item["key"],"Windows",scope.title(),
                         ("HKCU" if scope == "user" else "HKLM") + "\\" + control.SCOPES[scope][1],
                         "New processes only",item if valid else None,stored=item[scope],effective=item["effective"],
                         process=item["process"],machine=item["machine"],user=item["user"],label=item["label"],choices=item["choices"],
-                        precedence="User overrides machine" if overridden else "User, then machine")
+                        precedence=precedence,effectiveSource=origin)
             if not valid:
                 row["status"] = "Unverified"
         try:

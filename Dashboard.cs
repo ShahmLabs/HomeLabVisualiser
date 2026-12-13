@@ -602,7 +602,7 @@ partial class Dashboard : Form {
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
             || (page=="Compose" && r.id.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
-            || (page=="Windows" && r.record.Str("key").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
+            || ((page=="Windows" || page=="History") && (r.record.Str("key")+" "+r.record.Str("target")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Settings" || page=="Environment") {
@@ -806,6 +806,7 @@ partial class Dashboard : Form {
             grid.Columns[4].Visible=variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
             grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
             grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
+            grid.Columns[3].MinimumWidth=D(105);
             grid.Columns[5].MinimumWidth=D(109);
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
                 string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
@@ -814,14 +815,23 @@ partial class Dashboard : Form {
                 if(adapter=="ram") owner=ServiceName(owner);
                 if(variableOwner!="") owner=n.Str("scope");
                 if(adapter=="media") owner=AppName(owner);
-                string field=n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
+                string field=adapter=="windows"?"stored":n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
+                string basis=adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field);
+                if(adapter=="windows" && n.Str("effectiveSource")=="Unverified") basis="Unverified";
+                else if(adapter=="windows" && n.Str("scope")=="Machine" && n.Str("effectiveSource")=="User" && n.Get("stored")!=null)
+                    basis="Overridden";
+                else if(adapter=="windows" && n.Str("scope")=="User" && n.Str("effectiveSource")=="Machine") {
+                    basis="Inherited"; field="effective";
+                }
                 Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
-                    SettingValue(n,field),adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field),n.Str("status"),n.Str("access"));
+                    SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
-            Columns("Preferences","Preference","Scope","Stored","New process","Desired");
+            Columns("Preferences","Preference","Scope","Stored","New session","Source","Desired");
+            grid.Columns[3].MinimumWidth=D(113); grid.Columns[4].MinimumWidth=D(105);
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
-                WindowsValue(n.Get(n.Str("scope"))),WindowsValue(n.Get("effective")),n.ContainsKey("desired")?WindowsValue(n.Get("desired")):"Untracked");
+                WindowsValue(n.Get(n.Str("scope"))),WindowsValue(n.Get("effective")),n.Str("effectiveSource"),
+                n.ContainsKey("desired")?WindowsValue(n.Get("desired")):"Untracked");
         } else if(page=="Startup") {
             Columns(extra.Yes("broker")?"Admin session active":"Admin session offline","Sign-in task","Enabled","Delay","Publisher","State");
             foreach(var n in extra.Rows("rows")) {
@@ -879,6 +889,7 @@ partial class Dashboard : Form {
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
         primary.Text=page=="Topology map"?"Focus":page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
+            page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=r!=null || page=="Verification" || page=="Backups";
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?

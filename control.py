@@ -88,6 +88,12 @@ def observe(key, effective):
                 effective=effective.get(key), process=safe_value(key, os.getenv(key)))
 
 
+def environment_source(values):
+    if values["user"] is not None:
+        return "User"
+    return "Machine" if values["machine"] is not None else "Unset"
+
+
 def latest(db, target):
     return db.execute("""SELECT id,plan,outcome FROM control_changes
                          WHERE target=? ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
@@ -196,6 +202,10 @@ def registry(db):
     rows = []
     for key, (label, choices) in KEYS.items():
         state = observe(key, effective)
+        origin = environment_source(state)
+        expected = state["user"] if state["user"] is not None else state["machine"]
+        if UNKNOWN in (state["user"],state["machine"],state["effective"]) or state["effective"] != expected:
+            origin = "Unverified"
         for scope in SCOPES:
             if scope == "machine" and key.startswith("PYTHON"):
                 continue
@@ -204,7 +214,7 @@ def registry(db):
             desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
                 AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
             managed = json.loads(desired[0]) if desired else None
-            row = dict(target=target, key=key, label=label, choices=choices, scope=scope,
+            row = dict(target=target, key=key, label=label, choices=choices, scope=scope, effectiveSource=origin,
                        version=previous[0] if previous else 0, **state)
             if managed and managed["action"] != "external":
                 row.update(desired=managed["after"], drift=managed["after"] != state[scope])
@@ -245,6 +255,7 @@ def preview(db, draft):
         raise ValueError("Windows reports another override. Reconcile it outside the app first.")
     plan = dict(target=target, scope=scope, key=key, action=action, version=row["version"],
                 before=before, after=after, source=values, effective=effective,
+                effectiveBefore=row["effective"], originBefore=row["effectiveSource"], originAfter=environment_source(expected),
                 path=("HKCU" if scope == "user" else "HKLM") + "\\" + SCOPES[scope][1],
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     return dict(plan=plan, fingerprint=sign({"windows": plan}))

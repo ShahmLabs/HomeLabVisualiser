@@ -1245,7 +1245,14 @@ function showRecreation(box,report,item,refresh) {
     const detail = fact('Docker comparison',differences.map(([key,match]) => key + (match === false ? ' differs' : ' unknown')).join(' · ') ||
       'Compared fields match',differences.length)
     add(detail,'small','Matched · ' + checks.filter(([,ok]) => ok).map(([key]) => key).join(', '))
-    add(detail,'small','A hash difference does not identify the cause. Masked values and application behavior are unverified.')
+    add(detail,'small','Masked values and application behavior are unverified.')
+    if (model.historical) {
+      const names = {mem_limit:'RAM limit',memswap_limit:'RAM + swap limit',container_name:'container name',networks:'network aliases'}
+      const history = fact('Creation hash','Reproduced using earlier ' + model.historical.fields.map(k => names[k]).join(', '))
+      add(history,'small',model.historical.snapshot + ' · This match cannot establish the original deployment sequence.')
+    } else if (model.checks['Compose hash'] === false) {
+      fact('Creation hash','No matching historical inputs verified.',true)
+    }
   }
   const risk = fact('Possible impact',impact.dependents + ' dependent components · ' + impact.conditional +
     ' conditional · ' + impact.unresolved + ' uncertain links excluded')

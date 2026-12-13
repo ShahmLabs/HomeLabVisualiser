@@ -83,6 +83,23 @@ class ComposeOverrides(unittest.TestCase):
         self.assertIn("mismatch",compose.bindings(self.docker())[self.target]["policy"])
         self.assertIsNone(control.latest(self.db,self.target))
 
+    def test_historical_hash_uses_only_bounded_fields(self):
+        stage = compose.Path("stage-20261123-155616")
+        spec = dict(container_name="web",networks={"app":{"aliases":["web"]}},mem_limit=1024)
+        prior = dict(container_name="old",networks={"app":{"aliases":["old"]}},environment={"TOKEN":"private"})
+        self.read.return_value = (json.dumps({"services":{"web":prior}}),"digest")
+        stamp = "a"*64
+        with patch.object(compose.Path,"glob",return_value=[stage]), patch.object(
+                compose,"project_config",side_effect=[{},{"web":stamp}]) as render:
+            match = compose.historical_match("stack",[compose.Path("current.json")],"web",spec,stamp)
+            self.assertEqual(match["fields"],["mem_limit","container_name","networks"])
+            self.assertNotIn("private",str(render.call_args_list))
+            self.assertTrue(all(call.kwargs["hashes"] for call in render.call_args_list))
+            prior["networks"]["app"]["aliases"] = ["${UNSAFE}"]
+            self.read.return_value = (json.dumps({"services":{"web":prior}}),"digest")
+            render.side_effect = [{}]
+            self.assertIsNone(compose.historical_match("stack",[compose.Path("current.json")],"web",spec,stamp))
+
     def test_owner_review_limits_merge_redacts_output_and_rejects_map_drift(self):
         project = "unowned-services"
         directory = compose.ROOTS[0]/project

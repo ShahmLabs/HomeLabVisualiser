@@ -166,7 +166,8 @@ def project_config(project,paths,overlay=None,hashes=False):
     args.extend(("--hash","*") if hashes else ("--format","json"))
     env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
     env["COMPOSE_DISABLE_ENV_FILE"] = "1"
-    result = subprocess.run(args,input=json.dumps(overlay) if overlay else "",encoding="utf8",timeout=8,
+    body = overlay if isinstance(overlay,str) else json.dumps(overlay) if overlay else ""
+    result = subprocess.run(args,input=body,encoding="utf8",timeout=4 if hashes else 8,
                             env=env,cwd=Path(__file__).parent,capture_output=True,check=True,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     if len(result.stdout) > 2**20 or result.stderr.strip():
@@ -174,6 +175,68 @@ def project_config(project,paths,overlay=None,hashes=False):
     if hashes:
         return dict(line.split() for line in result.stdout.splitlines() if line)
     return json.loads(result.stdout)
+
+
+def historical_match(project,paths,service,spec,stamp):
+    """Ask Compose to hash a small set of earlier fields. Never load an archive as a project."""
+    if not stamp or not re.fullmatch("[0-9a-f]{64}",stamp):
+        return None
+    folder = paths[0].parent
+    copies = [p/"compose.generated.json" for p in sorted(folder.glob("stage-*"))
+              if re.fullmatch(r"stage-\d{8}-\d{6}",p.name)]
+    if project == "unowned-services":
+        copies.extend(p for p in sorted(MAP.parent.glob("compose.canonical.before-sonarr-memory-*.json"))
+                      if re.fullmatch(r"compose\.canonical\.before-sonarr-memory-\d{8}-\d{6}-\d{3}\.json",p.name))
+    tried = set()
+    until = time.monotonic()+6
+    for path in copies[:4]:
+        try:
+            body,digest = read_config(path)
+            prior = json.loads(body)["services"][service]
+            lines = ["services:","  "+service+":"]
+            fields = []
+            for key in ("mem_limit","memswap_limit"):
+                value = prior.get(key)
+                if value is not None and not re.fullmatch(r"\d{1,12}[kKmMgG]?",str(value)):
+                    raise ValueError
+                lines.append(f"    {key}: " + ("!reset null" if value is None else json.dumps(value)))
+                if value is not None or key in spec:
+                    fields.append(key)
+            for identity in (False,True):
+                if identity:
+                    name = prior["container_name"]
+                    if name == spec.get("container_name") or not re.fullmatch(r"[\w.-]{1,128}",name,re.ASCII):
+                        break
+                    lines.append("    container_name: "+json.dumps(name))
+                    fields.append("container_name")
+                    networks = prior.get("networks")
+                    mapping = dict.fromkeys(networks) if isinstance(networks,list) else networks
+                    if (not isinstance(mapping,dict) or mapping.keys() != spec["networks"].keys() or
+                            any(not re.fullmatch(r"[\w.-]{1,128}",k,re.ASCII) for k in mapping)):
+                        break
+                    for config in mapping.values():
+                        if config is None:
+                            continue
+                        aliases = config.get("aliases",[])
+                        if (set(config)-{"aliases"} or not isinstance(aliases,list) or len(aliases) > 32 or
+                                any(not re.fullmatch(r"[\w.-]{1,128}",a,re.ASCII) for a in aliases)):
+                            raise ValueError
+                    if any((v or {}).get("aliases") != (mapping[k] or {}).get("aliases")
+                           for k,v in spec["networks"].items()):
+                        lines.append("    networks: !override "+json.dumps(networks))
+                        fields.append("networks")
+                overlay = "\n".join(lines)+"\n"
+                if not fields or overlay in tried:
+                    continue
+                if time.monotonic() >= until:
+                    return None
+                tried.add(overlay)
+                if project_config(project,paths,overlay,hashes=True).get(service) == stamp:
+                    return dict(snapshot=path.parent.name if path.name == "compose.generated.json" else path.stem,
+                                fields=fields,digest=digest)
+        except (OSError,KeyError,TypeError,ValueError,AttributeError,RecursionError,subprocess.SubprocessError):
+            continue
+    return None
 
 
 def compare_model(row,model,observed,hashes):
@@ -253,7 +316,10 @@ def compare_project(row,item,values):
         base["services"][service].setdefault("environment",{}).update(values)
         if json.dumps(base,sort_keys=True) != json.dumps(merged,sort_keys=True):
             return dict(reason="The merged project changed outside the selected preferences.",checks=checks)
-    return dict(checks=checks,mapped=mapped,changed=changed,siblings=len(base["services"])-1)
+    result = dict(checks=checks,mapped=mapped,changed=changed,siblings=len(base["services"])-1)
+    if checks["Compose hash"] is False:
+        result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
+    return result
 
 
 def review(db,draft,docker):

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.25
+# Homelab Visualizer 0.26
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -26,7 +26,7 @@ Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt
 
 ## Windows dashboard
 
-Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends. Select Containers and choose a row to see one hour of CPU and memory for that instance. Hover over a line to read a sample. Missing samples leave gaps. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
+Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends and open incidents. Select Inspect for a summary. Ctrl+Tab switches between available detail tabs. Use Connections to inspect neighbors and Evidence for exact identifiers. In Settings, Source includes stored and desired values even when they match the effective value. Select Containers and choose a row to see one hour of CPU and memory for that instance. Hover over a line to read a sample. Missing samples leave gaps. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
 Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Search still matches exact component names. Inspect shows raw paths where needed. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
 
@@ -48,23 +48,9 @@ Compose → Edit draft → Import .env checks a UTF-8 file up to 256 KiB in memo
 
 Trace, export and .env import use the existing topology module through a short-lived Node.js process at `C:\Program Files\nodejs\node.exe`. Input travels over a local pipe. The selected file is parsed locally, outside the collector. These actions need Node.js. Dashboard startup and monitoring do not.
 
-## Retained local client
+Use Compose → Review all for an on-demand comparison of running services with supported preferences. Model checks, file order and staged values are independent. Select a service and choose Check impact for its summary, field comparisons, paths and deployment requirements. Docker template saves a partial .env.example containing only supported non-secret values observed in that container. Edit draft → Check impact offers Export draft when Docker validates the proposed override and the merged model changes only the selected fields. These exports create new files for review. Neither deploys anything.
 
-The following graph and export instructions describe the earlier local client retained in source. The Windows dashboard never opens it. The earlier diagram layout, full snapshot download and browser notifications remain specific to that client.
-
-Overview opens on host utilization, free disk space and containers. Select a disk or service for evidence and dependencies. Sort by status, CPU or memory. Env filters the registry to that container. Copy URL is available when the proxy, Docker and local DNS evidence agree. A configured route does not establish availability. Host is the initial focus for impact, map, brief and selection exports.
-
-Search by name, address, image, mount or environment key. Select a node to navigate incoming and outgoing links. The diagram previews six neighbors per side, with paged links below. Select an environment key to filter consumers. Trace dependents simulates loss or degradation without live changes. Expand a result to see one shortest recorded path and its evidence. The count includes resources as well as services. Conditional paths include drive letters inferred from file names, mounts, network membership, startup conditions and possible remaining replicas. Drive letters can traverse junctions and volume mount points. The simulation excludes stale links, parent process history, matching port numbers and group membership. The proposed maintenance order follows recorded dependencies and is withheld on cycles. It cannot establish actual outage impact, traffic, failover or readiness. A running task or container does not establish application health.
-
-## Explore map
-
-Use Explore map to inspect one neighborhood, follow incoming or outgoing links for two hops, or view proxy targets, Compose stacks and Docker networks together. Select a group to expand it. Large groups show up to 40 members at a time. Filter by component or stack name to narrow the set. Select a component to focus it, then Inspect to return to its evidence. The stack view shows only proxies-to and network membership links. Colored line patterns distinguish observed, configured and correlated links. They do not indicate active traffic.
-
-Drag the background to pan or drag a node to reposition it for this session. Scroll to zoom, click the minimap to recenter, or use Fit. Arrow keys pan when the map has focus. Tab and Enter activate a node. Reset layout clears manual positions.
-
-## Export the current graph
-
-Filter inventory by type, state and collector in addition to text. Export captures the current selection and direct neighbors, the filtered inventory, or all components. Only links with both endpoints in scope are included. GraphML, Mermaid, standalone HTML, Markdown and JSON exports use generated IDs. Names are omitted by default. Graph structure, component types and observed states can still be identifying. The separate full monitoring JSON option includes internal names, configuration evidence, event history and metrics. Scope and data are frozen when the export dialog opens.
+The collector serves API responses only. Earlier browser assets remain in the source repository and are excluded from the Windows package.
 
 ## Monitoring
 
@@ -82,7 +68,7 @@ Endpoint matches use an exact hostname hash on a shared Docker network or a conf
 
 The Stats collector samples Docker CPU, memory, network and block I/O independently of container discovery. CPU can exceed 100% across cores. Memory percentage is relative to the container limit. Network and block counters are cumulative. CPU and memory samples are kept for 24 hours. Charts show the last hour, scaled separately to each peak. Gaps are left blank. Restart counts and start times come from Docker inspect.
 
-The incident list groups repeated unhealthy checks, disk free space below the configured threshold (default 10%), and collector failures. A healthy check, sufficient space or successful collection closes the corresponding incident. Missing checks and failed scans leave the last symptom unresolved. Disappearance after successful discovery closes an incident without claiming recovery. Only the latest five closed records are shown alongside open incidents. JSON includes up to 200 closed records plus open incidents. Acknowledgment records operator review and leaves the symptom open. Desktop alerts are opt-in per tab, group new and recovered incidents by source and suppress repeated notifications during the selected cooldown. Mute suppresses notifications for an hour. Notification permissions, window suspension and timer throttling can prevent delivery. There is no automated remediation.
+The incident list groups repeated unhealthy checks, disk free space below the configured threshold (default 10%), and collector failures. A healthy check, sufficient space or successful collection closes the corresponding incident. Missing checks and failed scans leave the last symptom unresolved. Disappearance after successful discovery closes an incident without claiming recovery. Only the latest five closed records are shown alongside open incidents. JSON includes up to 200 closed records plus open incidents. Acknowledgment records operator review and leaves the symptom open. Use Incidents → Alerts off to opt into Windows notifications for the current session. Select a source or all incidents. Notifications group openings and recoveries by source, suppress repeats for 1, 5 or 15 minutes and support one hour of mute. Alerts continue while minimized with 15-second checks. Closing the dashboard ends alerts. Windows notification preferences and suspension can prevent delivery. There is no automated remediation.
 
 Health history shows the fraction of passing Docker and Kuma observations with equal sample weights. Missing checks, stale samples and maintenance are excluded. This is not elapsed-time availability. Seven days of hourly summaries support six-hour linear estimates for memory percentage and disk usage. Estimates need 24 completed hours, a recent last bucket and at least 80% coverage. Excessive residual spread and out-of-range estimates are suppressed. Twice the sample standard deviation of residuals describes variation, not a calibrated prediction interval.
 
@@ -261,6 +247,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET /api/registry | Supported settings, scoped editing data, access, drift and missing adapters. CLI -Registry |
 | GET /api/environment | Scoped key inventory with declarations, observations, coverage, review flags and supported editors. CLI -Environment |
 | GET /api/compose | Current bindings, source fingerprints, observations, staged revisions, comparisons and eligible overrides. CLI -Compose |
+| POST /api/compose/survey | Compare eligible services on demand with {"run":true}. CLI -Compose -ReviewAll |
 | POST /api/compose/review | Single target, source, version and values as for preview. Empty values check the baseline. CLI -ComposeReview. The result cannot authorize a write |
 | POST /api/compose/preview | Supply target, source, version (zero initially) and a complete values object. An empty object removes an existing override. For a batch send only changes, an array of 2–8 distinct service drafts. CLI -ComposeDraft |
 | POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |

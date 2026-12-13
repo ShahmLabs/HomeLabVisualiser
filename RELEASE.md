@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.25
+# Homelab Visualizer 0.26
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.26 changes and verification
+
+The Windows dashboard shows open incidents below host trends. Summary separates the immediate state from connections, file provenance and task timelines. Settings shows one effective value per row. Source retains the underlying representations. The package omits the earlier HTML, JavaScript client and stylesheet. The collector returns JSON 404 responses on the old UI routes. The graph module still runs locally on demand.
+
+Portable checks covered inspection of a real scheduler hold, service navigation, masked environment values, media jobs and Compose comparisons. Of 14 eligible services, ten had creation hashes matching earlier settings, one matched all compared fields and three could not be verified. A historical match does not establish current limits or authorize deployment. The Prowlarr test exported only the selected timezone in the override and two current preferences in the template. No live change was staged or applied.
+
+Windows notifications are off by default. The scope, mute and test controls were exercised in a portable session. Delivery of a natural incident and recovery remains unverified. The Windows administrator broker was offline. Seerr and qBittorrent had no active application connections. Runtime Compose deployment remains with the stack owner.
 
 ## 0.25 changes and verification
 

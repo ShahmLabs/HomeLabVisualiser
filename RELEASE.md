@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.14
+# Homelab Visualizer 0.15
 
 December 13, 2026 · Windows per-user preview
 
@@ -6,9 +6,15 @@ December 13, 2026 · Windows per-user preview
 
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
-The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
+The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.14 changes and verification
+## 0.15 changes and verification
+
+Operations → Scheduled tasks combines Windows definitions and event evidence, with filters for upcoming, missed, sign-in and other runs. An optional broker read returned all seven restricted maintenance schedules on this host. WhisperSubs Kuma Maintenance had a one-minute trigger and its latest result was 0x00000001. The reason for its sync timeouts remains unknown.
+
+Settings → Startup supports the next sign-in flag on two named tasks. User and administrator inspection agreed on both task fingerprints. The running Steam task stayed read-only. JetBrains Toolbox was disabled and an enable preview was reviewed without applying it. The broker rejected a stale binding and an unsupported key. Chromium checks covered desktop and 390 px layouts, filtering, evidence links and approval previews. All 51 Python and six Node checks passed. Task writes and reversal were tested with isolated adapter responses. Real task writes, sign-in execution and reboot acceptance remain unverified.
+
+## Previous 0.14 changes and verification
 
 Environment → Compose vs Docker compares supported declarations with the environment Docker recorded at creation. Coverage gaps lists skipped references per consumer. The local assistant can prioritize those observations and link to the filtered registry. It receives counts only for this part of the review.
 

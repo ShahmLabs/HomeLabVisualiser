@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.14
+# Homelab Visualizer 0.15
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -82,6 +82,10 @@ Mappings require matching Docker mounts and a unique alias or DNS name on a shar
 
 ## Windows automation and WSL
 
+Open Operations → Scheduled tasks to search task names, principals, run levels, result codes and trigger text. Upcoming sorts future scheduled times. Event log only means the definition is missing from the local inventory. Scheduler results and execution events can refer to different runs. Select a name or event outcome for its evidence.
+
+Read broker schedules requests a snapshot of seven specific maintenance tasks for AWAC, Dynamic Island, WhisperSubs and WUD. The optional broker returns schedule, state, missed count, times and last result only. The browser discards this supplemental snapshot after 90 seconds. A schedule alone cannot establish a matching task definition or a successful application run. No task actions or arguments are returned by this route.
+
 Filter by task and select a task to see its principal, triggers, timing, last scheduler result, run policy, executable actions and recognized script paths. Configured actions are separate from observed executions. The Events probe reads at most 500 recent matching Task Scheduler operational records per scan. It retains 2,000 records and shows up to six matching runs per task with durations and event IDs. Missing starts or completions leave incomplete evidence. A scheduler completion does not verify application success. A nonzero action result needs review against the program's own exit conventions. The collector never executes a discovered script or exports task arguments. Exports include principal names and paths.
 
 Process identities include host, PID and creation time. Parent links require a strictly older process. Service links use the sampled service PID and exclude newer replacement processes. Process churn is omitted from the change log. Snapshot sampling can miss short runs. WSL discovery reads current-user registrations and the running list without starting distributions or entering them. The two PowerShell probes require a local execution policy that permits the scripts.
@@ -142,7 +146,11 @@ Use Settings → Windows or Media apps. Review the current owner, scope, effecti
 
 Windows supports DOCKER_CLI_HINTS, POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT at machine and user scopes. PYTHONUTF8 and PYTHONUNBUFFERED are user-only. Only the listed string choices and removal are supported. The fresh session estimate uses Windows CreateEnvironmentBlock. User values override machine values. Existing processes keep their original environment. Sign out and back in to refresh inherited values.
 
-Machine changes require PowerShell 7.4 or newer and a separate temporary broker. After checking the release hashes, an administrator can copy WindowsBroker.ps1 to an administrator-controlled directory and run it there in an elevated interactive terminal under the same account with -Minutes 60. Check availability with .\WindowsBroker.ps1 -Check from the package. Match the fingerprint, key and values in the local prompt. Decline mismatches. The broker uses a local named pipe, accepts only three machine keys and closes at timeout. It registers no service. Machine write receipts are retained under %ProgramFiles%\HomelabVisualizer\machine-changes.jsonl. The per-user uninstaller leaves the separate administrator copy and journal in place. Let the session end before replacing or removing that copy.
+Machine preferences and supported startup changes require PowerShell 7.4 or newer and a separate temporary broker. After checking the release hashes, an administrator can copy WindowsBroker.ps1 to an administrator-controlled directory and run it there in an elevated interactive terminal under the same account with -Minutes 60. Check availability with .\WindowsBroker.ps1 -Check from the package. Match the fingerprint, key and values in the local prompt. Decline mismatches. The broker uses a local named pipe, accepts only three machine keys and two sign-in flags for changes and closes at timeout. It registers no service. Broker write receipts are retained under %ProgramFiles%\HomelabVisualizer\machine-changes.jsonl. The per-user uninstaller leaves the separate administrator copy and journal in place. Let the session end before replacing or removing that copy.
+
+Settings → Startup checks the existing Custom - Startup - Steam and Custom - Startup - JetBrains Toolbox logon tasks. It checks the account, single trigger, delay, limited run level, exact launch action and signed executable. Changes use the Windows [RegisteredTask.Enabled property](https://learn.microsoft.com/en-us/windows/win32/taskschd/registeredtask-enabled). No task is created, launched or stopped. A busy task is read-only. If the broker is offline, you can preview an idle task. Refresh after starting the broker and preview again.
+
+Review the next sign-in effect, expiry, target and fingerprint. Request administrator approval and compare the Windows prompt with the plan. The broker rechecks the task definition, access controls, binary fingerprint and idle state. It reads the setting back and attempts a conditional reversal on verification failure. History reports the outcome. A verified flag change does not prove execution at the next sign-in. To undo a change, approve the opposite flag on an idle task. Reconcile interrupted writes only after checking the native task and broker journal.
 
 Media apps displays API version evidence, health report counts and available queue counts. Only matching loopback Docker publications with the expected local config mount, image, app identity, version and UI schema are eligible for editing. The API key stays in the native config.xml and is read into memory for local requests. Theme, first weekday, relative dates and color accessibility affect all app users. The UI configuration endpoints are described in the [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/develop/src/Sonarr.Api.V3/openapi.json), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/develop/src/Radarr.Api.V3/openapi.json), [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/develop/src/Lidarr.Api.V1/openapi.json) and [Prowlarr](https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/Prowlarr.Api.V1/openapi.json) OpenAPI specifications. Compatibility still depends on the live version and fields.
 
@@ -177,6 +185,9 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
 | GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
+| GET /api/startup | Read task eligibility, binding, current state and broker availability with -Startup |
+| GET /api/schedules | Read restricted schedule metadata on demand with -Schedules while the broker is running |
+| POST /api/startup/preview | Use -StartupDraft with target, version, binding, observed boolean, action and a boolean value for set. Submit the approved preview to /api/windows/apply using -Approve |
 | POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
 | POST /api/seerr/preview | Use -ConnectSeerr -Days 90 for a secure prompt or -DisconnectSeerr for removal. The API takes the connection version, action connect or disconnect, plus key and days for connect only |
 | POST /api/seerr/apply | Supply the exact reviewed preview via -Approve. Five minute expiry. Never put a key in a command argument |
@@ -184,7 +195,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, recent events and AI counters |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |
-| POST /api/explain | Supply id, fingerprint, topic, endpoint, model, digest and optional refresh. Topics are health, resources, dependencies, operations, faster and lighter. Endpoint is loopback or https |
+| POST /api/explain | Supply id, fingerprint, topic, endpoint, model, digest and optional refresh. Topics are health, resources, dependencies, operations, configuration, faster and lighter. Endpoint is loopback or https |
 | GET /api/views | Local bookmarks and operator notes |
 | POST /api/views | Save name, uid, query, kind, health, provider and note as strings. To remove use name and remove set to true |
 | POST /api/acknowledge | Supply id and opened from the incident record |

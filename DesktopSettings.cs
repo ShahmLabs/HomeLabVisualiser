@@ -448,7 +448,8 @@ partial class Dashboard {
                 if(controls.ContainsKey(focus) && controls[focus].Enabled) controls[focus].Focus();
             };
             form.AcceptButton=preview;
-            preview.Click+=async delegate {
+            Button impactCheck=route=="compose"?Command(form,"Check impact",163,y+33,146):null;
+            EventHandler submit=async delegate(object sender, EventArgs args) {
                 var result=new Obj();
                 foreach(var p in controls) {
                     var combo=p.Value as ComboBox;
@@ -458,6 +459,7 @@ partial class Dashboard {
                 }
                 if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
                 else draft["values"]=result;
+                if(sender==impactCheck) { ComposeReview(form,draft); return; }
                 preview.Enabled=false; error.Text="Checking the current values…";
                 foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
                 try {
@@ -478,7 +480,75 @@ partial class Dashboard {
                     }
                 }
             };
+            preview.Click+=submit;
+            if(impactCheck!=null) impactCheck.Click+=submit;
             form.ShowDialog(this);
+        }
+    }
+
+    void ComposeReview(Form parent,Obj draft) {
+        using(var sheet=Sheet("Compose impact · "+draft.Str("target").Substring(8),520)) {
+            var headline=Caption("Comparing Docker and the deployment map…",Section,Ink);
+            headline.SetBounds(D(20),D(12),D(550),D(35)); sheet.Controls.Add(headline);
+            var info=new RichTextBox { ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,
+                BackColor=Color.White,ForeColor=Ink,BorderStyle=BorderStyle.None };
+            info.SetBounds(D(22),D(58),D(550),D(385)); sheet.Controls.Add(info);
+            var copy=Command(sheet,"Copy review",22,464,140); copy.Enabled=false;
+            copy.Click+=delegate {
+                try { Clipboard.SetText(info.Text); copy.Text="Copied"; }
+                catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
+            };
+            var close=Command(sheet,"Back",451,464,116); close.DialogResult=DialogResult.Cancel; sheet.CancelButton=close;
+            sheet.Shown+=async delegate {
+                try {
+                    var report=await Api("compose/review",draft);
+                    if(sheet.IsDisposed || !sheet.Visible) return;
+                    var model=report.Map("model");
+                    var checks=model.Map("checks");
+                    int differs=checks.Count(p=>false.Equals(p.Value)),unknown=checks.Count(p=>p.Value==null);
+                    headline.ForeColor=Amber;
+                    headline.Text="Deployment blocked    ·    "+(checks.Count==0?"Comparison unavailable":
+                        differs+(differs==1?" difference":" differences")+"    ·    "+unknown+" unknown");
+                    var text=new StringBuilder(report.Str("target")).Append("    ·    ").AppendLine(When(report.Get("checked")));
+                    text.AppendLine(Val(report.Get("restrictions"))).AppendLine()
+                        .AppendLine("File order\t"+report.Str("fileChain")+"   ·   "+report.Str("runtimeLayers")+" at creation, "+report.Str("layers")+" mapped")
+                        .AppendLine("Container health\t"+report.Str("health"))
+                        .AppendLine("Update policy\t"+report.Str("policy")+"   ·   "+report.Str("baseline"));
+                    if(model.ContainsKey("reason")) text.AppendLine().AppendLine(model.Str("reason"));
+                    text.AppendLine().AppendLine("Preference\tDocker\tMapped\tProposed");
+                    foreach(var p in report.Map("observed")) {
+                        string mapped=model.Map("mapped").Str(p.Key,"Unknown");
+                        text.AppendLine(p.Key+"\t"+p.Value+"\t"+mapped+"\t"+report.Map("values").Str(p.Key,mapped));
+                    }
+                    if(model.ContainsKey("changed")) {
+                        var changes=model.Items("changed");
+                        text.AppendLine(changes.Length==0?"No changes to the mapped configuration.":
+                            "Only "+Val(changes)+" would change. "+model.Str("siblings")+" other services unchanged.");
+                    }
+                    text.AppendLine();
+                    foreach(var p in checks.OrderBy(p=>true.Equals(p.Value)))
+                        text.AppendLine(p.Key+"\t"+(p.Value==null?"Unknown":true.Equals(p.Value)?"Matches":"Differs"));
+                    var history=model.Map("historical");
+                    if(history.Count!=0) text.AppendLine().AppendLine("Historical hash match    "+history.Str("snapshot"))
+                        .AppendLine("Fields    "+Val(history.Get("fields")));
+                    var last=report.Map("maintenance");
+                    text.AppendLine().AppendLine(last.Count==0?"No recent maintenance review.":
+                        "Maintenance    "+When(last.Get("checked"))+"   ·   "+last.Str("busy")+" busy tasks   ·   "+last.Items("markers").Length+" markers");
+                    foreach(string step in report.Items("steps")) text.AppendLine(step);
+                    text.AppendLine().AppendLine("Docker source order");
+                    foreach(string file in report.Items("files")) text.AppendLine(file);
+                    text.AppendLine().AppendLine("Deployment map order");
+                    if(report.Items("mappedFiles").Length==0) text.AppendLine("No verified map files.");
+                    foreach(string file in report.Items("mappedFiles")) text.AppendLine(file);
+                    info.Text=text.ToString(); info.SelectAll(); info.SelectionTabs=new[]{D(174),D(284),D(396)};
+                    info.Select(0,0); info.ScrollToCaret(); copy.Enabled=true;
+                } catch(Exception ex) {
+                    if(sheet.IsDisposed || !sheet.Visible) return;
+                    headline.Text="Comparison unavailable"; headline.ForeColor=Amber;
+                    info.Text=ex is ApiError?ex.Message:"Refresh the service and retry the check.";
+                }
+            };
+            sheet.ShowDialog(parent);
         }
     }
 

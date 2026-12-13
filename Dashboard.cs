@@ -251,6 +251,11 @@ partial class Dashboard : Form {
         environment.Click+=delegate {
             var row=Selected;
             if(page=="Environment") OpenRow();
+            else if(page=="Compose" && row!=null) {
+                var n=row.record;
+                ComposeReview(this,new Obj{{"target",row.id},{"source",n.Str("source")},
+                    {"version",n.Get("version")??0},{"values",n.Map("desired")}});
+            }
             else if(row!=null) Navigate("Environment","@"+row.cells[0]);
         };
         primary.Click+=delegate {
@@ -713,9 +718,9 @@ partial class Dashboard : Form {
     }
     void Actions() {
         var r=Selected;
-        environment.Text="Environment";
-        environment.Visible=page=="Overview" || page=="Containers" || page=="Environment";
-        environment.Enabled=r!=null;
+        environment.Text=page=="Compose"?"Check impact":"Environment";
+        environment.Visible=page=="Overview" || page=="Containers" || page=="Environment" || page=="Compose";
+        environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
         if(page=="Containers") {
             title.Text=r==null?"Containers":r.cells[0];
             Plot(r==null?"":r.id);

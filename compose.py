@@ -338,7 +338,8 @@ def review(db,draft,docker):
     report = dict(target=target,uid=item["uid"],checked=time.time(),source=item["source"],version=item.get("version",0),
                   policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
-                  runtimeLayers=len(item["files"]),model=model,deployable=False,
+                  runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
+                  model=model,deployable=False,
                   restrictions=["No verified deployment route for this override. Rollback and disruptive change approval are required."])
     if model.get("changed"):
         report["steps"] = [

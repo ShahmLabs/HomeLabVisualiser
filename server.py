@@ -14,6 +14,8 @@ from monitoring import history, initialize, record, task_runs
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
+if ROOT.name.startswith("release-") and (ROOT.parent / "installation.json").is_file():
+    DATA = ROOT.parent
 reload_settings = threading.Event()
 TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'

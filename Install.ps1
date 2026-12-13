@@ -1,14 +1,87 @@
+[CmdletBinding(SupportsShouldProcess)]
+param([switch]$Portable, [switch]$Rollback)
 $ErrorActionPreference = 'Stop'
-$target = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\app'
+$root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
 $python = (Get-Command python.exe).Source
 if (!(Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { throw 'PowerShell 7 is required.' }
-New-Item -ItemType Directory -Force -Path $target | Out-Null
-foreach ($file in 'server.py','discovery.py','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','style.css') {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $target -Force
+& $python -I -c 'import sys; sys.exit(sys.version_info < (3, 13))'
+if ($LASTEXITCODE) { throw 'Python 3.13 or later is required.' }
+
+$programs = if ($Portable) { $root } else { [Environment]::GetFolderPath('Programs') }
+$shortcut = Join-Path $programs 'Homelab Visualizer.lnk'
+$manifest = Join-Path $root 'installation.json'
+$files = 'server.py','discovery.py','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','style.css'
+$state = @{
+    product='HomelabVisualizer'; active=''; previous=''; releases=@{}
+    services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'
+    shortcut=$shortcut; python=$python
 }
-$link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Homelab Visualizer.lnk'))
+if (Test-Path -LiteralPath $manifest) {
+    $state = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+    if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or $state.active -notmatch '^release-[A-F0-9]{16}$') {
+        throw 'Unexpected installation manifest.'
+    }
+    if (Test-Path -LiteralPath $shortcut) {
+        $prior = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+        $owned = foreach ($version in $state.releases.Keys) {
+            '-B "' + (Join-Path $root $version 'server.py') + '"'
+        }
+        if ($prior.Arguments -notin $owned -or $prior.TargetPath -ne $state.python) {
+            throw 'Existing shortcut has been modified. It was left untouched.'
+        }
+    }
+} elseif ((Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath (Join-Path $root 'app'))) {
+    throw 'Existing untracked installation or shortcut. Use its original uninstaller first. Keep inventory.sqlite.'
+}
+
+if ($Rollback) {
+    $release = $state.previous
+    if ($release -notmatch '^release-[A-F0-9]{16}$') { throw 'No previous release recorded.' }
+    $hashes = $state.releases[$release]
+} else {
+    $hashes = @{}
+    $checksums = Join-Path $PSScriptRoot 'SHA256SUMS'
+    $expected = $null
+    if (Test-Path -LiteralPath $checksums) {
+        $expected = @(Get-Content -LiteralPath $checksums)
+        if (!$expected.Count) { throw 'Empty checksum list.' }
+    }
+    foreach ($file in $files) {
+        $hash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $file)).Hash
+        if ($null -ne $expected -and "$hash  $file" -notin $expected) { throw "Checksum mismatch for $file" }
+        $hashes[$file] = $hash
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ForEach-Object { "$_=$($hashes[$_])" }) -join '|')
+    $release = 'release-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16)
+}
+$target = Join-Path $root $release
+if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
+$existing = Test-Path -LiteralPath $target
+if ($existing -and !$state.releases.Contains($release)) { throw 'Release folder is not owned by this installation.' }
+if (!$existing -and $Rollback) { throw 'Previous release files are missing.' }
+$staging = if ($existing) { $target } else { Join-Path $root ([guid]::NewGuid().ToString()) }
+if (!$existing) { New-Item -ItemType Directory -Path $staging -Force | Out-Null }
+foreach ($file in $files) {
+    $destination = Join-Path $staging $file
+    if (!$existing) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $destination
+    }
+    if ((Get-FileHash -LiteralPath $destination).Hash -ne $hashes[$file]) { throw "Verification failed for $file" }
+}
+if (!$existing) { [IO.Directory]::Move($staging, $target) }
+$entry = Join-Path $target 'server.py'
+$nextLink = Join-Path $root 'activate.lnk'
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($nextLink)
 $link.TargetPath = $python
-$link.Arguments = '"' + (Join-Path $target 'server.py') + '"'
+$link.Arguments = '-B "' + $entry + '"'
 $link.WorkingDirectory = $target
 $link.Save()
-'Installed for this user. Open Homelab Visualizer from Start.'
+if ($state.active -ne $release) { $state.previous = $state.active }
+$state.active = $release
+$state.python = $python
+$state.releases[$release] = $hashes
+$nextManifest = Join-Path $root 'installation.new'
+$state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $nextManifest
+[IO.File]::Move($nextManifest, $manifest, $true)
+[IO.File]::Move($nextLink, $shortcut, $true)
+"Activated $release via $shortcut"

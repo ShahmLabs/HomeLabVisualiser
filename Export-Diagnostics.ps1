@@ -1,0 +1,38 @@
+param([switch]$Portable, [string]$OutputPath = (Join-Path $PWD 'Homelab-Diagnostics.json'))
+$ErrorActionPreference = 'Stop'
+$root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
+$python = (Get-Command python.exe).Source
+@'
+import datetime
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+root = Path(sys.argv[1])
+path = root / 'inventory.sqlite'
+report = dict(utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              python=sys.version.split()[0], sqlite=sqlite3.sqlite_version,
+              installed=(root / 'installation.json').is_file(), database=path.is_file())
+if path.is_file():
+    db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=3)
+    db.execute('PRAGMA trusted_schema=OFF')
+    report['bytes'] = sum(f.stat().st_size for f in root.glob('inventory.sqlite*') if f.is_file())
+    report['integrity'] = db.execute('PRAGMA quick_check(1)').fetchone()[0] == 'ok'
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    report['counts'] = {name:db.execute('SELECT count(*) FROM '+name).fetchone()[0]
+                        for name in ('samples','settings','incidents','changes') if name in tables}
+    if 'snapshot' in tables:
+        report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
+                                       links=len(data['edges']))
+                             for name,body in db.execute('SELECT source,body FROM snapshot')
+                             if name in ('Windows','Docker','Stats','Kuma','Events','WSL','AWAC')
+                             for data in [json.loads(body)]}
+    if 'settings' in tables:
+        report['revision'] = db.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]
+    db.close()
+with Path(sys.argv[2]).open('x', encoding='utf8') as out:
+    json.dump(report, out, indent=2)
+'@ | & $python -I - $root $OutputPath
+if ($LASTEXITCODE) { throw 'Diagnostic export failed. Choose a new output filename.' }
+Get-Item -LiteralPath $OutputPath

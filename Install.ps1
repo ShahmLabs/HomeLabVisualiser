@@ -17,7 +17,7 @@ if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user ins
 if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected linked installation root.'
 }
-$files = 'server.py','discovery.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
+$files = 'server.py','discovery.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'
@@ -57,6 +57,8 @@ if ($Rollback) {
     $release = $state.previous
     if ($release -notmatch '^release-[A-F0-9]{16}$') { throw 'No previous release recorded.' }
     $hashes = $state.releases[$release]
+    # Prior releases included the embedded browser runtime.
+    $files += 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt'
     if (!$hashes.Contains('server.py') -or @($hashes.Keys | Where-Object { $_ -notin $files }).Count) {
         throw 'Unexpected previous release manifest.'
     }

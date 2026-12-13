@@ -8,13 +8,21 @@ using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
+    string EnvironmentOwner(Obj row) {
+        string uid=row.Str("uid");
+        return nodes.ContainsKey(uid)?ComponentName(nodes.Map(uid)):row.Str("owner");
+    }
+    static string Words(string label) {
+        return Sentence(System.Text.RegularExpressions.Regex.Replace(label,@"(?<=[a-z])([A-Z])"," $1"));
+    }
+    static string Declaration(object value) {
+        string s=value as string;
+        return s=="masked" || s=="empty" || s=="null" || s=="unresolved"?Sentence(s):Val(value);
+    }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
-        if(field=="declared" && n.ContainsKey("uid") && v is string) {
-            string s=(string)v;
-            if(s=="masked" || s=="empty" || s=="null" || s=="unresolved") return Char.ToUpperInvariant(s[0])+s.Substring(1);
-        }
+        if(field=="declared" && n.ContainsKey("uid")) return Declaration(v);
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
         return Val(v);
@@ -41,7 +49,7 @@ partial class Dashboard {
             text.AppendLine();
             var n=row.record;
             string original=n.Str("name");
-            if(original!="" && ComponentName(n)!=original) text.AppendLine("Exact name    "+original).AppendLine();
+            if(original!="" && ComponentName(n)!=original && !original.StartsWith(@"\")) text.AppendLine("Exact name    "+original).AppendLine();
             bool component=nodes.ContainsKey(row.id);
             if(page=="Settings") {
                 text.AppendLine("Key    "+n.Str("key")).AppendLine("Target    "+n.Str("target")).AppendLine("Source    "+Val(n.Get("source")));
@@ -66,6 +74,7 @@ partial class Dashboard {
                 text.AppendLine("Before    "+Val(n.Get("before"))).AppendLine("After    "+Val(n.Get("after")))
                     .AppendLine().AppendLine("Approval").AppendLine(n.Str("fingerprint"));
             } else if(page=="Environment") {
+                if(EnvironmentOwner(n)!=n.Str("owner")) text.AppendLine("Exact owner    "+n.Str("owner"));
                 text.AppendLine("Read    "+When(n.Get("observedAt"))).AppendLine("Access    "+n.Str("access","Read only"));
                 if(n.ContainsKey("desired")) text.AppendLine("Desired    "+Val(n.Get("desired")));
                 if(n.ContainsKey("uid")) {
@@ -100,6 +109,7 @@ partial class Dashboard {
                         .AppendLine("Block read / write    "+Units(sample.Str("io","—")));
                 }
             }
+            if(page=="Operations") OperationDetail(text,n);
             if(component) {
                 text.AppendLine().AppendLine("Relationships");
                 foreach(var src in Sources.Values.OfType<Obj>()) foreach(var edge in src.Rows("edges")) {
@@ -139,14 +149,20 @@ partial class Dashboard {
     }
     void More() {
         var r=Selected;
-        if(page=="Environment") { LocalTool("environment",r==null?"":r.record.Str("uid")); return; }
+        if(Board=="Maintenance review") { ReadOperation("maintenance",true); return; }
+        if(Board=="Scheduled tasks") { ReadOperation("schedules"); return; }
+        if(page=="Environment") {
+            compareFiles=!compareFiles; offset=0; sortField=null;
+            Populate(); return;
+        }
         if(r==null) return;
         switch(page) {
+            case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
             case "Inventory": FocusMap(r.id); break;
             case "Topology map": Inspect(r); break;
-            case "Compose": LocalTool("compose"); break;
+            case "Compose": BulkCompose(); break;
             case "Media apps":
                 if(r.record.ContainsKey("connection")) Connection(r.record);
                 else Schedule(r);
@@ -293,7 +309,7 @@ partial class Dashboard {
             case "alt_dl_limit":return "Alternate download (KiB/s)";
             case "alt_up_limit":return "Alternate upload (KiB/s)";
             case "theme":return "Appearance";
-            default:return Char.ToUpperInvariant(key[0])+key.Substring(1);
+            default:return Words(key);
         }
     }
     void Edit(Entry r,string route,string focus="",string access="",int? suggested=null) {
@@ -559,8 +575,18 @@ partial class Dashboard {
         var plan=approval.Map("plan");
         object before=plan.Get("before"), after=plan.Get("after")??plan.Get("values");
         var text=new StringBuilder(caption).AppendLine().AppendLine(impact).AppendLine();
-        text.AppendLine(plan.Str("target")).AppendLine(plan.Str("path"));
-        if(plan.Str("action")=="adopt" || plan.Str("action")=="external") {
+        if(plan.ContainsKey("target")) text.AppendLine(plan.Str("target"));
+        if(plan.ContainsKey("path")) text.AppendLine(plan.Str("path"));
+        if(plan.ContainsKey("changes")) {
+            foreach(var item in plan.Rows("changes")) {
+                text.AppendLine(item.Str("target").Substring(8));
+                foreach(string key in item.Map("before").Keys.Union(item.Map("after").Keys)) {
+                    string oldValue=item.Map("before").Str(key,"Inherit"),newValue=item.Map("after").Str(key,"Inherit");
+                    if(oldValue!=newValue) text.AppendLine(key+"    "+oldValue+" → "+newValue+"    Docker "+item.Map("observed").Str(key));
+                }
+                text.AppendLine(Words(item.Str("policy"))+"   ·   "+item.Str("baseline")).AppendLine(item.Str("fileChain")).AppendLine();
+            }
+        } else if(plan.Str("action")=="adopt" || plan.Str("action")=="external") {
             text.AppendLine("Observed    "+Val(before));
         } else if(before is Obj && after is Obj) {
             foreach(string k in ((Obj)before).Keys.Union(((Obj)after).Keys)) {
@@ -589,6 +615,19 @@ partial class Dashboard {
         parent.Enabled=false;
         try {
             var response=await Api((route=="startup"?"windows":route)+"/apply",approval);
+            if(response.ContainsKey("receipts")) {
+                var receipts=response.Rows("receipts").ToArray();
+                string lines=String.Join(Environment.NewLine,receipts.Select(r=>r.Str("target").Substring(8)+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));
+                if(caption.StartsWith("Stage ") && MessageBox.Show(parent,lines+"\n\nPreview restoration of the previous overrides?",
+                    "Staging receipts",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
+                    var undo=plan.Rows("changes").Select(item=>new {target=item.Str("target"),source=item.Str("source"),
+                        values=item.Map("before"),version=receipts.Single(r=>r.Str("target")==item.Str("target")).Get("id")}).ToArray();
+                    var reversal=await Api("compose/preview",new {changes=undo});
+                    parent.Enabled=true;
+                    await Confirm(parent,"Restore previous overrides","compose",reversal,"Review the restoration before saving.");
+                } else if(!caption.StartsWith("Stage ")) MessageBox.Show(parent,lines,"Restoration receipts");
+                return true;
+            }
             MessageBox.Show(parent,response.Str("outcome","Saved")+"   ·   "+response.Str("id",response.Str("revision",response.Str("version"))),
                 "Change receipt",MessageBoxButtons.OK,MessageBoxIcon.Information);
             return true;

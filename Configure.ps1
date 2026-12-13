@@ -22,6 +22,7 @@ param(
     [Parameter(ParameterSetName='Disconnect',Mandatory)][switch]$DisconnectSeerr,
     [Parameter(ParameterSetName='DisconnectTransfer',Mandatory)][switch]$DisconnectQbittorrent,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
+    [Parameter(ParameterSetName='History')][hashtable]$RestoreReceipt,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='Compose')][switch]$ReviewAll,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
@@ -105,6 +106,7 @@ if ($Approve -and $Approve.plan.scope -eq 'connection') {
     $route = if ($Approve.plan.target -eq 'connection/qbittorrent') { 'qbittorrent/apply' } else { 'seerr/apply' }
     return Invoke-VisualizerApi $route $Approve
 }
+if ($RestoreReceipt) { return Invoke-VisualizerApi 'history/preview' $RestoreReceipt }
 if ($History) { return Invoke-VisualizerApi 'history' }
 if ($ReviewAll) { return Invoke-VisualizerApi 'compose/survey' @{run=$true} }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
@@ -120,6 +122,7 @@ if ($ComposeReview) { return Invoke-VisualizerApi 'compose/review' $ComposeRevie
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
+if ($Approve -and $Approve.plan.target -like 'ram/*') { return Invoke-VisualizerApi 'ram/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }
 if ($Approve -and $Approve.plan.scope -in 'machine','user','startup') { return Invoke-VisualizerApi 'windows/apply' $Approve }
 if ($Approve) { return Invoke-VisualizerApi 'settings/apply' $Approve }

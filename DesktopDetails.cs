@@ -209,10 +209,11 @@ partial class Dashboard {
                     if(n.Yes("unverified")) show("Connection","API identity or connection unverified.");
                 }
                 if(page=="History") {
+                    if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
                     var diff=DetailPage(f,"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
                     foreach(string key in before.Keys.Union(after.Keys))
-                        diff.Rows.Add(LabelFor(key),Val(before.Get(key)),Val(after.Get(key)));
+                        if(!Object.Equals(before.Get(key),after.Get(key))) diff.Rows.Add(LabelFor(key),Val(before.Get(key)),Val(after.Get(key)));
                     if(diff.Rows.Count==0) diff.Rows.Add("Value",Val(n.Get("before")),Val(n.Get("after")));
                     Fact(DetailPage(f,"Approval"),"Fingerprint",n.Str("fingerprint"));
                 }

@@ -353,6 +353,10 @@ def verified_read(db, app, docker, section=None):
         raise ValueError("Application unavailable or version, identity or schema unsupported") from None
 
 
+def instance(row):
+    return digest([row.get(key) for key in ("binding","version","connection","alternative","task")])
+
+
 def preview(db, draft, docker):
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
@@ -377,7 +381,7 @@ def preview(db, draft, docker):
     if "connection" in current and current["connection"]["deadline"] <= time.time()+420:
         raise ValueError("Refresh the API connection before planning changes")
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
-                before=before, after=after, source=current["source"], version=current["version"],
+                before=before, after=after, source=current["source"], version=current["version"],instance=instance(current),
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     if app=="jellyfin":
         baseline = desired_values(db,target) or {}

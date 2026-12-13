@@ -922,9 +922,10 @@ partial class Dashboard : Form {
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
-            page=="Overview"?"Incident history":page=="Containers"?"RAM alert":"";
+            page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
         secondary.Enabled=page=="Overview" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
         if(page=="Operations") {
             secondary.Text=Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
                 Board=="Container resources"?"RAM alert":"Topology";

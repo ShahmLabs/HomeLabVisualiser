@@ -75,6 +75,7 @@ partial class Dashboard {
         }
         if(r==null) return;
         switch(page) {
+            case "History": PreviewRestore(r.record); break;
             case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
@@ -88,6 +89,33 @@ partial class Dashboard {
             case "Backups": Run("backups",new {action="verify",name=r.id}); break;
             default: Edit(r,"ram"); break;
         }
+    }
+    async void PreviewRestore(Obj receipt) {
+        string route=receipt.Str("restore");
+        if(route=="") return;
+        int token=generation;
+        secondary.Enabled=false;
+        footer.Text="Checking the current revision and target…";
+        try {
+            var approval=await Api("history/preview",new {id=receipt.Get("id"),fingerprint=receipt.Str("fingerprint")});
+            if(IsDisposed || token!=generation) return;
+            var plan=approval.Map("plan");
+            string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
+                ComposeName(plan.Str("target")):route=="settings"?"monitoring preferences":
+                route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":plan.Str("key");
+            string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
+                route=="settings"?"Reloads local monitoring preferences and alert thresholds.":
+                route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
+                route=="startup"?"Changes the next sign-in. Requires Windows broker confirmation.":
+                route=="windows"?"Updates the Windows environment for new processes.":
+                plan.Str("section")=="rss"?"Changes the RSS schedule for all indexers. A sync may run immediately.":
+                plan.Str("app")=="qbittorrent"?"Changes transfer limits in both speed modes. Zero removes a limit.":
+                "Restores application preferences for all users.";
+            footer.Text="";
+            if(await Confirm(this,"Restore "+name,route,approval,impact)) Reload(true);
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
+        } finally { if(!IsDisposed && token==generation) Actions(); }
     }
     static string JellyfinValue(string key,object value) {
         if(value==null) return "—";

@@ -168,15 +168,27 @@ def ram_apply(db, approval, docker):
 def receipts(db):
     changes = db.execute("""SELECT id,CASE WHEN target LIKE 'ram/%' THEN 'ram/'||json_extract(plan,'$.name')||'/'||substr(target,15,12)
                             ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
-                                   json_extract(plan,'$.before'),json_extract(plan,'$.after')
-                            FROM control_changes
+                                   json_extract(plan,'$.before'),json_extract(plan,'$.after'),
+                                   CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target) THEN
+                                       CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
+                                            WHEN target LIKE 'ram/%' AND outcome IN ('Saved','Disabled') THEN 'ram'
+                                            WHEN outcome='Verified' AND json_extract(plan,'$.action')='set' THEN
+                                                CASE json_extract(plan,'$.scope')
+                                                    WHEN 'user' THEN 'windows' WHEN 'machine' THEN 'windows'
+                                                    WHEN 'startup' THEN 'startup'
+                                                    WHEN 'media' THEN CASE WHEN json_extract(plan,'$.instance') IS NOT NULL THEN 'media' END
+                                                END
+                                       END
+                                   END
+                            FROM control_changes c
                             UNION ALL
-                            SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired
+                            SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,
+                                   CASE WHEN revision=(SELECT max(revision) FROM monitoring_history) THEN 'settings' END
                             FROM monitoring_history ORDER BY approved DESC LIMIT 50""")
-    return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
+    return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  before=json.loads(old) if old and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else old,
                  after=json.loads(new) if new and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else new)
-            for i,t,a,f,h,u,o,old,new in changes]
+            for i,t,a,f,h,u,o,old,new,route in changes]
 
 
 def registry(db):

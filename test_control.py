@@ -12,6 +12,7 @@ import qbittorrent
 import seerr
 import media
 import registry
+from server import restore_preview
 
 
 class ComposeOverrides(unittest.TestCase):
@@ -68,10 +69,16 @@ class ComposeOverrides(unittest.TestCase):
         other[2] = "image"
         result = compose.apply(self.db,approval,docker)
         self.assertEqual([r["fingerprint"] for r in control.receipts(self.db)],[approval["fingerprint"]]*2)
-        rollback = [dict(change,version=row["id"],values=change["before"])
-                    for row,change in zip(result["receipts"],approval["plan"]["changes"])]
-        undo = compose.preview(self.db,dict(changes=rollback),docker)
+        request = dict(id=result["receipts"][1]["id"],fingerprint=approval["fingerprint"])
+        other[2] = "changed"
+        with self.assertRaises(ValueError):
+            restore_preview(self.db,request,docker)
+        other[2] = "image"
+        undo = restore_preview(self.db,request,docker)
+        self.assertEqual(len(undo["plan"]["changes"]),2)
         compose.apply(self.db,undo,docker)
+        with self.assertRaises(ValueError):
+            restore_preview(self.db,request,docker)
         self.assertTrue(all(not row["desired"] for row in compose.registry(self.db,docker()).values()))
         with self.assertRaisesRegex(ValueError,"Stale"):
             compose.apply(self.db,approval,docker)
@@ -196,12 +203,17 @@ class WindowsPreferences(unittest.TestCase):
         self.write.assert_not_called()
 
     def test_drift_adopt_restore_and_replay(self):
+        settings.initialize_settings(self.db)
         request = control.preview(self.db, self.draft)
         self.assertEqual(control.apply(self.db, request)["outcome"], "Verified")
         with self.assertRaises(ValueError):
             control.apply(self.db, request)
         row = control.registry(self.db)["rows"][0]
         self.assertEqual(row["restore"], "false")
+        selected = dict(id=1,fingerprint=request["fingerprint"])
+        self.assertEqual(restore_preview(self.db,selected,None)["plan"]["after"],"false")
+        with patch.dict(self.values,machine="true"),self.assertRaises(ValueError):
+            restore_preview(self.db,selected,None)
         self.values["user"] = "false"
         self.assertTrue(control.registry(self.db)["rows"][0]["drift"])
         adopt = control.preview(self.db, dict(self.draft,version=1,action="adopt"))
@@ -289,7 +301,7 @@ class WindowsPreferences(unittest.TestCase):
         self.machine.side_effect = lambda p,h: task.update(enabled=p["after"])
         self.assertEqual(control.apply(self.db,request)["outcome"],"Verified")
         self.assertIs(control.startup_registry(self.db)["rows"][0]["restore"], False)
-        rollback = control.startup_preview(self.db,dict(draft,observed=True,value=False,version=1))
+        rollback = restore_preview(self.db,dict(id=1,fingerprint=request["fingerprint"]),None)
         control.apply(self.db,rollback)
         self.assertFalse(task["enabled"])
         with self.assertRaisesRegex(ValueError,"Stale"):
@@ -567,6 +579,11 @@ class MediaSettings(unittest.TestCase):
         self.assertEqual(len(self.writes),1)
         settings.initialize_settings(self.db)
         self.assertNotIn("calendarWeekColumnHeader",str(control.receipts(self.db)))
+        receipt = dict(id=control.receipts(self.db)[0]["id"],fingerprint=request["fingerprint"])
+        self.assertEqual(restore_preview(self.db,receipt,self.docker)["plan"]["after"]["theme"],"auto")
+        self.container[0]="replacement"
+        with self.assertRaisesRegex(ValueError,"identity"):
+            restore_preview(self.db,receipt,self.docker)
 
     def test_reject_version_host_binding_and_external_edits(self):
         request = self.media.preview(self.db,self.draft,self.docker)

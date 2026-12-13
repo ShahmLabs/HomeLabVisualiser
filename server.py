@@ -246,6 +246,49 @@ def save_view(db, request):
     return {"saved": True}
 
 
+def restore_preview(db,request,docker):
+    # A receipt identifies the change. Never take the old values or write target from the client.
+    receipt = next((r for r in control.receipts(db) if r["restore"] and
+                    request==dict(id=r["id"],fingerprint=r["fingerprint"])),None)
+    if not receipt:
+        raise ValueError("Select a current reversible receipt. Refresh History.")
+    route,version = receipt["restore"],receipt["id"]
+    if route=="settings":
+        return settings.preview(db,dict(revision=version,values=receipt["before"]))
+    body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
+    plan = json.loads(body[0])
+    if route=="compose":
+        def reversal(revision,item):
+            return dict(target=item["target"],source=item["source"],version=revision,values=item["before"])
+        if "batch" in plan:
+            members = db.execute("""SELECT id,plan FROM control_changes WHERE target LIKE 'compose/%'
+                                  AND json_extract(plan,'$.batch')=? ORDER BY id""",(plan["batch"],))
+            draft = dict(changes=[reversal(i,json.loads(p)) for i,p in members])
+        else:
+            draft = reversal(version,plan)
+        return compose.preview(db,draft,docker)
+    if route=="ram":
+        prior = plan["before"] or {}
+        if prior.get("limit",plan["limit"]) != plan["limit"]:
+            raise ValueError("The original RAM cap no longer matches. Review a new alert.")
+        return control.ram_preview(db,dict(uid=plan["uid"],limit=plan["limit"],version=version,
+            percent=prior.get("threshold",0),required=prior.get("required",3)),docker)
+    if route=="media":
+        section = plan.get("section")
+        current,_ = media.verified_read(db,plan["app"],docker,section)
+        if media.instance(current)!=plan["instance"] or current["values"]!=plan["after"]:
+            raise ValueError("Application identity or preferences changed. Review the current settings.")
+        return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],
+            revision=version,action="set",values=plan["before"]),docker)
+    draft = dict(target=plan["target"],version=version,action="set",observed=plan["after"],value=plan["before"])
+    if route=="startup":
+        return control.startup_preview(db,dict(draft,binding=plan["binding"]))
+    review = control.preview(db,draft)
+    if review["plan"]["source"] != {**plan["source"],plan["scope"]:plan["after"]}:
+        raise ValueError("Windows override changed. Review both scopes before restoring.")
+    return review
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -267,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/ram/preview", "/api/ram/apply",
-                             "/api/startup/preview", "/api/maintenance",
+                             "/api/startup/preview", "/api/maintenance", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
@@ -313,6 +356,8 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a maintenance review request")
                     result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
+                elif self.path == "/api/history/preview":
+                    result = restore_preview(db,request,PROBES["Docker"])
                 elif self.path == "/api/ram/preview":
                     result = control.ram_preview(db,request,PROBES["Docker"])
                 elif self.path == "/api/ram/apply":

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import settings
-from server import initialize, scan
+from server import initialize, scan, restore_preview
 
 
 class SettingsTests(unittest.TestCase):
@@ -109,7 +109,7 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(poll(95))
         self.assertFalse(poll(95))
         row[0] = "id"
-        undo = control.ram_preview(self.db,dict(draft,version=saved["version"],percent=0),docker)
+        undo = restore_preview(self.db,dict(id=saved["version"],fingerprint=approval["fingerprint"]),docker)
         self.assertIsNone(control.ram_apply(self.db,undo,docker)["after"])
         self.assertEqual(control.receipts(self.db)[0]["before"],saved["after"])
 
@@ -136,9 +136,13 @@ class SettingsTests(unittest.TestCase):
         with patch("settings.time.time", return_value=101):
             second = settings.preview(self.db,self.draft)
             settings.apply(self.db,second)
+            selected = dict(id=1,fingerprint=second["fingerprint"])
+            self.assertEqual(restore_preview(self.db,selected,None)["plan"]["values"],first["plan"]["before"])
             with self.assertRaisesRegex(ValueError,"Stale"):
                 settings.apply(self.db,first["rollback"])
             restored = settings.apply(self.db,second["rollback"])
+            with self.assertRaises(ValueError):
+                restore_preview(self.db,selected,None)
             self.assertEqual(restored["values"],first["plan"]["before"])
             with self.assertRaisesRegex(ValueError,"Stale"):
                 settings.apply(self.db,second["rollback"])

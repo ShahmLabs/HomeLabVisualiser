@@ -130,6 +130,11 @@ function openBoard(board) {
   $('ops').click()
 }
 $('updates').onclick = () => openBoard('update')
+$('resources').onclick = () => {
+  $('findTile').value = $('findService').value
+  $('board').value = 'resources'
+  $('ops').click()
+}
 function openMedia(id) {
   $('editor').showModal()
   settingsPage('media',id)
@@ -282,6 +287,10 @@ function render() {
       add($('facts'),'dd',(value / 2**20).toFixed(0) + ' MiB allocated')
     } else if (key === 'workingSet') {
       add($('facts'),'dd',(value / 2**20).toFixed(1) + ' MiB')
+    } else if (key === 'limits') {
+      const cell = add($('facts'),'dd','')
+      for (const line of resourceLimits(value)) add(cell,'div',line)
+      add(cell,'button','Compare resources').onclick = () => openBoard('resources')
     } else if (key === 'environment') {
       const cell = add($('facts'),'dd',value.length ? '' : 'No keys observed')
       for (const variable of value) {
@@ -1816,7 +1825,7 @@ $('operations').onclose = () => { if (document.fullscreenElement) document.exitF
 $('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('operations').requestFullscreen()
 document.onfullscreenchange = () => { $('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' }
 $('board').onchange = () => { $('findTile').value = ''; dashboard() }
-$('taskScope').onchange = dashboard
+$('taskScope').onchange = $('resourceOrder').onchange = dashboard
 $('findTile').oninput = () => $('board').value === 'verification' ? checkResults() : dashboard()
 let verification, checkGeneration = 0
 $('runChecks').onclick = () => loadChecks(true)
@@ -1875,6 +1884,71 @@ function checkResults() {
     add(tr,'td',row.observed ? clock(row.observed) : '—')
   }
   if (!body.rows.length) add(add(body,'tr',''),'td','No matching checks').colSpan = 4
+}
+function resourceLimits(limits) {
+  if (!limits) return ['Limits unknown']
+  const size = bytes => +(bytes / 2**20).toFixed(2) + ' MiB'
+  const {memory,swapTotal,reservation,nanoCpus,quota,period,cpus,pids} = limits
+  const lines = [memory ? 'RAM ' + size(memory) : 'No RAM cap']
+  if (swapTotal) lines.push('RAM + swap ' + (swapTotal === -1 ? 'unlimited' : size(swapTotal)))
+  else if (memory) lines.push('Swap default')
+  if (reservation) lines.push('Reserved ' + size(reservation))
+  if (nanoCpus > 0) lines.push('CPU cap ' + nanoCpus / 1e9 + ' cores')
+  if (quota > 0) lines.push('CPU quota ' + quota + ' µs / ' + (period ? period + ' µs' : 'default period'))
+  if (cpus) lines.push('CPU set ' + cpus)
+  if (pids > 0) lines.push('PID cap ' + pids)
+  return lines
+}
+function containerResources(grid,term,inspect) {
+  grid.className = 'verification resources'
+  const {Docker,Stats} = snapshot.sources
+  const current = Docker && !stale(Docker)
+  const samples = current && Stats && !stale(Stats) ? Stats.samples : null
+  const order = $('resourceOrder').value
+  const list = []
+  for (const [id,node] of Object.entries(nodes)) {
+    if (node.kind !== 'container' || ![node.name,node.tag,node.state,node.restartPolicy].join(' ').toLowerCase().includes(term)) continue
+    const limits = current ? node.limits : null
+    if (order === 'uncapped' && limits?.memory !== 0) continue
+    const sample = samples?.[id]
+    const rows = snapshot.trends[id] || []
+    const peak = rows.length ? Math.max(...rows.map(row => row[2])) : null
+    const used = sample?.usage?.match(/^([\d.]+)(B|KiB|MiB|GiB|TiB)\s*\//)
+    const usage = used ? Number(used[1]) * {B:1,KiB:1024,MiB:2**20,GiB:2**30,TiB:2**40}[used[2]] : null
+    const rank = {usage,peak,memoryLimit:limits?.memory,cpu:sample?.cpu,pids:sample?.pids,memory:sample?.memory}[order]
+    list.push({id,node,limits,sample,rows,peak,rank:rank ?? -1})
+  }
+  list.sort((a,b) => b.rank-a.rank || a.node.name.localeCompare(b.node.name))
+  $('opsStatus').textContent = (samples ? 'Docker stats · ' + clock(Stats.observed) : 'Stats unavailable or stale') +
+    ' · ' + list.length + ' shown' + (current ? ' · ' + list.filter(x => x.limits?.memory === 0).length + ' without a RAM cap' : ' · Docker stale') +
+    ' · CPU spans cores. Peaks use sampled percentages over the past hour.'
+  const table = add(grid,'table','')
+  const head = add(add(table,'thead',''),'tr','')
+  const labels = ['Container','RAM used / limit','CPU · PIDs','Peak RAM · CPU','Configured limits','Network RX / TX · Block read / write']
+  for (const label of labels) add(head,'th',label)
+  const body = add(table,'tbody','')
+  for (const {id,node,limits,sample,rows,peak} of list) {
+    const row = add(body,'tr','')
+    const cell = (value,detail) => {
+      const td = add(row,'td',value)
+      td.dataset.label = labels[row.cells.length-1]
+      if (detail) add(td,'small',detail)
+      return td
+    }
+    const name = cell('')
+    add(name,'button',node.name).onclick = () => inspect(id)
+    add(name,'small',current ? node.state + ' · ' + node.restarts + ' restarts' : 'Stale')
+    if (current && node.oomKilled) add(name,'small','Out of memory kill').className = 'warn'
+    cell(sample?.usage || '—',sample ? sample.memory + '%' : '')
+    cell(sample ? sample.cpu + '%' : '—',sample?.pids == null ? '' : sample.pids + ' PIDs')
+    const history = cell(peak == null ? '—' : peak + '% · ' + Math.max(...rows.map(row => row[1])) + '%',
+      rows.length + (rows.length === 1 ? ' sample' : ' samples'))
+    if (rows.length) history.title = clock(rows[0][0]) + ' – ' + clock(rows.at(-1)[0])
+    const [ram,...rest] = resourceLimits(limits)
+    cell(ram,rest.join(' · '))
+    cell(sample?.network || '—',sample?.io)
+  }
+  if (!list.length) add(add(body,'tr',''),'td',!current ? 'Docker unavailable or stale' : 'No matching containers').colSpan = labels.length
 }
 function reliability(grid,term,inspect) {
   grid.className = 'verification reliability'
@@ -2134,6 +2208,7 @@ function dashboard() {
   const grid = $('tiles')
   $('runChecks').hidden = mode !== 'verification'
   $('taskScope').hidden = mode !== 'task'
+  $('resourceOrder').hidden = mode !== 'resources'
   $('readSchedules').hidden = mode !== 'task'
   $('checkMaintenance').hidden = mode !== 'readiness'
   if (mode === 'verification') {
@@ -2148,6 +2223,7 @@ function dashboard() {
   const inspect = id => { $('operations').close(); choose(id) }
   if (mode === 'readiness') return showMaintenance(grid,term,inspect)
   if (mode === 'task') return scheduledTasks(grid,term,inspect)
+  if (mode === 'resources') return containerResources(grid,term,inspect)
   if (mode === 'reliability') return reliability(grid,term,inspect)
   const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model','coordinator'],
     update:['update','coordinator'],matrix:['container']}

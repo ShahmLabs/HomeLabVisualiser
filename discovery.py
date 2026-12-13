@@ -24,6 +24,7 @@ FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{
 matches = " ".join(f'(eq . "{key}={value}")' for key, choices in PREFERENCES.items() for value in choices)
 FORMAT += ",[{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}null]"
 FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},{{json .HostConfig.RestartPolicy.Name}}"""
+FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
 
 
 def run(*args):
@@ -51,6 +52,7 @@ def docker_stats():
         samples["container:" + item["ID"]] = {
             "cpu": float(item["CPUPerc"].removesuffix("%")),
             "memory": float(item["MemPerc"].removesuffix("%")),
+            "pids": int(item["PIDs"]) if str(item.get("PIDs")).isdigit() else None,
             "usage": item["MemUsage"], "network": item["NetIO"], "io": item["BlockIO"],
         }
     return samples
@@ -411,6 +413,10 @@ def graph(source, rows):
             if len(row) > 15:
                 nodes[c].update(emptyKeys=sorted(k for k in row[16] if k in nodes[c]["environment"]),
                                 privileged=row[17])
+            if len(row) >= 30:
+                nodes[c].update(restartPolicy=row[22], oomKilled=row[28],
+                                limits=dict(memory=row[20], swapTotal=row[21], reservation=row[23],
+                                            nanoCpus=row[24], quota=row[25], period=row[26], cpus=row[27], pids=row[29]))
             edge(c, "runs on", host)
             edge(c, "uses image", node("image", image))
             if project and service:

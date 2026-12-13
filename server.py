@@ -87,7 +87,9 @@ def scan(db, probes=PROBES, prior=None):
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
                     if not before or not after:
                         change = "added" if not before else "removed"
-                    elif any(before.get(k) != after.get(k) for k in ("sha256", "environment", "emptyKeys", "digest")):
+                    elif (any(before.get(k) != after.get(k) for k in ("sha256", "environment", "emptyKeys", "digest"))
+                          or "limits" in before and "limits" in after and
+                          any(before.get(k) != after.get(k) for k in ("limits","restartPolicy"))):
                         change = "configuration changed"
                     elif any(before.get(k) != after.get(k) for k in ("state", "health")):
                         change = "state changed"

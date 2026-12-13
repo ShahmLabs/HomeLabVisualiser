@@ -25,7 +25,7 @@
 <div id="overview" hidden>
 <div id="space"></div>
 <button id="updates"></button>
-<div class="bar"><h2 id="serviceCount"></h2><input type="search" id="findService" placeholder="Filter services" aria-label="Filter services">
+<div class="bar"><h2 id="serviceCount"></h2><button id="resources">Resources</button><input type="search" id="findService" placeholder="Filter services" aria-label="Filter services">
 <select id="serviceOrder" aria-label="Service order"><option value="state">Issues first</option><option value="name">Name</option><option value="cpu">Highest CPU</option><option value="memory">Highest memory</option></select></div>
 <small id="serviceSample"></small>
 <table><thead><tr><th>Container</th><th>State / probe</th><th>CPU</th><th>Memory</th><th>Actions</th></tr></thead><tbody id="services"></tbody></table>
@@ -78,6 +78,7 @@
 <div class="filters"><select id="board" aria-label="Dashboard">
 <option value="monitor">Kuma health</option><option value="container">Docker health</option>
 <option value="reliability">Service reliability</option>
+<option value="resources">Container resources</option>
 <option value="storage">Storage and backups</option><option value="maintenance">Workload coordination</option>
 <option value="readiness">Maintenance review</option>
 <option value="update">WUD registry report</option>
@@ -89,6 +90,11 @@
 <option value="running">Running</option><option value="disabled">Disabled</option><option value="missed">Missed runs</option>
 <option value="review">Event review</option><option value="unavailable">Event log only</option>
 <option value="broker">Broker schedules</option>
+</select><select id="resourceOrder" aria-label="Resource order" hidden>
+<option value="memory">Highest RAM %</option><option value="usage">Most RAM used</option>
+<option value="cpu">Highest CPU</option><option value="peak">Peak RAM % · 1h</option>
+<option value="pids">Most PIDs</option><option value="memoryLimit">Largest RAM limit</option>
+<option value="uncapped">No RAM cap only</option><option value="name">Container name</option>
 </select><input type="search" id="findTile" aria-label="Filter dashboard" placeholder="Filter components"></div>
 <p id="opsStatus"></p><div id="tiles"></div>
 </dialog>

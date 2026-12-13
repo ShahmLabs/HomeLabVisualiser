@@ -33,9 +33,12 @@ header button {width:auto;padding:5px 10px}
 #tiles.verification th {position:sticky;top:0;background:#243541}
 #tiles.verification td.good {color:#67dbc4}
 #tiles.verification button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
-#tiles.reliability td {vertical-align:top;font-variant-numeric:tabular-nums}
+#tiles:is(.reliability,.resources) td {vertical-align:top;font-variant-numeric:tabular-nums}
+#tiles.resources td {overflow-wrap:anywhere}
+#tiles.resources td:first-child {max-width:200px}
+#tiles.resources tr:hover {background:#18222c}
 #tiles.reliability td:last-child div + div {margin-top:6px}
-#operations .filters:has(#taskScope:not([hidden])) {grid-template-columns:1fr 1fr 1.5fr}
+#operations .filters:has(select:not(#board,[hidden])) {grid-template-columns:1fr 1fr 1.5fr}
 #tiles.schedules td {vertical-align:top;max-width:310px}
 #tiles.schedules td:nth-child(4),#tiles.schedules td:nth-child(5) {font-variant-numeric:tabular-nums}
 .readinessFacts {display:grid;grid-template-columns:140px 1fr;font-size:13px;gap:8px 14px;overflow-wrap:anywhere}
@@ -55,18 +58,18 @@ header button {width:auto;padding:5px 10px}
   #tiles.reliability td {border:0}
   #tiles.reliability td:nth-child(2) {text-align:right}
   #tiles.reliability td:nth-child(n+3) {display:block;grid-column:1/-1}
-  #operations .filters:has(#taskScope:not([hidden])) {grid-template-columns:1fr 1fr;gap:6px}
-  #taskScope:not([hidden])+input {grid-column:1/-1}
-  #operations:has(#taskScope:not([hidden])) .bar button {padding:5px 7px;font-size:12px}
+  #operations .filters:has(select:not(#board,[hidden])) {grid-template-columns:1fr 1fr;gap:6px}
+  #operations .filters:has(select:not(#board,[hidden])) input {grid-column:1/-1}
+  #operations:has(select:not(#board,[hidden])) .bar button {padding:5px 7px;font-size:12px}
   #readSchedules {order:1;width:100%}
-  #tiles.schedules {max-height:calc(93dvh - 326px)}
-  #tiles.schedules td {overflow-wrap:anywhere;min-width:0}
-  #tiles.schedules table,#tiles.schedules tbody {display:block}
-  #tiles.schedules thead {display:none}
-  #tiles.schedules tr {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #435261;padding:6px 0}
-  #tiles.schedules td {max-width:none;border:none}
-  #tiles.schedules td:first-child,#tiles.schedules td:last-child {display:block;grid-column:1/-1}
-  #tiles.schedules td[data-label]::before {content:attr(data-label) ' · ';color:#a4b8c6}
+  #tiles:is(.schedules,.resources) {max-height:calc(93dvh - 326px)}
+  #tiles:is(.schedules,.resources) :is(table,tbody) {display:block}
+  #tiles:is(.schedules,.resources) thead {display:none}
+  #tiles:is(.schedules,.resources) tr {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #435261;padding:6px 0}
+  #tiles:is(.schedules,.resources) td {overflow-wrap:anywhere;min-width:0;max-width:none;border:none}
+  #tiles:is(.schedules,.resources) td:is(:first-child,:last-child) {display:block;grid-column:1/-1;max-width:none}
+  #tiles:is(.schedules,.resources) td[data-label]:not(:first-child)::before {content:attr(data-label) ' · ';color:#a4b8c6}
+  #tiles.resources td[data-label]:not(:first-child)::before {display:block;content:attr(data-label);font-size:12px}
   .readinessFacts {grid-template-columns:79px 1fr;gap:8px}
   #tiles.readiness {max-height:calc(93dvh - 322px)}
   #tiles.readiness table,#tiles.readiness tbody {display:block}
@@ -139,7 +142,7 @@ dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
   #overview :is(td,th):is(:nth-child(3),:nth-child(4)) {display:none}
   #overview :is(td,th) {padding:5px 3px}
   #overview :is(select,input) {width:calc(50% - 4px)}
-  #serviceCount {width:100%}
+  #serviceCount {font-size:15px}
 }
 #browse {display:none}
 @media(max-width:640px) {

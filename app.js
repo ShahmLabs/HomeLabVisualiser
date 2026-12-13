@@ -1,4 +1,4 @@
-import {evidence, simulate, project} from './topology.mjs'
+import {evidence, simulate, project, exportGraph} from './topology.mjs'
 
 const $ = id => document.getElementById(id)
 if (location.hash) {
@@ -27,14 +27,22 @@ function link(parent, id, caption) {
   button.onclick = () => choose(id)
   return button
 }
-function inventory() {
-  $('inventory').replaceChildren()
+function state(node) {
+  return stale(node.source) ? 'stale' : node.health || node.state || 'unknown'
+}
+function matchingIds() {
   const term = $('query').value.trim().toLowerCase()
-  const ids = Object.keys(nodes).filter(id => {
+  return Object.keys(nodes).filter(id => {
     const {source, ...item} = nodes[id]
     return (!$('kind').value || item.kind === $('kind').value) &&
+      (!$('health').value || state(nodes[id]) === $('health').value) &&
+      (!$('provider').value || source.key === $('provider').value) &&
       (id + JSON.stringify(item)).toLowerCase().includes(term)
   }).sort((a,b) => nodes[a].name.localeCompare(nodes[b].name))
+}
+function inventory() {
+  $('inventory').replaceChildren()
+  const ids = matchingIds()
   $('total').textContent = ids.length + ' of ' + Object.keys(nodes).length + ' components'
   let offset = 0
   function more() {
@@ -144,6 +152,7 @@ function render() {
         const button = add(cell,'button',variable)
         button.title = 'Find containers using this key'
         button.onclick = () => {
+          $('health').value = $('provider').value = ''
           $('kind').value = 'container'
           $('query').value = JSON.stringify(variable)
           inventory()
@@ -209,16 +218,23 @@ async function refresh() {
     nodes = {}
     edges = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
+      source.key = key
       source.method = ({Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges.map(e => ({...e,source})))
     }
     showSources()
-    const filter = $('kind').value
-    $('kind').replaceChildren(new Option('All types',''))
-    for (const kind of [...new Set(Object.values(nodes).map(n => n.kind))].sort()) $('kind').add(new Option(kind,kind))
-    $('kind').value = filter
-    if ($('kind').selectedIndex < 0) $('kind').selectedIndex = 0
+    for (const [id,label,values] of [
+      ['kind','All types',Object.values(nodes).map(n => n.kind)],
+      ['health','All states',Object.values(nodes).map(state)],
+      ['provider','All sources',Object.values(nodes).map(n => n.source.key)]
+    ]) {
+      const filter = $(id).value
+      $(id).replaceChildren(new Option(label,''))
+      for (const value of [...new Set(values)].sort()) $(id).add(new Option(value,value))
+      $(id).value = filter
+      if ($(id).selectedIndex < 0) $(id).selectedIndex = 0
+    }
     const host = Object.keys(nodes).find(id => nodes[id].kind === 'host')
     $('host').disabled = !host
     $('host').onclick = () => choose(host)
@@ -229,6 +245,7 @@ async function refresh() {
     $('routes').disabled = !Object.keys(snapshot.sources.Proxy?.nodes || {}).length
     for (const [button,kind] of [['monitors','monitor'],['routes','proxy']]) $(button).onclick = () => {
       $('query').value = ''
+      $('health').value = $('provider').value = ''
       $('kind').value = kind
       inventory()
       $('inventory').querySelector('button')?.click()
@@ -246,16 +263,57 @@ async function refresh() {
     $('coverage').textContent = 'Disconnected · displayed data may be stale'
   } finally { refresh.busy = false }
 }
-$('query').oninput = $('kind').onchange = inventory
+$('query').oninput = $('kind').onchange = $('health').onchange = $('provider').onchange = inventory
 $('simulate').onclick = () => { tracing = true; trace() }
 $('scenario').onchange = trace
+let download
+function exportSelection() {
+  const {nodes, edges, selected, filtered} = download
+  const scope = $('scope').value
+  const full = scope === 'full'
+  const ids = new Set(scope === 'local' ? [selected] : scope === 'filtered' ? filtered : Object.keys(nodes))
+  if (scope === 'local') {
+    for (const {a,b} of edges) {
+      if (a === selected) ids.add(b)
+      if (b === selected) ids.add(a)
+    }
+  }
+  const links = edges.filter(e => ids.has(e.a) && ids.has(e.b))
+  $('format').disabled = $('anonymous').disabled = full
+  $('saveGraph').disabled = !ids.size
+  if (full) {
+    $('format').value = 'json'
+    $('anonymous').checked = false
+  }
+  const notice = full ? 'Includes internal names, paths, settings, activity and metrics.' :
+    $('anonymous').checked ? 'Names omitted. Structure and status remain visible.' : 'Names may include private addresses and paths.'
+  $('exportSummary').textContent = ids.size + ' components / ' + links.length + ' links. ' + notice
+  return {ids,links,full}
+}
 $('export').onclick = () => {
-  if (!snapshot) return
+  if (!nodes[selected]) return
+  download = {snapshot, selected, edges, filtered:matchingIds(), nodes:Object.fromEntries(
+    Object.entries(nodes).map(([id,n]) => [id,{name:n.name,kind:n.kind,state:state(n)}]))}
+  $('anonymous').checked = true
+  $('scope').value = 'local'
+  exportSelection()
+  $('download').showModal()
+}
+$('scope').onchange = () => { $('anonymous').checked = true; exportSelection() }
+$('anonymous').onchange = exportSelection
+$('download').onclose = () => { download = null }
+$('cancelDownload').onclick = () => $('download').close()
+$('saveGraph').onclick = () => {
+  const {ids,links,full} = exportSelection()
+  const format = $('format').value
+  const data = full ? JSON.stringify(download.snapshot) :
+    exportGraph(download.nodes,ids,links,format,$('anonymous').checked)
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:'application/json'}))
-  a.download = 'topology.json'
+  a.href = URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}))
+  a.download = 'topology.' + format
   a.click()
-  URL.revokeObjectURL(a.href)
+  setTimeout(() => URL.revokeObjectURL(a.href),1000)
+  $('download').close()
 }
 refresh()
 setInterval(() => { if (!document.hidden) refresh() }, 2000)

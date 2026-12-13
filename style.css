@@ -97,3 +97,9 @@ dialog label input {margin:0}
   #legend {font-size:12px}
   #mapStats {width:100%}
 }
+.filters {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.filters select {min-width:0;padding-inline:7px}
+#download select {margin-top:5px}
+#download input {width:auto;margin:0 6px 0 0}
+#saveGraph {text-align:center;background:#20564e}
+@media(max-width:640px){aside{max-height:39dvh}}

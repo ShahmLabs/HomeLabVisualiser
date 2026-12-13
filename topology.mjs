@@ -176,3 +176,45 @@ export function project(nodes, edges, root, mode, expanded, term = '', vertical 
   }
   return {items, links:[...links.values()], hidden}
 }
+
+export function exportGraph(nodes, ids, edges, format, anonymous) {
+  const keys = new Map()
+  const components = [...ids].map((uid,index) => {
+    const id = 'n' + (index+1)
+    keys.set(uid,id)
+    const item = nodes[uid]
+    return {id, name:anonymous ? item.kind + ' ' + id : item.name, kind:item.kind, state:item.state}
+  })
+  const links = edges.map(e => ({from:keys.get(e.a),to:keys.get(e.b),relation:e.relation,evidence:evidence(e)}))
+  const escape = value => String(value).replace(/[\x00-\x1f]/g,' ').replaceAll('&','&amp;')
+    .replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+  if (format === 'json') return JSON.stringify({components,links},null,2)
+  if (format === 'graphml') {
+    const fields = ['name','kind','state','relation','evidence']
+    const data = (key,value) => '<data key="'+key+'">'+escape(value)+'</data>'
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<graphml xmlns="http://graphml.graphdrawing.org/xmlns">',
+      ...fields.map((key,i) => '<key id="'+key+'" for="'+(i<3?'node':'edge')+'" attr.name="'+key+'" attr.type="string"/>'),
+      '<graph edgedefault="directed">',
+      ...components.map(n => '<node id="'+n.id+'">'+fields.slice(0,3).map(k => data(k,n[k])).join('')+'</node>'),
+      ...links.map(e => '<edge source="'+e.from+'" target="'+e.to+'">'+data('relation',e.relation)+data('evidence',e.evidence)+'</edge>'),
+      '</graph></graphml>'
+    ].join('\n')
+  }
+  if (format === 'mmd') {
+    const label = s => s.replace(/[^\p{L}\p{N} ._:/-]/gu,' ')
+    return ['flowchart LR', ...components.map(n => n.id+'["'+label(n.name)+' / '+label(n.state)+'"]'),
+      ...links.map(e => e.from+' -->|'+label(e.relation)+'| '+e.to)].join('\n')
+  }
+  const tables = [['Components',['id','name','kind','state'],components], ['Relationships',['from','relation','to','evidence'],links]]
+  if (format === 'md') {
+    const cell = s => escape(s).replace(/[^a-zA-Z0-9 .]/gu,c => '&#'+c.codePointAt(0)+';')
+    return tables.map(([title,cols,rows]) => ['## '+title,'',cols.join(' | '),cols.map(() => '---').join(' | '),
+      ...rows.map(row => cols.map(k => cell(row[k])).join(' | '))].join('\n')).join('\n\n')
+  }
+  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;"><title>Topology</title>' +
+    tables.map(([title,cols,rows]) => '<h2>'+title+'</h2><table border="1" cellpadding="6"><tr>'+
+      cols.map(k => '<th>'+k+'</th>').join('')+'</tr>'+
+      rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')
+}

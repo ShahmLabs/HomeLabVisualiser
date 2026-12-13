@@ -10,10 +10,14 @@
 <nav><button id="host" disabled>Host</button><button id="monitors" disabled>Kuma</button></nav>
 <input id="query" type="search" placeholder="Search inventory" aria-label="Search inventory">
 <select id="kind" aria-label="Component type"><option value="">All types</option></select>
+<div class="filters">
+<select id="health" aria-label="Status"><option value="">All states</option></select>
+<select id="provider" aria-label="Collector"><option value="">All sources</option></select>
+</div>
 <div id="inventory"></div>
 </aside>
 <section>
-<div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="settings">Settings</button><button id="export">Export JSON</button></div>
+<div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="settings">Settings</button><button id="export">Export</button></div>
 <h1 id="title"></h1>
 <div id="status"></div>
 <div id="metrics"></div>
@@ -33,6 +37,25 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="download" aria-labelledby="exportHeading">
+<div class="bar"><h2 id="exportHeading">Export topology</h2><button id="cancelDownload">Close</button></div>
+<label>Scope<select id="scope">
+<option value="local">Selection and direct neighbors</option>
+<option value="filtered">Filtered inventory</option>
+<option value="all">All components</option>
+<option value="full">Full monitoring snapshot (JSON)</option>
+</select></label>
+<label>Format<select id="format">
+<option value="graphml">GraphML</option>
+<option value="mmd">Mermaid</option>
+<option value="html">HTML</option>
+<option value="md">Markdown</option>
+<option value="json">JSON</option>
+</select></label>
+<label><input type="checkbox" id="anonymous" checked> Replace component names with IDs</label>
+<p id="exportSummary"></p>
+<button id="saveGraph">Download</button>
+</dialog>
 <dialog id="explorer" aria-label="Topology explorer">
 <div class="tools">
 <button id="back">Back</button>

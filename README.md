@@ -22,6 +22,10 @@ Use Explore map to inspect one neighborhood, follow incoming or outgoing links f
 
 Drag the background to pan or drag a node to reposition it for this session. Scroll to zoom, click the minimap to recenter, or use Fit. Arrow keys pan when the map has focus. Tab and Enter activate a node. Reset layout clears manual positions.
 
+## Export the current graph
+
+Filter inventory by type, state and collector in addition to text. Export captures the current selection and direct neighbors, the filtered inventory, or all components. Only links with both endpoints in scope are included. GraphML, Mermaid, standalone HTML, Markdown and JSON exports use generated IDs. Names are omitted by default. Graph structure, component types and observed states can still be identifying. The separate full monitoring JSON option includes internal names, configuration evidence, event history and metrics. Scope and data are frozen when the export dialog opens.
+
 ## Monitoring
 
 Host shows Windows CPU and physical memory from CIM. Kuma lists existing monitors and links them to parent groups. A fixed Docker exec command runs a read-only Node SQLite query inside local-uptime-kuma against /app/data/kuma.db. It needs the local Node SQLite module and the matching monitor and heartbeat schema. It reads monitor names, IDs, groups, types, intervals, active flags, latest status, sample time and ping. No new health checks are issued. The collector leaves URLs, messages and credentials out of the query. A heartbeat older than two intervals or more than 60 seconds in the future is marked stale. Only a current UP sample resolves a DOWN incident. Group membership does not imply dependency or target ownership.
@@ -36,13 +40,13 @@ A foreground process queries the desktop-linux Docker CLI, Windows services, tas
 
 GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Only the two visualizer settings below have write support. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
 
-The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Exports and the database include internal names, paths, addresses and environment key names. Keep them private. The app does not request environment values in CLI output or collect credential contents.
+The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Full exports and the database include internal names, paths, addresses and environment key names. Keep them private. The app does not request environment values in CLI output or collect credential contents.
 
 ## Network and proxy evidence
 
 Open Proxy routes to trace a configured root location through its CoreDNS template, matching Docker port publications, certificate and upstream. The parser reads the single-label wildcard A templates in D:/Docker/private-dns/Corefile and generated numeric proxy_host files under D:/Docker/Volumes/nginx-proxy-manager/data/nginx. It does not evaluate arbitrary regular expressions or includes. Unsupported proxy files count against coverage. Public leaves are read only from custom_ssl/npm-<number>/fullchain.pem under that data directory. The date check warns within 30 days. It does not establish trust, hostname validity, the served certificate or live reachability. No outbound probes are used.
 
-Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Exports include private network metadata.
+Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 
 ## Windows automation and WSL
 

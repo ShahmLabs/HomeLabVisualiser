@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {project, simulate} from './topology.mjs'
+import {project, simulate, exportGraph} from './topology.mjs'
 
 function analyze(edges, root, scenario = 'loss') {
   const nodes = Object.fromEntries(edges.flatMap(e => [e.a,e.b]).map(id =>
@@ -55,4 +55,14 @@ test('stack groups retain all network links when collapsed and split on expansio
   assert.equal(expanded.links.length,2)
   assert.deepEqual(expanded.links.map(e => e.a),['one','two'])
   assert.equal(project(nodes,edges,'one','stacks',groups,'no match').items.length,0)
+})
+
+test('scoped exports omit original identifiers and isolate untrusted labels', () => {
+  const nodes = {secret:{kind:'service',state:'unknown',name:'<script>alert(1)</script>',environment:['PASSWORD']}}
+  const ids = new Set(['secret'])
+  for (const format of ['mmd','json','html','md','graphml']) {
+    const hidden = exportGraph(nodes,ids,[],format,true)
+    assert.doesNotMatch(hidden,/script|secret|PASSWORD/)
+    if (format !== 'json') assert.doesNotMatch(exportGraph(nodes,ids,[],format,false),/<script>/)
+  }
 })

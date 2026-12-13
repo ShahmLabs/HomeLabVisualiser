@@ -10,6 +10,7 @@ ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/private-dns"), Path("D:/Dock
 OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
              Path("D:/Docker/Maintenance/Container-Renames/overrides"))
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?::?[-+?][^{}$\r\n]*)?\}")
 PREFERENCES = {
     "TZ": ("Asia/Amman", "UTC", "Etc/UTC"),
     "LANG": ("C", "C.UTF-8", "en_US.UTF-8"),
@@ -73,17 +74,23 @@ def save_profile(db, draft):
         return profiles(db)
 
 
-def literal(key, value, quoted=False):
+def literal(key, value, quoted=False, references=None):
     if value is None:
         return "null"
+    single_quoted = quoted and value.startswith("'")
     if quoted and len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
         value = value[1:-1]
     if value == "":
         return "empty"
+    if references is not None and isinstance(value, str) and not single_quoted:
+        match = REFERENCE.fullmatch(value)
+        if match:
+            # Capture the input name only. Defaults and error text may be private.
+            references[key] = match[1]
     return value if value in PREFERENCES.get(key, ()) else "masked"
 
 
-def declarations(lines, quoted=True):
+def declarations(lines, quoted=True, references=None):
     result = {}
     for line in lines:
         line = line.strip()
@@ -98,18 +105,18 @@ def declarations(lines, quoted=True):
         name = name.strip()
         if name in result:
             raise ValueError("Duplicate environment key")
-        result[name] = literal(name, value, quoted) if sep else "unresolved"
+        result[name] = literal(name, value, quoted, references) if sep else "unresolved"
     return result
 
 
-def service_block(text, service):
+def service_block(text, service, references=None):
     if text.lstrip().startswith("{"):
         spec = json.loads(text).get("services", {}).get(service, {})
         env, files = spec.get("environment", {}), spec.get("env_file", [])
         if isinstance(env, list):
-            keys = declarations(env, quoted=False)
+            keys = declarations(env, quoted=False, references=references)
         else:
-            keys = {k: literal(k, v) for k, v in env.items() if KEY.fullmatch(k)}
+            keys = {k: literal(k, v, references=references) for k, v in env.items() if KEY.fullmatch(k)}
         return keys, [files] if isinstance(files, str) else files
 
     # Only support conventional block mappings and lists. Skip ambiguous YAML.
@@ -140,9 +147,10 @@ def service_block(text, service):
                 files.append(value.removeprefix("- ").strip("'\""))
             elif value.startswith("- "):
                 line = value[2:].strip()
+                single_quoted = line.startswith("'")
                 if len(line) >= 2 and line[0] in "'\"" and line[-1] == line[0]:
                     line = line[1:-1]
-                entry = declarations([line], quoted=False)
+                entry = declarations([line], quoted=False, references=None if single_quoted else references)
                 if keys.keys() & entry.keys():
                     raise ValueError("Duplicate environment key")
                 keys.update(entry)
@@ -151,7 +159,7 @@ def service_block(text, service):
                 if not sep or key in keys or not KEY.fullmatch(key) or raw.strip().startswith(("|", ">")):
                     raise ValueError("Unsupported YAML")
                 raw = raw.strip()
-                keys[key] = "null" if raw in ("", "null", "~") else literal(key, raw, True)
+                keys[key] = "null" if raw in ("", "null", "~") else literal(key, raw, True, references)
     return keys, files
 
 
@@ -213,9 +221,10 @@ def compose_inventory(rows):
                 if path.suffix.lower() not in (".yaml", ".yml", ".json"):
                     skip("Unsupported file type")
                     continue
-                env, files = service_block(read(path), service)
+                references = {}
+                env, files = service_block(read(path), service, references)
                 if env:
-                    entries.append(dict(uid="container:"+cid, scope="environment", path=str(path), keys=env))
+                    entries.append(dict(uid="container:"+cid, scope="environment", path=str(path), keys=env, references=references))
                 if index == 0:
                     files = [*files, ".env"]
                 for pos, filename in enumerate(files):
@@ -230,13 +239,14 @@ def compose_inventory(rows):
                         continue
                     default = index == 0 and pos == len(files)-1
                     try:
-                        keys = declarations(read(source).splitlines())
+                        references = {}
+                        keys = declarations(read(source).splitlines(), references=references)
                     except FileNotFoundError:
                         if not default:
                             skip("Missing env_file")
                         continue
                     entries.append(dict(uid="container:"+cid, scope="interpolation candidate" if default else "env_file",
-                                        path=str(source), keys=keys))
+                                        path=str(source), keys=keys, references=references))
             except OSError:
                 skip("File unavailable")
             except (ValueError, TypeError, AttributeError, RecursionError):

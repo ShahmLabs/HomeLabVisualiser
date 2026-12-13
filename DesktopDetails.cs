@@ -250,7 +250,8 @@ partial class Dashboard {
                     show("Observed",SettingValue(n,"observed"));
                     show("Declared",SettingValue(n,"declared"));
                     if(n.ContainsKey("desired")) show("Desired",SettingValue(n,"desired"));
-                    if(n.Str("status")=="Masked") show("Comparison","Both values must be readable to compare them.");
+                    if(n.ContainsKey("reference")) show("Interpolation","Input value and source are unknown.");
+                    if(n.Str("status")=="Masked" && !n.ContainsKey("reference")) show("Comparison","Both values must be readable to compare them.");
                     else if(n.ContainsKey("uid")) {
                         show("Observed at","Container creation");
                         if(n.Map("gaps").Count>0) show("Missing evidence",Val(n.Get("gaps")));
@@ -291,7 +292,7 @@ partial class Dashboard {
                     var files=DetailPage(f,"Declarations","File","Priority","Value");
                     files.Columns[0].FillWeight=210;
                     foreach(var d in n.Rows("declarations"))
-                        files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+d.Str("scope"),Declaration(d.Get("value")));
+                        files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+d.Str("scope"),Declaration(d));
                 }
                 var origin=DetailPage(f,"Source");
                 Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));

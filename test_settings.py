@@ -266,6 +266,40 @@ class EnvironmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             declarations(["TZ=UTC", "TZ=other"])
 
+    def test_compose_references_keep_only_input_names_and_preserve_rank(self):
+        import registry
+        from environment import compose_inventory
+        from time import time
+        files = {
+            "compose.yaml": """services:
+  web:
+    env_file: app.env
+    environment:
+      TZ: "${ZONE:-private}"
+      TOKEN: ${ACCESS:?private}
+      ESCAPED: $${LITERAL}
+      NESTED: ${VAR:-${OTHER}}
+""",
+            "app.env": "TZ=${OLD_ZONE}\nLANG=${LOCALE}\nTEXT='${LITERAL}'",
+            ".env": "ZONE=private",
+        }
+        row = ["id"] + [None]*6 + ["web"] + [None]*7 + ["D:/Docker/Compose/web/compose.yaml"]
+        with patch("environment.read_config", side_effect=lambda p: (files[p.name], "")):
+            entries, gaps = compose_inventory([row])
+        self.assertFalse(gaps)
+        self.assertNotIn("private",str(entries))
+        self.assertEqual([e["references"] for e in entries],[{"TZ":"ZONE","TOKEN":"ACCESS"},{"TZ":"OLD_ZONE","LANG":"LOCALE"},{}])
+        node = dict(kind="container",name="web",environment=["TZ","LANG"])
+        docker = dict(nodes={"container:id":node},environment=entries,observed=time())
+        snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
+        index = dict(missing=[],rows=[],editors={},broker=False)
+        rows = {r["key"]:r for r in registry.environment(snapshot,index)["rows"]}
+        self.assertEqual(rows["TZ"]["reference"],"ZONE")
+        self.assertEqual(rows["TZ"]["status"],"Masked")
+        self.assertEqual(rows["TZ"]["declarations"][1]["rank"],"Overridden")
+        self.assertEqual(rows["ZONE"]["status"],"Candidate")
+        self.assertNotIn("LOCALE",rows)
+
     def test_override_order_and_absolute_env_file(self):
         from environment import compose_inventory
         files = {

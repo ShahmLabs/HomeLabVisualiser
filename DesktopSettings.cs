@@ -14,7 +14,7 @@ partial class Dashboard {
         return nodes.ContainsKey(uid)?ComponentName(nodes.Map(uid)):row.Str("owner");
     }
     static bool NameOnly(Obj row) {
-        if(row.Yes("review") || row.Str("access")!="Read only") return false;
+        if(row.Yes("review") || row.Str("access")!="Read only" || row.ContainsKey("reference")) return false;
         string status=row.Str("status");
         if(status=="Name only") return true;
         if(row.Str("observed")!="Masked") return false;
@@ -84,7 +84,7 @@ partial class Dashboard {
                     string rank=d.Str("rank"),state=n.Str("status");
                     if(state!="Stale" && state!="Partial" && rank!="Highest observed") state=rank;
                     Row(id,n,n.Str("key"),EnvironmentOwner(n),DisplayName(d.Str("path")).Split('·')[0].Trim(),
-                        Declaration(d.Get("value")),SettingValue(n,"observed"),state=="Masked"?"Not compared":state);
+                        Declaration(d),SettingValue(n,"observed"),state=="Masked"?"Not compared":state);
                 }
             }
         } else {
@@ -111,7 +111,9 @@ partial class Dashboard {
     static string Words(string label) {
         return Sentence(System.Text.RegularExpressions.Regex.Replace(label,@"(?<=[a-z])([A-Z])"," $1"));
     }
-    static string Declaration(object value) {
+    static string Declaration(Obj entry,string field="value") {
+        if(entry.ContainsKey("reference")) return "Uses "+entry.Str("reference");
+        object value=entry.Get(field);
         string s=value as string;
         return s=="masked" || s=="empty" || s=="null" || s=="unresolved"?Sentence(s):Val(value);
     }
@@ -149,7 +151,7 @@ partial class Dashboard {
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
         if(n.Str("key")=="theme" && v is string) return (string)v=="auto"?"Automatic":Sentence((string)v);
         if(n.Str("scope")=="Release limits") return LimitValue(n.Str("key"),v);
-        if(field=="declared" && n.ContainsKey("uid")) return Declaration(v);
+        if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
         if(v is int && n.Str("adapter")=="settings") {

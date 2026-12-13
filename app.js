@@ -1,0 +1,195 @@
+const $ = id => document.getElementById(id)
+if (location.hash) {
+  sessionStorage.token = location.hash.slice(1)
+  history.replaceState(null, '', '/')
+}
+let snapshot, selected, nodes = {}, edges = [], tracing = false
+const clock = seconds => new Date(seconds * 1000).toLocaleString()
+const stale = source => source.error || Date.now()/1000 - source.observed > 150
+function add(parent, tag, text) {
+  const el = document.createElement(tag)
+  el.textContent = text
+  parent.append(el)
+  return el
+}
+function link(parent, id, caption) {
+  const n = nodes[id]
+  const button = add(parent, 'button', n.name)
+  const info = add(button, 'small', [caption, n.kind, stale(n.source) ? 'stale' : n.health || n.state].filter(Boolean).join(' · '))
+  if (stale(n.source) || n.health === 'unhealthy') info.className = 'warn'
+  if (selected === id) button.className = 'active'
+  button.onclick = () => choose(id)
+  return button
+}
+function inventory() {
+  $('inventory').replaceChildren()
+  const term = $('query').value.trim().toLowerCase()
+  const ids = Object.keys(nodes).filter(id => {
+    const {source, ...item} = nodes[id]
+    return (!$('kind').value || item.kind === $('kind').value) &&
+      (id + JSON.stringify(item)).toLowerCase().includes(term)
+  }).sort((a,b) => nodes[a].name.localeCompare(nodes[b].name))
+  $('total').textContent = ids.length + ' of ' + Object.keys(nodes).length + ' components'
+  for (const id of ids) link($('inventory'), id)
+}
+function trace() {
+  const box = $('impact')
+  box.replaceChildren()
+  if (!tracing) return
+  const seen = new Set([selected])
+  for (const id of seen) {
+    for (const e of edges) {
+      if (e.b !== id || seen.has(e.a) || ['publishes','attached to'].includes(e.relation)) continue
+      seen.add(e.a)
+      link(box, e.a, e.relation + ' ' + nodes[id].name)
+    }
+  }
+  box.prepend((seen.size - 1) + ' possible dependents')
+}
+function render() {
+  inventory()
+  if (!nodes[selected]) {
+    selected = Object.keys(nodes).find(id => nodes[id].name === 'awac-gateway') || Object.keys(nodes)[0]
+    tracing = false
+    inventory()
+  }
+  for (const id of ['map','facts','impact','title','status']) $(id).replaceChildren()
+  document.getElementById("diagram").replaceChildren()
+  if (!selected) return
+  diagram()
+  const {source, name, kind, ...details} = nodes[selected]
+  $('title').textContent = name
+  $('status').textContent = [kind, details.state, details.health, stale(source) ? 'Stale' : clock(source.observed)].filter(Boolean).join(' · ')
+  for (const [key,value] of Object.entries({identity:selected, method:source.method, ...details})) {
+    add($('facts'),'dt',key)
+    if (key === 'environment') {
+      const cell = add($('facts'),'dd',value.length ? '' : 'No keys observed')
+      for (const variable of value) {
+        const button = add(cell,'button',variable)
+        button.title = 'Find containers using this key'
+        button.onclick = () => {
+          $('kind').value = 'container'
+          $('query').value = JSON.stringify(variable)
+          inventory()
+        }
+      }
+    } else if (['Size','FreeSpace'].includes(key) && value != null) {
+      add($('facts'),'dd',(value / 2**30).toFixed(1) + ' GiB')
+    } else add($('facts'),'dd',value ?? 'Not monitored')
+  }
+  if (kind === 'disk' && details.Size && details.FreeSpace / details.Size < .1 && !stale(source))
+    add($('status'),'span',' · Under 10% free. Check disk usage before large writes.').className = 'warn'
+  if (details.health === 'unhealthy' && !stale(source))
+    add($('status'),'span',' · Check the failing Docker health probe and application logs.').className = 'warn'
+  for (const incoming of [true,false]) {
+    const column = add($('map'),'div','')
+    const matches = edges.filter(e => (incoming ? e.b : e.a) === selected)
+    add(column,'b',(incoming ? 'Incoming → ' : '→ Outgoing ') + matches.length)
+    let count = 0
+    function more() {
+      for (const {a,b,relation,...info} of matches.slice(count,count+20)) {
+        const caption = [relation, info.address, ...new Set(info.aliases || []), info.internal, info.condition,
+          info.destination, info.destination && (info.writable ? 'read/write' : 'read only')].filter(Boolean).join(' · ')
+        link(column, incoming ? a : b, caption)
+      }
+      count += 20
+      if (count < matches.length) {
+        const next = add(column,'button','Show more')
+        next.onclick = () => { next.remove(); more() }
+      }
+    }
+    more()
+  }
+  trace()
+}
+async function refresh() {
+  try {
+    const response = await fetch('/api/topology', {headers:{Authorization:'Bearer ' + sessionStorage.token}})
+    if (!response.ok) throw Error()
+    snapshot = await response.json()
+    nodes = {}
+    edges = []
+    const coverage = []
+    for (const [key,source] of Object.entries(snapshot.sources)) {
+      source.method = ({Docker:'Docker inspect', Windows:'PowerShell / CIM', AWAC:'AWAC-Telemetry'})[key]
+      coverage.push(key + ' ' + (stale(source) ? 'stale · ' + (source.error || 'overdue') : clock(source.observed)))
+      for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id]) nodes[id] = {...n,source}
+      edges.push(...source.edges)
+    }
+    $('coverage').textContent = coverage.join('   /   ') || 'Discovering infrastructure…'
+    const filter = $('kind').value
+    $('kind').replaceChildren(new Option('All types',''))
+    for (const kind of [...new Set(Object.values(nodes).map(n => n.kind))].sort()) $('kind').add(new Option(kind,kind))
+    $('kind').value = filter
+    if ($('kind').selectedIndex < 0) $('kind').selectedIndex = 0
+    $('changes').replaceChildren()
+    for (const [at,name,event] of snapshot.changes) {
+      add(add($('changes'),'p',name + ' · ' + event),'small',clock(at))
+    }
+    if (!snapshot.changes.length) add($('changes'),'p','No recorded changes')
+    const revision = JSON.stringify(coverage)
+    if (refresh.revision !== revision) render()
+    refresh.revision = revision
+  } catch {
+    refresh.revision = null
+    $('coverage').textContent = 'Disconnected · displayed data may be stale'
+  }
+}
+$('query').oninput = $('kind').onchange = inventory
+$('simulate').onclick = () => { tracing = true; trace() }
+$('export').onclick = () => {
+  if (!snapshot) return
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:'application/json'}))
+  a.download = 'topology.json'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+refresh()
+setInterval(refresh, 15000)
+function diagram() {
+  const svg = $('diagram')
+  svg.replaceChildren()
+  function shape(tag, attrs, parent = svg) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag)
+    for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value)
+    parent.append(el)
+    return el
+  }
+  const marker = shape('marker',{id:'arrow',markerWidth:6,markerHeight:6,refX:6,refY:3,orient:'auto'})
+  shape('path',{d:'M0 0 L6 3 L0 6Z',fill:'#709698'},marker)
+  const groups = [[],[]]
+  for (const e of edges) {
+    if (e.a === selected) groups[1].push(e.b)
+    if (e.b === selected) groups[0].push(e.a)
+  }
+  const height = Math.max(2, Math.min(6,Math.max(...groups.map(g => g.length)))) * 50
+  svg.setAttribute('viewBox','0 0 720 ' + height)
+  function box(x,y,id) {
+    const group = shape('g',{transform:'translate('+x+' '+y+')'})
+    const name = nodes[id].name
+    shape('title',{},group).textContent = name
+    shape('rect',{width:196,height:36,y:-18,rx:4,fill:id===selected?'#236257':'#243541'},group)
+    shape('text',{x:98,y:5,'text-anchor':'middle',fill:'#e0ebef'},group).textContent =
+      name.length > 24 ? name.slice(0,21)+'…' : name
+    if (id !== selected) group.onclick = () => choose(id)
+  }
+  box(262,height/2,selected)
+  groups.forEach((ids,side) => {
+    const visible = [...new Set(ids)].slice(0,6)
+    visible.forEach((id,i) => {
+      const y = height/2 + (i-(visible.length-1)/2)*50
+      const [x1,y1,x2,y2] = side ? [458,height/2,524,y] : [196,y,262,height/2]
+      shape('path',{d:'M'+x1+' '+y1+' C'+(x1+32)+' '+y1+' '+(x2-32)+' '+y2+' '+x2+' '+y2,
+        fill:'none',stroke:'#709698','stroke-width':1.6,'marker-end':'url(#arrow)'})
+      box(side ? 524 : 0,y,id)
+    })
+  })
+  svg.setAttribute('aria-label','First six neighbors in each direction. All links listed below.')
+}
+function choose(id) {
+  selected = id
+  tracing = false
+  render()
+  document.querySelector('section').scrollTop = 0
+}

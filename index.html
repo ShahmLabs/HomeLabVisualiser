@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Homelab · Topology</title>
+<link rel="stylesheet" href="/style.css">
+<header><strong>Homelab</strong> / Topology <span id="coverage" role="status">Discovering infrastructure…</span></header>
+<main>
+<aside>
+<input id="query" type="search" placeholder="Search inventory" aria-label="Search inventory">
+<select id="kind" aria-label="Component type"><option value="">All types</option></select>
+<div id="inventory"></div>
+</aside>
+<section>
+<div class="bar"><b id="total"></b><button id="export">Export JSON</button></div>
+<h1 id="title"></h1>
+<div id="status"></div>
+<svg id="diagram" role="img"></svg>
+<div id="map"></div>
+<details open><summary>Evidence</summary><dl id="facts"></dl></details>
+</section>
+<article>
+<h2>Simulate loss</h2>
+<p>Potential impact from recorded links. Redundancy and runtime behavior are unverified.</p>
+<button id="simulate">Trace dependents</button>
+<div id="impact"></div>
+<h2>Recent changes</h2>
+<div id="changes"></div>
+</article>
+</main>
+<script src="/app.js"></script>
+</html>

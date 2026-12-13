@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.15
+# Homelab Visualizer 0.16
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.15 changes and verification
+## 0.16 changes and verification
+
+Operations → Maintenance review checks coordinator evidence, AWAC gates and local recovery files on demand. Compose previews show the WUD policy and V19 baseline comparison. A changed policy invalidates pending approvals. Older staged overrides need a fresh review.
+
+The live review found 33 policy entries and five journal attempts. The four latest receipts matched the running images, previous image tags and archive checksums. No workload restore was attempted. The observed AWAC-Mobile-Web task matched the V19 wait rule. Two HEVC requests labeled OpenCode acceptance remained in place. Their ownership and continued need are unverified.
+
+Chromium checks covered desktop and 390 px layouts, task and container links, filtering and a Radarr staging preview. All 53 Python and six Node checks passed, including mismatched receipts, archive corruption, read limits and policy changes between preview and approval.
+
+## Previous 0.15 changes and verification
 
 Operations → Scheduled tasks combines Windows definitions and event evidence, with filters for upcoming, missed, sign-in and other runs. An optional broker read returned all seven restricted maintenance schedules on this host. WhisperSubs Kuma Maintenance had a one-minute trigger and its latest result was 0x00000001. The reason for its sync timeouts remains unknown.
 

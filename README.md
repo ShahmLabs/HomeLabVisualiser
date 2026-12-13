@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.15
+# Homelab Visualizer 0.16
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -94,6 +94,16 @@ Operations → Task verification groups events by task and run instance. Time tr
 
 The WUD dashboard also reads up to eight automatic coordinator reports under V19-Automatic/Reports. It uses bounded filenames, timestamps, report hashes, selected outcome categories and two recognized wait targets. It does not return raw errors, approvals or commands. Open the coordinator to compare prior outcomes and inspect linked scheduler evidence. A reported timeout is historical. Confirm current ownership before any intervention.
 
+## Maintenance review
+
+Open Operations → Maintenance review or use the link in Settings → Compose. Choose Check maintenance to refresh the saved evidence. Configure.ps1 -ReviewMaintenance performs the same read. Use -Maintenance for the last result. The review becomes historical after 90 seconds. Check the Windows and optional broker observation times separately. The scheduled V19 wait rule is identified by the runner's file hash. Open a matching task to inspect its evidence.
+
+Requests can outlive the process that created them. A recognized label cannot verify the current owner. Lock file presence cannot establish ownership. AWAC gate activity is a sample. The review never clears markers, acquires coordinator locks or grants deployment clearance.
+
+The review reads up to 128 WUD attempt journals and compares the latest receipt per container with Docker and its local recovery image. It hashes up to 256 MiB per data.tar and 512 MiB total against the adjacent checksum files. A checksum match leaves restore behavior untested. Diagnostics include aggregate results only.
+
+Compose staging binds the preview to the observed WUD policy digest and V19 baseline status. Review and stage again if they change or the override predates 0.16. The stack owner still controls deployment.
+
 ## Storage and task evidence
 
 For the WhisperSubs Kuma Maintenance task, the Events collector reads up to 64 KiB and the last 180 lines of the AWAC whispersubs-monitor-v15 sync.log. Only UTC hold times and recognized categories are retained. A hold appears beside a scheduler run only if exactly one completed run of that task spans the timestamp. A concurrent hold flags the run for review even when the action returned zero. Timing cannot establish a cause or identify the affected pipe. Diagnostics include aggregate counts and the last hold time. Component briefs can use scoped counts without log text. No missing log or absence of a hold is proof of a successful sync.
@@ -183,6 +193,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |
 | GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
+| GET or POST /api/maintenance | Read the saved maintenance review or submit {"run":true} to check local evidence |
 | GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
 | GET /api/startup | Read task eligibility, binding, current state and broker availability with -Startup |

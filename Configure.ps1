@@ -1,0 +1,55 @@
+[CmdletBinding(DefaultParameterSetName='Read')]
+param(
+    [switch]$Portable,
+    [Parameter(ParameterSetName='Start',Mandatory)][switch]$Start,
+    [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
+    [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
+    [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
+    [Parameter(ParameterSetName='Approve',Mandatory)][psobject]$Approve
+)
+$ErrorActionPreference = 'Stop'
+$root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
+$session = Join-Path $root 'session.json'
+if ($Start) {
+    $state = Get-Content -Raw -LiteralPath (Join-Path $root 'installation.json') | ConvertFrom-Json -AsHashtable
+    if ($state.product -ne 'HomelabVisualizer' -or $state.active -notmatch '^release-[A-F0-9]{16}$') { throw 'Invalid installation.' }
+    $entry = Join-Path $root $state.active 'server.py'
+    if ((Get-FileHash -LiteralPath $entry).Hash -ne $state.releases[$state.active]['server.py']) { throw 'Unexpected server hash.' }
+    $child = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList ('-B "' + $entry + '" --background') -WindowStyle Hidden -PassThru
+    for ($i=0; $i -lt 60; $i++) {
+        if ((Test-Path -LiteralPath $session) -and ($child.HasExited -or
+            (Get-Content -Raw -LiteralPath $session | ConvertFrom-Json).pid -eq $child.Id)) { break }
+        Start-Sleep -Milliseconds 200
+    }
+}
+if (!(Test-Path -LiteralPath $session)) { throw 'Start the installed visualizer first.' }
+$instance = Get-Content -Raw -LiteralPath $session | ConvertFrom-Json
+$base = 'http://127.0.0.1:' + [int]$instance.port + '/api/'
+$auth = @{Authorization='Bearer ' + (ConvertTo-SecureString $instance.protected | ConvertFrom-SecureString -AsPlainText)}
+function Invoke-VisualizerApi([string]$Route, $Request) {
+    $options = @{Uri=$base+$Route; Headers=$auth; NoProxy=$true; MaximumRedirection=0; TimeoutSec=10}
+    if ($null -ne $Request) {
+        $options.Method = 'POST'
+        $options.ContentType = 'application/json'
+        $options.Body = ConvertTo-Json -InputObject $Request -Compress -Depth 8
+    }
+    Invoke-RestMethod @options
+}
+if ($Stop) {
+    Invoke-VisualizerApi 'stop' @{stop='HomelabVisualizer'} | Out-Null
+    Wait-Process -Id $instance.pid -Timeout 35 -ErrorAction SilentlyContinue
+    if (Get-Process -Id $instance.pid -ErrorAction SilentlyContinue) { throw 'Collector is still stopping.' }
+    return
+}
+if ($Topology) { return Invoke-VisualizerApi 'topology' }
+if ($Approve) { return Invoke-VisualizerApi 'settings/apply' $Approve }
+$current = Invoke-VisualizerApi 'settings'
+if ($Preview) {
+    $values = $current.values
+    foreach ($name in $Preview.Keys) {
+        if ($name -cnotin $current.schema.psobject.Properties.Name) { throw 'Unknown visualizer setting.' }
+        $values.$name = $Preview[$name]
+    }
+    return Invoke-VisualizerApi 'settings/preview' @{revision=$current.revision; values=$values}
+}
+$current

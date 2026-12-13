@@ -4,7 +4,9 @@ $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $
 $python = (Get-Command python.exe).Source
 @'
 import datetime
+import hashlib
 import json
+import re
 from pathlib import Path
 import sqlite3
 import sys
@@ -14,6 +16,19 @@ path = root / 'inventory.sqlite'
 report = dict(utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
               python=sys.version.split()[0], sqlite=sqlite3.sqlite_version,
               installed=(root / 'installation.json').is_file(), database=path.is_file())
+if report['installed']:
+    manifest = json.loads((root / 'installation.json').read_text(encoding='utf-8-sig'))
+    release = manifest['active']
+    if re.fullmatch('release-[A-F0-9]{16}', release):
+        report['release'] = release
+        report['startupConfigured'] = bool(manifest.get('startup'))
+        files = manifest['releases'][release]
+        report['filesVerified'] = bool(files) and all(
+            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)', name)
+            and (root/release/name).is_file()
+            and (root/release/name).resolve() == root/release/name
+            and hashlib.sha256((root/release/name).read_bytes()).hexdigest().upper() == digest
+            for name, digest in files.items())
 if path.is_file():
     db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=3)
     db.execute('PRAGMA trusted_schema=OFF')
@@ -30,6 +45,11 @@ if path.is_file():
                              for data in [json.loads(body)]}
     if 'settings' in tables:
         report['revision'] = db.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]
+        row = db.execute('SELECT desired FROM settings ORDER BY revision DESC LIMIT 1').fetchone()
+        if row:
+            report['settingsSha256'] = hashlib.sha256(row[0].encode()).hexdigest()
+    if 'incidents' in tables:
+        report['openIncidents'] = db.execute('SELECT count(*) FROM incidents WHERE ended IS NULL').fetchone()[0]
     db.close()
 with Path(sys.argv[2]).open('x', encoding='utf8') as out:
     json.dump(report, out, indent=2)

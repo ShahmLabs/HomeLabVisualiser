@@ -4,10 +4,13 @@ from functools import lru_cache
 import gzip
 import hashlib
 import json
+import msvcrt
 import os
 from pathlib import Path
 import secrets
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -16,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import local_ai
 import network
 import settings
-from discovery import PROBES, admission, graph
+from discovery import PROBES, PS, admission, graph
 from monitoring import acknowledge, history, initialize, record, task_runs
 
 ROOT = Path(__file__).parent
@@ -24,6 +27,7 @@ DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
 if ROOT.name.startswith("release-") and (ROOT.parent / "installation.json").is_file():
     DATA = ROOT.parent
 reload_settings = threading.Event()
+stopping = threading.Event()
 TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
@@ -120,21 +124,22 @@ def etag(body):
 
 def collect():
     global latest
-    while True:
+    while not stopping.is_set():
         try:
             DATA.mkdir(exist_ok=True)
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                 initialize(db)
                 latest = cached_snapshot(db)
-                while True:
+                while not stopping.is_set():
                     reload_settings.clear()
                     latest = scan(db)
-                    reload_settings.wait(settings.read(db)["values"]["pollSeconds"])
+                    if not stopping.is_set():
+                        reload_settings.wait(settings.read(db)["values"]["pollSeconds"])
         except Exception as exc:
             failed = json.loads(latest)
             failed["collectorError"] = type(exc).__name__
             latest = json.dumps(failed).encode()
-            time.sleep(15)
+            stopping.wait(15)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -154,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if not self.authorized():
             return self.send_error(401)
-        if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain", "/api/acknowledge"):
+        if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
+                             "/api/acknowledge", "/api/stop"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -165,6 +171,14 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):
                 raise ValueError("Expected an object")
+            if self.path == "/api/stop":
+                if request != {"stop": "HomelabVisualizer"}:
+                    raise ValueError("Expected explicit stop")
+                self.respond(b'{"stopping":true}')
+                stopping.set()
+                reload_settings.set()
+                self.server.shutdown()
+                return
             if self.path in ("/api/brief", "/api/explain"):
                 if not isinstance(request.get("id"), str):
                     raise ValueError("Choose a component")
@@ -234,11 +248,57 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-if __name__ == "__main__":
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        threading.Thread(target=collect, daemon=True).start()
-        webbrowser.open(f"http://127.0.0.1:{server.server_port}/#{TOKEN}")
+def protect_token(value, decrypt=False):
+    command = ("ConvertTo-SecureString ([Console]::ReadLine()) | ConvertFrom-SecureString -AsPlainText"
+               if decrypt else "ConvertTo-SecureString ([Console]::ReadLine()) -AsPlainText -Force | ConvertFrom-SecureString")
+    return subprocess.run([PS, "-NoProfile", "-NonInteractive", "-Command", command], input=value+"\n",
+                          capture_output=True, check=True, timeout=10, text=True,
+                          creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+
+
+def launch():
+    DATA.mkdir(exist_ok=True)
+    background = "--background" in sys.argv
+    session = DATA / "session.json"
+    with (DATA / "instance.lock").open("a+b") as lock:
+        lock.seek(0)
         try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            if not background:
+                for _ in range(40):
+                    if session.is_file():
+                        break
+                    time.sleep(0.1)
+                current = json.loads(session.read_text())
+                port = int(current["port"])
+                token = protect_token(current["protected"], decrypt=True)
+                if len(token) == 43 and token.isascii():
+                    webbrowser.open(f"http://127.0.0.1:{port}/#{token}")
+            return
+        session.unlink(missing_ok=True)
+        serve(session, background)
+
+
+def serve(session, background):
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = threading.Thread(target=collect, daemon=True)
+        worker.start()
+        try:
+            draft = session.with_suffix(".new")
+            draft.write_text(json.dumps(dict(port=server.server_port, protected=protect_token(TOKEN), pid=os.getpid())))
+            draft.replace(session)
+            if not background:
+                webbrowser.open(f"http://127.0.0.1:{server.server_port}/#{TOKEN}")
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            stopping.set()
+            reload_settings.set()
+            session.unlink(missing_ok=True)
+            worker.join(25)
+
+
+if __name__ == "__main__":
+    launch()

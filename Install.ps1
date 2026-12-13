@@ -1,5 +1,5 @@
 [CmdletBinding(SupportsShouldProcess)]
-param([switch]$Portable, [switch]$Rollback)
+param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon)
 $ErrorActionPreference = 'Stop'
 $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
 $python = (Get-Command python.exe).Source
@@ -10,6 +10,11 @@ if ($LASTEXITCODE) { throw 'Python 3.13 or later is required.' }
 $programs = if ($Portable) { $root } else { [Environment]::GetFolderPath('Programs') }
 $shortcut = Join-Path $programs 'Homelab Visualizer.lnk'
 $manifest = Join-Path $root 'installation.json'
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Homelab Visualizer.lnk'
+if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user installation.' }
+if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Unexpected linked installation root.'
+}
 $files = 'server.py','discovery.py','environment.py','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
@@ -34,6 +39,18 @@ if (Test-Path -LiteralPath $manifest) {
     throw 'Existing untracked installation or shortcut. Use its original uninstaller first. Keep inventory.sqlite.'
 }
 
+if ($StartAtLogon -or $state.startup) {
+    if ($Portable) { throw 'Unexpected portable startup registration.' }
+    if (Test-Path -LiteralPath $startup) {
+        $existingLink = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
+        $activeEntry = Join-Path $root $state.active 'server.py'
+        if ($state.startup -ne $startup -or $existingLink.Arguments -ne ('-B "' + $activeEntry + '" --background') -or
+            $existingLink.TargetPath -ne (Join-Path (Split-Path $state.python) 'pythonw.exe')) {
+            throw 'Existing startup shortcut is not owned by this installation.'
+        }
+    }
+    $state.startup = $startup
+}
 if ($Rollback) {
     $release = $state.previous
     if ($release -notmatch '^release-[A-F0-9]{16}$') { throw 'No previous release recorded.' }
@@ -42,6 +59,10 @@ if ($Rollback) {
         throw 'Unexpected previous release manifest.'
     }
     $files = $hashes.Keys
+    if ($state.startup -and $release -notin $state.backgroundReleases) {
+        $removeStartup = Test-Path -LiteralPath $startup
+        $state.Remove('startup')
+    }
 } else {
     $hashes = @{}
     $checksums = Join-Path $PSScriptRoot 'SHA256SUMS'
@@ -57,9 +78,26 @@ if ($Rollback) {
     }
     $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ForEach-Object { "$_=$($hashes[$_])" }) -join '|')
     $release = 'release-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16)
+    $state.backgroundReleases = @(($state.backgroundReleases + @($release)) | Where-Object { $_ } | Sort-Object -Unique)
 }
 $target = Join-Path $root $release
 if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
+if (!(Test-Path -LiteralPath $root)) {
+    New-Item -ItemType Directory -Path $root | Out-Null
+    $acl = Get-Acl -LiteralPath $root
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($id in ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value),'S-1-5-18','S-1-5-32-544') {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($id),'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    }
+    Set-Acl -LiteralPath $root -AclObject $acl
+    $state.permissions = 'Current user, SYSTEM, Administrators'
+}
+if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
+    $lock = [IO.File]::Open((Join-Path $root 'instance.lock'),'Open','ReadWrite','ReadWrite')
+    try { $lock.Lock(0,1) } catch { throw 'Stop the visualizer with Configure.ps1 -Stop before updating.' }
+    finally { $lock.Dispose() }
+}
 $existing = Test-Path -LiteralPath $target
 if ($existing -and ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected linked release.' }
 if ($existing -and !$state.releases.Contains($release)) { throw 'Release folder is not owned by this installation.' }
@@ -81,6 +119,14 @@ $link.TargetPath = $python
 $link.Arguments = '-B "' + $entry + '"'
 $link.WorkingDirectory = $target
 $link.Save()
+if ($state.startup) {
+    $nextStartup = Join-Path $root 'startup.lnk'
+    $background = (New-Object -ComObject WScript.Shell).CreateShortcut($nextStartup)
+    $background.TargetPath = Join-Path (Split-Path $python) 'pythonw.exe'
+    $background.Arguments = '-B "' + $entry + '" --background'
+    $background.WorkingDirectory = $target
+    $background.Save()
+}
 if ($state.active -ne $release) { $state.previous = $state.active }
 $state.active = $release
 $state.python = $python
@@ -89,4 +135,6 @@ $nextManifest = Join-Path $root 'installation.new'
 $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $nextManifest
 [IO.File]::Move($nextManifest, $manifest, $true)
 [IO.File]::Move($nextLink, $shortcut, $true)
+if ($state.startup) { [IO.File]::Move($nextStartup, $startup, $true) }
+if ($removeStartup) { Remove-Item -LiteralPath $startup }
 "Activated $release via $shortcut"

@@ -11,6 +11,21 @@ if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or
     throw 'Unexpected installation manifest.'
 }
 if (!$PSCmdlet.ShouldProcess($root, 'Remove owned application files and shortcut, keeping data')) { return }
+if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked installation root.' }
+if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
+    $lock = [IO.File]::Open((Join-Path $root 'instance.lock'),'Open','ReadWrite','ReadWrite')
+    try { $lock.Lock(0,1) } catch { throw 'Stop the visualizer with Configure.ps1 -Stop before uninstalling.' }
+    finally { $lock.Dispose() }
+}
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Homelab Visualizer.lnk'
+if (!$Portable -and $state.startup -eq $startup -and (Test-Path -LiteralPath $startup)) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
+    $entry = Join-Path $root $state.active 'server.py'
+    if ($link.Arguments -eq ('-B "' + $entry + '" --background') -and
+        $link.TargetPath -eq (Join-Path (Split-Path $state.python) 'pythonw.exe')) {
+        Remove-Item -LiteralPath $startup
+    } else { Write-Warning 'Modified startup link retained.' }
+}
 if (Test-Path -LiteralPath $shortcut) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     $entry = Join-Path $root $state.active 'server.py'

@@ -54,7 +54,7 @@ partial class Dashboard {
             statusLine.SetBounds(D(20),D(420),D(780),D(50)); f.Controls.Add(statusLine);
             var reload=Command(f,"Reload evidence",20,490,150);
             if(container) Command(f,"Environment",181,490,134).Click+=delegate {
-                f.Close(); Navigate("Environment","@"+node.Str("name"));
+                f.Close(); Navigate("Environment",ownerId:uid);
             };
             var edit=Command(f,"Edit suggestion",431,490,242);
             var close=Command(f,"Close",685,490,115); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;

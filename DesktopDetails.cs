@@ -161,7 +161,7 @@ partial class Dashboard {
                     action(n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
                 if(env) {
                     action("Same key",116,()=>FilterVariables("="+n.Str("key")));
-                    action("Same owner",133,()=>FilterVariables("@"+n.Str("owner")));
+                    if(variableOwner=="") action("Same owner",133,()=>FilterVariables("",ownerId:n.Str("uid","windows")));
                 } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose")
                     action("Find consumers",161,()=>Navigate("Environment","="+n.Str("key")));
                 if(n.Items("declarations").Length>0) {
@@ -243,7 +243,7 @@ partial class Dashboard {
                             show(group.Key,group.Count()==1?ComponentName(nodes.Map(group.First().other)):group.Count()+" components");
                     }
                 }
-                if(kind=="container") action("Environment",142,()=>Navigate("Environment","@"+node.Str("name")));
+                if(kind=="container") action("Environment",142,()=>Navigate("Environment",ownerId:id));
                 action("Topology",116,()=>FocusMap(id));
                 action("AI brief",105,()=>ComponentBrief(id));
             }

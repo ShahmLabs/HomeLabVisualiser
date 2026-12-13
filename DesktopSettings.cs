@@ -13,6 +13,69 @@ partial class Dashboard {
         string uid=row.Str("uid");
         return nodes.ContainsKey(uid)?ComponentName(nodes.Map(uid)):row.Str("owner");
     }
+    static bool NameOnly(Obj row) {
+        if(row.Yes("review") || row.Str("access")!="Read only") return false;
+        string status=row.Str("status");
+        if(status=="Name only") return true;
+        if(row.Str("observed")!="Masked") return false;
+        return status=="No declaration" || (status=="Masked" && row.Str("declared")=="masked" && row.Items("declarations").Length==1);
+    }
+    void EnvironmentRows() {
+        showOwners=GroupVariables;
+        var entries=extra.Rows("rows").Where(n=>variableOwner=="" || n.Str("uid","windows")==variableOwner).ToArray();
+        ownerNote="";
+        title.Text=variableOwner==""?"Environment":"Environment   ·   "+(entries.Length>0?EnvironmentOwner(entries[0]):"Unavailable");
+        if(showOwners) {
+            Columns("By owner","Owner","Entries","Compared","Access","Review");
+            grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=68;
+            grid.Columns[2].MinimumWidth=D(97); grid.Columns[3].FillWeight=106; grid.Columns[4].FillWeight=165;
+            foreach(var group in entries.GroupBy(n=>n.Str("uid","windows")).OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenBy(g=>EnvironmentOwner(g.First()))) {
+                var first=group.First();
+                int compared=group.Count(n=>n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty");
+                int drafts=group.Count(n=>n.Str("access")=="Draft"), edits=group.Count(n=>n.Str("access")=="Edit");
+                var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
+                string reason=String.Join(", ",issues);
+                if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys);
+                string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":"Read only";
+                Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},EnvironmentOwner(first),
+                    group.Count().ToString(),compared.ToString(),access,reason==""?"—":reason);
+            }
+        } else if(compareFiles) {
+            Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");
+            grid.Columns[0].FillWeight=120; grid.Columns[1].FillWeight=132; grid.Columns[2].FillWeight=149;
+            grid.Columns[3].MinimumWidth=grid.Columns[4].MinimumWidth=D(105);
+            grid.Columns[5].MinimumWidth=D(111);
+            foreach(var n in entries.Where(n=>n.ContainsKey("uid")).OrderByDescending(n=>n.Yes("review")).ThenBy(NameOnly).ThenBy(n=>n.Str("key"))) {
+                int index=0;
+                foreach(var d in n.Rows("declarations")) {
+                    string id=n.Str("uid")+"/"+n.Str("key")+"/"+index++;
+                    string rank=d.Str("rank"),state=n.Str("status");
+                    if(state!="Stale" && state!="Partial" && rank!="Highest observed") state=rank;
+                    Row(id,n,n.Str("key"),EnvironmentOwner(n),DisplayName(d.Str("path")).Split('·')[0].Trim(),
+                        Declaration(d.Get("value")),SettingValue(n,"observed"),state=="Masked"?"Not compared":state);
+                }
+            }
+        } else {
+            Columns("All variables","Variable","Owner","Source","Declared","Observed","Status");
+            grid.Columns[0].FillWeight=178; grid.Columns[1].FillWeight=122;
+            grid.Columns[2].FillWeight=103; grid.Columns[5].FillWeight=112;
+            bool single=variableOwner!="" && entries.Length>0;
+            bool onlyDocker=single && entries.All(n=>n.Str("source")=="Docker");
+            grid.Columns[2].Visible=!onlyDocker;
+            grid.Columns[3].Visible=!single || entries.Any(n=>n.ContainsKey("declared"));
+            grid.Columns[4].HeaderText=onlyDocker?"Docker value":"Observed";
+            if(single && entries.All(n=>n.Str("status")=="Partial"))
+                ownerNote="Partial coverage    ·    "+String.Join(", ",entries[0].Map("gaps").Keys);
+            grid.Columns[5].Visible=ownerNote=="";
+            foreach(var n in entries.OrderByDescending(p=>p.Yes("review")).ThenBy(p=>p.Str("access")=="Read only").ThenBy(p=>p.Str("key")).ThenBy(p=>p.Str("owner"))) {
+                string key=n.Str("key"),source=n.Str("source");
+                string id=n.Str("uid",source)+"/"+key;
+                Row(id,n,key,EnvironmentOwner(n),source=="environment"?"Compose":source=="env_file"?"Env file":source,
+                    SettingValue(n,"declared"),SettingValue(n,"observed"),n.Str("status")=="Masked"?"Not compared":n.Str("status"));
+            }
+        }
+        if(!showOwners) grid.Columns[1].Visible=variableOwner=="";
+    }
     static string Words(string label) {
         return Sentence(System.Text.RegularExpressions.Regex.Replace(label,@"(?<=[a-z])([A-Z])"," $1"));
     }
@@ -301,6 +364,7 @@ partial class Dashboard {
     void OpenRow() { OpenEntry(Selected); }
     void OpenEntry(Entry row) {
         if(row==null) return;
+        if(showOwners) { FilterVariables("",ownerId:row.id); return; }
         if(row.record.Yes("trackingOnly")) {
             JellyfinPreferences(page=="Settings"?extra.Map("editors").Map(row.record.Str("target")):row.record);
             return;
@@ -324,10 +388,13 @@ partial class Dashboard {
             default: Inspect(row); break;
         }
     }
-    void FilterVariables(string term) {
+    void FilterVariables(string term,bool all=false,string ownerId="") {
+        search.Focus();
         reviewOnly=false; review.Text="Review";
-        if(search.Text==term) Filter(); else search.Text=term;
-        search.Focus(); search.SelectAll();
+        variableOwner=ownerId; allVariables=all; compareFiles=expandedKeys=false;
+        updatingRows=true; search.Text=term; updatingRows=false;
+        sortField=null; offset=0; Populate();
+        search.SelectAll();
     }
     static string AppName(string name) {
         return name=="qbittorrent"?"qBittorrent":Char.ToUpperInvariant(name[0])+name.Substring(1);

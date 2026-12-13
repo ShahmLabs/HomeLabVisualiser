@@ -75,6 +75,7 @@ partial class Dashboard : Form {
     readonly Panel[] halves = new Panel[2];
     readonly List<Entry> rows = new List<Entry>();
     List<Entry> visible = new List<Entry>();
+    string[] matchedIds=new string[0];
     string page = "Overview", tag, sortField;
     bool reverse, reading, disconnected, updatingRows;
     int generation;
@@ -583,6 +584,7 @@ partial class Dashboard : Form {
         updatingRows=true;
         // Bound the accessibility tree as well as the painted rows. Filtering and sorting cover the entire result.
         var matches=query.ToList();
+        if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
         int total=matches.Count;
         offset=Math.Max(0,Math.Min(offset+step*PageSize,((total-1)/PageSize)*PageSize));
         visible=total>PageSize?matches.GetRange(offset,Math.Min(PageSize,total-offset)):matches;

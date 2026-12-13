@@ -1,12 +1,31 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {project, simulate, exportGraph, environmentDraft} from './topology.mjs'
+import {project, simulate, exportGraph, environmentDraft, desktopGraph} from './topology.mjs'
 
 function analyze(edges, root, scenario = 'loss') {
   const nodes = Object.fromEntries(edges.flatMap(e => [e.a,e.b]).map(id =>
     [id, {name:id, state:'running', source:{stale:id==='missing'}}]))
   return simulate(nodes, edges, root, scenario, s => s.stale)
 }
+
+test('desktop traces withhold cyclic ordering and scoped exports omit private identifiers', () => {
+  const nodes = Object.fromEntries(['host','api','db','old'].map(id =>
+    [id,{name:'private-'+id,kind:'service',state:'running',source:false}]))
+  const edges = [{a:'api',b:'host',relation:'runs on'},{a:'db',b:'api',relation:'depends on'},
+    {a:'old',b:'host',source:true,relation:'runs on'}]
+  const request = {nodes,edges,root:'host'}
+  const trace = desktopGraph(request)
+  assert.equal(trace.unknown,1)
+  assert.equal(trace.rows[1].step,3)
+  assert.equal(trace.rows[1].conditional,true)
+  const graph = desktopGraph({...request,format:'json',anonymous:true,selected:['api','host']})
+  assert.equal(graph.links,1)
+  assert.doesNotMatch(graph.text,/private-|host|api/)
+  edges.push({a:'api',b:'db',relation:'depends on'})
+  assert.ok(desktopGraph(request).rows.every(row => row.step === undefined))
+  nodes.host.source=true
+  assert.throws(() => desktopGraph(request))
+})
 
 test('replicas outside the affected set are possible alternatives only', () => {
   const edges = [

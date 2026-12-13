@@ -92,6 +92,29 @@ export function simulate(nodes, edges, root, scenario, stale) {
   return {paths, direct, layers, blocked:[...pending.keys()], unknown:[...unknown]}
 }
 
+// The Windows client supplies only the graph, over stdin. Never interpret labels as code.
+export function desktopGraph({nodes,edges,root,scenario,format,anonymous,selected}) {
+  if (format) {
+    const ids = new Set(selected.filter(id => Object.hasOwn(nodes,id)))
+    const links = edges.filter(e => ids.has(e.a) && ids.has(e.b))
+    return {text:exportGraph(nodes,ids,links,format,anonymous),count:ids.size,links:links.length}
+  }
+  if (!nodes[root] || nodes[root].source) throw Error('Current evidence required')
+  const {paths,direct,layers,blocked,unknown} = simulate(nodes,edges,root,scenario,Boolean)
+  const steps = new Map()
+  if (!blocked.length) layers.forEach((layer,i) => layer.forEach(id => steps.set(id,i+1)))
+  const rows = [...paths].map(([id,p]) => ({id,depth:p.depth,parent:p.via.b,relation:p.via.relation,
+    condition:p.via.condition,collector:p.via.collector,observed:p.via.observed,evidence:evidence(p.via),
+    reason:p.reason,conditional:p.conditional,alternatives:p.alternatives,step:steps.get(id)}))
+  return {rows,direct,blocked,unknown:unknown.length}
+}
+
+if (typeof process !== 'undefined' && process.argv[2] === '--desktop') {
+  const {readFileSync} = await import('node:fs')
+  const request = JSON.parse(readFileSync(0,'utf8'))
+  process.stdout.write(JSON.stringify(desktopGraph(request)))
+}
+
 // Render a bounded neighborhood. Grouping changes presentation only.
 export function project(nodes, edges, root, mode, expanded, term = '', vertical = false) {
   const layers = new Map()

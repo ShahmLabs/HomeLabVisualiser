@@ -7,7 +7,8 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
     readonly Panel map=new Panel { BackColor=Color.White };
-    readonly Button mapCenter=ActionButton(""),mapBack=ActionButton("Back");
+    readonly Button mapCenter=ActionButton(""),mapBack=ActionButton("Back"),
+        trace=ActionButton("Trace impact"),export=ActionButton("Export");
     readonly Button[,] links=new Button[2,3];
     readonly Button[] directions={ActionButton("Incoming"),ActionButton("Outgoing")};
     readonly int[] starts=new int[2];
@@ -18,7 +19,9 @@ partial class Dashboard {
     void CreateMap() {
         content.Controls.Add(map);
         map.Visible=false;
-        map.Controls.AddRange(new Control[]{mapCenter,mapBack});
+        map.Controls.AddRange(new Control[]{mapCenter,mapBack,trace,export});
+        trace.Click+=delegate { Impact(focusId); };
+        export.Click+=delegate { ExportGraph(focusId); };
         Accent(mapCenter);
         mapBack.Click+=delegate { if(trail.Count>0) FocusMap(trail.Pop(),false); };
         mapCenter.Click+=delegate {
@@ -58,7 +61,9 @@ partial class Dashboard {
         map.SetBounds(D(24),top,w,D(224));
         int side=(w-D(24))*33/100;
         mapCenter.SetBounds((w-w/5)/2,D(95),w/5,D(64));
-        mapBack.SetBounds((w-D(92))/2,D(16),D(92),D(31));
+        mapBack.SetBounds(w/2-D(78),D(16),D(74),D(31));
+        export.SetBounds(mapBack.Visible?w/2+D(4):w/2-D(40),D(16),D(80),D(31));
+        trace.SetBounds((w-D(130))/2,D(174),D(130),D(33));
         for(int i=0;i<2;i++) {
             int x=i==0?D(12):w-side-D(12);
             directions[i].SetBounds(x,D(4),side,D(31));
@@ -84,6 +89,8 @@ partial class Dashboard {
         grid.Columns[4].FillWeight=105;
         var center=nodes.Map(focusId);
         mapCenter.Enabled=center.Count>0;
+        trace.Enabled=mapCenter.Enabled && Fresh(owners.Str(focusId)) && !disconnected;
+        export.Enabled=mapCenter.Enabled;
         mapCenter.Text=center.Count==0?"No inventory":ComponentName(center)+"\n"+Sentence(center.Str("kind"))+" · "+
             (Fresh(owners.Str(focusId))?owners.Str(focusId):"Stale");
         while(trail.Count>0 && !nodes.ContainsKey(trail.Peek())) trail.Pop();

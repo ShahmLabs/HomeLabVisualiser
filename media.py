@@ -1,5 +1,6 @@
-"""Native media UI settings. Only local, verified Docker publications are eligible."""
+"""Native media settings. Only local, verified Docker publications are eligible."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import hashlib
 import http.client
 import json
@@ -24,6 +25,8 @@ FIELDS = {
     "showRelativeDates": (True, False), "enableColorImpairedMode": (True, False),
 }
 CONFIG = Path("D:/Docker/Volumes")
+RSS_APPS = ("sonarr","radarr","lidarr")
+RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
 
 
 def digest(data):
@@ -32,10 +35,10 @@ def digest(data):
 
 def validate(values, fields=FIELDS):
     if not isinstance(values, dict) or values.keys() != fields.keys():
-        raise ValueError("Expected only the supported display preferences")
+        raise ValueError("Expected only the supported application settings")
     for key, choices in fields.items():
         if type(values[key]) is not type(choices[0]) or values[key] not in choices:
-            raise ValueError("Unsupported display preference")
+            raise ValueError("Unsupported application setting")
     return values
 
 
@@ -79,7 +82,8 @@ def request(app, binding, resource, body=None):
         connection.request("GET" if body is None else "PUT", f"/api/v{binding['api']}/{resource}",
                            json.dumps(body).encode() if body is not None else None, headers)
         response = connection.getresponse()
-        if response.status != 200 or response.headers.get_content_type() != "application/json":
+        accepted = response.status == 200 or (body is not None and response.status == 202)
+        if not accepted or response.headers.get_content_type() != "application/json":
             raise ValueError("Application refused request")
         raw = response.read(131073)
         if len(raw) > 131072:
@@ -89,13 +93,82 @@ def request(app, binding, resource, body=None):
         connection.close()
 
 
-def read(app, rows, details=False):
-    binding = endpoint(app, rows)
+def identity(app,binding):
     status = request(app,binding,"system/status")
     version = status["version"]
     if (status["appName"].lower() != app or status["isDocker"] is not True
             or not re.fullmatch(r"\d{1,5}(?:\.\d{1,6}){2,3}", version)):
         raise ValueError("Application identity mismatch")
+    return version
+
+
+def timestamp(value):
+    date = datetime.fromisoformat(value)
+    if not date.tzinfo:
+        raise ValueError
+    return date.timestamp()
+
+
+def tasks(app,binding):
+    result = {}
+    rows = request(app,binding,"system/task")
+    if not isinstance(rows,list) or len(rows) > 100:
+        raise ValueError
+    for item in rows:
+        name = item["taskName"]
+        interval = item["interval"]
+        if (not re.fullmatch("[A-Za-z][A-Za-z0-9]{0,63}",name) or name in result or
+                type(interval) is not int or not 0 <= interval <= 525600 or type(item["id"]) is not int):
+            raise ValueError
+        last = timestamp(item["lastExecution"])
+        duration = re.fullmatch(r"(\d{2}):([0-5]\d):([0-5]\d(?:\.\d{1,7})?)",item.get("lastDuration") or "")
+        seconds = None
+        if duration:
+            hours,minutes,secs = duration.groups()
+            seconds = int(hours)*3600+int(minutes)*60+float(secs)
+        result[name] = dict(id=item["id"],interval=interval,last=last,next=timestamp(item["nextExecution"]),
+                            seconds=seconds)
+    return result
+
+
+def scheduled_backups(app,binding):
+    rows = request(app,binding,"system/backup")
+    if not isinstance(rows,list) or len(rows) > 256:
+        raise ValueError
+    scheduled = []
+    for item in rows:
+        if item["type"] != "scheduled":
+            continue
+        if type(item["size"]) is not int or item["size"] < 0:
+            raise ValueError
+        scheduled.append(dict(time=timestamp(item["time"]),size=item["size"],name=item["name"]))
+    return sorted(scheduled,key=lambda row:row["time"],reverse=True)
+
+
+def rss_settings(app,binding,version,jobs):
+    config = request(app,binding,"config/indexer")
+    expected = {"id","minimumAge","retention","maximumSize","rssSyncInterval"}
+    valid = all(type(config.get(k)) is int for k in expected)
+    if app == "radarr":
+        expected.update(("preferIndexerFlags","availabilityDelay","allowHardcodedSubs","whitelistedHardcodedSubs"))
+        valid = (valid and type(config.get("availabilityDelay")) is int and
+                 all(type(config.get(k)) is bool for k in ("preferIndexerFlags","allowHardcodedSubs")) and
+                 isinstance(config.get("whitelistedHardcodedSubs"),str) and len(config["whitelistedHardcodedSubs"]) <= 256)
+    job = jobs["RssSync"]
+    minutes = config["rssSyncInterval"]
+    if type(minutes) is not int:
+        raise ValueError
+    supported = (valid and config.keys() == expected and config["id"] == 1 and version == APPS[app][2]
+                 and minutes in RSS_FIELDS["rssSyncInterval"])
+    return dict(app=app,section="rss",binding=binding,version=version,values=dict(rssSyncInterval=minutes),
+                task=job["id"],effective=job["interval"],observed=time.time(),
+                supported=supported and job["interval"] == minutes,
+                source=digest([binding,version,config,job["id"],job["interval"]])),config
+
+
+def read(app, rows, details=False):
+    binding = endpoint(app, rows)
+    version = identity(app,binding)
     config = request(app,binding,"config/ui")
     values = validate({key:config[key] for key in FIELDS})
     expected = {"id","uiLanguage","longDateFormat","shortDateFormat","timeFormat","calendarWeekColumnHeader",*FIELDS}
@@ -109,6 +182,16 @@ def read(app, rows, details=False):
     row = dict(app=app, version=version, binding=binding, values=values, supported=supported,
                observed=time.time(), source=digest([binding,version,config]))
     if details:
+        try:
+            row["tasks"] = tasks(app,binding)
+            if app in RSS_APPS:
+                row["rss"] = rss_settings(app,binding,version,row["tasks"])[0]
+        except Exception:
+            pass
+        try:
+            row["backups"] = [{"time":b["time"],"size":b["size"]} for b in scheduled_backups(app,binding)]
+        except Exception:
+            pass
         try:
             health = request(app,binding,"health")
             if isinstance(health,list):
@@ -146,10 +229,10 @@ def registry(db, rows):
         results.append(seerr_row(db,rows)[0])
     except Exception:
         results.append(dict(app="seerr", unavailable=True, connection=seerr.connection(db)))
-    for row in results:
+    for row in results + [r["rss"] for r in results if "rss" in r]:
         if row.get("unavailable"):
             continue
-        target = "media/" + row["app"]
+        target = "media/" + row["app"] + ("/rss" if row.get("section") == "rss" else "")
         last = control.latest(db,target)
         row["revision"] = last[0] if last else 0
         if last:
@@ -165,9 +248,14 @@ def registry(db, rows):
     return dict(apps=results)
 
 
-def verified_read(db, app, docker):
+def verified_read(db, app, docker, section=None):
     try:
-        row, config = seerr_row(db,docker()) if app == "seerr" else read(app,docker())
+        if section == "rss":
+            binding = endpoint(app,docker())
+            version = identity(app,binding)
+            row,config = rss_settings(app,binding,version,tasks(app,binding))
+        else:
+            row, config = seerr_row(db,docker()) if app == "seerr" else read(app,docker())
         if not row["supported"]:
             raise ValueError
         if app == "seerr":
@@ -181,36 +269,57 @@ def preview(db, draft, docker):
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app != "seerr") or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
-    target = "media/"+app
-    current, config = verified_read(db,app,docker)
+    section = draft.get("section")
+    if section is not None and (section != "rss" or app not in RSS_APPS):
+        raise ValueError("Unsupported settings section")
+    target = "media/"+app+("/rss" if section else "")
+    current, config = verified_read(db,app,docker,section)
     last = control.latest(db,target)
     revision = last[0] if last else 0
     if current["source"] != draft.get("source") or revision != draft.get("revision"):
         raise ValueError("Application or settings changed. Refresh and review again.")
     control.check_recovery(last, action)
     before = current["values"]
-    fields = seerr.FIELDS if app == "seerr" else FIELDS
+    fields = RSS_FIELDS if section else seerr.FIELDS if app == "seerr" else FIELDS
     after = validate(draft.get("values"),fields) if action == "set" else before
     if action == "set" and before == after:
-        raise ValueError("No display change to preview")
+        raise ValueError("No settings change to preview")
     if app == "seerr" and current["connection"]["deadline"] <= time.time()+420:
         raise ValueError("Refresh the Seerr connection before planning changes")
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
                 before=before, after=after, source=current["source"], version=current["version"],
                 path="/api/v1/settings/main" if app == "seerr" else f"/api/v{current['binding']['api']}/config/ui/{config['id']}",
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    if section:
+        plan.update(section=section,task=current["task"],path=f"/api/v{current['binding']['api']}/config/indexer/1")
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
 
 
-def write(db,app,binding,before,after,docker,expires=None):
+def write(db,app,binding,before,after,docker,expires=None,section=None):
     if app == "seerr":
         key = seerr.authorize(db,binding,before,docker)
         changes = {k:after[k] for k in seerr.FIELDS if before[k] != after[k]}
         if expires and expires <= time.time():
             raise ValueError
         seerr.request(binding,"settings/main",key,changes)
+    elif section == "rss":
+        request(app,binding,"config/indexer/1",after)
     else:
         request(app,binding,"config/ui/1",after)
+
+
+def wait_for_interval(app,binding,task,minutes):
+    # The native scheduler handles configuration changes asynchronously.
+    deadline = time.monotonic()+5
+    while True:
+        job = tasks(app,binding)["RssSync"]
+        if job["id"] != task:
+            raise ValueError
+        if job["interval"] == minutes:
+            return
+        if time.monotonic() >= deadline:
+            raise ValueError
+        time.sleep(.4)
 
 
 def apply(db, approval, docker):
@@ -221,7 +330,8 @@ def apply(db, approval, docker):
         raise ValueError("A change is already in progress")
     try:
         app = plan["app"]
-        current, config = verified_read(db,app,docker)
+        section = plan.get("section")
+        current, config = verified_read(db,app,docker,section)
         with db:
             db.execute("BEGIN IMMEDIATE")
             last = control.latest(db,plan["target"])
@@ -235,26 +345,41 @@ def apply(db, approval, docker):
         if not outcome:
             binding = current["binding"]
             desired = {**config, **plan["after"]}
+            try:
+                if verified_read(db,app,docker,section)[0]["source"] != plan["source"] or plan["expires"] <= time.time():
+                    raise ValueError
+            except Exception:
+                control.finish(db,change,"Cancelled before write")
+                raise ValueError(f"Source changed, unavailable or expired. Receipt {change} · No write attempted") from None
             outcome = "Recovery required"
             try:
-                if verified_read(db,app,docker)[0]["source"] != plan["source"] or plan["expires"] <= time.time():
+                write(db,app,binding,config,desired,docker,plan["expires"],section)
+                if section == "rss":
+                    wait_for_interval(app,binding,plan["task"],desired["rssSyncInterval"])
+                new, actual = verified_read(db,app,docker,section)
+                if new["binding"] != binding or new.get("task") != plan.get("task") or digest(actual) != digest(desired):
                     raise ValueError
-                write(db,app,binding,config,desired,docker,plan["expires"])
-                new, actual = verified_read(db,app,docker)
-                if new["binding"] != binding or digest(actual) != digest(desired):
-                    raise ValueError
-                # Independent UI configuration read plus application response.
                 if app != "seerr" and not isinstance(request(app,binding,"health"),list):
                     raise ValueError
                 outcome = "Verified"
             except Exception:
                 try:
-                    now, observed = verified_read(db,app,docker)
+                    if section == "rss":
+                        if endpoint(app,docker()) != binding or identity(app,binding) != plan["version"]:
+                            raise ValueError
+                        now,observed = rss_settings(app,binding,plan["version"],tasks(app,binding))
+                        if (now["task"] != plan["task"] or
+                                now["effective"] not in (config["rssSyncInterval"],desired["rssSyncInterval"])):
+                            raise ValueError
+                    else:
+                        now, observed = verified_read(db,app,docker)
                     if now["source"] == plan["source"]:
                         outcome = "Unchanged"
                     elif now["binding"] == binding and digest(observed) == digest(desired):
-                        write(db,app,binding,observed,config,docker)
-                        if verified_read(db,app,docker)[0]["source"] == plan["source"]:
+                        write(db,app,binding,observed,config,docker,section=section)
+                        if section == "rss":
+                            wait_for_interval(app,binding,plan["task"],config["rssSyncInterval"])
+                        if verified_read(db,app,docker,section)[0]["source"] == plan["source"]:
                             outcome = "Rolled back"
                 except Exception:
                     pass

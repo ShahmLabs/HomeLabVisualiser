@@ -1717,7 +1717,7 @@ async function loadChecks(run = false) {
   if (!run && $('runChecks').disabled) return
   const generation = ++checkGeneration
   if (run) $('runChecks').disabled = true
-  $('opsStatus').textContent = run ? 'Checking installed files, database, settings, Docker and Kuma…' : 'Reading latest checks…'
+  $('opsStatus').textContent = run ? 'Checking installed files, database, settings, media backups, Docker and Kuma…' : 'Reading latest checks…'
   try {
     const data = await api('verification',run ? {run:true} : undefined)
     if (generation !== checkGeneration) return
@@ -1735,7 +1735,7 @@ function checkResults() {
   const status = $('opsStatus')
   grid.replaceChildren()
   if (!verification?.checked) {
-    status.textContent = 'Run checks to verify the installation, SQLite database, active settings, Docker probes and stored Kuma heartbeats.'
+    status.textContent = 'Run checks to verify the installation, SQLite database, active settings, media backups, Docker probes and stored Kuma heartbeats.'
     return
   }
   const term = $('findTile').value.trim().toLowerCase()
@@ -1758,11 +1758,13 @@ function checkResults() {
     const tr = add(body,'tr','')
     const name = add(tr,'td','')
     if (nodes[row.id]) add(name,'button',row.name).onclick = () => { $('operations').close(); choose(row.id) }
+    else if (nodes[row.container]) add(name,'button',row.name).onclick = () => { $('operations').close(); openMedia({jobs:row.container}) }
     else name.textContent = row.name
     add(name,'small',row.source)
     add(tr,'td',row.label).className = row.label === 'Passed' ? 'good' : row.label === 'Unknown' ? '' : 'warn'
     const detail = add(tr,'td',row.invalid || row.detail)
     if (row.invalid) add(detail,'small','At check · ' + row.detail)
+    if (row.created) add(detail,'small','Scheduled backup · ' + clock(row.created))
     add(tr,'td',row.observed ? clock(row.observed) : '—')
   }
   if (!body.rows.length) add(add(body,'tr',''),'td','No matching checks').colSpan = 4
@@ -2568,6 +2570,7 @@ async function previewPreference(action) {
 }
 
 const mediaFields = {
+  rssSyncInterval:['RSS sync interval (min)'],
   theme:['Appearance',['auto','dark','light'],['Automatic','Dark','Light']],
   firstDayOfWeek:['Week starts on',[0,1,2,3,4,5,6],['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']],
   showRelativeDates:['Relative dates',[true,false],['On','Off']],
@@ -2577,6 +2580,7 @@ const mediaFields = {
 }
 const appName = key => key[0].toUpperCase() + key.slice(1)
 function mediaValue(key,value) {
+  if (key === 'rssSyncInterval') return value + ' min'
   const [,values,labels] = mediaFields[key]
   return labels[values.indexOf(value)]
 }
@@ -2602,15 +2606,71 @@ function mediaList(apps,uid) {
       item.reports == null ? 'Health unavailable' : item.reports + ' health reports')
     if (item.reports || item.queueWarning) health.className = 'warn'
     if (item.queued != null) add(health,'small',item.queued + ' queued' + (item.queueWarning ? ' · Check queue' : ''))
+    if (item.tasks) {
+      const rss = item.tasks.RssSync
+      const jobs = add(name,'button',Object.keys(item.tasks).length + ' jobs' +
+        (rss ? ' · RSS ' + rss.interval + ' min' : '') + (item.rss?.drift ? ' · Drift' : ''))
+      jobs.className = 'jobLink'
+      jobs.onclick = () => inspectMedia(item,true)
+    }
     const edit = add(row,'button',item.supported ? 'Edit' : 'Inspect')
     edit.onclick = () => inspectMedia(item)
     if (uid === item.binding.uid) inspectMedia(item)
+    if (uid?.jobs === item.binding.uid) inspectMedia(item,true)
   }
-  add(list,'p','Changes affect display preferences for all users of the selected application. No restart is required.')
 }
 $('returnMedia').onclick = () => settingsPage('media')
-function inspectMedia(item) {
+function showJobs(app,box) {
+  const copies = app.backups, latest = copies?.[0]
+  const backup = app.tasks?.Backup
+  const late = latest && backup?.interval && Date.now()/1000-latest.time > backup.interval*60
+  const summary = add(box,'details','')
+  add(summary,'summary',!copies ? 'Scheduled backups unavailable' : !latest ? 'No scheduled backup listed' :
+    copies.length + ' scheduled backups · Latest ' + clock(latest.time) + (late ? ' · Older than one interval' : '')).className = late ? 'warn' : ''
+  for (const row of copies || []) add(summary,'small',clock(row.time) + ' · ' + (row.size/1048576).toFixed(2) + ' MiB')
+  add(summary,'small','Application listing only. Run verification to check the latest local archive.')
+  const verify = add(summary,'button','Open verification')
+  verify.type = 'button'
+  verify.onclick = () => {
+    $('editor').close()
+    openBoard('verification')
+    $('findTile').value = app.app + ' backup'
+    checkResults()
+  }
+  if (!app.tasks) return add(box,'p','No schedule available.')
+  const table = add(box,'table','')
+  const head = add(add(table,'thead',''),'tr','')
+  for (const name of ['Job','Interval','Last execution','Next scheduled']) add(head,'th',name)
+  const body = add(table,'tbody','')
+  for (const [name,job] of Object.entries(app.tasks).sort((a,b) => a[1].next-b[1].next)) {
+    const row = add(body,'tr','')
+    add(row,'td',name.replace(/([a-z])([A-Z])/g,'$1 $2'))
+    const interval = job.interval
+    add(row,'td',!interval ? 'Off' : interval % 1440 === 0 ? interval/1440 + ' d' :
+      interval % 60 === 0 ? interval/60 + ' h' : interval + ' min')
+    const last = add(row,'td',job.last > 0 ? clock(job.last) : 'Unknown')
+    if (job.seconds != null) add(last,'small',job.seconds < .01 ? '<0.01 s' : Number(job.seconds.toFixed(2)) + ' s')
+    add(row,'td',interval && job.next > 0 ? clock(job.next) : '—')
+  }
+  add(box,'small','Native application schedule · Execution times do not confirm success.')
+}
+function inspectMedia(app,jobs = false) {
+  settingsGeneration++
+  $('message').textContent = ''
+  const item = jobs ? app.rss || {app:app.app,version:app.version,supported:false} : app
   preference = item
+  const tabs = $('mediaTabs')
+  tabs.replaceChildren()
+  $('mediaJobs').replaceChildren()
+  if (!app.connection) {
+    for (const [label,mode] of [['Display',false],['Jobs and backups',true]]) {
+      const tab = add(tabs,'button',label)
+      tab.type = 'button'
+      tab.classList.toggle('active',jobs === mode)
+      tab.setAttribute('aria-pressed',jobs === mode)
+      tab.onclick = () => { if (jobs !== mode) inspectMedia(app,mode) }
+    }
+  }
   $('preferenceList').hidden = true
   $('mediaForm').hidden = false
   $('mediaName').textContent = appName(item.app) + (item.version ? ' · ' + item.version : '')
@@ -2621,13 +2681,23 @@ function inspectMedia(item) {
   const form = $('mediaFields')
   form.replaceChildren()
   $('mediaReview').replaceChildren()
+  if (jobs) {
+    $('mediaStatus').textContent = 'Native API · ' + clock(app.observed) +
+      (app.rss ? ' · Scheduler ' + item.effective + ' min' + (item.drift ? ' · External changes detected' : '') :
+        app.app === 'prowlarr' ? ' · Read only' : ' · RSS settings unavailable')
+    if (app.rss && !item.supported) add(form,'small',item.effective !== item.values.rssSyncInterval ?
+      'Read only · The saved and scheduled intervals differ.' : 'Read only · Unsupported interval, version or schema.').className = 'warn'
+    if (item.outcome === 'Recovery required') add(form,'small','Recovery required · Check History before adopting.').className = 'warn'
+    showJobs(app,$('mediaJobs'))
+  }
   for (const [key,[title,values,labels]] of Object.entries(mediaFields)) {
     if (!item.values || !Object.hasOwn(item.values,key)) continue
     const label = add(form,'label',title)
-    const input = add(label,'select','')
+    const input = add(label,values ? 'select' : 'input','')
     input.name = key
     input.disabled = !item.supported
-    values.forEach((v,i) => input.add(new Option(labels[i],JSON.stringify(v))))
+    if (values) values.forEach((v,i) => input.add(new Option(labels[i],JSON.stringify(v))))
+    else Object.assign(input,{type:'number',required:true,min:10,max:120,step:1,title:'10–120 minutes'})
     input.value = JSON.stringify(item.values[key])
     if (item.desired && item.values[key] !== item.desired[key]) add(label,'small','Desired · ' + mediaValue(key,item.desired[key])).className = 'warn'
   }
@@ -2641,6 +2711,14 @@ function inspectMedia(item) {
   const drift = $('mediaDrift')
   drift.replaceChildren()
   if (item.supported) {
+    if (item.drift) {
+      const restore = add(drift,'button','Load desired')
+      restore.type = 'button'
+      restore.onclick = () => {
+        for (const [k,v] of Object.entries(item.desired)) $('mediaForm').elements[k].value = JSON.stringify(v)
+        $('mediaForm').onchange()
+      }
+    }
     for (const [label,action] of [['Adopt observed','adopt'],['Mark externally managed','external']]) {
       const button = add(drift,'button',label)
       button.type = 'button'
@@ -2702,7 +2780,7 @@ $('mediaRestore').onclick = () => {
   for (const [k,v] of Object.entries(preference.restore)) $('mediaForm').elements[k].value = JSON.stringify(v)
   $('mediaForm').onchange()
 }
-$('mediaForm').onchange = () => { settingsGeneration++; $('mediaReview').replaceChildren(); $('message').textContent = '' }
+$('mediaForm').oninput = $('mediaForm').onchange = () => { settingsGeneration++; $('mediaReview').replaceChildren(); $('message').textContent = '' }
 $('mediaForm').onsubmit = e => { e.preventDefault(); previewMedia('set') }
 async function previewMedia(action) {
   $('connectionReview').replaceChildren()
@@ -2713,16 +2791,26 @@ async function previewMedia(action) {
   box.replaceChildren()
   $('message').textContent = 'Checking the application…'
   try {
-    const values = Object.fromEntries([...new FormData($('mediaForm'))].map(([k,v]) => [k,JSON.parse(v)]))
-    const draft = await api('media/preview',{app:item.app,action,revision:item.revision,source:item.source,values})
+    const values = action === 'set' ? Object.fromEntries([...new FormData($('mediaForm'))].map(([k,v]) =>
+      [k,k === 'rssSyncInterval' ? Number(v) : JSON.parse(v)])) : undefined
+    const draft = await api('media/preview',{app:item.app,section:item.section,action,revision:item.revision,source:item.source,values})
     if (generation !== settingsGeneration) return
     $('message').textContent = ''
     const {plan,fingerprint} = draft
     if (action === 'set') {
       mediaDiff(box,plan.before,plan.after)
-      add(box,'small','All ' + appName(item.app) + ' users · ' + plan.path + ' · Reload the application to see changes.')
+      if (plan.section === 'rss') {
+        add(box,'small',appName(item.app) + ' · ' + plan.path + ' · Applies to all enabled RSS indexers without restart.')
+        add(box,'small',plan.after.rssSyncInterval < plan.before.rssSyncInterval ?
+          'More frequent requests may hit indexer limits. An overdue sync may start immediately.' :
+          'Less frequent polling may delay discovery or miss releases.')
+        add(box,'small','Verification checks the saved interval and native schedule. It cannot undo a sync that already ran.')
+      } else add(box,'small','All ' + appName(item.app) + ' users · ' + plan.path + ' · Reload the application to see changes.')
       add(box,'small','The previous preferences are recorded for rollback. Unrelated changes block automatic restoration.')
-    } else add(box,'p',action === 'adopt' ? 'Track these values as desired. No application write.' : 'Stop tracking drift. No application write.')
+    } else {
+      add(box,'p',action === 'adopt' ? 'Track these observed values. No application write.' : 'Stop tracking drift. No application write.')
+      for (const [key,value] of Object.entries(plan.before)) add(box,'small',mediaFields[key][0] + ' · ' + mediaValue(key,value))
+    }
     add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
     const approve = add(box,'button','Approve this plan')
     approve.type = 'button'

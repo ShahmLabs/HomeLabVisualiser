@@ -247,6 +247,26 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["failedRuns"],1)
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
 
+    def test_media_backup_requires_local_intact_database_and_config(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import verification
+        import zipfile
+
+        with TemporaryDirectory() as directory, patch("media.CONFIG",Path(directory).resolve()):
+            name = "sonarr_backup_v4.0.20.3014_2026.12.11_23.18.43.zip"
+            path = Path(directory)/"sonarr"/"Backups"/"scheduled"/name
+            path.parent.mkdir(parents=True)
+            with zipfile.ZipFile(path,"w") as archive:
+                archive.writestr("config.xml","settings")
+                archive.writestr("sonarr.db","database")
+            record = dict(name=name,size=path.stat().st_size)
+            self.assertEqual(verification.check_zip("sonarr",record)[0],"Passed")
+            self.assertEqual(verification.check_zip("sonarr",dict(record,name="../"+name))[0],"Unknown")
+            path.write_bytes(path.read_bytes().replace(b"database",b"corrupt!"))
+            self.assertEqual(verification.check_zip("sonarr",record)[0],"Failed")
+
     def test_recovery_checks_bind_journal_to_receipt_and_archive(self):
         import hashlib
         from pathlib import Path

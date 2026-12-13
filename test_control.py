@@ -288,6 +288,18 @@ class SeerrSettings(unittest.TestCase):
         self.assertNotIn("private",str(control.receipts(self.db)))
 
 
+class NativeMediaRequest(unittest.TestCase):
+    def test_accepted_response_is_only_valid_for_writes(self):
+        with patch("media.credential",return_value="test"), patch("media.http.client.HTTPConnection") as client:
+            response = client.return_value.getresponse.return_value
+            response.status = 202
+            response.headers.get_content_type.return_value = "application/json"
+            response.read.return_value = b'{"id":1}'
+            self.assertEqual(media.request("sonarr",dict(port=8989,api=3),"config/indexer/1",dict(id=1)),dict(id=1))
+            with self.assertRaises(ValueError):
+                media.request("sonarr",dict(port=8989,api=3),"config/indexer")
+
+
 class MediaSettings(unittest.TestCase):
     def setUp(self):
         self.media = media
@@ -309,6 +321,16 @@ class MediaSettings(unittest.TestCase):
         self.draft = dict(action="set",app="sonarr",values=dict(row["values"],theme="dark"),source=row["source"],revision=0)
 
     def respond(self,app,binding,path,body=None):
+        if path == "system/task":
+            return [dict(taskName="RssSync",id=11,interval=self.interval,
+                         lastExecution="2026-12-13T10:00:00Z",nextExecution="2026-12-13T12:00:00Z")]
+        if path.startswith("config/indexer"):
+            if body:
+                self.assertEqual(path,"config/indexer/1")
+                self.writes.append(body)
+                self.indexer = body.copy()
+                self.interval = body["rssSyncInterval"]
+            return self.indexer.copy()
         if body:
             self.assertEqual(path,"config/ui/1")
             self.writes.append(body)
@@ -318,6 +340,44 @@ class MediaSettings(unittest.TestCase):
         if path == "health":
             return self.health
         return self.config.copy()
+
+    def test_rss_interval_checks_scheduler_and_restores_only_matching_config(self):
+        self.interval = 120
+        self.indexer = dict(id=1,minimumAge=3,maximumSize=0,retention=0,rssSyncInterval=120)
+        row,_ = media.verified_read(self.db,"sonarr",self.docker,"rss")
+        draft = dict(self.draft,section="rss",source=row["source"],values=dict(rssSyncInterval=60))
+        for invalid in (0,121,False):
+            with self.assertRaises(ValueError):
+                media.preview(self.db,dict(draft,values=dict(rssSyncInterval=invalid)),self.docker)
+        approval = media.preview(self.db,draft,self.docker)
+        self.interval = 90
+        with self.assertRaises(ValueError):
+            media.apply(self.db,approval,self.docker)
+        self.assertFalse(self.writes)
+        self.interval = 120
+        self.assertEqual(media.apply(self.db,approval,self.docker)["outcome"],"Verified")
+        self.assertEqual((self.interval,self.indexer["minimumAge"]),(60,3))
+        self.assertIsNone(control.latest(self.db,"media/sonarr"))
+        row = media.registry(self.db,self.docker())["apps"][0]["rss"]
+        undo = dict(draft,source=row["source"],revision=row["revision"],values=row["restore"])
+        with patch("media.wait_for_interval",side_effect=[ValueError,None]):
+            with self.assertRaisesRegex(ValueError,"Rolled back"):
+                media.apply(self.db,media.preview(self.db,undo,self.docker),self.docker)
+        self.assertEqual(self.interval,60)
+        self.indexer["futureField"] = True
+        with self.assertRaises(ValueError):
+            media.verified_read(self.db,"sonarr",self.docker,"rss")
+
+    def test_concurrent_edit_before_write_is_never_reverted(self):
+        approval = media.preview(self.db,self.draft,self.docker)
+        def concurrent():
+            if control.latest(self.db,"media/sonarr"):
+                self.config["theme"] = "dark"
+            return self.docker()
+        with self.assertRaisesRegex(ValueError,"No write attempted"):
+            media.apply(self.db,approval,concurrent)
+        self.assertFalse(self.writes)
+        self.assertEqual(control.latest(self.db,"media/sonarr")[2],"Cancelled before write")
 
     def test_roundtrip_preserves_unrelated_fields_and_rejects_replay(self):
         request = self.media.preview(self.db,self.draft,self.docker)

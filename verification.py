@@ -6,12 +6,15 @@ import shutil
 import subprocess
 import threading
 import time
+import zipfile
+import zlib
 
 import control
 from discovery import graph, PS
+import media
 import settings
 
-VERSION = 2
+VERSION = 3
 LOCK = threading.Lock()
 
 
@@ -146,6 +149,66 @@ def workload_checks(sources):
     return checks
 
 
+def check_zip(app,record):
+    name = record["name"]
+    if not re.fullmatch(app+r"_backup_v[0-9.]{3,32}_\d{4}\.\d{2}\.\d{2}_\d{2}\.\d{2}\.\d{2}\.zip",name):
+        return "Unknown","Unsupported archive name"
+    path = media.CONFIG/app/"Backups"/"scheduled"/name
+    if path.resolve(strict=True) != path or not path.is_file():
+        return "Unknown","Backup path unverified"
+    before = path.stat()
+    if before.st_size != record["size"]:
+        return "Review","File size differs from application"
+    if before.st_size > 32*1024**2:
+        return "Unknown","Archive exceeds 32 MiB limit"
+    try:
+        with zipfile.ZipFile(path) as archive:
+            files = archive.infolist()
+            if (len(files) > 16 or sum(f.file_size for f in files) > 128*1024**2 or
+                    any(f.flag_bits & 1 or f.compress_type not in (zipfile.ZIP_DEFLATED,zipfile.ZIP_STORED) for f in files)):
+                return "Unknown","Unsupported ZIP or over 128 MiB expanded"
+            for required in (app+".db","config.xml"):
+                if sum(f.filename == required and f.file_size > 0 for f in files) != 1:
+                    return "Failed","Missing or ambiguous database or configuration"
+            if archive.testzip() is not None:
+                return "Failed","ZIP entry failed CRC check"
+    except (zipfile.BadZipFile,EOFError,zlib.error):
+        return "Failed","Corrupt ZIP"
+    after = path.stat()
+    if (before.st_ino,before.st_size,before.st_mtime_ns) != (after.st_ino,after.st_size,after.st_mtime_ns):
+        return "Review","Archive changed during check"
+    return "Passed","Database and config present · ZIP CRC verified · Restore untested"
+
+
+def media_backups(rows):
+    checks = {}
+    for app in media.APPS:
+        item = checks["backup:"+app] = dict(name=app.title()+" backup",source="Media",
+            observed=time.time(),status="Unknown",detail="Application or archive unavailable")
+        try:
+            binding = media.endpoint(app,rows)
+            item["container"] = binding["uid"]
+            if media.identity(app,binding) != media.APPS[app][2]:
+                item["detail"] = "Unsupported application version"
+                continue
+            copies = media.scheduled_backups(app,binding)
+            if not copies:
+                item.update(status="Review",detail="No scheduled backup listed")
+                continue
+            latest = copies[0]
+            item["created"] = latest["time"]
+            status,detail = check_zip(app,latest)
+            item.update(status=status,detail=detail)
+            if status == "Passed":
+                interval = media.tasks(app,binding)["Backup"]["interval"]
+                if not interval or not 0 <= time.time()-latest["time"] <= interval*60:
+                    item.update(status="Review",detail="Check schedule and age · "+detail)
+        except Exception:
+            if item["status"] == "Passed":
+                item.update(status="Review",detail="Schedule unknown · "+item["detail"])
+    return checks
+
+
 def run(db, root, snapshot, probes):
     if not LOCK.acquire(blocking=False):
         raise ValueError("Verification is already running")
@@ -154,7 +217,10 @@ def run(db, root, snapshot, probes):
         checks = {}
         for key in ("Docker","Kuma"):
             try:
-                sources[key] = graph(key,probes[key]())
+                rows = probes[key]()
+                sources[key] = graph(key,rows)
+                if key == "Docker":
+                    checks.update(media_backups(rows))
             except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError):
                 pass
         checks.update(workload_checks(sources))
@@ -193,7 +259,7 @@ def report(db, root, snapshot):
     saved = settings.read(db)
     freshness = 2*saved["values"]["pollSeconds"]+30
     for uid,row in checks.items():
-        source = snapshot["sources"].get(row["source"],{})
+        source = snapshot["sources"].get("Docker" if row["source"] == "Media" else row["source"],{})
         if version != VERSION:
             row["invalid"] = "Check definition changed"
         elif uid == "installation" and row.get("fingerprint") != installed(root)[2]:
@@ -204,6 +270,8 @@ def report(db, root, snapshot):
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
                 source.get("error") or now-source.get("observed",0) > freshness):
             row["invalid"] = "Collector unavailable"
+        elif row.get("container") and row["container"] not in current:
+            row["invalid"] = "Application container changed"
         elif uid.startswith(("container:","monitor:")) and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
             row["invalid"] = "State or identity changed"
         elif now-checked > 900 or now < checked:

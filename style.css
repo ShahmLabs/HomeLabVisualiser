@@ -207,6 +207,25 @@ dialog label input {margin:0}
 #driftActions button {width:auto}
 #mediaForm label {grid-template-columns:1fr minmax(120px,40%);gap:6px;margin-bottom:12px}
 #mediaForm select {margin:0}
+#mediaTabs {display:flex;gap:6px;margin-top:12px}
+#mediaTabs:empty {display:none}
+#mediaTabs button,#mediaJobs button {width:auto;font-size:13px;padding:6px 10px}
+#preferenceList .serviceRow button.jobLink {padding:0;color:#78dfca;background:none;border:0;text-decoration:underline;font-size:12px}
+#mediaJobs {font-size:13px}
+#mediaJobs details {margin:16px 0}
+#mediaJobs button {margin-top:8px}
+#mediaJobs table {width:100%;border-collapse:collapse;text-align:left;margin-bottom:6px}
+#mediaJobs td,#mediaJobs th {padding:8px 4px;border-bottom:1px solid #35424c}
+#mediaJobs th {color:#a4b8c6}
+@media(max-width:550px){
+  #mediaJobs table,#mediaJobs tbody {display:block}
+  #mediaJobs thead {display:none}
+  #mediaJobs tr {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #35424c;padding:6px 0}
+  #mediaJobs td {border:0;padding:3px}
+  #mediaJobs td:nth-child(2) {text-align:right}
+  #mediaJobs td:nth-child(3)::before {content:'Last ';color:#a4b8c6}
+  #mediaJobs td:nth-child(4)::before {content:'Next ';color:#a4b8c6}
+}
 #mediaForm .bar[hidden] {display:none}
 #mediaFields > small {margin:0 0 12px}
 #mediaReview button {background:#20564e;text-align:center;margin-top:12px}

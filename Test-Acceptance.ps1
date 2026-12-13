@@ -53,6 +53,13 @@ try {
     $history = .\Configure.ps1 -Portable:$Portable -History
     if ($windows.rows.Count -ne 8 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
     $supported = @($media.apps | Where-Object supported)
+    $intervals = @($media.apps | Where-Object { $_.rss.supported })
+    foreach ($item in $intervals) {
+        if ($item.rss.values.rssSyncInterval -ne $item.tasks.RssSync.interval -or
+            $item.rss.task -ne $item.tasks.RssSync.id -or $item.rss.binding.uid -ne $item.binding.uid) {
+            throw 'Media scheduler evidence disagrees with the settings registry'
+        }
+    }
     if (@($supported | Where-Object app -ne seerr).Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
     $seerr = $media.apps | Where-Object app -eq seerr
     if (!$seerr -or $seerr.unavailable) { Write-Warning 'Seerr public preferences unavailable.' }
@@ -97,6 +104,9 @@ try {
         ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |
             ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state
+        MediaJobs=@($media.apps | ForEach-Object { if ($_.tasks) { $_.tasks.psobject.Properties.Name } }).Count
+        ScheduledBackups=@($media.apps | ForEach-Object { if ($_.backups) { $_.backups } }).Count
+        RssIntervals=$intervals.Count
         Receipts=$history.receipts.Count
         SkippedComposeReferences=$inventory.sources.Docker.skipped}
 } finally { Pop-Location }

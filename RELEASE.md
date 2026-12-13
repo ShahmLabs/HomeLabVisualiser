@@ -1,12 +1,20 @@
-# Homelab Visualizer 0.21.1
+# Homelab Visualizer 0.22
 
-December 13, 2026 · Windows per-user preview
+December 14, 2026 · Windows per-user preview
 
 ## Release decision
 
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.22 changes
+
+Ctrl+K searches a single native registry of monitoring, Windows, sign-in, media and Compose settings. Use Review to filter drift and unavailable evidence. Media schedules, backups and protected connection entry are native. Signed review remains mandatory for writes. Compose remains draft-only.
+
+The dashboard copies verified service addresses. Advanced tools render locally in an on-demand WebView2 window with external navigation blocked. The standalone browser launcher has been removed. Windows task and folder labels are formatted for display while original identifiers remain available for inspection and matching.
+
+Checked the live map in an isolated installation. Six renderer processes were associated with the tool while open and none remained after closing. This count describes one workstation. Checked media jobs and a blank local credential form without submitting credentials.
 
 ## 0.21.1 changes and verification
 

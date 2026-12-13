@@ -19,8 +19,11 @@ partial class Dashboard {
             a=e.Str("a"),b=e.Str("b"),relation=e.Str("relation"),condition=e.Str("condition"),
             collector=p.Key,observed=((Obj)p.Value).Get("observed"),source=!Fresh(p.Key)
         })).ToArray();
+        return RunLocalModule(new {root,scenario,format,anonymous,selected,nodes=graph,edges});
+    }
+    static Task<Obj> RunLocalModule(object request) {
         return Task.Run(delegate {
-            var input=Encoding.UTF8.GetBytes(Json.Encode(new {root,scenario,format,anonymous,selected,nodes=graph,edges}));
+            var input=Encoding.UTF8.GetBytes(Json.Encode(request));
             var start=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"nodejs","node.exe"),
                 "topology.mjs --desktop") {WorkingDirectory=Folder,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};

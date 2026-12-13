@@ -365,7 +365,7 @@ partial class Dashboard {
                 if(n.ContainsKey("previous")) previous[p.Key]=n.Map("previous").Get(p.Key);
             }
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
-            impact="Local staging only. No file or running container changes. WUD · "+n.Str("policy")+" · "+n.Str("baseline");
+            impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
         } else {
             if(!n.Yes("supported")) return;
             values=n.Map("values"); previous=n.Map("restore");
@@ -386,7 +386,7 @@ partial class Dashboard {
         bool track=draft.ContainsKey("action");
         if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return; }
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
-        using(var form=Sheet(caption,201+values.Count*46+(track?46:0))) {
+        using(var form=Sheet(caption,201+values.Count*46+(track || route=="compose"?46:0))) {
             var head=Caption(caption,Section,Ink);
             head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
             var note=Caption(impact,TextFont,Hint);
@@ -395,6 +395,7 @@ partial class Dashboard {
             int y=113;
             var modes=new List<RadioButton>();
             bool canSet=access!="Tracking only" && access!="Adopt only";
+            if(route=="compose") y+=46;
             if(track) {
                 int x=22;
                 Action<string,string,int> option=delegate(string id,string text,int width) {
@@ -435,6 +436,17 @@ partial class Dashboard {
                 }
             };
             Button restore=null;
+            if(route=="compose") {
+                Command(form,"Import .env",22,108,136).Click+=delegate { ImportEnvironment(form,n,load); };
+                Command(form,"Profiles",167,108,125).Click+=delegate {
+                    var pinned=new Obj();
+                    foreach(var field in controls) {
+                        int selected=((ComboBox)field.Value).SelectedIndex;
+                        if(selected>0) pinned[field.Key]=options[field.Key][selected];
+                    }
+                    Profiles(form,r.id.Split('/')[1],pinned,n.Map("observed"),load);
+                };
+            }
             if(previous.Count!=0 && canSet) {
                 restore=Command(form,"Load previous",22,y+33,132);
                 restore.Click+=delegate { load(previous); };

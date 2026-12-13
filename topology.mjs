@@ -112,7 +112,10 @@ export function desktopGraph({nodes,edges,root,scenario,format,anonymous,selecte
 if (typeof process !== 'undefined' && process.argv[2] === '--desktop') {
   const {readFileSync} = await import('node:fs')
   const request = JSON.parse(readFileSync(0,'utf8'))
-  process.stdout.write(JSON.stringify(desktopGraph(request)))
+  if (request.action === 'environment') {
+    const {text,keys,emptyKeys,observed,choices} = request
+    process.stdout.write(JSON.stringify({rows:environmentDraft(text,keys,emptyKeys,observed,choices)}))
+  } else process.stdout.write(JSON.stringify(desktopGraph(request)))
 }
 
 // Render a bounded neighborhood. Grouping changes presentation only.

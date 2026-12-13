@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.17
+# Homelab Visualizer 0.18
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -50,7 +50,7 @@ Overview → WUD and Operations → WUD registry report read the coordinator's r
 
 Host shows Windows CPU and physical memory from CIM. Kuma lists existing monitors and links them to parent groups. A fixed Docker exec command runs a read-only Node SQLite query inside local-uptime-kuma against /app/data/kuma.db. It needs the local Node SQLite module and the matching monitor and heartbeat schema. It reads monitor names, IDs, groups, types, intervals, active flags, latest status, sample time and ping. No new health checks are issued. For HTTP and TCP checks, the in-container reader parses the configured target and returns only a hostname hash, protocol and port alongside monitor metadata. URLs, paths, query strings and credentials stay inside Kuma. A heartbeat older than two intervals or more than 60 seconds in the future is marked stale. Only a current UP sample resolves a DOWN incident. Group membership does not imply dependency or target ownership.
 
-Endpoint matches use an exact hostname hash on a shared Docker network or a configured proxy hostname and listener port. Ambiguous matches and push checks remain unlinked. Container pages also list possible checks through a unique proxy upstream. These matches are correlations, excluded from outage simulation. They cannot verify the destination of earlier checks. Live verification v2 invalidates results when the observed hostname, port or protocol changes. Path changes are outside this check.
+Endpoint matches use an exact hostname hash on a shared Docker network or a configured proxy hostname and listener port. Ambiguous matches and push checks remain unlinked. Container pages also list possible checks through a unique proxy upstream. These matches are correlations, excluded from outage simulation. They cannot verify the destination of earlier checks. Live verification invalidates results when the observed hostname, port or protocol changes. Path changes are outside this check.
 
 The Stats collector samples Docker CPU, memory, network and block I/O independently of container discovery. CPU can exceed 100% across cores. Memory percentage is relative to the container limit. Network and block counters are cumulative. CPU and memory samples are kept for 24 hours. Charts show the last hour, scaled separately to each peak. Gaps are left blank. Restart counts and start times come from Docker inspect.
 
@@ -170,6 +170,18 @@ Media apps displays API version evidence, health report counts and available que
 
 Use Load previous after a verified change to preview a compensating change. On drift, compare the desired value to the observed one. Adopt observed records the current state locally. Mark externally managed ends tracking for that target. Both require approval. No automatic reconciliation runs. Recheck the native app when a change fails. Failed verification triggers a conditional restore only if the written state is still identifiable. A machine readback failure can require manual recovery. Interrupted operations are marked Recovery required on startup. Review History and the original source, wait for the plan to expire, then adopt the verified observation before planning another change. Never restore a whole database to undo external writes.
 
+### Media jobs and backups
+
+In Settings → Media apps, select a job count or open Jobs and backups. Times come from the application's own scheduler. Review last execution, duration, next scheduled run and interval. The listing does not establish success. Expand scheduled backups to see recorded times and sizes.
+
+For Sonarr, Radarr and Lidarr, the RSS control affects polling of all enabled RSS indexers. It accepts whole minutes from 10 through 120. A shorter interval can cause a sync to become due immediately or increase requests. A longer interval can delay detection. The editor stays read-only if the app version, schema, scheduler identity or interval cannot be verified. Prowlarr job schedules are read-only.
+
+Preview and approve the exact application and interval. The visualizer preserves other indexer fields, polls the scheduler for adoption with a five-second deadline and verifies the configuration, task identity, interval and application response. On failure it attempts restoration only while the written configuration and task remain identifiable. Returning to a previous interval cannot reverse requests already made. Use Load previous for rollback or Load desired to review correction of drift. Display preferences have independent revisions.
+
+The [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/v4.0.20.3014/src/NzbDrone.Core/Jobs/TaskManager.cs), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/v7.0.3.10918/src/NzbDrone.Core/Jobs/TaskManager.cs) and [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/v3.1.6.5079/src/NzbDrone.Core/Jobs/TaskManager.cs) task managers handle configuration changes asynchronously.
+
+Operations → Live verification v3 checks the latest scheduled ZIP per app under the known configuration mount. It compares the API size and schedule age, checks for a database and config.xml, and verifies ZIP entry CRCs without extracting files. Each archive is limited to 32 MiB stored, 128 MiB expanded and 16 entries. This is a point-in-time integrity check. It cannot prove authenticity, database consistency or recoverability. Rerun after replacing an archive.
+
 ### Seerr
 
 Open Settings → Media apps → Seerr. The visualizer reads the public discovery settings for Seerr 3.5.2 on the verified local Docker publication. Hide available titles and Hide requested titles can be edited after connection. Hide blocklisted titles is read-only. The [3.5.2 API specification](https://raw.githubusercontent.com/seerr-team/seerr/v3.5.2/seerr-api.yml) lists the first two preferences and API key authentication. The [settings route](https://raw.githubusercontent.com/seerr-team/seerr/v3.5.2/server/routes/settings/index.ts) merges partial updates.
@@ -206,7 +218,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
 | POST /api/seerr/preview | Use -ConnectSeerr -Days 90 for a secure prompt or -DisconnectSeerr for removal. The API takes the connection version, action connect or disconnect, plus key and days for connect only |
 | POST /api/seerr/apply | Supply the exact reviewed preview via -Approve. Five minute expiry. Never put a key in a command argument |
-| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. CLI -MediaDraft accepts a hashtable |
+| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. CLI -MediaDraft accepts a hashtable |
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, recent events and AI counters |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |

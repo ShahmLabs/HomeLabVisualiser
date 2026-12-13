@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.17
+# Homelab Visualizer 0.18
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.17 changes and verification
+## 0.18 changes and verification
+
+Settings → Media apps → Jobs and backups shows native schedules, backup history and eligible RSS interval controls. Separate revisions track RSS and display preferences. Media writes now accept HTTP 202 and still require readback. A conflict detected before writing cancels the operation without attempting reversal.
+
+Live reads showed 42 jobs and 16 scheduled backup records across Sonarr, Radarr, Lidarr and Prowlarr. The first three reported matching configured and scheduled intervals of 120, 120 and 15 minutes. Verification checked the latest archive per app. All four passed the size, required entry and ZIP CRC checks. Their contents were never restored.
+
+Desktop and 390 px Chromium checks covered the media list, Sonarr preview, editing after preview, archive evidence, switching sections and read-only Prowlarr jobs. All 58 Python and six Node checks passed. Isolated tests covered accepted responses, scheduler disagreement, rollback, concurrent edits and ZIP corruption. No live media setting was changed. qBittorrent returned HTTP 403 on its local Web API. Its settings remain unavailable.
+
+## Previous 0.17 changes and verification
 
 Settings → Compose → Bulk edit supports explicitly selected services with a shared non-secret preference. Preview staging and restoration separately. Each approval covers the full set of local changes. Running containers stay under their stack owner.
 

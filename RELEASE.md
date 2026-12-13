@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.12
+# Homelab Visualizer 0.12.1
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.12 changes and verification
+## 0.12.1 changes and verification
+
+Task verification shows redacted sync holds alongside matching WhisperSubs scheduler runs. Diagnostics include a count and latest timestamp. Local briefs include scoped scheduler and maintenance report counts. No AWAC code or state was modified by the visualizer.
+
+All 45 Python and six Node tests passed. Chromium showed nine retained time-triggered runs overlapping nine pipe read timeouts in a live sample. The resident local model ranked that evidence through the AWAC gateway. This does not establish which interface timed out or why WUD maintenance waits expired. No remediation ran.
+
+The installed 0.12 release passed 118 of 120 live checks. Two containers had no Docker health probe. All 14 collectors were current. The encrypted backup passed an isolated restore. Existing production monitoring revision 2 remained at 60 seconds with host alerts off.
+
+## Previous 0.12 changes and verification
 
 - Environment → Compare .env imports explicitly selected supported literals into one service draft. Compose deployment remains with the stack owner.
 - Settings → Monitoring adds optional host CPU and memory alerts, consecutive sample counts and separate clearing thresholds. Both alerts start disabled. Older versions ignore these fields. A new revision written by an older version will have both alerts disabled on upgrade.

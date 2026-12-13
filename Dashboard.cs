@@ -245,7 +245,7 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
-            if(row!=null) { Navigate("Environment"); search.Text=row.cells[0]; }
+            if(row!=null) Navigate("Environment",row.cells[0]);
         };
         primary.Click+=delegate {
             if(page=="Verification") Run("verification",new {run=true});
@@ -363,14 +363,19 @@ partial class Dashboard : Form {
         {"Settings","settings"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
-    void Navigate(string key) {
+    void Navigate(string key,string filter="") {
+        // Move focus off the toolbar before any selected button is hidden.
+        search.Focus();
         page=key; generation++; sortField=null; reverse=false; extra=new Obj();
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
         }
         title.Text=key; metrics.Visible=page=="Overview" || page=="Containers";
-        rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Clear();
+        updatingRows=true;
+        rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Text=filter;
+        updatingRows=false;
+        search.SelectAll();
         subtitle.Text="Loading…"; footer.Text=""; Actions(); Arrange();
         if(endpoints.ContainsKey(page)) LoadSection();
         else if(snapshot.Count!=0) Populate();

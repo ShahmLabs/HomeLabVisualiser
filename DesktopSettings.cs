@@ -61,7 +61,7 @@ partial class Dashboard {
                 Command(f,"AI brief",141,424,108).Click+=delegate { Web("brief",row.id); };
                 if(n.Str("kind")=="container") {
                     Command(f,"Environment",258,424,125).Click+=delegate {
-                        f.Close(); Navigate("Environment"); search.Text=n.Str("name");
+                        f.Close(); Navigate("Environment",n.Str("name"));
                     };
                 }
             }

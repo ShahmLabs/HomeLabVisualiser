@@ -263,8 +263,16 @@ partial class Dashboard {
                 } else {
                     if(n.ContainsKey("effective")) show("Effective",SettingValue(n,"effective"));
                     else if(!n.ContainsKey("stored")) show("Value","Unknown");
-                    if(n.ContainsKey("stored") && (!n.ContainsKey("effective") || !Object.Equals(n.Get("effective"),n.Get("stored")))) show("Stored",SettingValue(n,"stored"));
-                    if(n.ContainsKey("desired") && !Object.Equals(n.Get("effective"),n.Get("desired"))) show("Desired",SettingValue(n,"desired"));
+                    if(n.ContainsKey("stored") && (!n.ContainsKey("effective") || SettingValue(n,"effective")!=SettingValue(n,"stored")))
+                        show(n.Str("status")=="Default"?"Default":"Stored",SettingValue(n,"stored"));
+                    if(n.ContainsKey("desired") && SettingValue(n,"effective")!=SettingValue(n,"desired") &&
+                        SettingValue(n,"stored")!=SettingValue(n,"desired")) show("Desired",SettingValue(n,"desired"));
+                    if(n.Str("adapter")=="ram") {
+                        show("RAM cap",RamCap(n.Get("limit")));
+                        if(n.Str("status")=="Cap changed") show("Saved cap",RamCap(n.Map("stored").Get("limit")));
+                        if(n.ContainsKey("consecutive")) show("Consecutive highs",n.Str("consecutive")+" of "+n.Map("stored").Str("required"));
+                        if(n.ContainsKey("clearBelow")) show("Clears below",n.Str("clearBelow")+"%");
+                    }
                     show("Effect",n.Str("impact"));
                     if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max"));
                     if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
@@ -287,7 +295,7 @@ partial class Dashboard {
                 Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));
                 Fact(origin,"Target",n.Str("target")); Fact(origin,"Read",When(n.Get("observedAt")));
                 if(!env) foreach(string key in new[]{"stored","effective","desired","default"})
-                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),Val(n.Get(key)));
+                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram"?SettingValue(n,key):Val(n.Get(key)));
                 if(n.Get("source")!=null) Fact(origin,"Source",Val(n.Get("source")));
                 Fact(origin,"Runtime",n.Str("runtimeSource")); Fact(origin,"Registry",n.Str("path"));
                 if(n.Str("adapter")=="windows") Fact(origin,"Purpose",n.Str("label"));
@@ -312,10 +320,15 @@ partial class Dashboard {
                     if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
                     var diff=DetailPage(f,"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
-                    foreach(string key in before.Keys.Union(after.Keys))
+                    if(n.Str("target").StartsWith("ram/")) {
+                        diff.Rows.Add("RAM alert",RamRule(n.Get("before")),RamRule(n.Get("after")));
+                        diff.Rows.Add("Bound RAM cap",RamCap(before.Get("limit")),RamCap(after.Get("limit")));
+                    } else foreach(string key in before.Keys.Union(after.Keys))
                         if(!Object.Equals(before.Get(key),after.Get(key))) diff.Rows.Add(LabelFor(key),LimitValue(key,before.Get(key)),LimitValue(key,after.Get(key)));
                     if(diff.Rows.Count==0) diff.Rows.Add("Value",Val(n.Get("before")),Val(n.Get("after")));
-                    Fact(DetailPage(f,"Approval"),"Fingerprint",n.Str("fingerprint"));
+                    var receipt=DetailPage(f,"Approval");
+                    Fact(receipt,"Target",n.Str("target"));
+                    Fact(receipt,"Fingerprint",n.Str("fingerprint"));
                 }
             }
             if(component) {

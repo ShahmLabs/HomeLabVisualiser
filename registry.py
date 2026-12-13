@@ -116,6 +116,35 @@ def environment(snapshot, index):
     return dict(rows=rows,missing=missing,editors=index["editors"],broker=index["broker"])
 
 
+def ram_status(snapshot, uid, policy, limit, running):
+    rule = policy["after"]
+    if not policy["version"]:
+        return dict(status="Default")
+    if rule and rule["limit"] != limit:
+        return dict(status="Cap changed")
+    if rule and not running:
+        return dict(status="Stopped")
+    sources = snapshot.get("sources", {})
+    stats, docker = sources.get("Stats", {}), sources.get("Docker", {})
+    lifetime = 2*(snapshot.get("effective") or {}).get("pollSeconds",60)+30
+    if snapshot.get("collectorError") or any(source.get("pending") or source.get("error") or
+            not -5 <= time.time()-source.get("observed",0) <= lifetime for source in (stats,docker)):
+        return dict(status="Unverified")
+    applied = stats.get("pressure",{}).get(uid,{})
+    captured = docker.get("nodes",{}).get(uid,{})
+    if (applied.get("version") != policy["version"] or applied.get("after") != rule or
+            captured.get("limits",{}).get("memory") != limit):
+        return dict(status="Awaiting scan")
+    if not rule:
+        return dict(status="Disabled", effective=None, sampledAt=stats["observed"])
+    state = applied.get("state",{})
+    if (captured.get("state") != "running" or uid not in stats.get("samples",{}) or
+            state.get("threshold") != rule["threshold"] or state.get("required") != rule["required"]):
+        return dict(status="No sample")
+    return dict(status="Alert" if state["alert"] else "Counting" if state["count"] else "Monitoring",
+                effective=rule, sampledAt=stats["observed"], consecutive=state["count"], clearBelow=state["clear"])
+
+
 def read(db, docker, snapshot, variables_only=False):
     rows, editors, missing = [], {}, []
 
@@ -128,6 +157,7 @@ def read(db, docker, snapshot, variables_only=False):
             # Carry only data used by the matching preview form. Exclude connection and job records.
             keys = {
                 "settings": ("values","schema","previous","revision"),
+                "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged"),
@@ -189,6 +219,19 @@ def read(db, docker, snapshot, variables_only=False):
                     if key in staged:
                         row["desired"] = staged[key]
         if not variables_only:
+            for container in containers or []:
+                if len(container) <= 20 or type(container[20]) is not int:
+                    continue
+                uid = "container:"+container[0]
+                running, limit = container[4]=="running", container[20]
+                policy = control.ram_policy(db,uid)
+                editor = dict(policy,uid=uid,limit=limit,running=running) if running or policy["after"] else None
+                row = field("ram","ram/"+uid,"ramAlert",container[1].lstrip("/"),"Monitoring","inventory.sqlite",
+                            "Local alert only. Changing the container RAM cap pauses this rule.",editor,
+                            containerUid=uid,limit=limit,stored=policy["after"],default=None,
+                            **ram_status(snapshot,uid,policy,limit,running))
+                if policy["version"]:
+                    row["desired"] = policy["after"]
             for app in media.registry(db,containers or [],docker)["apps"]:
                 if app.get("unavailable"):
                     if containers is not None or app["app"]=="jellyfin":
@@ -270,10 +313,14 @@ def read(db, docker, snapshot, variables_only=False):
             else:
                 row["status"] = row.get("access","External")
         row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed",
-                                         "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked")
+                                         "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
+                                         "Cap changed","No sample","Stopped","Alert")
         if adapter == "settings":
             if config.get("approved"):
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])
+        elif adapter == "ram":
+            if "sampledAt" in row:
+                row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
         elif adapter != "compose":
             if target not in history:
                 history[target] = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'

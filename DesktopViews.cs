@@ -83,6 +83,7 @@ partial class Dashboard {
                     foreach(var row in data.Rows("rows")) {
                         string key=row.Str("key"),target=row.Str("target"),owner=row.Str("owner");
                         if(row.Str("adapter")=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
+                        if(row.Str("adapter")=="ram") owner=ServiceName(owner);
                         if(row.Str("adapter")=="windows") owner+=" · "+row.Str("scope");
                         string label=LabelFor(key);
                         add(3,label,"Setting · "+Sentence(owner),target+" "+key+" "+row.Str("scope"),

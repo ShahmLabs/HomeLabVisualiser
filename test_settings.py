@@ -113,6 +113,37 @@ class SettingsTests(unittest.TestCase):
         self.assertIsNone(control.ram_apply(self.db,undo,docker)["after"])
         self.assertEqual(control.receipts(self.db)[0]["before"],saved["after"])
 
+    def test_ram_registry_distinguishes_saved_rules_from_current_measurements(self):
+        import control, registry
+        uid = "container:id"
+        row = ["id","/web","img","tag","running",None,None,None,None,{}, {},[],[],0,"start",
+               None,[],False,[],None,1024,2048,"no",0,0,0,0,"",False,None]
+        docker = lambda: [row]
+        probes = {"Docker":docker, "Stats":lambda:{uid:dict(cpu=0,memory=89)}}
+        snapshot = json.loads(scan(self.db,probes))
+        def read():
+            with patch("control.registry",return_value={"rows":[]}), patch("control.startup_state",return_value={"rows":[],"broker":False}), \
+                    patch("compose.registry",return_value={}), patch("media.registry",return_value={"apps":[]}):
+                index = registry.read(self.db,docker,snapshot)
+            field, = [r for r in index["rows"] if r["adapter"]=="ram"]
+            self.assertEqual(index["editors"][field["target"]]["uid"],field["containerUid"])
+            return field
+        self.assertEqual(read()["status"],"Default")
+        draft = dict(version=0,uid=uid,limit=1024,percent=85,required=2)
+        control.ram_apply(self.db,control.ram_preview(self.db,draft,docker),docker)
+        self.assertEqual(read()["status"],"Awaiting scan")
+        snapshot = json.loads(scan(self.db,probes))
+        first = read()
+        self.assertEqual((first["status"],first["consecutive"],first["effective"]["threshold"]),("Counting",1,85))
+        snapshot = json.loads(scan(self.db,probes))
+        self.assertEqual(read()["status"],"Alert")
+        snapshot["sources"]["Stats"]["error"] = "TimeoutError"
+        self.assertNotIn("effective",read())
+        row[20] = 512
+        paused = read()
+        self.assertEqual((paused["status"],paused["stored"]["limit"],paused["review"]),("Cap changed",1024,True))
+        self.assertNotIn("effective",paused)
+
     def test_old_revisions_and_legacy_clients_preserve_thresholds(self):
         import control
         body = json.dumps(dict(pollSeconds=90,diskFreePercent=12))

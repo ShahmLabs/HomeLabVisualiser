@@ -230,7 +230,7 @@ partial class Dashboard : Form {
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Maintenance review" && value=="open") return;
             if(new[]{"healthy","up","running","passed","verified","current","matches"}.Contains(value)) e.CellStyle.ForeColor=Sea;
-            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved"}.Contains(value)) e.CellStyle.ForeColor=Amber;
+            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved","cap changed","no sample","alert"}.Contains(value)) e.CellStyle.ForeColor=Amber;
         };
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
@@ -606,6 +606,8 @@ partial class Dashboard : Form {
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Settings" || page=="Environment") {
+            if(page=="Settings" && variableOwner=="" && term=="")
+                query=query.Where(r=>r.record.Str("adapter")!="ram" || r.record.Str("status")!="Default");
             if(page=="Environment") {
                 bool canFilter=variableOwner=="";
                 if(variableOwner!="" && term=="") {
@@ -809,11 +811,12 @@ partial class Dashboard : Form {
                 string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
                 if(adapter=="windows") owner+=" · "+n.Str("scope");
                 if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
+                if(adapter=="ram") owner=ServiceName(owner);
                 if(variableOwner!="") owner=n.Str("scope");
                 if(adapter=="media") owner=AppName(owner);
                 string field=n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
                 Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
-                    SettingValue(n,field),Sentence(field),n.Str("status"),n.Str("access"));
+                    SettingValue(n,field),adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field),n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
             Columns("Preferences","Preference","Scope","Stored","New process","Desired");
@@ -843,7 +846,7 @@ partial class Dashboard : Form {
         } else if(page=="History") {
             Columns("Change receipts","Target","Result","Approved","Actor","Revision");
             grid.Columns[2].FillWeight=130;
-            foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,DisplayName(n.Str("target")),n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));
+            foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,ReceiptName(n.Str("target")),n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));
         } else if(page=="Verification") {
             Columns("Check results","Component","Status","Evidence");
             foreach(var p in extra.Map("checks").OrderBy(p=>(p.Value as Obj).Str("status")=="Passed")) {

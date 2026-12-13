@@ -87,6 +87,23 @@ partial class Dashboard {
         string s=value as string;
         return s=="1" || s=="true"?"On":s=="0" || s=="false"?"Off":Val(value);
     }
+    static string RamCap(object value) {
+        return value!=null && Convert.ToDouble(value)==0?"No container cap":Capacity(value);
+    }
+    static string RamRule(object value) {
+        var rule=value as Obj;
+        if(rule==null) return "Off";
+        return rule.Str("threshold")+"% · "+rule.Str("required")+(rule.Num("required")==1?" sample":" samples");
+    }
+    static string ReceiptName(string target) {
+        var parts=target.Split('/');
+        if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
+        if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
+        if(parts.Length==2 && (parts[0]=="user" || parts[0]=="machine")) return LabelFor(parts[1])+" · "+Sentence(parts[0]);
+        if(parts.Length>=2 && parts[0]=="media" && parts[1]!="")
+            return AppName(parts[1])+(parts.Length==2?"":parts[2]=="limits"?" · Release limits":parts[2]=="rss"?" · RSS":" · "+Words(parts[2]));
+        return DisplayName(target);
+    }
     const string LimitsImpact="Applies to future release choices. Zero means no delay or size cap. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
         if(key=="maximumSize" && value is int && (int)value==0) return "Unlimited";
@@ -96,6 +113,7 @@ partial class Dashboard {
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
+        if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
         if(n.Str("key")=="theme" && v is string) return (string)v=="auto"?"Automatic":Sentence((string)v);
         if(n.Str("scope")=="Release limits") return LimitValue(n.Str("key"),v);
@@ -425,6 +443,10 @@ partial class Dashboard {
                 string target=field.Str("target"),route=field.Str("adapter");
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
+                if(route=="ram") {
+                    Edit(new Entry{id=editor.Str("uid"),record=editor,cells=new[]{ServiceName(field.Str("owner"))}},"ram");
+                    break;
+                }
                 string title=route=="windows"?field.Str("key"):route=="compose"?ComposeName(target):DisplayName(field.Str("owner"));
                 if(route=="media") title=AppName(title)+(field.Str("scope")=="RSS"?" · RSS":"");
                 Edit(new Entry{id=target,record=editor,cells=new[]{title}},route,field.Str("key"),field.Str("access"));
@@ -468,6 +490,9 @@ partial class Dashboard {
             case "PYTHONUTF8":return "Python UTF-8 mode";
             case "PYTHONUNBUFFERED":return "Python unbuffered output";
             case "restartPolicy":return "Restart policy";
+            case "ramAlert":return "RAM alert";
+            case "threshold":return "RAM threshold";
+            case "required":return "Consecutive samples";
             case "oomKilled":return "Out of memory kill";
             case "pollSeconds":return "Seconds between scans";
             case "diskFreePercent":return "Free disk warning (%)";
@@ -512,18 +537,25 @@ partial class Dashboard {
             draft["revision"]=n.Get("revision");
             impact="Local collector only. Alerts use consecutive samples. Set CPU or memory to zero to disable that threshold.";
         } else if(route=="ram") {
-            var policy=Stats.Map("pressure").Map(r.id);
-            if(!Fresh("Docker") || n.Get("limits")==null) { footer.Text="Wait for a fresh Docker scan."; return; }
+            bool registry=n.ContainsKey("after");
+            var policy=registry?n:Stats.Map("pressure").Map(r.id);
+            if(!registry && (!Fresh("Docker") || n.Get("limits")==null)) { footer.Text="Wait for a fresh Docker scan."; return; }
+            var limit=registry?n.Get("limit"):n.Map("limits").Get("memory");
+            bool running=registry?n.Yes("running"):n.Str("state")=="running";
+            if(!running && policy.Get("after")==null) { footer.Text="Alerts require a running container."; return; }
+            caption=r.cells[0]+" · RAM alert";
             var rule=policy.Map("after");
-            values["percent"]=rule.Num("threshold"); values["required"]=rule.Get("required")??3;
-            if(policy.Num("version")>0) {
+            values["percent"]=running?rule.Num("threshold"):0; values["required"]=rule.Get("required")??3;
+            if(running && policy.Num("version")>0 && (policy.Get("before")==null || Object.Equals(policy.Map("before").Get("limit"),limit))) {
                 previous["percent"]=policy.Map("before").Num("threshold");
                 previous["required"]=policy.Map("before").Get("required")??3;
             }
             labels["percent"]="Docker RAM threshold (%)"; labels["required"]="Consecutive samples";
-            bounds["percent"]=new[]{0,100}; bounds["required"]=new[]{1,10};
-            draft["uid"]=r.id; draft["limit"]=n.Map("limits").Get("memory"); draft["version"]=policy.Num("version");
-            impact="Alert for this container only. Uses Docker stats. Zero disables it. Changing the RAM cap pauses the rule.";
+            bounds["percent"]=new[]{0,running?100:0}; bounds["required"]=new[]{1,10};
+            draft["uid"]=r.id; draft["limit"]=limit; draft["version"]=policy.Num("version");
+            impact=!running?"Container stopped. You can disable the saved alert.":
+                rule.Count>0 && !Object.Equals(rule.Get("limit"),limit)?"Rule paused. RAM cap changed from "+RamCap(rule.Get("limit"))+" to "+RamCap(limit)+". Preview to bind it to the current cap.":
+                RamCap(limit)+" · Docker RAM usage. Zero disables the alert. A cap change pauses it.";
         } else if(route=="startup" || route=="windows") {
             bool startup=route=="startup";
             if(n.Yes("unavailable")) { Inspect(r); return; }
@@ -903,7 +935,12 @@ partial class Dashboard {
                 Fact(exact,"New process",Val(plan.Get("effective")));
                 if(!adopt) impact+=" New process value: "+Val(plan.Get("effective"))+".";
             }
-            if(route=="compose") {
+            if(route=="ram") {
+                Fact(exact,"Current RAM cap",RamCap(plan.Get("limit")));
+                changes.Rows.Add("RAM alert",RamRule(before),RamRule(after));
+                if(before is Obj && !Object.Equals(plan.Map("before").Get("limit"),plan.Get("limit")))
+                    changes.Rows.Add("Bound RAM cap",RamCap(plan.Map("before").Get("limit")),after==null?"—":RamCap(plan.Get("limit")));
+            } else if(route=="compose") {
                 changes.Columns[0].FillWeight=200;
                 foreach(var item in plan.ContainsKey("changes")?plan.Rows("changes"):new[]{plan}) {
                     string service=item.Str("target").Substring(8);

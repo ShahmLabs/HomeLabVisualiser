@@ -8,6 +8,7 @@ param(
     [Parameter(ParameterSetName='Read')][ValidateNotNullOrEmpty()][string]$Brief,
     [Parameter(ParameterSetName='Read')][hashtable]$Explain,
     [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
+    [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$RamDraft,
     [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
@@ -82,6 +83,7 @@ if ($Explain) {
     return Invoke-VisualizerApi 'explain' (@{id=$Brief} + $Explain)
 }
 if ($Brief) { return Invoke-VisualizerApi 'brief' @{id=$Brief} }
+if ($Registry -and $null -ne $RamDraft) { return Invoke-VisualizerApi 'ram/preview' $RamDraft }
 if ($Registry) { return Invoke-VisualizerApi 'registry' }
 if ($Environment) { return Invoke-VisualizerApi 'environment' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }

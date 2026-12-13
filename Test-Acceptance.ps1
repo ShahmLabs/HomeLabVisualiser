@@ -100,6 +100,12 @@ try {
     foreach ($field in $index.rows) {
         if ($field.adapter -eq 'compose') {
             $expected = $compose.($field.target).uid
+        } elseif ($field.adapter -eq 'ram') {
+            $expected = $field.target.Substring(4)
+            $node = $inventory.sources.Docker.nodes.$expected
+            if ($node.kind -ne 'container' -or $field.limit -ne $node.limits.memory) {
+                throw 'RAM alert identity or memory cap disagrees with Docker'
+            }
         } elseif ($field.adapter -eq 'media' -and $field.owner -ne 'jellyfin') {
             $expected = ($media.apps | Where-Object app -eq $field.owner).binding.uid
         } else { $expected = $null }
@@ -146,6 +152,9 @@ try {
     $wud = $inventory.sources.WUD
     if (!$wud.reported -or $now-$wud.reported -gt 50400) { throw 'WUD report is unavailable or overdue' }
     $observed = @($inventory.sources.Docker.nodes.psobject.Properties.Name | Where-Object { $_ -like 'container:*' })
+    if (@($index.rows | Where-Object adapter -eq ram).Count -ne $observed.Count) {
+        throw 'RAM alert coverage disagrees with Docker'
+    }
     $actual = @(& 'C:\Program Files\Docker\Docker\resources\bin\docker.exe' --context desktop-linux ps -aq --no-trunc |
         ForEach-Object { 'container:' + $_ })
     if ($LASTEXITCODE -or (Compare-Object $actual $observed)) { throw 'Docker IDs disagree with live inventory' }

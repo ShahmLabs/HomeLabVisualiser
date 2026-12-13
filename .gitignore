@@ -3,6 +3,7 @@ __pycache__/
 *.sqlite*
 *.zip
 portable/
+HomelabVisualizer.exe
 *.dpapi
 Homelab-Diagnostics.json
 session.json

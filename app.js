@@ -1,9 +1,16 @@
 import {evidence, simulate, project, exportGraph, environmentDraft} from './topology.mjs'
 
 const $ = id => document.getElementById(id)
+let startView, startNode
 if (location.hash) {
-  sessionStorage.token = location.hash.slice(1)
+  const [token,view,encoded] = location.hash.slice(1).split('|')
+  sessionStorage.token = token
   history.replaceState(null, '', '/')
+  startView = view
+  if (encoded) {
+    try { startNode = new TextDecoder().decode(Uint8Array.from(atob(encoded),c => c.charCodeAt(0))) }
+    catch { startNode = null }
+  }
 }
 let snapshot, selected, nodes = {}, edges = [], tracing = false, overview = true
 const clock = seconds => new Date(seconds * 1000).toLocaleString()
@@ -436,6 +443,18 @@ async function refresh() {
     }
     if (!snapshot.changes.length) add($('changes'),'p','No recorded changes')
     render()
+    if (startView && selected) {
+      const view = startView
+      startView = null
+      if (nodes[startNode]) choose(startNode)
+      if (view === 'map') $('explore').click()
+      if (view === 'operations') $('ops').click()
+      if (view === 'brief' && nodes[startNode]) $('openBrief').click()
+      if (view === 'environment') environment(startNode,null,'compare')
+      if (view === 'media') openMedia(startNode)
+      if (view === 'jobs' && nodes[startNode]) openMedia({jobs:startNode})
+      if (view === 'compose') { $('editor').showModal(); settingsPage('compose','bulk') }
+    }
   } catch {
     refresh.tag = null
     $('coverage').textContent = 'Disconnected · displayed data may be stale'
@@ -575,12 +594,21 @@ function showMetrics(id) {
     const peak = Math.max(...rows.map(row => row[index]))
     const scale = Math.max(peak, 1)
     canvas.setAttribute('aria-label', title + ' over the last hour, peak ' + peak + '%')
-    ctx.fillStyle = index === 1 ? '#67dbc4' : '#8baedd'
+    ctx.strokeStyle = ctx.fillStyle = index === 1 ? '#67dbc4' : '#8baedd'
+    ctx.lineWidth = 3
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    let previous
     for (const row of rows) {
       const x = 590 - (source.observed - row[0]) / 3600 * 590
-      const h = Math.max(2, row[index] / scale * 58)
-      ctx.fillRect(x, 60-h, 8, h)
+      const y = 56 - row[index] / scale * 52
+      if (!previous || row[0]-previous > (snapshot.effective?.pollSeconds || 60)*2+30) {
+        ctx.moveTo(x,y)
+        ctx.fillRect(x-2,y-2,4,4)
+      } else ctx.lineTo(x,y)
+      previous = row[0]
     }
+    ctx.stroke()
     add(line, 'small', 'Peak ' + peak + '%')
   }
   add(box, 'small', 'RAM ' + sample.usage + (host ? '' : ' · Network RX/TX ' + sample.network + ' · Block read/write ' + sample.io))
@@ -2678,6 +2706,7 @@ async function settingsPage(page, uid) {
     if (page === 'startup') return showStartup(list,data,generation)
     if (page === 'backups') return showBackups(list,data,generation)
     if (page === 'compose') {
+      if (uid === 'bulk') return bulkCompose(list,data,generation)
       const tools = add(list,'div','')
       tools.className = 'bar'
       add(tools,'small','Local overrides only')

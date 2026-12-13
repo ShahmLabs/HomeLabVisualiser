@@ -11,6 +11,9 @@ if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or
     throw 'Unexpected installation manifest.'
 }
 if (!$PSCmdlet.ShouldProcess($root, 'Remove owned application files and shortcut, keeping data')) { return }
+if (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root $state.active 'HomelabVisualizer.exe') }) {
+    throw 'Close the Homelab Visualizer window before uninstalling.'
+}
 if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked installation root.' }
 if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
     $lock = [IO.File]::Open((Join-Path $root 'instance.lock'),'Open','ReadWrite','ReadWrite')
@@ -29,7 +32,7 @@ if (!$Portable -and $state.startup -eq $startup -and (Test-Path -LiteralPath $st
 if (Test-Path -LiteralPath $shortcut) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     $entry = Join-Path $root $state.active 'server.py'
-    if ($link.Arguments -eq ('-B "' + $entry + '"') -and $link.TargetPath -eq $state.python) {
+    if ($link.Arguments -eq ('-B "' + $entry + '"') -and $link.TargetPath -in @($state.python,(Join-Path (Split-Path $state.python) 'pythonw.exe'))) {
         Remove-Item -LiteralPath $shortcut
     } else { Write-Warning 'Modified shortcut retained.' }
 }
@@ -39,7 +42,7 @@ foreach ($release in $state.releases.Keys) {
     if (!(Test-Path -LiteralPath $target)) { continue }
     if ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked directory.' }
     foreach ($file in $state.releases[$release].Keys) {
-        if ($file -notin ('server.py','discovery.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css')) { throw 'Unexpected file name.' }
+        if ($file -notin ('server.py','discovery.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css')) { throw 'Unexpected file name.' }
         $path = Join-Path $target $file
         if (!(Test-Path -LiteralPath $path)) { continue }
         if ((Get-FileHash -LiteralPath $path).Hash -eq $state.releases[$release][$file]) {

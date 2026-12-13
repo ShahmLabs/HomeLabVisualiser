@@ -3,6 +3,8 @@ param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon)
 $ErrorActionPreference = 'Stop'
 $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
 $python = (Get-Command python.exe).Source
+$pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
+if (!(Test-Path -LiteralPath $pythonw)) { throw 'Python for Windows with pythonw.exe is required.' }
 if (!(Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { throw 'PowerShell 7 is required.' }
 & $python -I -c 'import sys; sys.exit(sys.version_info < (3, 13))'
 if ($LASTEXITCODE) { throw 'Python 3.13 or later is required.' }
@@ -15,7 +17,7 @@ if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user ins
 if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected linked installation root.'
 }
-$files = 'server.py','discovery.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
+$files = 'server.py','discovery.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'
@@ -31,7 +33,7 @@ if (Test-Path -LiteralPath $manifest) {
         $owned = foreach ($version in $state.releases.Keys) {
             '-B "' + (Join-Path $root $version 'server.py') + '"'
         }
-        if ($prior.Arguments -notin $owned -or $prior.TargetPath -ne $state.python) {
+        if ($prior.Arguments -notin $owned -or $prior.TargetPath -notin @($state.python,(Join-Path (Split-Path $state.python) 'pythonw.exe'))) {
             throw 'Existing shortcut has been modified. It was left untouched.'
         }
     }
@@ -70,6 +72,9 @@ if ($Rollback) {
     if (Test-Path -LiteralPath $checksums) {
         $expected = @(Get-Content -LiteralPath $checksums)
         if (!$expected.Count) { throw 'Empty checksum list.' }
+    } else {
+        if (!$PSCmdlet.ShouldProcess($PSScriptRoot,'Build the native Windows dashboard from source')) { return }
+        & (Join-Path $PSScriptRoot 'Build-Desktop.ps1')
     }
     foreach ($file in $files) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $file)).Hash
@@ -82,6 +87,9 @@ if ($Rollback) {
 }
 $target = Join-Path $root $release
 if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
+if ($state.active -and (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root $state.active 'HomelabVisualizer.exe') })) {
+    throw 'Close the Homelab Visualizer window before updating.'
+}
 if (!(Test-Path -LiteralPath $root)) {
     New-Item -ItemType Directory -Path $root | Out-Null
     $acl = Get-Acl -LiteralPath $root
@@ -115,14 +123,15 @@ if (!$existing) { [IO.Directory]::Move($staging, $target) }
 $entry = Join-Path $target 'server.py'
 $nextLink = Join-Path $root 'activate.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($nextLink)
-$link.TargetPath = $python
+$link.TargetPath = $pythonw
+if ($hashes.Contains('HomelabVisualizer.exe')) { $link.IconLocation = (Join-Path $target 'HomelabVisualizer.exe') + ',0' }
 $link.Arguments = '-B "' + $entry + '"'
 $link.WorkingDirectory = $target
 $link.Save()
 if ($state.startup) {
     $nextStartup = Join-Path $root 'startup.lnk'
     $background = (New-Object -ComObject WScript.Shell).CreateShortcut($nextStartup)
-    $background.TargetPath = Join-Path (Split-Path $python) 'pythonw.exe'
+    $background.TargetPath = $pythonw
     $background.Arguments = '-B "' + $entry + '" --background'
     $background.WorkingDirectory = $target
     $background.Save()

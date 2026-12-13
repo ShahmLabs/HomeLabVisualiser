@@ -1,0 +1,667 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using System.Windows.Forms.DataVisualization.Charting;
+using Obj = System.Collections.Generic.Dictionary<string,object>;
+
+static class Json {
+    public static object Get(this Obj o, string key) {
+        object value;
+        return o != null && o.TryGetValue(key, out value) ? value : null;
+    }
+    public static string Str(this Obj o, string key, string fallback = "") {
+        return Convert.ToString(o.Get(key) ?? fallback, CultureInfo.InvariantCulture);
+    }
+    public static double Num(this Obj o, string key) { return Convert.ToDouble(o.Get(key) ?? 0); }
+    public static Obj Map(this Obj o, string key) { return o.Get(key) as Obj ?? new Obj(); }
+    public static object[] Items(this Obj o, string key) { return o.Get(key) as object[] ?? new object[0]; }
+    public static IEnumerable<Obj> Rows(this Obj o, string key) { return o.Items(key).OfType<Obj>(); }
+    public static bool Yes(this Obj o, string key) { return true.Equals(o.Get(key)); }
+    public static Obj Parse(string text) {
+        return new JavaScriptSerializer { MaxJsonLength = 16777216 }.DeserializeObject(text) as Obj;
+    }
+    public static string Encode(object data) { return new JavaScriptSerializer().Serialize(data); }
+}
+
+sealed class Table : DataGridView {
+    public Table() { DoubleBuffered = true; }
+}
+
+partial class Dashboard : Form {
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr a, string b);
+    static readonly string Folder = AppDomain.CurrentDomain.BaseDirectory;
+    static readonly string Root = Directory.GetParent(Folder.TrimEnd('\\')).FullName;
+    static readonly Color Ink = Color.FromArgb(25,40,59), Hint = Color.FromArgb(85,102,124),
+        Rail = Color.FromArgb(21,35,54), Sea = Color.FromArgb(0,111,103),
+        Blue = Color.FromArgb(39,93,190), Amber = Color.FromArgb(161,72,12),
+        Paper = Color.FromArgb(245,248,251), Line = Color.FromArgb(223,230,237);
+    static readonly Font TextFont = new Font("Segoe UI",10), Strong = new Font("Segoe UI Semibold",10),
+        Small = new Font("Segoe UI",9), Section = new Font("Segoe UI Semibold",12);
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    readonly HttpClient client = new HttpClient(new HttpClientHandler {
+        AllowAutoRedirect=false, UseProxy=false, AutomaticDecompression=DecompressionMethods.GZip
+    }) { Timeout=TimeSpan.FromSeconds(115) };
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval=5000 };
+    readonly Table grid = new Table();
+    readonly TextBox search = new TextBox { BorderStyle=BorderStyle.FixedSingle, AccessibleName="Filter rows" };
+    readonly Panel content = new Panel(), metrics = new Panel(), toolbar = new Panel();
+    readonly Label title = Caption("",new Font("Segoe UI Semibold",17),Ink), status = Caption("",Small,Hint),
+        subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
+    readonly Button refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
+        environment = ActionButton("Environment");
+    readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
+    readonly Button[] counters = new Button[4];
+    readonly Chart[] plots = new Chart[2];
+    readonly Label[] plotNames = new Label[2], plotStats = new Label[2];
+    readonly Panel[] halves = new Panel[2];
+    readonly List<Entry> rows = new List<Entry>();
+    List<Entry> visible = new List<Entry>();
+    string page = "Overview", tag, sortField;
+    bool reverse, reading, disconnected, updatingRows;
+    int generation;
+    Obj snapshot = new Obj(), extra = new Obj(), nodes = new Obj(), owners = new Obj();
+    Obj Sources { get { return snapshot.Map("sources"); } }
+    Obj Stats { get { return Sources.Map("Stats"); } }
+    static double Now { get { return DateTimeOffset.UtcNow.ToUnixTimeSeconds(); } }
+    static string When(object seconds) {
+        double value;
+        return double.TryParse(Convert.ToString(seconds,Inv), NumberStyles.Float, Inv,out value) && value>0 && value<253402300799 ?
+            DateTimeOffset.FromUnixTimeSeconds((long)value).LocalDateTime.ToString("dd MMM  HH:mm:ss") : "—";
+    }
+    bool Fresh(string key) {
+        var source = Sources.Map(key);
+        return snapshot.Get("collectorError")==null && !source.Yes("pending") && source.Get("error")==null &&
+            Now-source.Num("observed") <= 2*snapshot.Map("effective").Num("pollSeconds")+30 &&
+            (source.Get("reported")==null || Now-source.Num("reported")<=14*3600);
+    }
+    static Label Caption(string text,Font font,Color color) {
+        return new Label { Text=text,Font=font,ForeColor=color,TextAlign=ContentAlignment.MiddleLeft,
+            AutoEllipsis=true,UseMnemonic=false,BackColor=Color.Transparent };
+    }
+    static Button ActionButton(string text) {
+        var b=new Button { Text=text,Font=Strong,FlatStyle=FlatStyle.Flat,BackColor=Color.White,
+            ForeColor=Sea,UseMnemonic=false,Cursor=Cursors.Hand,AutoEllipsis=true };
+        b.FlatAppearance.BorderColor=Line;
+        return b;
+    }
+    static void Accent(Button b) {
+        b.BackColor=Sea; b.ForeColor=Color.White; b.FlatAppearance.BorderSize=0;
+    }
+    static int ScaleBy(Control c, int value) {
+        using (var g=c.CreateGraphics()) return (int)Math.Round(value*g.DpiX/96);
+    }
+    float scale;
+    int D(int n) { return (int)Math.Round(n*scale); }
+
+    [STAThread]
+    static void Main() {
+        SetProcessDpiAwarenessContext(new IntPtr(-4));
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        bool first;
+        string suffix = BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Root))).Substring(0,20);
+        using (var wake = new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabWindow-"+suffix,out first)) {
+            if (!first) { wake.Set(); return; }
+            using (var form = new Dashboard()) {
+                var listener=ThreadPool.RegisterWaitForSingleObject(wake,delegate {
+                    if (form.IsHandleCreated && !form.IsDisposed) form.BeginInvoke((Action)delegate {
+                        if (form.WindowState==FormWindowState.Minimized) form.WindowState=FormWindowState.Normal;
+                        form.Activate();
+                    });
+                },null,-1,false);
+                Application.Run(form);
+                listener.Unregister(null);
+            }
+        }
+    }
+
+    public Dashboard() {
+        Font=TextFont; Text="Homelab Visualizer"; BackColor=Paper; ForeColor=Ink;
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        AutoScaleMode=AutoScaleMode.None;
+        StartPosition=FormStartPosition.CenterScreen; KeyPreview=true; DoubleBuffered=true;
+        scale=ScaleBy(this,100)/100f;
+        var work=Screen.FromControl(this).WorkingArea;
+        MinimumSize=new Size(Math.Min(work.Width,D(960)),Math.Min(work.Height,D(645)));
+        ClientSize=new Size(Math.Min(work.Width-D(44),D(1065)),Math.Min(work.Height-D(74),D(665)));
+        var rail=new Panel {Dock=DockStyle.Left,Width=D(189),BackColor=Rail,AutoScroll=true};
+        var brand=Caption("Homelab",new Font("Segoe UI Semibold",16),Color.White);
+        brand.SetBounds(D(51),D(13),D(132),D(38)); rail.Controls.Add(brand);
+        rail.Paint+=delegate(object s,PaintEventArgs e) {
+            var g=e.Graphics;
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using(var pen=new Pen(Color.FromArgb(94,220,199),D(2))) {
+                g.DrawLines(pen,new[]{new Point(D(20),D(38)),new Point(D(30),D(25)),new Point(D(40),D(38))});
+                foreach(var p in new[]{new Point(20,38),new Point(30,25),new Point(40,38)}) {
+                    g.FillEllipse(Brushes.White,D(p.X-3),D(p.Y-3),D(6),D(6));
+                }
+            }
+        };
+        int y=64;
+        foreach(string key in new[]{"Overview","Containers","Monitors","Incidents","Inventory","Topology map","Operations","",
+            "Environment","Compose","Media apps","Windows","Startup","Settings","","Verification","Backups","History"}) {
+            if (key=="") {
+                rail.Controls.Add(new Panel{Left=D(18),Top=D(y+8),Width=D(151),Height=1,BackColor=Color.FromArgb(51,68,89)});
+                y+=18; continue;
+            }
+            var b=ActionButton(key);
+            b.TextAlign=ContentAlignment.MiddleLeft; b.Padding=new Padding(D(14),0,0,0);
+            b.SetBounds(D(9),D(y),D(170),D(32));
+            b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Color.FromArgb(43,63,83);
+            b.Click+=delegate {
+                if(key=="Topology map") Web("map");
+                else if(key=="Operations") Web("operations");
+                else Navigate(key);
+            };
+            nav.Add(key,b); rail.Controls.Add(b); y+=33;
+        }
+        Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
+        content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment});
+        Accent(primary);
+        for(int i=0;i<4;i++) {
+            var dest=new[]{"Containers","Monitors","Incidents","Verification"}[i];
+            var b=ActionButton(""); counters[i]=b;
+            b.FlatAppearance.BorderSize=0; b.TextAlign=ContentAlignment.MiddleCenter;
+            b.Click+=delegate { Navigate(dest); };
+            metrics.Controls.Add(b);
+        }
+        for(int i=0;i<2;i++) {
+            var half=halves[i]=new Panel {BackColor=Color.White};
+            metrics.Controls.Add(half);
+            plotNames[i]=Caption(i==0?"CPU":"Memory",Section,Ink);
+            plotStats[i]=Caption("",Small,Hint); plotStats[i].TextAlign=ContentAlignment.MiddleRight;
+            var plot=plots[i]=new Chart {BackColor=Color.White,AccessibleName=i==0?"CPU usage":"Memory usage"};
+            var area=new ChartArea("Usage");
+            area.Position=new ElementPosition(0,0,100,100);
+            area.InnerPlotPosition=new ElementPosition(10,5,85,76);
+            area.AxisY.Minimum=0; area.AxisY.Maximum=100; area.AxisY.Interval=50;
+            area.AxisY.LabelStyle.Format="0'%'"; area.AxisY.MajorGrid.LineColor=Line;
+            area.AxisX.MajorGrid.Enabled=false; area.AxisX.LabelStyle.Format="HH:mm";
+            area.AxisX.IntervalType=DateTimeIntervalType.Minutes; area.AxisX.Interval=15;
+            foreach(var axis in new[]{area.AxisX,area.AxisY}) {
+                axis.LineColor=Color.Transparent; axis.MajorTickMark.Enabled=false;
+                axis.IsLabelAutoFit=false; axis.LabelStyle.Font=Small; axis.LabelStyle.ForeColor=Hint;
+            }
+            plot.ChartAreas.Add(area);
+            half.Controls.AddRange(new Control[]{plot,plotNames[i],plotStats[i]});
+        }
+        grid.BorderStyle=BorderStyle.None; grid.BackgroundColor=Color.White; grid.GridColor=Line;
+        grid.AutoGenerateColumns=false; grid.AllowUserToAddRows=false; grid.AllowUserToDeleteRows=false;
+        grid.AllowUserToResizeRows=false; grid.ReadOnly=true; grid.MultiSelect=false;
+        grid.RowHeadersVisible=false; grid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
+        grid.EnableHeadersVisualStyles=false; grid.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal;
+        grid.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
+        grid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+        grid.ColumnHeadersHeight=D(35); grid.RowTemplate.Height=D(33);
+        grid.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle {Font=Strong,BackColor=Color.FromArgb(229,236,242),
+            ForeColor=Ink,SelectionBackColor=Color.FromArgb(229,236,242),SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
+        grid.DefaultCellStyle=new DataGridViewCellStyle {Font=TextFont,BackColor=Color.White,ForeColor=Ink,
+            SelectionBackColor=Color.FromArgb(216,239,237),SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
+        grid.VirtualMode=true; grid.AccessibleName="Records";
+        grid.CellValueNeeded+=delegate(object s, DataGridViewCellValueEventArgs e) {
+            if(e.RowIndex<visible.Count && e.ColumnIndex<visible[e.RowIndex].cells.Length) e.Value=visible[e.RowIndex].cells[e.ColumnIndex];
+        };
+        grid.CellFormatting+=delegate(object s,DataGridViewCellFormattingEventArgs e) {
+            var value=Convert.ToString(e.Value).ToLowerInvariant();
+            if(new[]{"healthy","up","running","passed","verified","current","matches"}.Contains(value)) e.CellStyle.ForeColor=Sea;
+            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs"}.Contains(value)) e.CellStyle.ForeColor=Amber;
+        };
+        grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
+            if(e.ColumnIndex<0) return;
+            string field=grid.Columns[e.ColumnIndex].Name;
+            reverse=field==sortField?!reverse:field.Contains("%"); sortField=field;
+            Filter();
+        };
+        grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Service") return;
+            var url=Service(visible[e.RowIndex].id);
+            if(url==null) { footer.Text="No current HTTPS route. Refresh to check again."; return; }
+            try { Process.Start(new ProcessStartInfo(url){ UseShellExecute=true }); }
+            catch { footer.Text="Unable to open "+url; }
+        };
+        grid.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Service") OpenRow();
+        };
+        grid.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
+        search.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
+        grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
+        environment.Click+=delegate {
+            var row=Selected;
+            if(row!=null) { Navigate("Environment"); search.Text=row.cells[0]; }
+        };
+        primary.Click+=delegate {
+            if(page=="Verification") Run("verification",new {run=true});
+            else if(page=="Backups") Run("backups",new {action="create"});
+            else OpenRow();
+        };
+        secondary.Click+=delegate { More(); };
+        refresh.Click+=delegate { Reload(true); };
+        search.TextChanged+=delegate { Filter(); };
+        Shown+=delegate {
+            SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
+            Navigate("Overview"); timer.Start();
+        };
+        timer.Tick+=delegate { if(WindowState!=FormWindowState.Minimized) Reload(false); };
+        FormClosed+=delegate { timer.Dispose(); client.Dispose(); };
+        KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
+            else if(e.KeyCode==Keys.F5) Reload(true);
+            else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
+            else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
+            else return;
+            e.SuppressKeyPress=true;
+        };
+        content.Resize+=delegate { Arrange(); };
+        Arrange();
+    }
+
+    void Arrange() {
+        int w=content.ClientSize.Width-D(48), h=content.ClientSize.Height;
+        if(w<D(440)) return;
+        int titleWidth=Math.Min(D(420),w-D(415));
+        title.SetBounds(D(24),D(12),titleWidth,D(43));
+        refresh.SetBounds(D(24)+w-D(88),D(18),D(88),D(32));
+        status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(104),D(34)); status.TextAlign=ContentAlignment.MiddleRight;
+        int top=D(66);
+        if(metrics.Visible) {
+            int mh=Math.Min(D(271),Math.Max(D(200),h/3));
+            metrics.SetBounds(D(24),top,w,mh);
+            for(int i=0;i<4;i++) counters[i].SetBounds(i*w/4,0,w/4-1,D(42));
+            int half=(w-D(12))/2;
+            for(int i=0;i<2;i++) {
+                halves[i].SetBounds(i*(half+D(12)),D(54),half,mh-D(54));
+                plotNames[i].SetBounds(D(14),D(5),D(155),D(34));
+                plotStats[i].SetBounds(D(162),D(7),half-D(176),D(32));
+                plots[i].SetBounds(D(7),D(42),half-D(14),mh-D(100));
+            }
+            top+=mh+D(13);
+        }
+        toolbar.SetBounds(D(24),top,w,D(46));
+        int right=w;
+        foreach(var b in new[]{primary,secondary,environment}) if(b.Visible) {
+            int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
+            b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
+        }
+        int width=Math.Max(D(136),Math.Min(D(239),right-D(158)));
+        search.SetBounds(right-width,D(9),width,D(30));
+        subtitle.SetBounds(0,D(3),right-width-D(6),D(36));
+        top+=D(48);
+        grid.SetBounds(D(24),top,w,h-top-D(39));
+        footer.SetBounds(D(24),h-D(35),w,D(28));
+    }
+
+    static string DataFolder {
+        get { return new DirectoryInfo(Folder).Name.StartsWith("release-") ? Root :
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HomelabVisualizer"); }
+    }
+    string authorization;
+    int port;
+    void Session() {
+        var info=Json.Parse(File.ReadAllText(Path.Combine(DataFolder,"session.json")));
+        int nextPort=Convert.ToInt32(info["port"]);
+        string hex=info.Str("protected");
+        if(hex.Length>4096 || hex.Length%2!=0 || nextPort<1 || nextPort>65535) throw new InvalidDataException();
+        byte[] bytes=new byte[hex.Length/2];
+        for(int i=0;i<bytes.Length;i++) bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
+        authorization=Encoding.Unicode.GetString(ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
+        if(authorization.Length!=43) throw new InvalidDataException();
+        port=nextPort;
+    }
+    class ApiError : Exception { public ApiError(string message):base(message) {} }
+    async Task<Obj> Api(string route, object body=null, bool force=false) {
+        if(authorization==null || force) Session();
+        using(var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,
+            "http://127.0.0.1:"+port+"/api/"+route)) {
+            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",authorization);
+            if(body!=null) {
+                req.Content=new StringContent(Json.Encode(body),Encoding.UTF8,"application/json");
+                req.Content.Headers.ContentType.CharSet=null;
+            }
+            if(route=="topology" && !force && tag!=null) req.Headers.TryAddWithoutValidation("If-None-Match",tag);
+            using(var response=await client.SendAsync(req).ConfigureAwait(false)) {
+                if(response.StatusCode==HttpStatusCode.NotModified) return null;
+                if(response.StatusCode==HttpStatusCode.Unauthorized) authorization=null;
+                if(response.Content.Headers.ContentLength>16777216) throw new InvalidDataException();
+                var data=Json.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                if(!response.IsSuccessStatusCode) throw new ApiError(data.Str("error","Request refused"));
+                if(route=="topology") tag=Convert.ToString(response.Headers.ETag);
+                return data;
+            }
+        }
+    }
+    void Web(string view,string id="") {
+        try {
+            var state=Json.Parse(File.ReadAllText(Path.Combine(DataFolder,"installation.json")));
+            var path=Path.Combine(DataFolder,state.Str("active"),"server.py");
+            if(!System.Text.RegularExpressions.Regex.IsMatch(state.Str("active"),"^release-[A-F0-9]{16}$") ||
+                !File.Exists(path)) throw new InvalidDataException();
+            string encoded=Convert.ToBase64String(Encoding.UTF8.GetBytes(id));
+            Process.Start(new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(state.Str("python")),"pythonw.exe"),
+                "-B \""+path+"\" --web "+view+" "+encoded) { UseShellExecute=false,CreateNoWindow=true });
+        } catch { footer.Text="Cannot open the web view. Verify the installation."; }
+    }
+
+    static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
+        {"Settings","settings"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
+        {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
+    };
+    void Navigate(string key) {
+        page=key; generation++; sortField=null; reverse=false; extra=new Obj();
+        foreach(var pair in nav) {
+            pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
+            pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
+        }
+        title.Text=key; metrics.Visible=page=="Overview" || page=="Containers";
+        rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Clear();
+        subtitle.Text="Loading…"; footer.Text=""; Actions(); Arrange();
+        if(endpoints.ContainsKey(page)) LoadSection();
+        else if(snapshot.Count!=0) Populate();
+        else Reload(true);
+    }
+    async void LoadSection() {
+        int id=++generation;
+        string route=endpoints[page];
+        subtitle.Text="Reading…";
+        try {
+            var result=await Api(route,null,true);
+            if(id!=generation || IsDisposed) return;
+            extra=result; Populate();
+        } catch(Exception ex) {
+            if(id!=generation || IsDisposed) return;
+            subtitle.Text="Unavailable";
+            footer.Text=ex is ApiError?ex.Message:"Cannot read "+page+". Check the local collector and refresh.";
+        }
+    }
+    string freshness="";
+    async void Reload(bool force) {
+        if(force && endpoints.ContainsKey(page)) { LoadSection(); return; }
+        if(reading) return;
+        reading=true;
+        try {
+            var data=await Api("topology",null,force);
+            if(IsDisposed) return;
+            if(data!=null) {
+                snapshot=data; nodes=new Obj(); owners=new Obj();
+                foreach(var source in Sources) foreach(var item in (source.Value as Obj).Map("nodes")) {
+                    if(item.Key.StartsWith("host:") && source.Key!="Windows" && owners.Str(item.Key)=="Windows") continue;
+                    nodes[item.Key]=item.Value; owners[item.Key]=source.Key;
+                }
+            }
+            disconnected=false;
+            if(Sources.Count==0) { status.Text="Waiting for first scan…"; return; }
+            var next=String.Join(",",Sources.Keys.Where(k=>!Fresh(k)));
+            status.Text=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="host")
+                .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(Stats.Get("observed")):"Check  "+next);
+            status.ForeColor=next==""?Hint:Amber;
+            if((data!=null || next!=freshness) && !endpoints.ContainsKey(page)) Populate();
+            freshness=next;
+        } catch(Exception) {
+            if(IsDisposed) return;
+            disconnected=true; authorization=null; tag=null; status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
+        } finally { reading=false; }
+    }
+
+    string Service(string uid) {
+        if(disconnected || !Fresh("Docker") || !Fresh("Proxy") || !Fresh("DNS")) return null;
+        foreach(var edge in Sources.Map("Proxy").Rows("edges")) {
+            if(edge.Str("b")!=uid || edge.Str("relation")!="proxies to") continue;
+            var route=nodes.Map(edge.Str("a"));
+            string name=route.Str("name");
+            if(route.Yes("tls") && route.Items("listeners").Contains(443) && route.Str("address")!="" &&
+                System.Text.RegularExpressions.Regex.IsMatch(name,@"\A[a-z0-9-]+\.lab\.home\.arpa\z"))
+                return "https://"+name+"/";
+        }
+        return null;
+    }
+
+    void Plot(string uid) {
+        var samples=snapshot.Map("trends").Items(uid).OfType<object[]>().Where(r=>r.Length>=3).ToArray();
+        var src=nodes.Map(uid).Str("kind")=="host"?"Windows":"Stats";
+        var reading=Sources.Map(src).Map("samples").Map(uid);
+        double end=Sources.Map(src).Num("observed"), gap=2*snapshot.Map("effective").Num("pollSeconds")+30;
+        for(int i=0;i<2;i++) {
+            Chart plot=plots[i]; plot.Series.Clear();
+            string key=i==0?"cpu":"memory";
+            string current=uid==""?"—":!Fresh(src)?"Stale":reading.Get(key)==null?"—":reading.Num(key).ToString("0.##")+"%";
+            plotNames[i].Text=(i==0?"CPU   ":"Memory   ")+current;
+            plotNames[i].ForeColor=i==0?Blue:Sea;
+            if(end<=0 || samples.Length==0) { plotStats[i].Text="No samples"; continue; }
+            var area=plot.ChartAreas[0];
+            var stop=DateTimeOffset.FromUnixTimeSeconds((long)end).LocalDateTime;
+            area.AxisX.Maximum=stop.ToOADate(); area.AxisX.Minimum=stop.AddHours(-1).ToOADate();
+            var points=samples.Where(r=>r[i+1]!=null).ToArray();
+            if(points.Length==0) { plotStats[i].Text="No samples"; continue; }
+            var peak=points.Max(r=>Convert.ToDouble(r[i+1]));
+            area.AxisY.Maximum=i==0 && src=="Stats" && peak<=50 ?
+                new double[]{2,10,20,50}.First(limit=>limit>=peak):Math.Max(100,Math.Ceiling(peak/100)*100);
+            area.AxisY.Interval=area.AxisY.Maximum/2;
+            plotStats[i].Text="Peak "+peak.ToString("0.##")+"%    ·    1 hour";
+            Series series=null;
+            double prior=0;
+            foreach(var r in samples) {
+                double at=Convert.ToDouble(r[0]);
+                if(r[i+1]==null) { series=null; continue; }
+                if(series==null || at-prior>gap) {
+                    series=new Series {ChartType=SeriesChartType.Line,Color=i==0?Blue:Sea,BorderWidth=D(2),
+                        XValueType=ChartValueType.DateTime,IsVisibleInLegend=false,ToolTip="#VALX{HH:mm:ss}   #VALY{0.##}%"};
+                    plot.Series.Add(series);
+                }
+                series.Points.AddXY(stop.AddSeconds(at-end).ToOADate(),Convert.ToDouble(r[i+1]));
+                prior=at;
+            }
+            foreach(var line in plot.Series) {
+                var p=line.Points.Last(); p.MarkerStyle=MarkerStyle.Circle; p.MarkerSize=D(6);
+            }
+        }
+    }
+
+    class Entry {
+        public string id; public Obj record; public string[] cells;
+    }
+    Entry Selected { get {
+        int n=grid.CurrentCell==null?-1:grid.CurrentCell.RowIndex;
+        return n>=0 && n<visible.Count?visible[n]:null;
+    }}
+    void Columns(string heading,params string[] names) {
+        subtitle.Text=heading;
+        if(grid.Columns.Count==names.Length && grid.Columns[0].Name==names[0]) return;
+        grid.RowCount=0; grid.Columns.Clear();
+        for(int i=0;i<names.Length;i++) {
+            int index=names[i]=="Service"?grid.Columns.Add(new DataGridViewLinkColumn {
+                Name="Service",HeaderText="Service",LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
+                LinkBehavior=LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
+            var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;
+            c.FillWeight=(i==0?205:80);
+            if(names[i]=="Image" || names[i]=="Details" || names[i]=="Observed value" || names[i]=="Evidence") c.FillWeight=180;
+            c.MinimumWidth=D(65);
+        }
+    }
+    void Row(string id,Obj item,params string[] cells) {
+        rows.Add(new Entry { id=id,record=item,cells=cells });
+    }
+    void Filter() {
+        if(grid.Columns.Count==0) return;
+        string term=search.Text.Trim();
+        string last=Selected==null?null:Selected.id;
+        int scroll=grid.FirstDisplayedScrollingRowIndex;
+        IEnumerable<Entry> query=rows;
+        if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0));
+        var col=sortField!=null?grid.Columns[sortField]:null;
+        foreach(DataGridViewColumn c in grid.Columns) c.HeaderCell.SortGlyphDirection=SortOrder.None;
+        if(col!=null) {
+            int i=col.Index;
+            var order=Comparer<string>.Create((a,b)=>{
+                double x,y;
+                bool left=Double.TryParse(a.TrimEnd('%'),out x),right=Double.TryParse(b.TrimEnd('%'),out y);
+                if(left!=right) return left?-1:1;
+                if(left) return x.CompareTo(y);
+                return StringComparer.CurrentCultureIgnoreCase.Compare(a,b);
+            });
+            query=reverse?query.OrderByDescending(r=>r.cells[i],order):query.OrderBy(r=>r.cells[i],order);
+            col.HeaderCell.SortGlyphDirection=reverse?SortOrder.Descending:SortOrder.Ascending;
+        }
+        updatingRows=true;
+        visible=query.ToList();
+        grid.RowCount=visible.Count;
+        if(visible.Count>0) {
+            grid.CurrentCell=grid[0,Math.Max(0,visible.FindIndex(r=>r.id==last))];
+            if(scroll>0 && scroll<visible.Count && last==Selected.id) grid.FirstDisplayedScrollingRowIndex=scroll;
+        }
+        updatingRows=false;
+        grid.Invalidate(); Actions();
+        footer.Text=(visible.Count==0?"No matches":visible.Count+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Enter to open    ·    F5 to refresh";
+    }
+
+    string Percent(Obj data,string key) {
+        return data.Get(key)==null?"—":data.Num(key).ToString("0.##")+"%";
+    }
+    string State(string id) {
+        var n=nodes.Map(id);
+        return !Fresh(owners.Str(id))?"Stale":n.Str("state",n.Str("health","—"));
+    }
+    static string Val(object v) {
+        if(v==null) return "Unset";
+        if(v is bool) return (bool)v?"On":"Off";
+        if(v is Obj) return String.Join("   ·   ",((Obj)v).Select(p=>p.Key+" = "+Val(p.Value)));
+        if(v is object[]) return String.Join(", ",((object[])v).Select(Val));
+        return Convert.ToString(v,Inv);
+    }
+    void Populate() {
+        rows.Clear();
+        var docker=Sources.Map("Docker");
+        var containers=docker.Map("nodes").Where(p=>(p.Value as Obj).Str("kind")=="container").ToArray();
+        var monitors=Sources.Map("Kuma").Map("nodes").Where(p=>(p.Value as Obj).Str("kind")=="monitor").ToArray();
+        var open=snapshot.Rows("incidents").Where(i=>i.Get("ended")==null).ToArray();
+        if(page=="Overview" || page=="Containers") {
+            counters[0].Text=Fresh("Docker")?containers.Count(p=>State(p.Key)=="running")+" / "+containers.Length+" running":"Docker stale";
+            counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+" / "+monitors.Length+" monitors up":"Kuma stale";
+            counters[2].Text=open.Length+" open incident"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
+            counters[3].Text=Sources.Keys.Count(Fresh)+" / "+Sources.Count+" collectors";
+            if(page=="Overview") {
+                var host=Sources.Map("Windows").Map("nodes").FirstOrDefault(p=>(p.Value as Obj).Str("kind")=="host");
+                Plot(host.Key??"");
+            }
+            Columns("Containers","Container","Service","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
+            grid.Columns[0].FillWeight=190; grid.Columns[7].FillWeight=190;
+            grid.Columns[0].MinimumWidth=D(148); grid.Columns[7].MinimumWidth=D(155);
+            grid.Columns[3].MinimumWidth=D(88); grid.Columns[6].MinimumWidth=D(79);
+            foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
+                var n=(Obj)p.Value;
+                var s=Fresh("Stats") && Fresh("Docker") ? Stats.Map("samples").Map(p.Key):null;
+                Row(p.Key,n,n.Str("name"),Service(p.Key)!=null?"Open":"",State(p.Key),Fresh("Docker")?n.Str("health","No probe"):"—",
+                    Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),s.Str("usage","—"));
+            }
+        } else if(page=="Monitors") {
+            Columns("Uptime Kuma","Monitor","State","Check","Latency","Last heartbeat");
+            grid.Columns[4].FillWeight=139;
+            foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
+                var n=(Obj)p.Value;
+                Row(p.Key,n,n.Str("name"),State(p.Key),n.Str("check"),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
+            }
+        } else if(page=="Incidents") {
+            Columns("Incident log","Component","Status","Source","Details","Last seen");
+            grid.Columns[4].FillWeight=125;
+            foreach(var i in snapshot.Rows("incidents")) Row(i.Str("id"),i,i.Str("name"),i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),
+                i.Str("source"),i.Str("symptom"),When(i.Get("last_seen")));
+        } else if(page=="Inventory") {
+            Columns("All components","Component","Kind","Source","State","Observed");
+            grid.Columns[4].FillWeight=120;
+            foreach(var p in nodes.OrderBy(p=>(p.Value as Obj).Str("kind")).ThenBy(p=>(p.Value as Obj).Str("name"))) {
+                var n=(Obj)p.Value;
+                Row(p.Key,n,n.Str("name"),n.Str("kind"),owners.Str(p.Key),State(p.Key),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
+            }
+        } else if(page=="Environment") {
+            Columns("Registry","Variable","Owner","Source","Observed value");
+            grid.Columns[1].FillWeight=140;
+            foreach(var p in containers) {
+                var n=(Obj)p.Value;
+                var prefs=docker.Map("preferences").Map(p.Key);
+                foreach(string k in n.Items("environment").OfType<string>()) Row(p.Key+"/"+k,n,k,n.Str("name"),"Docker",
+                    !Fresh("Docker")?"Stale":prefs.Str(k,n.Items("emptyKeys").Contains(k)?"Empty":"Present · masked"));
+            }
+            foreach(var p in Sources.Map("Windows").Map("environment"))
+                foreach(string k in ((object[])p.Value).OfType<string>()) Row(p.Key+"/"+k,null,k,"Windows",p.Key,Fresh("Windows")?"Present · masked":"Stale");
+            foreach(var d in docker.Rows("environment")) foreach(var pair in d.Map("keys"))
+                Row(d.Str("uid")+"/"+d.Str("path")+"/"+pair.Key,d,pair.Key,nodes.Map(d.Str("uid")).Str("name"),d.Str("scope"),
+                    !Fresh("Docker")?"Stale":Val(pair.Value)+(d.Items("shadowed").Contains(pair.Key)?" · Overridden":""));
+        } else if(page=="Settings") {
+            Columns("Monitoring","Preference","Saved","Last scan","Default","Range");
+            foreach(var p in extra.Map("schema")) {
+                var n=(Obj)p.Value;
+                Row(p.Key,n,n.Str("label"),extra.Map("values").Str(p.Key),snapshot.Map("effective").Str(p.Key,"—"),n.Str("default"),n.Str("min")+" – "+n.Str("max"));
+            }
+        } else if(page=="Windows") {
+            Columns("Preferences","Variable","Scope","Stored","New process","Desired");
+            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,n.Str("key"),n.Str("scope"),Val(n.Get(n.Str("scope"))),Val(n.Get("effective")),n.Str("desired","External"));
+        } else if(page=="Startup") {
+            Columns(extra.Yes("broker")?"Broker ready":"Broker offline","Sign-in task","Enabled","Delay","Publisher","State");
+            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,n.Str("title",n.Str("target")),Val(n.Get("enabled")),n.Str("delay"),n.Str("publisher"),
+                n.Yes("unavailable")?"Unavailable":n.Yes("idle")?"Idle":"Busy");
+        } else if(page=="Compose") {
+            Columns("Service drafts","Stack / service","Docker","Staged","Policy");
+            grid.Columns[1].FillWeight=158; grid.Columns[2].FillWeight=115;
+            foreach(var p in extra.OrderBy(v=>v.Key)) {
+                var n=p.Value as Obj;
+                Row(p.Key,n,p.Key.Substring(8),Val(n.Get("observed")),n.Yes("sourceChanged")?"Review required":n.Map("desired").Count==0?"Inherit":Val(n.Get("desired")),n.Str("policy"));
+            }
+        } else if(page=="Media apps") {
+            Columns("Applications","Application","Version","Access","Queue","Jobs","RSS interval");
+            foreach(var n in extra.Rows("apps")) Row(n.Str("app"),n,n.Str("app"),n.Str("version","—"),
+                n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("supported")?"Editable":"Read only",
+                n.Str("queued","—"),n.Get("tasks")==null?"—":n.Map("tasks").Count.ToString(),
+                n.Get("rss")==null?"—":n.Map("rss").Str("effective")+" min");
+        } else if(page=="History") {
+            Columns("Change receipts","Target","Result","Approved","Actor","Revision");
+            grid.Columns[2].FillWeight=130;
+            foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,n.Str("target"),n.Str("outcome"),When(n.Get("approved")),n.Str("actor"),n.Str("id"));
+        } else if(page=="Verification") {
+            Columns("Check results","Component","Status","Evidence");
+            foreach(var p in extra.Map("checks").OrderBy(p=>(p.Value as Obj).Str("status")=="Passed")) {
+                var n=(Obj)p.Value;
+                Row(p.Key,n,n.Str("name"),n.Str("invalid",n.Str("status")),n.Str("detail"));
+            }
+        } else if(page=="Backups") {
+            Columns("Local recovery","Archive","Size","Modified","Integrity");
+            grid.Columns[2].FillWeight=116;
+            foreach(var n in extra.Rows("rows")) Row(n.Str("name"),n,n.Str("name"),(n.Num("size")/1048576).ToString("0.0")+" MiB",
+                When(n.Get("modified")),n.Get("result")==null?"Unchecked":n.Map("result").Yes("failed")?"Failed":"Verified");
+        }
+        Filter(); Arrange();
+    }
+    void Actions() {
+        var r=Selected;
+        environment.Visible=page=="Overview" || page=="Containers";
+        environment.Enabled=r!=null;
+        if(page=="Containers") {
+            title.Text=r==null?"Containers":r.cells[0];
+            Plot(r==null?"":r.id);
+        }
+        primary.Text=page=="Settings"?"Edit settings":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
+            page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":
+            page=="Environment"?"Open variable":"Inspect";
+        primary.Enabled=r!=null || page=="Verification" || page=="Backups";
+        secondary.Text=page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?"Jobs / access":
+            page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
+            page=="Overview" || page=="Containers"?"RAM alert":"";
+        secondary.Visible=secondary.Text!="";
+        secondary.Enabled=r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+    }
+}

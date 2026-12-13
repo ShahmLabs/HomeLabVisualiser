@@ -23,8 +23,9 @@ if report['installed']:
         report['release'] = release
         report['startupConfigured'] = bool(manifest.get('startup'))
         files = manifest['releases'][release]
+        report['nativeDashboard'] = 'HomelabVisualizer.exe' in files
         report['filesVerified'] = bool(files) and all(
-            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)', name)
+            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|HomelabVisualizer\.exe', name)
             and (root/release/name).is_file()
             and (root/release/name).resolve() == root/release/name
             and hashlib.sha256((root/release/name).read_bytes()).hexdigest().upper() == digest

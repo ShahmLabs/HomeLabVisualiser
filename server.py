@@ -103,6 +103,10 @@ def scan(db, probes=PROBES, prior=None):
 
 def encode_snapshot(db, sources, config, duration=None):
     network.correlate(sources)
+    report = sources.get("WUD", {})
+    for uid, node in sources.get("Docker", {}).get("nodes", {}).items():
+        if node["kind"] == "container" and "update:"+node["name"] in report.get("nodes", {}):
+            report["edges"].append(dict(a="update:"+node["name"], relation="same container name", b=uid))
     models = sources.get("Ollama", {})
     controller = sources.get("AWAC", {})
     if ("controller:AWAC" in controller.get("nodes", {}) and not controller.get("error")

@@ -66,6 +66,8 @@ dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
 #metrics canvas {min-width:0;flex:1;height:30px;background:#18222c}
 #space {display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 20px}
 #space button {width:auto;font-size:13px;padding:4px 8px}
+#updates {padding:6px 0;margin:-6px 0 12px;background:transparent;border:0;color:#78dfca;font-size:13px}
+#updates:hover {text-decoration:underline}
 #overview {container-type:inline-size}
 #overview .bar {gap:8px}
 #serviceCount {margin:0 auto 0 0}

@@ -102,6 +102,41 @@ def wsl():
     return rows
 
 
+WUD_REPORT = Path("D:/Docker/Maintenance/WUD-Custom-Updates/registry-status.json")
+WUD_STATES = {
+    "DigestChangedReview": "Digest changed",
+    "ObservedSourceChanged": "Source changed",
+    "UpstreamUnchanged": "Upstream unchanged",
+    "ObservedSourceUnchanged_BuildProvenanceUnverified": "Build unverified",
+}
+WUD_MODES = {"CustomSourcePending", "ManualRegistry", "NativeAIO", "LocalSource",
+             "AutomaticRequestedNotEnabled", "CustomUpstream"}
+
+
+def wud():
+    modified = WUD_REPORT.stat().st_mtime
+    body, _ = network.read_config(WUD_REPORT)
+    if WUD_REPORT.stat().st_mtime != modified or modified > time.time()+60:
+        raise ValueError("Unstable report timestamp")
+    return modified, json.loads(body)
+
+
+def update_report(modified, rows):
+    if not isinstance(rows, list) or not 0 < len(rows) <= 512:
+        raise ValueError("Unsupported coordinator report")
+    nodes = {}
+    for row in rows:
+        name = row["Container"]
+        uid = "update:" + name
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name) or uid in nodes:
+            raise ValueError("Ambiguous report entry")
+        state = "Check failed" if row.get("Error") else WUD_STATES.get(row["Status"], "Unknown result")
+        mode = row["Mode"] if row["Mode"] in WUD_MODES else "Unknown policy"
+        nodes[uid] = dict(kind="update", name=name, state=state, policy=mode, modified=modified,
+                          review=state != "Upstream unchanged" or mode == "Unknown policy")
+    return dict(nodes=nodes, edges=[], observed=time.time(), reported=modified)
+
+
 def backups():
     root = Path("D:/Docker/Backups/PhotoPrism")
     if root.resolve(strict=True) != root:
@@ -133,6 +168,8 @@ def tailscale():
 
 
 def graph(source, rows):
+    if source == "WUD":
+        return update_report(*rows)
     if source in ("DNS", "Proxy"):
         return rows
     if source == "Network":
@@ -355,6 +392,7 @@ PROBES = {
     "Kuma": kuma,
     "Ollama": local_ai.catalog,
     "Backups": backups,
+    "WUD": wud,
     "Tailscale": tailscale,
     "WSL": wsl,
     "Proxy": network.proxies,

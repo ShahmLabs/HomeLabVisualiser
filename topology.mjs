@@ -1,5 +1,5 @@
 const contextual = new Set(['attached to', 'grouped under', 'registered on', 'same binding',
-  'matching publication', 'started by', 'publishes', 'mentions script', 'possible backup of'])
+  'matching publication', 'started by', 'publishes', 'mentions script', 'possible backup of', 'same container name'])
 const conditional = new Map([
   ['uses image', 'Needed on recreation'],
   ['depends on', 'Compose startup condition'],
@@ -13,6 +13,7 @@ const conditional = new Map([
 ])
 
 export function evidence(edge) {
+  if (edge.relation === 'same container name') return 'correlated'
   if (['path on','same binding','matching publication','proxies to','matches A template','mentions script','possible backup of'].includes(edge.relation))
     return 'correlated'
   if (['depends on','configured on','configured certificate','references script','configured to launch','uses image'].includes(edge.relation))

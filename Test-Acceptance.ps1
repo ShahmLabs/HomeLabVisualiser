@@ -45,13 +45,15 @@ try {
         $inventory.effective.pollSeconds -ne $settings.values.pollSeconds -or
         $inventory.effective.diskFreePercent -ne $settings.values.diskFreePercent) { throw 'No completed scan with current settings' }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    foreach ($name in 'Windows','Network','Docker','Stats','Kuma','AWAC','Ollama','Backups','Tailscale','WSL','Proxy','DNS','Events') {
+    foreach ($name in 'WUD','Windows','Network','Docker','Stats','Kuma','AWAC','Ollama','Backups','Tailscale','WSL','Proxy','DNS','Events') {
         $source = $inventory.sources.$name
         $age = $now-$source.observed
         if ($null -eq $source -or $source.error -or $source.pending -or $age -lt -5 -or $age -gt 2*$settings.values.pollSeconds+30) {
             throw "Unavailable or stale source $name"
         }
     }
+    $wud = $inventory.sources.WUD
+    if (!$wud.reported -or $now-$wud.reported -gt 50400) { throw 'WUD report is unavailable or overdue' }
     $observed = @($inventory.sources.Docker.nodes.psobject.Properties.Name | Where-Object { $_ -like 'container:*' })
     $actual = @(& 'C:\Program Files\Docker\Docker\resources\bin\docker.exe' --context desktop-linux ps -aq --no-trunc |
         ForEach-Object { 'container:' + $_ })
@@ -61,6 +63,7 @@ try {
     [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
         Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
+        WudReportEntries=$wud.nodes.psobject.Properties.Name.Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; Receipts=$history.receipts.Count
         SkippedComposeReferences=$inventory.sources.Docker.skipped}
 } finally { Pop-Location }

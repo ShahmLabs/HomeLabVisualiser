@@ -14,6 +14,18 @@ class InventoryTests(unittest.TestCase):
     def collect(self, probe):
         return json.loads(scan(self.db, {"Docker": probe}))
 
+    def test_coordinator_report_redacts_unrecognized_fields_and_preserves_file_age(self):
+        from discovery import update_report
+        row = dict(Container="app", Status="DigestChangedReview", Mode="ManualRegistry", Source="private")
+        source = update_report(123, [row,dict(row,Container="db",Status="private",Mode="private"),
+                                     dict(row,Container="web",Error="private")])
+        self.assertTrue(source["nodes"]["update:app"]["review"])
+        self.assertEqual(source["nodes"]["update:web"]["state"],"Check failed")
+        self.assertEqual(source["reported"],123)
+        self.assertNotIn("private",json.dumps(source))
+        with self.assertRaises(ValueError):
+            update_report(123,[row,row])
+
     def test_cache_preserves_observation_age_without_claiming_current_settings(self):
         original = self.collect(lambda: [])
         cached = json.loads(cached_snapshot(self.db))

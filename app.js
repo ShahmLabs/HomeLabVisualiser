@@ -7,7 +7,9 @@ if (location.hash) {
 }
 let snapshot, selected, nodes = {}, edges = [], tracing = false, overview = true
 const clock = seconds => new Date(seconds * 1000).toLocaleString()
-const stale = source => source.pending || source.error || snapshot.collectorError || Date.now()/1000 - source.observed > 2 * (snapshot.effective?.pollSeconds || 60) + 30
+const stale = source => source.pending || source.error || snapshot.collectorError ||
+  (source.reported != null && Date.now()/1000 - source.reported > 14*3600) ||
+  Date.now()/1000 - source.observed > 2 * (snapshot.effective?.pollSeconds || 60) + 30
 function add(parent, tag, text) {
   const el = document.createElement(tag)
   el.textContent = text
@@ -114,6 +116,19 @@ function trace() {
   more()
 }
 const mediaApp = name => /^local-(sonarr|radarr|lidarr|prowlarr)$/.test(name)
+function updateSummary() {
+  const source = snapshot.sources.WUD
+  if (!source?.reported) return 'WUD report unavailable'
+  const rows = Object.values(source.nodes)
+  const changes = rows.filter(r => ['Digest changed','Source changed'].includes(r.state)).length
+  return 'WUD · ' + (stale(source) ? 'Stale · ' : '') + clock(source.reported) +
+    ' · ' + changes + ' changes / ' + rows.length + ' entries'
+}
+$('updates').onclick = () => {
+  $('board').value = 'update'
+  $('findTile').value = ''
+  $('ops').click()
+}
 function openMedia(id) {
   $('editor').showModal()
   settingsPage('media',id)
@@ -198,6 +213,7 @@ function render() {
   }
   showMetrics(selected)
   if (overview) {
+    $('updates').textContent = updateSummary() + ' · Review'
     $('title').textContent = nodes[selected]?.name || 'Overview'
     $('status').textContent = selected && !stale(nodes[selected].source) ? 'Windows host' : 'Host unavailable or stale'
     if (selected) add($('status'),'button','Inspect host').onclick = () => choose(selected)
@@ -269,6 +285,10 @@ function render() {
     add($('status'),'small','Directory metadata only. Source inferred from the backup root. Integrity and restore unverified.')
     if (details.sharedDrive) add($('status'),'small',details.sharedDrive).className = 'warn'
   }
+  if (kind === 'update') {
+    add($('status'),'small','WUD coordinator · File modified ' + clock(details.modified) + ' · ' + details.policy)
+    add($('status'),'small','Container links match by name only. Check current image identity and policy with the coordinator before maintenance.')
+  }
   if (kind === 'script') add($('status'),'small','Static references only. Commands, paths and branches may never execute.')
   if (kind === 'container' && details.privileged)
     add($('status'),'small','Privileged container. Verify that this workload requires elevated access.').className = 'warn'
@@ -328,7 +348,7 @@ async function refresh() {
     edges = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
       source.key = key
-      source.method = ({Backups:'PhotoPrism backup directory metadata', Tailscale:'Tailscale status', Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      source.method = ({WUD:'WUD coordinator · registry-status.json', Backups:'PhotoPrism backup directory metadata', Tailscale:'Tailscale status', Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges.map(e => ({...e,source})))
     }
@@ -726,7 +746,7 @@ function showSources() {
   }
   for (const [name,s] of entries) {
     add($('samples'),'dt',name)
-    const time = s.observed ? clock(s.observed) : 'No successful scan'
+    const time = s.reported ? 'Report modified ' + clock(s.reported) : s.observed ? clock(s.observed) : 'No successful scan'
     const status = s.pending ? 'Cached' : s.error || (stale(s) ? 'Overdue' : s.skipped ? s.skipped + ' skipped source references' : '')
     add($('samples'),'dd',[status,time,s.durationMs != null ? s.durationMs + ' ms' : ''].filter(Boolean).join(' · ')).className = status ? 'warn' : ''
   }
@@ -1209,12 +1229,13 @@ function dashboard() {
   )).filter(id => nodes[id].name.toLowerCase().includes(term))
   const inspect = id => { $('operations').close(); choose(id) }
   const status = $('opsStatus')
-  const warnings = id => ['unhealthy','down','stale','expired','dead','restarting','exited'].includes(state(nodes[id])) ||
+  const warnings = id => nodes[id].review || ['unhealthy','down','stale','expired','dead','restarting','exited'].includes(state(nodes[id])) ||
     nodes[id].sharedDrive || (nodes[id].kind === 'disk' && nodes[id].Size && nodes[id].FreeSpace != null &&
       nodes[id].FreeSpace/nodes[id].Size < snapshot.effective?.diskFreePercent/100)
   list.sort((a,b) => Number(!!warnings(b))-Number(!!warnings(a)) || nodes[a].name.localeCompare(nodes[b].name))
-  status.textContent = list.length + ' components · ' + list.filter(warnings).length + ' to review · ' + $('coverage').textContent
-  if (mode === 'maintenance') status.textContent += ' · Kuma checks only for WUD. Pending updates and safe drain status unknown.'
+  status.textContent = list.length + (list.length === 1 ? ' component · ' : ' components · ') + list.filter(warnings).length + ' to review · ' + $('coverage').textContent
+  if (mode === 'maintenance') status.textContent += ' · ' + updateSummary() + ' · Safe drain status unknown.'
+  if (mode === 'update') status.textContent += ' · ' + updateSummary() + '. Changes require review. Update availability is unverified.'
   if (mode === 'matrix') {
     const visible = list.slice(0,60)
     const links = edges.filter(e => visible.includes(e.a) && !stale(e.source) && nodes[e.b] &&
@@ -1249,6 +1270,7 @@ function dashboard() {
       n.sharedDrive ? 'Shared drive' : n.kind === 'container' && !n.health ? 'No health result' :
       n.kind === 'controller' ? n.transition : n.device || (n.pingMs != null ? n.pingMs + ' ms' : '')
     add(button,'small',[current,detail].filter(Boolean).join(' · '))
+    if (n.kind === 'update') add(button,'small',n.policy)
     for (const item of n.workloads || []) add(button,'small',item)
     if (n.kind === 'controller') add(button,'small',[n.maintenance,n.training && 'Training · ' + n.training].filter(Boolean).join(' / '))
   }

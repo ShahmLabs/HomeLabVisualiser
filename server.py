@@ -24,6 +24,7 @@ import maintenance
 import media
 import network
 import qbittorrent
+import registry
 import seerr
 import settings
 import verification
@@ -363,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
-                         "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance"):
+                         "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -386,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                    if self.path == "/api/registry":
+                        return self.respond(json.dumps(registry.read(db, PROBES["Docker"], json.loads(latest))).encode())
                     if self.path == "/api/backups":
                         return self.respond(json.dumps(verification.archives(db,ROOT)).encode())
                     if self.path == "/api/maintenance":

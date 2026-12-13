@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Build-Desktop.ps1','Dashboard.cs','DesktopSettings.cs','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Build-Desktop.ps1','Dashboard.cs','DesktopSettings.cs','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -71,6 +71,13 @@ try {
     elseif ($seerr.values.hideAvailable -isnot [bool] -or $seerr.values.hideRequested -isnot [bool] -or
             $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
+    $index = .\Configure.ps1 -Portable:$Portable -Registry
+    if (@($index.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
+        @($index.rows | Where-Object adapter -eq settings).Count -ne $settings.schema.psobject.Properties.Name.Count -or
+        @($index.rows | Where-Object { $_.access -ne 'Read only' -and !$index.editors.($_.target) }).Count -or
+        @($index.rows | Where-Object { $_.adapter -eq 'compose' -and $_.access -notin 'Read only','Draft' }).Count) {
+        throw 'Settings index disagrees with adapter data or access policy'
+    }
     if ($null -eq $inventory.scanMs -or $inventory.collectorError -or $inventory.revision -ne $settings.revision) {
         throw 'No completed scan with current settings'
     }
@@ -109,6 +116,7 @@ try {
         ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |
             ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state
+        RegistryFields=$index.rows.Count; RegistryMissing=$index.missing.Count
         QbittorrentConnection=$qb.connection.state
         MediaJobs=@($media.apps | ForEach-Object { if ($_.tasks) { $_.tasks.psobject.Properties.Name } }).Count
         ScheduledBackups=@($media.apps | ForEach-Object { if ($_.backups) { $_.backups } }).Count

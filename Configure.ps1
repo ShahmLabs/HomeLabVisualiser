@@ -4,6 +4,7 @@ param(
     [Parameter(ParameterSetName='Start',Mandatory)][switch]$Start,
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
+    [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
     [Parameter(ParameterSetName='Schedules',Mandatory)][switch]$Schedules,
@@ -12,8 +13,11 @@ param(
     [Parameter(ParameterSetName='StartupDraft',Mandatory)][hashtable]$StartupDraft,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
     [Parameter(ParameterSetName='Connect',Mandatory)][switch]$ConnectSeerr,
+    [Parameter(ParameterSetName='ConnectTransfer',Mandatory)][switch]$ConnectQbittorrent,
+    [Parameter(ParameterSetName='ConnectTransfer')]
     [Parameter(ParameterSetName='Connect')][ValidateRange(1,365)][int]$Days=90,
     [Parameter(ParameterSetName='Disconnect',Mandatory)][switch]$DisconnectSeerr,
+    [Parameter(ParameterSetName='DisconnectTransfer',Mandatory)][switch]$DisconnectQbittorrent,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
@@ -65,6 +69,7 @@ if ($Stop) {
     return
 }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
+if ($Registry) { return Invoke-VisualizerApi 'registry' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Startup) { return Invoke-VisualizerApi 'startup' }
 if ($Schedules) { return Invoke-VisualizerApi 'schedules' }
@@ -72,18 +77,19 @@ if ($Maintenance) { return Invoke-VisualizerApi 'maintenance' }
 if ($ReviewMaintenance) { return Invoke-VisualizerApi 'maintenance' @{run=$true} }
 if ($StartupDraft) { return Invoke-VisualizerApi 'startup/preview' $StartupDraft }
 if ($Media) { return Invoke-VisualizerApi 'media' }
-if ($ConnectSeerr -or $DisconnectSeerr) {
-    $item = (Invoke-VisualizerApi 'media').apps | Where-Object app -eq 'seerr'
-    if (!$item.connection) { throw 'Seerr connection information unavailable.' }
+if ($ConnectSeerr -or $DisconnectSeerr -or $ConnectQbittorrent -or $DisconnectQbittorrent) {
+    $app = if ($ConnectQbittorrent -or $DisconnectQbittorrent) { 'qbittorrent' } else { 'seerr' }
+    $item = (Invoke-VisualizerApi 'media').apps | Where-Object app -eq $app
+    if (!$item.connection) { throw "$app connection information unavailable." }
     $draft = @{version=$item.connection.version;action='disconnect'}
-    if ($ConnectSeerr) {
-        if ($item.unavailable) { throw 'Seerr binding unavailable.' }
+    if ($ConnectSeerr -or $ConnectQbittorrent) {
+        if ($item.unavailable) { throw "$app binding unavailable." }
         $draft.action = 'connect'
         $draft.days = $Days
-        $value = Read-Host 'Seerr API key' -AsSecureString
+        $value = Read-Host "$app API key" -AsSecureString
         try { $draft.key = ConvertFrom-SecureString $value -AsPlainText } finally { $value.Dispose() }
     }
-    try { return Invoke-VisualizerApi 'seerr/preview' $draft } finally { $draft.Remove('key') }
+    try { return Invoke-VisualizerApi "$app/preview" $draft } finally { $draft.Remove('key') }
 }
 if ($Approve -and $Approve.plan.scope -eq 'connection') {
     $route = if ($Approve.plan.target -eq 'connection/qbittorrent') { 'qbittorrent/apply' } else { 'seerr/apply' }

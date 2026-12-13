@@ -8,6 +8,13 @@ using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
+    static string SettingValue(Obj n,string field) {
+        if(!n.ContainsKey(field)) return "—";
+        object v=n[field];
+        if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
+            return Inv.DateTimeFormat.DayNames[(int)v];
+        return Val(v);
+    }
     Form Sheet(string caption,int h) {
         return new Form { Text=caption,Font=TextFont,BackColor=Color.White,ForeColor=Ink,
             AutoScaleMode=AutoScaleMode.None,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
@@ -30,7 +37,21 @@ partial class Dashboard {
             text.AppendLine();
             var n=row.record;
             bool component=nodes.ContainsKey(row.id);
-            if(page=="Media apps") {
+            if(page=="Settings") {
+                text.AppendLine("Key    "+n.Str("key")).AppendLine("Target    "+n.Str("target")).AppendLine("Source    "+Val(n.Get("source")));
+                if(n.ContainsKey("runtimeSource")) text.AppendLine("Runtime    "+n.Str("runtimeSource"));
+                if(n.ContainsKey("label") && n.Str("adapter")=="windows") text.AppendLine("Purpose    "+n.Str("label"));
+                if(n.ContainsKey("process")) text.AppendLine("Collector process    "+Val(n.Get("process")));
+                if(n.ContainsKey("precedence")) text.AppendLine("Precedence    "+n.Str("precedence"));
+                if(n.ContainsKey("default")) text.AppendLine("Default    "+Val(n.Get("default")));
+                if(n.ContainsKey("min")) text.AppendLine("Range    "+n.Str("min")+" – "+n.Str("max"));
+                if(n.ContainsKey("choices")) text.AppendLine("Choices    "+Val(n.Get("choices")));
+                text.AppendLine("Effect    "+n.Str("impact")).AppendLine("Read    "+When(n.Get("observedAt")));
+                if(n.ContainsKey("lastApplied")) text.AppendLine("Last applied    "+SettingValue(n,"lastApplied")+"   ·   "+When(n.Get("appliedAt")));
+                if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose") {
+                    Command(f,"Find consumers",22,424,158).Click+=delegate { f.Close(); Navigate("Environment",n.Str("key")); };
+                }
+            } else if(page=="Media apps") {
                 text.AppendLine(n.Get("stored")!=null?"Stored configuration":"Preferences");
                 foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values"))
                     text.AppendLine(LabelFor(p.Key)+"    "+Val(p.Value));
@@ -92,20 +113,110 @@ partial class Dashboard {
         var r=Selected;
         if(r==null) return;
         switch(page) {
+            case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
             case "Inventory": Web("map",r.id); break;
             case "Environment": Web("environment"); break;
             case "Compose": Web("compose"); break;
-            case "Media apps": Web(r.record.Get("tasks")!=null?"jobs":"media",r.record.Map("binding").Str("uid")); break;
+            case "Media apps":
+                if(r.record.ContainsKey("connection")) Connection(r.record);
+                else Schedule(r);
+                break;
             case "Backups": Run("backups",new {action="verify",name=r.id}); break;
             default: Edit(r,"ram"); break;
+        }
+    }
+    void Schedule(Entry row) {
+        using(var form=Sheet(AppName(row.id)+" · Jobs and backups",495)) {
+            var tasks=row.record.Map("tasks");
+            var copies=row.record.Rows("backups").ToArray();
+            var info=new RichTextBox { ReadOnly=true,DetectUrls=false,BackColor=Color.White,ForeColor=Ink,
+                BorderStyle=BorderStyle.None,ScrollBars=RichTextBoxScrollBars.Vertical,WordWrap=false };
+            var body=new StringBuilder("Job\tMinutes\tLast run\tNext run").AppendLine().AppendLine();
+            foreach(var p in tasks.OrderBy(t=>(t.Value as Obj).Num("next"))) {
+                var job=(Obj)p.Value;
+                body.AppendLine(p.Key+"\t"+job.Str("interval")+"\t"+When(job.Get("last"))+"\t"+When(job.Get("next")));
+            }
+            if(tasks.Count==0) body.AppendLine("Schedule unavailable");
+            body.AppendLine().AppendLine("Scheduled backups").AppendLine();
+            foreach(var copy in copies) body.AppendLine(When(copy.Get("time"))+"\t"+(copy.Num("size")/1048576).ToString("0.0")+" MiB");
+            if(copies.Length==0) body.AppendLine(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable");
+            info.SetBounds(D(22),D(18),D(548),D(389));
+            info.Text=body.ToString(); info.SelectAll(); info.SelectionTabs=new[]{D(205),D(280),D(409)};
+            info.Select(0,0); form.Controls.Add(info);
+            var rss=row.record.Map("rss");
+            if(rss.Yes("supported")) Command(form,"RSS schedule",22,437,145).Click+=delegate {
+                form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media");
+            };
+            var close=Command(form,"Close",455,437,112); close.DialogResult=DialogResult.Cancel;
+            form.CancelButton=close; form.ShowDialog(this);
+        }
+    }
+    void Connection(Obj item) {
+        string app=item.Str("app");
+        if(app!="qbittorrent" && app!="seerr") return;
+        var current=item.Map("connection");
+        bool exists=current.ContainsKey("deadline");
+        using(var form=Sheet(AppName(app)+" · API connection",300)) {
+            var state=Caption(current.Str("state")+(exists?"    ·    Expires "+When(current.Get("deadline")):""),Section,Ink);
+            state.SetBounds(D(22),D(12),D(540),D(33));
+            var note=Caption("Use an existing "+AppName(app)+" key. Windows protects the stored copy for this user. Only the verified local instance can receive it.",TextFont,Hint);
+            note.SetBounds(D(22),D(48),D(540),D(55));
+            var label=Caption(exists?"Replacement key":"API key",TextFont,Ink);
+            label.SetBounds(D(22),D(111),D(160),D(28));
+            var key=new TextBox { UseSystemPasswordChar=true,MaxLength=256,AccessibleName="API key",Enabled=!item.Yes("unavailable") };
+            key.SetBounds(D(188),D(112),D(376),D(28));
+            var expiry=Caption("Lifetime (days)",TextFont,Ink);
+            expiry.SetBounds(D(22),D(154),D(160),D(27));
+            var days=new NumericUpDown{Minimum=1,Maximum=365,Value=90,AccessibleName="Lifetime in days"};
+            days.SetBounds(D(188),D(155),D(120),D(27));
+            var error=Caption("",Small,Amber); error.SetBounds(D(22),D(190),D(545),D(44));
+            form.Controls.AddRange(new Control[]{state,note,label,key,expiry,days,error});
+            var forget=Command(form,"Review removal",22,242,148); forget.Visible=exists;
+            var cancel=Command(form,"Cancel",294,242,98); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
+            var preview=Command(form,"Review connection",401,242,165); Accent(preview);
+            preview.Enabled=key.Enabled;
+            EventHandler check=async delegate(object sender,EventArgs e) {
+                bool remove=sender==forget;
+                if(!remove && key.TextLength==0) { error.Text="Enter the application key."; return; }
+                var draft=new Obj{{"action",remove?"disconnect":"connect"},{"version",current.Get("version")}};
+                if(!remove) { draft["key"]=key.Text; draft["days"]=(int)days.Value; }
+                key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=false;
+                error.Text="Checking the local binding…";
+                try {
+                    var pending=Api(app+"/preview",draft);
+                    draft.Remove("key");
+                    var approval=await pending;
+                    if(form.IsDisposed || !form.Visible) return;
+                    error.Text="";
+                    if(await Confirm(form,app,app,approval,remove?"Forget the local key. The application key remains valid.":
+                        "Verify the key with the bound application and store it for this Windows account.")) {
+                        form.Close(); Reload(true);
+                    }
+                } catch(Exception ex) {
+                    if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
+                } finally {
+                    draft.Remove("key");
+                    if(!form.IsDisposed) { key.Enabled=preview.Enabled=!item.Yes("unavailable"); days.Enabled=forget.Enabled=true; }
+                }
+            };
+            forget.Click+=check; preview.Click+=check;
+            form.ShowDialog(this);
         }
     }
     void OpenRow() {
         var row=Selected;
         if(row==null) return;
         switch(page) {
-            case "Settings": Edit(row,"settings"); break;
+            case "Settings":
+                var field=row.record;
+                string target=field.Str("target"),route=field.Str("adapter");
+                var editor=extra.Map("editors").Map(target);
+                if(field.Str("access")=="Read only" || editor.Count==0) { Inspect(row); break; }
+                string title=route=="windows"?field.Str("key"):field.Str("owner");
+                if(route=="media") title=AppName(title)+(field.Str("scope")=="RSS"?" · RSS":"");
+                Edit(new Entry{id=target,record=editor,cells=new[]{title}},route,field.Str("key"),field.Str("access"));
+                break;
             case "Startup": Edit(row,"startup"); break;
             case "Windows": Edit(row,"windows"); break;
             case "Compose": Edit(row,"compose"); break;
@@ -145,8 +256,16 @@ partial class Dashboard {
             if(!IsDisposed && id==generation) footer.Text=ex is ApiError?ex.Message:"Cannot verify the source. Refresh and retry.";
         } finally { if(!IsDisposed && id==generation) Actions(); }
     }
+    static string AppName(string name) {
+        return name=="qbittorrent"?"qBittorrent":Char.ToUpperInvariant(name[0])+name.Substring(1);
+    }
     static string LabelFor(string key) {
         switch(key) {
+            case "DOCKER_CLI_HINTS":return "Docker CLI hints";
+            case "POWERSHELL_TELEMETRY_OPTOUT":return "PowerShell telemetry opt-out";
+            case "DOTNET_CLI_TELEMETRY_OPTOUT":return ".NET telemetry opt-out";
+            case "PYTHONUTF8":return "Python UTF-8 mode";
+            case "PYTHONUNBUFFERED":return "Python unbuffered output";
             case "restartPolicy":return "Restart policy";
             case "oomKilled":return "Out of memory kill";
             case "pollSeconds":return "Seconds between scans";
@@ -158,6 +277,7 @@ partial class Dashboard {
             case "uploads":return "Max active uploads";
             case "active":return "Max active torrents";
             case "queue":return "Queueing";
+            case "enabled":return "Start at sign-in";
             case "firstDayOfWeek":return "Week starts on";
             case "enableColorImpairedMode":return "Color vision accessibility";
             case "showRelativeDates":return "Relative dates";
@@ -172,7 +292,7 @@ partial class Dashboard {
             default:return Char.ToUpperInvariant(key[0])+key.Substring(1);
         }
     }
-    void Edit(Entry r,string route) {
+    void Edit(Entry r,string route,string focus="",string access="") {
         var n=r.record;
         var labels=new Dictionary<string,string>();
         var options=new Dictionary<string,object[]>();
@@ -181,12 +301,12 @@ partial class Dashboard {
         string caption=r.cells[0], impact="";
         bool omitNull=false;
         if(route=="settings") {
-            caption="Monitoring preferences"; values=extra.Map("values"); previous=extra.Map("previous");
-            foreach(var p in extra.Map("schema")) {
+            caption="Monitoring preferences"; values=n.Map("values"); previous=n.Map("previous");
+            foreach(var p in n.Map("schema")) {
                 var rule=(Obj)p.Value;
                 labels[p.Key]=rule.Str("label"); bounds[p.Key]=new[]{(int)rule.Num("min"),(int)rule.Num("max")};
             }
-            draft["revision"]=extra.Get("revision");
+            draft["revision"]=n.Get("revision");
             impact="Local collector only. Alerts use consecutive samples. Set CPU or memory to zero to disable that threshold.";
         } else if(route=="ram") {
             var policy=Stats.Map("pressure").Map(r.id);
@@ -203,7 +323,10 @@ partial class Dashboard {
             impact="Alert for this container only. Uses Docker stats. Zero disables it. Changing the RAM cap pauses the rule.";
         } else if(route=="startup" || route=="windows") {
             bool startup=route=="startup";
-            if(n.Yes("unavailable") || startup && !n.Yes("idle")) { Inspect(r); return; }
+            if(n.Yes("unavailable")) { Inspect(r); return; }
+            if(startup && (!n.Yes("idle") || !extra.Yes("broker") || n.Yes("sourceChanged"))) access="Tracking only";
+            if(!startup && n.Str("scope")=="machine") caption+=" · Machine";
+            if(!startup && n.Str("scope")=="user") caption+=" · User";
             object observed=n.Get(startup?"enabled":n.Str("scope"));
             values["value"]=observed; labels["value"]=startup?"Start at sign-in":n.Str("scope")+" value";
             options["value"]=startup?new object[]{true,false}:new object[]{null}.Concat(n.Items("choices")).ToArray();
@@ -240,13 +363,31 @@ partial class Dashboard {
             impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":"Applies to all application users. Reload the application to see changes.";
         }
-        using(var form=Sheet(caption,201+values.Count*46)) {
+        bool track=draft.ContainsKey("action");
+        if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return; }
+        if(n.Str("outcome")=="Recovery required") access="Adopt only";
+        using(var form=Sheet(caption,201+values.Count*46+(track?46:0))) {
             var head=Caption(caption,Section,Ink);
             head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
             var note=Caption(impact,TextFont,Hint);
             note.SetBounds(D(22),D(50),D(545),D(53)); form.Controls.Add(note);
             var controls=new Dictionary<string,Control>();
             int y=113;
+            var modes=new List<RadioButton>();
+            bool canSet=access!="Tracking only" && access!="Adopt only";
+            if(track) {
+                int x=22;
+                Action<string,string,int> option=delegate(string id,string text,int width) {
+                    var radio=new RadioButton { Text=text,Tag=id,Checked=modes.Count==0 };
+                    radio.SetBounds(D(x),D(y),D(width),D(29)); x+=width;
+                    modes.Add(radio); form.Controls.Add(radio);
+                };
+                if(canSet) option("set","Edit",85);
+                if(canSet && n.ContainsKey("desired") && !n.Yes("sourceChanged")) option("desired","Use desired",133);
+                option("adopt","Adopt observed",162);
+                if(access!="Adopt only" && n.ContainsKey("desired")) option("external","Stop tracking",151);
+                y+=46;
+            }
             foreach(var p in values) {
                 string k=p.Key;
                 var label=Caption(labels[k],TextFont,Ink);
@@ -266,18 +407,44 @@ partial class Dashboard {
                 controls[k]=input; form.Controls.Add(input); y+=46;
             }
             var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
-            if(previous.Count!=0) Command(form,"Load previous",22,y+33,132).Click+=delegate {
-                foreach(var p in previous) if(controls.ContainsKey(p.Key)) {
+            Action<Obj> load=delegate(Obj source) {
+                foreach(var p in source) if(controls.ContainsKey(p.Key)) {
                     var input=controls[p.Key];
                     if(input is ComboBox) ((ComboBox)input).SelectedIndex=Array.IndexOf(options[p.Key],p.Value);
                     else ((NumericUpDown)input).Value=Convert.ToDecimal(p.Value);
                 }
             };
+            Button restore=null;
+            if(previous.Count!=0 && canSet) {
+                restore=Command(form,"Load previous",22,y+33,132);
+                restore.Click+=delegate { load(previous); };
+            }
             if(n.Map("rss").Yes("supported")) Command(form,"RSS schedule",166,y+33,131).Click+=delegate {
                 form.Close(); Edit(new Entry{id=r.id,record=n.Map("rss"),cells=r.cells},"media");
             };
             var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
             var preview=Command(form,"Preview change",420,y+33,147); Accent(preview);
+            Action refreshMode=delegate {
+                if(!track) return;
+                string option=(string)modes.First(b=>b.Checked).Tag;
+                bool editing=option=="set",desired=option=="desired";
+                draft["action"]=desired?"set":option;
+                if(desired) load(n.Get("desired") as Obj ?? new Obj{{"value",n.Get("desired")}});
+                else load(values);
+                if(restore!=null) restore.Enabled=editing;
+                foreach(var c in controls.Values) c.Enabled=editing;
+                note.Text=editing || desired?impact:option=="external"?
+                    "Remove this target’s desired state. The application and its settings stay unchanged.":
+                    (access=="Adopt only"?"Recovery required. Check History first. ":!canSet?"Editing unavailable. ":"")+"Track the observed values below. Only the local registry changes.";
+                error.Text="";
+            };
+            if(track) {
+                foreach(var radio in modes) radio.CheckedChanged+=delegate { if(radio.Checked) refreshMode(); };
+                refreshMode();
+            }
+            form.Shown+=delegate {
+                if(controls.ContainsKey(focus) && controls[focus].Enabled) controls[focus].Focus();
+            };
             form.AcceptButton=preview;
             preview.Click+=async delegate {
                 var result=new Obj();
@@ -295,13 +462,17 @@ partial class Dashboard {
                     var approval=await Api(route+"/preview",draft);
                     if(form.IsDisposed || !form.Visible) return;
                     error.Text="";
-                    if(await Confirm(form,caption,route,approval,impact)) { form.Close(); Reload(true); }
+                    if(await Confirm(form,caption,route,approval,note.Text)) { form.Close(); Reload(true); }
                 } catch(Exception ex) {
                     if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
                 } finally {
                     if(!form.IsDisposed) {
                         preview.Enabled=true;
                         foreach(Control c in form.Controls) c.Enabled=true;
+                        if(track && !modes.Any(b=>b.Checked && (string)b.Tag=="set")) {
+                            if(restore!=null) restore.Enabled=false;
+                            foreach(var c in controls.Values) c.Enabled=false;
+                        }
                     }
                 }
             };
@@ -314,7 +485,9 @@ partial class Dashboard {
         object before=plan.Get("before"), after=plan.Get("after")??plan.Get("values");
         var text=new StringBuilder(caption).AppendLine().AppendLine(impact).AppendLine();
         text.AppendLine(plan.Str("target")).AppendLine(plan.Str("path"));
-        if(before is Obj && after is Obj) {
+        if(plan.Str("action")=="adopt" || plan.Str("action")=="external") {
+            text.AppendLine("Observed    "+Val(before));
+        } else if(before is Obj && after is Obj) {
             foreach(string k in ((Obj)before).Keys.Union(((Obj)after).Keys)) {
                 string a=Val(((Obj)before).Get(k)),b=Val(((Obj)after).Get(k));
                 if(a!=b) text.AppendLine(LabelFor(k)+"    "+a+"  →  "+b);
@@ -323,7 +496,11 @@ partial class Dashboard {
         if(route=="windows") text.AppendLine("New session    "+Val(plan.Get("effective")));
         if(route=="compose") text.AppendLine("Deployment remains with the stack owner.");
         text.AppendLine().AppendLine("Expires "+When(plan.Get("expires"))).AppendLine(approval.Str("fingerprint"));
-        text.AppendLine().AppendLine("Restoring previous values requires a separate review and approval.");
+        if(plan.Str("scope")=="connection") {
+            if(plan.ContainsKey("deadline")) text.AppendLine("Key expiry    "+When(plan.Get("deadline")))
+                .AppendLine("Instance    "+plan.Map("binding").Str("uid")).AppendLine("Local port    "+plan.Map("binding").Str("port"));
+            text.AppendLine("To restore a previous key, enter it again and approve a new connection.");
+        } else text.AppendLine().AppendLine("Restoring previous values requires a separate review and approval.");
         if(approval.ContainsKey("rollback")) text.AppendLine("Rollback    "+approval.Map("rollback").Str("fingerprint"));
         using(var review=Sheet("Review change",436)) {
             var detail=new TextBox { Multiline=true,ReadOnly=true,Text=text.ToString(),ScrollBars=ScrollBars.Vertical,

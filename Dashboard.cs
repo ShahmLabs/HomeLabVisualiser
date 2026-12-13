@@ -64,7 +64,7 @@ partial class Dashboard : Form {
     readonly Label title = Caption("",new Font("Segoe UI Semibold",17),Ink), status = Caption("",Small,Hint),
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
-        environment = ActionButton("Environment");
+        environment = ActionButton("Environment"), review = ActionButton("Needs review");
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
     readonly Chart[] plots = new Chart[2];
@@ -173,7 +173,7 @@ partial class Dashboard : Form {
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
         content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer});
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review});
         Accent(primary);
         for(int i=0;i<4;i++) {
             var dest=new[]{"Containers","Monitors","Incidents","Verification"}[i];
@@ -222,7 +222,7 @@ partial class Dashboard : Form {
         grid.CellFormatting+=delegate(object s,DataGridViewCellFormattingEventArgs e) {
             var value=Convert.ToString(e.Value).ToLowerInvariant();
             if(new[]{"healthy","up","running","passed","verified","current","matches"}.Contains(value)) e.CellStyle.ForeColor=Sea;
-            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs"}.Contains(value)) e.CellStyle.ForeColor=Amber;
+            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","drift","source changed","unverified","mismatch","pending","unavailable"}.Contains(value)) e.CellStyle.ForeColor=Amber;
         };
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
@@ -253,6 +253,11 @@ partial class Dashboard : Form {
             else OpenRow();
         };
         secondary.Click+=delegate { More(); };
+        review.Click+=delegate {
+            reviewOnly=!reviewOnly;
+            review.Text=reviewOnly?"Show all":"Needs review";
+            Filter(); Arrange();
+        };
         refresh.Click+=delegate { Reload(true); };
         search.TextChanged+=delegate { Filter(); };
         Shown+=delegate {
@@ -263,6 +268,7 @@ partial class Dashboard : Form {
         FormClosed+=delegate { timer.Dispose(); client.Dispose(); };
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
+            else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.KeyCode==Keys.F5) Reload(true);
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
             else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
@@ -296,7 +302,7 @@ partial class Dashboard : Form {
         }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,review}) if(b.Visible) {
             int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -360,13 +366,14 @@ partial class Dashboard : Form {
     }
 
     static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
-        {"Settings","settings"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
+        {"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
     void Navigate(string key,string filter="") {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; extra=new Obj();
+        reviewOnly=false; review.Visible=key=="Settings"; review.Text="Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -502,13 +509,21 @@ partial class Dashboard : Form {
     void Row(string id,Obj item,params string[] cells) {
         rows.Add(new Entry { id=id,record=item,cells=cells });
     }
+    bool reviewOnly;
     void Filter() {
         if(grid.Columns.Count==0) return;
         string term=search.Text.Trim();
         string last=Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=rows;
-        if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0));
+        if(reviewOnly) query=query.Where(r=>r.record.Yes("review"));
+        if(term.Length!=0 && page=="Settings") {
+            var tokens=term.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+            query=query.Where(r=>{
+                string text=String.Join(" ",r.cells)+" "+r.id+" "+r.record.Str("label")+" "+r.record.Str("scope")+" "+r.record.Str("adapter");
+                return tokens.All(t=>text.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
+            });
+        } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0));
         var col=sortField!=null?grid.Columns[sortField]:null;
         foreach(DataGridViewColumn c in grid.Columns) c.HeaderCell.SortGlyphDirection=SortOrder.None;
         if(col!=null) {
@@ -532,7 +547,12 @@ partial class Dashboard : Form {
         }
         updatingRows=false;
         grid.Invalidate(); Actions();
-        footer.Text=(visible.Count==0?"No matches":visible.Count+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Enter to open    ·    F5 to refresh";
+        footer.Text=(visible.Count==0?"No matches":visible.Count+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Ctrl+K settings    ·    Enter to open    ·    F5 to refresh";
+        if(page=="Settings") {
+            var missing=extra.Items("missing");
+            footer.ForeColor=missing.Length>0?Amber:Hint;
+            if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
+        } else footer.ForeColor=Hint;
     }
 
     string Percent(Obj data,string key) {
@@ -608,10 +628,19 @@ partial class Dashboard : Form {
                 Row(d.Str("uid")+"/"+d.Str("path")+"/"+pair.Key,d,pair.Key,nodes.Map(d.Str("uid")).Str("name"),d.Str("scope"),
                     !Fresh("Docker")?"Stale":Val(pair.Value)+(d.Items("shadowed").Contains(pair.Key)?" · Overridden":""));
         } else if(page=="Settings") {
-            Columns("Monitoring","Preference","Saved","Last scan","Default","Range");
-            foreach(var p in extra.Map("schema")) {
-                var n=(Obj)p.Value;
-                Row(p.Key,n,n.Str("label"),extra.Map("values").Str(p.Key),snapshot.Map("effective").Str(p.Key,"—"),n.Str("default"),n.Str("min")+" – "+n.Str("max"));
+            var entries=extra.Rows("rows").ToArray();
+            int count=entries.Count(n=>n.Yes("review"));
+            Columns(count==0?"All settings":count+" to review","Setting","Owner / scope","Stored","Effective","Desired","Status","Access");
+            grid.Columns[0].FillWeight=193; grid.Columns[1].FillWeight=151;
+            grid.Columns[0].MinimumWidth=D(176); grid.Columns[1].MinimumWidth=D(127);
+            grid.Columns[5].MinimumWidth=D(92); grid.Columns[6].MinimumWidth=D(99);
+            foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
+                string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
+                if(adapter=="windows") owner+=" · "+n.Str("scope");
+                if(adapter=="compose") owner=owner.Split('/').Last()+" · Compose";
+                if(adapter=="media") owner=AppName(owner);
+                Row(n.Str("target")+"/"+key,n,LabelFor(key),owner,
+                    SettingValue(n,"stored"),SettingValue(n,"effective"),SettingValue(n,"desired"),n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
             Columns("Preferences","Variable","Scope","Stored","New process","Desired");
@@ -629,7 +658,7 @@ partial class Dashboard : Form {
             }
         } else if(page=="Media apps") {
             Columns("Applications","Application","Version","Access","Queue","Jobs","RSS interval");
-            foreach(var n in extra.Rows("apps")) Row(n.Str("app"),n,n.Str("app"),n.Str("version","—"),
+            foreach(var n in extra.Rows("apps")) Row(n.Str("app"),n,AppName(n.Str("app")),n.Str("version","—"),
                 n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("supported")?"Editable":"Read only",
                 n.Str("queued","—"),n.Get("tasks")==null?"—":n.Map("tasks").Count.ToString(),
                 n.Get("rss")==null?"—":n.Map("rss").Str("effective")+" min");
@@ -659,14 +688,19 @@ partial class Dashboard : Form {
             title.Text=r==null?"Containers":r.cells[0];
             Plot(r==null?"":r.id);
         }
-        primary.Text=page=="Settings"?"Edit settings":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
+        primary.Text=page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":
             page=="Environment"?"Open variable":"Inspect";
         primary.Enabled=r!=null || page=="Verification" || page=="Backups";
-        secondary.Text=page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?"Jobs / access":
+        secondary.Text=page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
+            (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
             page=="Overview" || page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
         secondary.Enabled=r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        if(page=="Media apps") {
+            secondary.Enabled=r!=null && (r.record.ContainsKey("connection") || r.record.ContainsKey("tasks") || r.record.ContainsKey("backups"));
+            Arrange();
+        }
     }
 }

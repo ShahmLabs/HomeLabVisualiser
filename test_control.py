@@ -11,6 +11,7 @@ import connections
 import qbittorrent
 import seerr
 import media
+import registry
 
 
 class ComposeOverrides(unittest.TestCase):
@@ -208,6 +209,21 @@ class WindowsPreferences(unittest.TestCase):
             control.apply(self.db, request)
         self.assertEqual(self.values["user"], "false")
 
+    def test_index_distinguishes_drift_unset_and_inherited_values_during_outage(self):
+        settings.initialize_settings(self.db)
+        control.apply(self.db,control.preview(self.db,self.draft))
+        self.values.update(user=None,machine="false")
+        with patch.object(control,"startup_state",side_effect=ValueError("private")):
+            report = registry.read(self.db,unittest.mock.Mock(side_effect=OSError("private")),{})
+        self.assertEqual(set(report["missing"]),{"Docker","Startup"})
+        self.assertNotIn("private",json.dumps(report))
+        row = next(r for r in report["rows"] if r["target"] == self.draft["target"])
+        self.assertIsNone(row["stored"])
+        self.assertEqual((row["effective"],row["desired"],row["lastApplied"]),("false","true","true"))
+        self.assertEqual(row["status"],"Drift")
+        self.assertTrue(row["review"])
+        self.assertEqual(self.write.call_count,1)
+
     def test_machine_override_and_incomplete_recovery(self):
         request = control.preview(self.db, dict(self.draft,target="machine/"+self.key,observed=None))
         self.assertEqual(request["plan"]["effective"],"false")
@@ -254,6 +270,7 @@ class WindowsPreferences(unittest.TestCase):
         self.machine.assert_not_called()
         self.machine.side_effect = lambda p,h: task.update(enabled=p["after"])
         self.assertEqual(control.apply(self.db,request)["outcome"],"Verified")
+        self.assertIs(control.startup_registry(self.db)["rows"][0]["restore"], False)
         rollback = control.startup_preview(self.db,dict(draft,observed=True,value=False,version=1))
         control.apply(self.db,rollback)
         self.assertFalse(task["enabled"])

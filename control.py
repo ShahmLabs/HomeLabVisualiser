@@ -272,8 +272,9 @@ def maintenance_schedules():
         raise ValueError("Schedule read unavailable. Check the installed administrator broker.") from None
 
 
-def startup_registry(db):
-    state = startup_state()
+def startup_registry(db, state=None):
+    if state is None:
+        state = startup_state()
     for item in state["rows"]:
         target = "startup/" + item["key"]
         last = latest(db, target)
@@ -289,6 +290,8 @@ def startup_registry(db):
             if saved["action"] != "external":
                 item.update(desired=saved["after"], drift=saved["after"] != item["enabled"],
                             sourceChanged=saved["binding"] != item["binding"])
+                if last[2] == "Verified" and not item["sourceChanged"]:
+                    item["restore"] = saved["before"]
     return state
 
 

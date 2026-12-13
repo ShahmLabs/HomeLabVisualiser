@@ -25,7 +25,7 @@ if report['installed']:
         files = manifest['releases'][release]
         report['nativeDashboard'] = 'HomelabVisualizer.exe' in files
         report['filesVerified'] = bool(files) and all(
-            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|HomelabVisualizer\.exe|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll|WebView2Loader\.dll|WebView2-LICENSE\.txt', name)
+            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll|WebView2Loader\.dll|WebView2-LICENSE\.txt', name)
             and (root/release/name).is_file()
             and (root/release/name).resolve() == root/release/name
             and hashlib.sha256((root/release/name).read_bytes()).hexdigest().upper() == digest
@@ -37,7 +37,7 @@ if path.is_file():
     report['integrity'] = db.execute('PRAGMA quick_check(1)').fetchone()[0] == 'ok'
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     report['counts'] = {name:db.execute('SELECT count(*) FROM '+name).fetchone()[0]
-                        for name in ('samples','settings','incidents','changes','events','hourly','acknowledgments','views','profiles','docker_events') if name in tables}
+                        for name in ('samples','heartbeats','settings','incidents','changes','events','hourly','acknowledgments','views','profiles','docker_events') if name in tables}
     if 'control_changes' in tables:
         report['controlChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
     if 'connections' in tables:

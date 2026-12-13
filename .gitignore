@@ -4,6 +4,8 @@ __pycache__/
 *.zip
 portable/
 HomelabVisualizer.exe
+OxyPlot.dll
+OxyPlot.WindowsForms.dll
 Microsoft.Web.WebView2.Core.dll
 Microsoft.Web.WebView2.WinForms.dll
 WebView2Loader.dll

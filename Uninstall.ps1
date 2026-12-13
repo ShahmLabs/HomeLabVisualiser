@@ -42,7 +42,7 @@ foreach ($release in $state.releases.Keys) {
     if (!(Test-Path -LiteralPath $target)) { continue }
     if ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked directory.' }
     foreach ($file in $state.releases[$release].Keys) {
-        if ($file -notin ('server.py','discovery.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css')) { throw 'Unexpected file name.' }
+        if ($file -notin ('server.py','discovery.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css')) { throw 'Unexpected file name.' }
         $path = Join-Path $target $file
         if (!(Test-Path -LiteralPath $path)) { continue }
         if ((Get-FileHash -LiteralPath $path).Hash -eq $state.releases[$release][$file]) {

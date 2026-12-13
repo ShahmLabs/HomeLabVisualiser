@@ -16,7 +16,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using System.Windows.Forms.DataVisualization.Charting;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 static class Json {
@@ -77,9 +76,6 @@ partial class Dashboard : Form {
     double mutedUntil;
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
-    readonly Chart[] plots = new Chart[2];
-    readonly Label[] plotNames = new Label[2], plotStats = new Label[2];
-    readonly Panel[] halves = new Panel[2];
     readonly List<Entry> rows = new List<Entry>();
     List<Entry> visible = new List<Entry>();
     string[] matchedIds=new string[0];
@@ -210,26 +206,7 @@ partial class Dashboard : Form {
             b.Click+=delegate { Navigate(dest); };
             metrics.Controls.Add(b);
         }
-        for(int i=0;i<2;i++) {
-            var half=halves[i]=new Panel {BackColor=Color.White};
-            metrics.Controls.Add(half);
-            plotNames[i]=Caption(i==0?"CPU":"Memory",Section,Ink);
-            plotStats[i]=Caption("",Small,Hint); plotStats[i].TextAlign=ContentAlignment.MiddleRight;
-            var plot=plots[i]=new Chart {BackColor=Color.White,AccessibleName=i==0?"CPU usage":"Memory usage"};
-            var area=new ChartArea("Usage");
-            area.Position=new ElementPosition(0,0,100,100);
-            area.InnerPlotPosition=new ElementPosition(10,5,85,76);
-            area.AxisY.Minimum=0; area.AxisY.Maximum=100; area.AxisY.Interval=50;
-            area.AxisY.LabelStyle.Format="0'%'"; area.AxisY.MajorGrid.LineColor=Line;
-            area.AxisX.MajorGrid.Enabled=false; area.AxisX.LabelStyle.Format="HH:mm";
-            area.AxisX.IntervalType=DateTimeIntervalType.Minutes; area.AxisX.Interval=15;
-            foreach(var axis in new[]{area.AxisX,area.AxisY}) {
-                axis.LineColor=Color.Transparent; axis.MajorTickMark.Enabled=false;
-                axis.IsLabelAutoFit=false; axis.LabelStyle.Font=Small; axis.LabelStyle.ForeColor=Hint;
-            }
-            plot.ChartAreas.Add(area);
-            half.Controls.AddRange(new Control[]{plot,plotNames[i],plotStats[i]});
-        }
+        CreateCharts();
         grid.BorderStyle=BorderStyle.None; grid.BackgroundColor=Color.White; grid.GridColor=Line;
         grid.AutoGenerateColumns=false; grid.AllowUserToAddRows=false; grid.AllowUserToDeleteRows=false;
         grid.AllowUserToResizeRows=false; grid.ReadOnly=true; grid.MultiSelect=false;
@@ -359,17 +336,7 @@ partial class Dashboard : Form {
         status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(217),D(34)); status.TextAlign=ContentAlignment.MiddleRight;
         int top=D(66);
         if(metrics.Visible) {
-            int mh=Math.Min(D(271),Math.Max(D(200),h/3));
-            metrics.SetBounds(D(24),top,w,mh);
-            for(int i=0;i<4;i++) counters[i].SetBounds(i*w/4,0,w/4-1,D(42));
-            int half=(w-D(12))/2;
-            for(int i=0;i<2;i++) {
-                halves[i].SetBounds(i*(half+D(12)),D(54),half,mh-D(54));
-                plotNames[i].SetBounds(D(14),D(5),D(155),D(34));
-                plotStats[i].SetBounds(D(162),D(7),half-D(176),D(32));
-                plots[i].SetBounds(D(7),D(42),half-D(14),mh-D(100));
-            }
-            top+=mh+D(13);
+            top+=ArrangeCharts(w,h,top)+D(13);
         }
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
@@ -452,7 +419,8 @@ partial class Dashboard : Form {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
         }
-        title.Text=key; metrics.Visible=page=="Overview" || page=="Containers";
+        title.Text=key; metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors";
+        chartRequest++; chartUid=null;
         map.Visible=page=="Topology map";
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;
         SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":page=="Environment"?"Find variable or owner":"Filter  ·  Ctrl+F");
@@ -584,48 +552,6 @@ partial class Dashboard : Form {
                 return "https://"+name+"/";
         }
         return null;
-    }
-
-    void Plot(string uid) {
-        var samples=snapshot.Map("trends").Items(uid).OfType<object[]>().Where(r=>r.Length>=3).ToArray();
-        var src=nodes.Map(uid).Str("kind")=="host"?"Windows":"Stats";
-        var reading=Sources.Map(src).Map("samples").Map(uid);
-        double end=Sources.Map(src).Num("observed");
-        double gap=2*Convert.ToDouble(snapshot.Map("effective").Get("pollSeconds")??60)+30;
-        for(int i=0;i<2;i++) {
-            Chart plot=plots[i]; plot.Series.Clear();
-            string key=i==0?"cpu":"memory";
-            string current=uid==""?"—":!Fresh(src)?"Stale":reading.Get(key)==null?"—":reading.Num(key).ToString("0.##")+"%";
-            plotNames[i].Text=(i==0?"CPU   ":"Memory   ")+current;
-            plotNames[i].ForeColor=i==0?Blue:Sea;
-            if(end<=0 || samples.Length==0) { plotStats[i].Text="No samples"; continue; }
-            var area=plot.ChartAreas[0];
-            var stop=DateTimeOffset.FromUnixTimeSeconds((long)end).LocalDateTime;
-            area.AxisX.Maximum=stop.ToOADate(); area.AxisX.Minimum=stop.AddHours(-1).ToOADate();
-            var points=samples.Where(r=>r[i+1]!=null).ToArray();
-            if(points.Length==0) { plotStats[i].Text="No samples"; continue; }
-            var peak=points.Max(r=>Convert.ToDouble(r[i+1]));
-            area.AxisY.Maximum=i==0 && src=="Stats" && peak<=50 ?
-                new double[]{2,10,20,50}.First(limit=>limit>=peak):Math.Max(100,Math.Ceiling(peak/100)*100);
-            area.AxisY.Interval=area.AxisY.Maximum/2;
-            plotStats[i].Text="Peak "+peak.ToString("0.##")+"%    ·    1 hour";
-            Series series=null;
-            double prior=0;
-            foreach(var r in samples) {
-                double at=Convert.ToDouble(r[0]);
-                if(r[i+1]==null) { series=null; continue; }
-                if(series==null || at-prior>gap) {
-                    series=new Series {ChartType=SeriesChartType.Line,Color=i==0?Blue:Sea,BorderWidth=D(2),
-                        XValueType=ChartValueType.DateTime,IsVisibleInLegend=false,ToolTip="#VALX{HH:mm:ss}   #VALY{0.##}%"};
-                    plot.Series.Add(series);
-                }
-                series.Points.AddXY(stop.AddSeconds(at-end).ToOADate(),Convert.ToDouble(r[i+1]));
-                prior=at;
-            }
-            foreach(var line in plot.Series) {
-                var p=line.Points.Last(); p.MarkerStyle=MarkerStyle.Circle; p.MarkerSize=D(6);
-            }
-        }
     }
 
     class Entry {
@@ -824,10 +750,6 @@ partial class Dashboard : Form {
             counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+" / "+monitors.Length+" monitors up":"Kuma stale";
             counters[2].Text=open.Length+" open incident"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
             counters[3].Text=Sources.Keys.Count(Fresh)+" / "+Sources.Count+" collectors";
-            if(page=="Overview") {
-                var host=Sources.Map("Windows").Map("nodes").FirstOrDefault(p=>(p.Value as Obj).Str("kind")=="host");
-                Plot(host.Key??"");
-            }
         }
         if(page=="Containers") {
             Columns("Containers","Container","Address","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
@@ -849,7 +771,7 @@ partial class Dashboard : Form {
             grid.Columns[4].FillWeight=139;
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
+                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
             }
         } else if(page=="Incidents" || page=="Overview") {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last seen");
@@ -948,10 +870,8 @@ partial class Dashboard : Form {
             ownerList.Visible=true; subtitle.Visible=false;
             review.Visible=reviewOnly || rows.Any(item=>item.record.Yes("review"));
         }
-        if(page=="Containers") {
-            title.Text=r==null?"Containers":r.cells[0];
-            Plot(r==null?"":r.id);
-        }
+        if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
+        if(metrics.Visible) PlotSelection();
         primary.Text=page=="Topology map"?"Focus":page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=r!=null || page=="Verification" || page=="Backups";

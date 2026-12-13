@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.20
+# Homelab Visualizer 0.21.1
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,21 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.20 changes and verification
+## 0.21.1 changes and verification
+
+Fixed a focus conflict that could interrupt the Environment shortcut when leaving a filtered container table. Checked the direct transition from Radarr to its masked keys and the local TZ draft. Use 0.21.1 in place of 0.21.
+
+On this workstation the 0.21 desktop window used a median 45 MiB of private working set and averaged 0.007% of machine CPU during a 75-second sample. The collector and observed children used a median 48 MiB, peaked at 132 MiB and averaged 0.55% CPU. The sample included API checks. Short-lived processes may escape sampling. These results describe one session.
+
+## 0.21 changes and verification
+
+Start opens a single native Windows Forms dashboard. Overview and Containers plot real host and per-container samples with the Windows chart library. Common inventory, incident, environment, preference, history, verification and backup actions run natively. Advanced views open the existing web tools on demand. The native process stops polling when minimized and exits when closed. The collector continues and serializes the three PowerShell inventory jobs.
+
+Checked filtering, container trends, environment navigation and a monitoring preview with cancellation. Browser checks opened the topology, operations, environment comparison, brief, media jobs and bulk editor directly. All 62 Python tests and six Node tests passed. No managed runtime configuration changed during these checks.
+
+qBittorrent now shows stored limits. Its API and Seerr need separate operator-provided keys for live editing. Only isolated adapter tests exercised transfer writes and recovery. Runtime Compose deployment remains gated.
+
+## Previous 0.20 changes and verification
 
 Overview → Resources compares sampled use and Docker limits, including containers with no explicit cap. The live scan found 22 capped containers and 14 uncapped. One 12 GiB cap exceeded the 9.706 GiB denominator Docker reported. Alerts use the reported percentage and bind to a container ID and configured cap. Diagnostic exports include coverage and policy counts.
 

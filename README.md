@@ -1,16 +1,16 @@
-# Homelab Visualizer 0.20
+# Homelab Visualizer 0.21.1
 
-Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
+Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
 ## Run
 
-Use Windows 11 with Python 3.13 on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. From the extracted folder run:
+Use Windows 11 with the built-in .NET Framework Windows Forms chart library, Python 3.13 including pythonw.exe on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. For an explicit browser session run the following from the extracted folder.
 
-    python.exe server.py
+    python.exe server.py --web
 
-For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the browser leaves collection running.
+For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the dashboard or a browser tab leaves collection running. Source installs compile the dashboard with the Windows .NET Framework C# compiler. The release ZIP includes the compiled application.
 
-Run .\Configure.ps1 -Start to start the installed collector without opening a browser. Use .\Configure.ps1 -Stop before switching releases. A foreground server also accepts Ctrl+C. The new installer checks the instance lock. Stop older consoles manually. Logon startup follows compatible releases and is removed when rolling back to a foreground-only version. Re-enable it with Install.ps1 -StartAtLogon after upgrading again.
+Run .\Configure.ps1 -Start to start the installed collector without opening a window. Close the desktop window and run .\Configure.ps1 -Stop before switching releases. A foreground server also accepts Ctrl+C. The new installer checks the instance lock. Stop older consoles manually. Logon startup follows compatible releases and is removed when rolling back to a foreground-only version. Re-enable it with Install.ps1 -StartAtLogon after upgrading again.
 
 Run .\Update.ps1 from the new extracted package. Run .\Update.ps1 -Rollback to switch the shortcut back to the prior verified release. This changes code only. Create an encrypted backup before upgrading. For versions before 0.5, run the old uninstaller first to remove the untracked app and shortcut. Run .\Uninstall.ps1 to remove unmodified owned files and keep the inventory. Install, Update and Uninstall support -WhatIf. Add -Portable consistently to keep installation, data and the shortcut in the package's portable subfolder. Update portable installations by extracting the new package into the same folder.
 
@@ -26,7 +26,15 @@ Run .\Backup.ps1 -Path .\inventory.dpapi from a private directory with space for
 
 Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt and validate in a new isolated directory. For actual restoration, stop the collector and preserve the entire current data folder first. Reinstall the corresponding release in a fresh data directory, copy the validated inventory.sqlite there before first launch and start the collector. Never combine restored databases with old WAL or SHM files. Check Settings and collector coverage after restart.
 
-## Navigation
+## Windows dashboard
+
+Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends. Select Containers and choose a row to see one hour of CPU and memory for that instance. Hover over a line to read a sample. Missing samples leave gaps. Open follows a configured local HTTPS route. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
+
+Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Clicking a column sorts the rows. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
+
+Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Topology map, Operations, AI briefs, file comparisons, bulk editing and media jobs or connections open in the default browser on demand. The following navigation instructions describe those web views.
+
+## Web navigation
 
 Overview opens on host utilization, free disk space and containers. Select a disk or service for evidence and dependencies. Sort by status, CPU or memory. Env filters the registry to that container. Open follows a configured HTTPS route in a new tab when the proxy, Docker and local DNS evidence agree. A configured route does not establish availability. Host is the initial focus for impact, map, brief and selection exports.
 
@@ -72,7 +80,7 @@ Operations → Live verification checks the installed files against the local in
 
 ## Data and trust boundary
 
-The local process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. SQLite writes remain serialized. No remote scans or automatic inference. Missing sources show errors and retain last known data. The visible browser checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
+The local process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. PowerShell inventory jobs run one at a time to limit memory spikes. SQLite writes remain serialized. No remote scans or automatic inference. Missing sources show errors and retain last known data. The visible browser checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
 
 GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Windows and media settings are queried separately on demand. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
 
@@ -199,6 +207,12 @@ Preview and approve the exact application and interval. The visualizer preserves
 The [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/v4.0.20.3014/src/NzbDrone.Core/Jobs/TaskManager.cs), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/v7.0.3.10918/src/NzbDrone.Core/Jobs/TaskManager.cs) and [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/v3.1.6.5079/src/NzbDrone.Core/Jobs/TaskManager.cs) task managers handle configuration changes asynchronously.
 
 Operations → Live verification v3 checks the latest scheduled ZIP per app under the known configuration mount. It compares the API size and schedule age, checks for a database and config.xml, and verifies ZIP entry CRCs without extracting files. Each archive is limited to 32 MiB stored, 128 MiB expanded and 16 entries. This is a point-in-time integrity check. It cannot prove authenticity, database consistency or recoverability. Rerun after replacing an archive.
+
+### qBittorrent
+
+In Media apps select qBittorrent and open Preferences for stored queue and speed settings. These can differ from the running service. Use Jobs / access to connect a locally supplied [API key](https://github.com/qbittorrent/qBittorrent/wiki/API-Key-Authentication-%28%E2%89%A5v5.2.0%29) on the verified loopback publication. Enter it only in the local connection form. The connection expires and is protected by user DPAPI. The adapter checks the bound instance, version and effective limits. It never lists torrents.
+
+Review normal and alternate upload and download limits in KiB/s. Zero means unlimited. The [5.3.1 transfer controller](https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.3.1/src/webui/api/transfercontroller.cpp) and [session implementation](https://raw.githubusercontent.com/qbittorrent/qBittorrent/release-5.3.1/src/base/bittorrent/sessionimpl.cpp) define how the limits are applied. Queue configuration and mode switching remain read-only.
 
 ### Seerr
 

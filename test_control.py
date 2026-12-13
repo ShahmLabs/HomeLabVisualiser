@@ -561,6 +561,42 @@ class MediaSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             media.verified_read(self.db,"sonarr",self.docker,"rss")
 
+    def test_release_limits_preserve_schedule_and_share_recovery_gate(self):
+        settings.initialize_settings(self.db)
+        self.interval = 120
+        self.indexer = dict(id=1,minimumAge=0,maximumSize=0,retention=30,rssSyncInterval=120)
+        original = self.indexer.copy()
+        app = media.registry(self.db,self.docker())["apps"][0]
+        limits = dict(self.draft,section="limits",source=app["limits"]["source"],values=dict(minimumAge=15,maximumSize=4096))
+        rss = dict(self.draft,section="rss",source=app["rss"]["source"],values=dict(rssSyncInterval=60))
+        for invalid in [dict(minimumAge=True),dict(maximumSize=-1),dict(retention=0),dict(minimumAge=2**31)]:
+            with self.assertRaises(ValueError):
+                media.preview(self.db,dict(limits,values={**limits["values"],**invalid}),self.docker)
+        stale = media.preview(self.db,rss,self.docker)
+        approved = media.preview(self.db,limits,self.docker)
+        receipt = media.apply(self.db,approved,self.docker)
+        self.assertEqual(self.indexer,dict(original,**limits["values"]))
+        undo = restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),self.docker)
+        media.apply(self.db,undo,self.docker)
+        self.assertEqual(self.indexer,original)
+        with self.assertRaisesRegex(ValueError,"Related indexer"):
+            media.apply(self.db,stale,self.docker)
+        self.assertEqual(len(self.writes),2)
+        self.health = None
+        with self.assertRaisesRegex(ValueError,"Rolled back"):
+            media.apply(self.db,media.preview(self.db,rss,self.docker),self.docker)
+        self.assertEqual(self.indexer,original)
+        # An ambiguous native result must block the other editor even after restart.
+        def interrupted(db,app,binding,before,after,*args,**kwargs):
+            self.indexer = dict(after,retention=60)
+            raise TimeoutError
+        with patch.object(media,"write",side_effect=interrupted), self.assertRaisesRegex(ValueError,"Recovery required"):
+            media.apply(self.db,media.preview(self.db,dict(limits,revision=2),self.docker),self.docker)
+        blocked = media.registry(self.db,self.docker())["apps"][0]["rss"]
+        self.assertFalse(blocked["supported"])
+        with self.assertRaisesRegex(ValueError,"indexer receipt"):
+            media.preview(self.db,dict(rss,revision=blocked["revision"],source=blocked["source"]),self.docker)
+
     def test_concurrent_edit_before_write_is_never_reverted(self):
         approval = media.preview(self.db,self.draft,self.docker)
         def concurrent():

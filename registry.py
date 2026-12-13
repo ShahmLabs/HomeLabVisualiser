@@ -200,13 +200,13 @@ def read(db, docker, snapshot, variables_only=False):
                                     "Track stored preferences only. Runtime values are unverified.",app,stored=value,trackingOnly=True)
                         row["observedAt"] = app["observed"]
                     continue
-                for item in [app] + ([app["rss"]] if "rss" in app else []):
+                for item in [app] + [app[k] for k in media.INDEXER_FIELDS if k in app]:
                     name = item["app"]
-                    rss = item.get("section") == "rss"
-                    target = "media/"+name+("/rss" if rss else "")
+                    section = item.get("section")
+                    target = "media/"+name+("/"+section if section else "")
                     version = item["binding"]["api"]
-                    source = f"/api/v{version}/config/" + ("indexer" if rss else "ui")
-                    rules = media.RSS_FIELDS if rss else media.FIELDS
+                    source = f"/api/v{version}/config/" + ("indexer" if section else "ui")
+                    rules = media.INDEXER_FIELDS.get(section,media.FIELDS)
                     if name == "seerr":
                         source, rules = "/api/v1/settings/public", seerr.FIELDS
                     if name == "qbittorrent":
@@ -216,23 +216,28 @@ def read(db, docker, snapshot, variables_only=False):
                         if key not in rules and not (name == "qbittorrent" and key in ("downloads","uploads","active","queue")):
                             continue
                         edit = item["supported"] and key in rules
-                        row = field("media",target,key,name,"RSS" if rss else "Application",source,
-                                    "Indexer schedule" if rss else "All transfers" if name=="qbittorrent" else "All users",
+                        scope = {"rss":"RSS","limits":"Release limits"}.get(section,"Application")
+                        impact = {"minimumAge":"Delay new Usenet releases. Zero disables the delay.",
+                                  "maximumSize":"Skip larger releases. Zero removes the size limit."}.get(key)
+                        row = field("media",target,key,name,scope,source,
+                                    impact or ("Indexer schedule" if section=="rss" else "All transfers" if name=="qbittorrent" else "All users"),
                                     item if edit else None,containerUid=item["binding"].get("uid"),
                                     **({"stored":stored[key]} if key in stored else {}))
                         row["observedAt"] = item["observed"]
                         if key in rules:
-                            if rss or name=="qbittorrent":
+                            if section or name=="qbittorrent":
                                 row.update(min=rules[key][0],max=rules[key][-1])
                             else:
                                 row["choices"] = rules[key]
-                        if rss:
+                        if section=="rss":
                             row["effective"] = item["effective"]
                         elif name=="qbittorrent" and key in item.get("values",{}):
                             row["effective"] = item["values"][key]
                             row["runtimeSource"] = "/api/v2/transfer/getSpeedLimits"
                         if item.get("unverified"):
                             row["status"] = "Unverified"
+                        elif item.get("blockedBy"):
+                            row.update(status="Blocked",impact="Review indexer receipt "+str(item["blockedBy"])+" in History.")
                         elif "effective" in row and "stored" in row and row["effective"] != row["stored"]:
                             row["status"] = "Mismatch"
         try:
@@ -265,7 +270,7 @@ def read(db, docker, snapshot, variables_only=False):
             else:
                 row["status"] = row.get("access","External")
         row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed",
-                                         "Mismatch","Unavailable","Unverified","Awaiting scan")
+                                         "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked")
         if adapter == "settings":
             if config.get("approved"):
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])

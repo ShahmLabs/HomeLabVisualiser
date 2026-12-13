@@ -76,6 +76,19 @@ try {
             $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
     $index = .\Configure.ps1 -Portable:$Portable -Registry
+    foreach ($app in $intervals) {
+        $limits = $app.limits
+        if (!$limits -or $limits.binding.uid -ne $app.binding.uid -or $limits.source -ne $app.rss.source) {
+            throw 'Release limits and RSS were not observed from the same configuration'
+        }
+        foreach ($key in 'minimumAge','maximumSize') {
+            $field = @($index.rows | Where-Object { $_.target -eq "media/$($app.app)/limits" -and $_.key -eq $key })
+            if ($field.Count -ne 1 -or $field[0].stored -ne $limits.values.$key -or
+                $field[0].PSObject.Properties.Name -contains 'effective') {
+                throw 'Release limits disagree with stored indexer settings'
+            }
+        }
+    }
     foreach ($field in $index.rows) {
         if ($field.adapter -eq 'compose') {
             $expected = $compose.($field.target).uid

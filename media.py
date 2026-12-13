@@ -30,6 +30,7 @@ FIELDS = {
 CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
+INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "maximumSize": range(2**31)}}
 JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
 JELLYFIN_FIELDS = ("MinResumePct","MaxResumePct","MinResumeDurationSeconds","LibraryMonitorDelay",
                    "LogFileRetentionDays","ActivityLogRetentionDays")
@@ -172,6 +173,13 @@ def rss_settings(app,binding,version,jobs):
                 source=digest([binding,version,config,job["id"],job["interval"]])),config
 
 
+def release_limits(rss,config):
+    row = {key:rss[key] for key in ("app","binding","version","task","observed","source")}
+    rules = INDEXER_FIELDS["limits"]
+    values = {key:config[key] for key in rules if type(config.get(key)) is int and config[key] in rules[key]}
+    return dict(row,section="limits",values=values,supported=rss["supported"] and values.keys()==rules.keys())
+
+
 def read(app, rows, details=False):
     binding = endpoint(app, rows)
     version = identity(app,binding)
@@ -191,7 +199,8 @@ def read(app, rows, details=False):
         try:
             row["tasks"] = tasks(app,binding)
             if app in RSS_APPS:
-                row["rss"] = rss_settings(app,binding,version,row["tasks"])[0]
+                row["rss"],indexer = rss_settings(app,binding,version,row["tasks"])
+                row["limits"] = release_limits(row["rss"],indexer)
         except Exception:
             pass
         try:
@@ -295,6 +304,12 @@ def desired_values(db,target):
             return saved["after"]
 
 
+def other_indexer_change(db,app,section):
+    # Both editors update the same native indexer resource.
+    other = "limits" if section=="rss" else "rss"
+    return control.latest(db,f"media/{app}/{other}")
+
+
 def registry(db, rows, docker=None):
     def inspect(app):
         try:
@@ -316,16 +331,21 @@ def registry(db, rows, docker=None):
         results.append(jellyfin_row())
     except Exception:
         results.append(dict(app="jellyfin",unavailable=True))
-    for row in results + [r["rss"] for r in results if "rss" in r]:
+    for row in results + [r[k] for r in results for k in INDEXER_FIELDS if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue
-        target = "media/" + row["app"] + ("/rss" if row.get("section") == "rss" else "")
+        section = row.get("section")
+        target = "media/" + row["app"] + ("/"+section if section else "")
         last = control.latest(db,target)
         row["revision"] = last[0] if last else 0
         if last:
             row["outcome"] = last[2]
             if last[2] == "Verified":
                 row["restore"] = json.loads(last[1])["before"]
+        if section:
+            other = other_indexer_change(db,row["app"],section)
+            if other and other[2] in ("Pending","Recovery required") and row.get("outcome")!="Recovery required":
+                row.update(supported=False,blockedBy=other[0])
         desired = desired_values(db,target)
         if desired is not None:
             row.update(desired=desired, drift=desired != row["values"])
@@ -338,10 +358,12 @@ def verified_read(db, app, docker, section=None):
             return jellyfin_row(),None
         if app == "qbittorrent":
             row,config = transfer_row(db,docker(),docker)
-        elif section == "rss":
+        elif section in INDEXER_FIELDS:
             binding = endpoint(app,docker())
             version = identity(app,binding)
             row,config = rss_settings(app,binding,version,tasks(app,binding))
+            if section=="limits":
+                row = release_limits(row,config)
         else:
             row, config = seerr_row(db,docker()) if app == "seerr" else read(app,docker())
         if not row["supported"]:
@@ -364,9 +386,9 @@ def preview(db, draft, docker):
     if app=="jellyfin" and (action=="set" or "values" in draft):
         raise ValueError("Jellyfin supports tracking stored values only")
     section = draft.get("section")
-    if section is not None and (section != "rss" or app not in RSS_APPS):
+    if section is not None and (not isinstance(section,str) or section not in INDEXER_FIELDS or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
-    target = "media/"+app+("/rss" if section else "")
+    target = "media/"+app+("/"+section if section else "")
     current, config = verified_read(db,app,docker,section)
     last = control.latest(db,target)
     revision = last[0] if last else 0
@@ -374,7 +396,7 @@ def preview(db, draft, docker):
         raise ValueError("Application or settings changed. Refresh and review again.")
     control.check_recovery(last, action)
     before = current["values"]
-    fields = RSS_FIELDS if section else {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app,FIELDS)
+    fields = INDEXER_FIELDS[section] if section else {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app,FIELDS)
     after = validate(draft.get("values"),fields) if action == "set" else before
     if action == "set" and before == after:
         raise ValueError("No settings change to preview")
@@ -393,7 +415,11 @@ def preview(db, draft, docker):
     elif app == "seerr":
         plan.update(path="/api/v1/settings/main")
     elif section:
-        plan.update(section=section,task=current["task"],path=f"/api/v{current['binding']['api']}/config/indexer/1")
+        other = other_indexer_change(db,app,section)
+        if action=="set" and other and other[2] in ("Pending","Recovery required"):
+            raise ValueError(f"Review indexer receipt {other[0]} in History before editing.")
+        plan.update(section=section,task=current["task"],relatedRevision=other[0] if other else 0,
+                    path=f"/api/v{current['binding']['api']}/config/indexer/1")
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
@@ -412,7 +438,7 @@ def write(db,app,binding,before,after,docker,expires=None,section=None):
         if expires and expires <= time.time():
             raise ValueError
         seerr.request(binding,"settings/main",key,changes)
-    elif section == "rss":
+    elif section in INDEXER_FIELDS:
         request(app,binding,"config/indexer/1",after)
     else:
         request(app,binding,"config/ui/1",after)
@@ -445,6 +471,10 @@ def apply(db, approval, docker):
         with db:
             db.execute("BEGIN IMMEDIATE")
             last = control.latest(db,plan["target"])
+            if section:
+                other = other_indexer_change(db,app,section)
+                if (other[0] if other else 0) != plan["relatedRevision"]:
+                    raise ValueError("Related indexer settings changed. Preview again.")
             if ((last[0] if last else 0) != plan["revision"] or current["source"] != plan["source"]
                     or plan["expires"] <= time.time()):
                 raise ValueError("Stale or expired application plan")
@@ -480,7 +510,7 @@ def apply(db, approval, docker):
                 outcome = "Verified"
             except Exception:
                 try:
-                    if section == "rss":
+                    if section in INDEXER_FIELDS:
                         if endpoint(app,docker()) != binding or identity(app,binding) != plan["version"]:
                             raise ValueError
                         now,observed = rss_settings(app,binding,plan["version"],tasks(app,binding))

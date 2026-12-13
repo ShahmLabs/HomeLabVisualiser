@@ -217,7 +217,7 @@ partial class Dashboard {
                     var diff=DetailPage(f,"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
                     foreach(string key in before.Keys.Union(after.Keys))
-                        if(!Object.Equals(before.Get(key),after.Get(key))) diff.Rows.Add(LabelFor(key),Val(before.Get(key)),Val(after.Get(key)));
+                        if(!Object.Equals(before.Get(key),after.Get(key))) diff.Rows.Add(LabelFor(key),LimitValue(key,before.Get(key)),LimitValue(key,after.Get(key)));
                     if(diff.Rows.Count==0) diff.Rows.Add("Value",Val(n.Get("before")),Val(n.Get("after")));
                     Fact(DetailPage(f,"Approval"),"Fingerprint",n.Str("fingerprint"));
                 }

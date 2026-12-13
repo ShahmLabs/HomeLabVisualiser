@@ -277,7 +277,8 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
-            if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
+            if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
+            else if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
             else if(showOwners) FilterVariables("",true);
             else if(page=="Environment") OpenRow();
             else if(page=="Compose" && row!=null) {
@@ -980,6 +981,8 @@ partial class Dashboard : Form {
             Arrange();
         }
         if(page=="Media apps") {
+            environment.Text="Release limits";
+            environment.Visible=r!=null && r.record.Map("limits").Yes("supported");
             if(r!=null && !r.record.Yes("supported")) primary.Text=r.record.Yes("trackingOnly")?"Review values":"Inspect";
             secondary.Enabled=r!=null && (r.record.ContainsKey("connection") || r.record.ContainsKey("tasks") || r.record.ContainsKey("backups"));
             Arrange();

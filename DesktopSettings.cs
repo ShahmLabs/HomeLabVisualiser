@@ -87,11 +87,18 @@ partial class Dashboard {
         string s=value as string;
         return s=="1" || s=="true"?"On":s=="0" || s=="false"?"Off":Val(value);
     }
+    const string LimitsImpact="Applies to future release choices. Zero means no delay or size cap. Restoring limits cannot undo downloads.";
+    static string LimitValue(string key,object value) {
+        if(key=="maximumSize" && value is int && (int)value==0) return "Unlimited";
+        if(key=="minimumAge" && value is int && (int)value==0) return "No delay";
+        return Val(value);
+    }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
         if(n.Str("key")=="theme" && v is string) return (string)v=="auto"?"Automatic":Sentence((string)v);
+        if(n.Str("scope")=="Release limits") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(v);
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
@@ -234,6 +241,7 @@ partial class Dashboard {
                 route=="startup"?"Changes the next sign-in. Requires Windows broker confirmation.":
                 route=="windows"?"Updates the Windows environment for new processes.":
                 plan.Str("section")=="rss"?"Changes the RSS schedule for all indexers. A sync may run immediately.":
+                plan.Str("section")=="limits"?LimitsImpact:
                 plan.Str("app")=="qbittorrent"?"Changes transfer limits in both speed modes. Zero removes a limit.":
                 "Restores application preferences for all users.";
             footer.Text="";
@@ -438,6 +446,8 @@ partial class Dashboard {
             case "hideRequested":return "Hide requested titles";
             case "hideAvailable":return "Hide available titles";
             case "rssSyncInterval":return "RSS interval (minutes)";
+            case "minimumAge":return "Minimum Usenet age (min)";
+            case "maximumSize":return "Max release size (MB)";
             case "dl_limit":return "Download (KiB/s)";
             case "up_limit":return "Upload (KiB/s)";
             case "alt_dl_limit":return "Alternate download (KiB/s)";
@@ -502,6 +512,7 @@ partial class Dashboard {
             impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
         } else {
             if(!n.Yes("supported")) return;
+            if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
             values=n.Map("values"); previous=n.Map("restore");
             foreach(var p in values) {
                 labels[p.Key]=LabelFor(p.Key);
@@ -509,12 +520,14 @@ partial class Dashboard {
                 else if(p.Key=="theme") options[p.Key]=new object[]{"auto","dark","light"};
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
+                else if(p.Key=="minimumAge" || p.Key=="maximumSize") bounds[p.Key]=new[]{0,Int32.MaxValue};
                 else if(p.Key.EndsWith("_limit")) bounds[p.Key]=new[]{0,2097151};
                 else { footer.Text="Unsupported application field."; return; }
             }
             draft["app"]=n.Str("app"); draft["revision"]=n.Get("revision"); draft["source"]=n.Str("source"); draft["action"]="set";
             if(n.ContainsKey("section")) draft["section"]=n.Str("section");
             impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
+                n.Str("section")=="limits"?LimitsImpact:
                 n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":"Applies to all application users. Reload the application to see changes.";
         }
         bool track=draft.ContainsKey("action");
@@ -840,6 +853,7 @@ partial class Dashboard {
             if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
             if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
             if(plan.ContainsKey("revision")) Fact(exact,"Revision",plan.Str("revision"));
+            if(plan.ContainsKey("relatedRevision")) Fact(exact,plan.Str("section")=="rss"?"Limits revision":"RSS revision",plan.Str("relatedRevision"));
             if(plan.ContainsKey("name")) Fact(exact,"Name",plan.Str("name"));
             if(connection && plan.ContainsKey("deadline")) {
                 Fact(exact,"Key expiry",When(plan.Get("deadline")));
@@ -869,8 +883,8 @@ partial class Dashboard {
                 var a=before as Obj??new Obj(); var b=after as Obj??new Obj();
                 foreach(string key in a.Keys.Union(b.Keys)) {
                     if(Object.Equals(a.Get(key),b.Get(key))) continue;
-                    string prior=tracking?JellyfinValue(key,a.Get(key)):a.ContainsKey(key)?Val(a.Get(key)):"—";
-                    string next=tracking?JellyfinValue(key,b.Get(key)):b.ContainsKey(key)?Val(b.Get(key)):"—";
+                    string prior=tracking?JellyfinValue(key,a.Get(key)):a.ContainsKey(key)?LimitValue(key,a.Get(key)):"—";
+                    string next=tracking?JellyfinValue(key,b.Get(key)):b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
                     changes.Rows.Add(LabelFor(key),prior,next);
                 }
             } else changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));

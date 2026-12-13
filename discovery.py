@@ -433,10 +433,11 @@ def graph(source, rows):
                 if path:
                     edge(c, "mounts", node(mount["Type"], path),
                          destination=mount["Destination"], writable=mount["RW"])
-    entries, skipped = compose_inventory([r for r in rows if len(r) > 15])
+    entries, gaps = compose_inventory([r for r in rows if len(r) > 15])
+    skipped = sum(sum(reasons.values()) for reasons in gaps.values())
     values = {"container:"+r[0]: preferences(r[12], r[18]) for r in rows if len(r) > 18}
     return dict(nodes=nodes, edges=edges, observed=time.time(), environment=entries, skipped=skipped,
-                preferences=values, choices=PREFERENCES)
+                preferences=values, choices=PREFERENCES, gaps=gaps)
 
 
 AWAC = """

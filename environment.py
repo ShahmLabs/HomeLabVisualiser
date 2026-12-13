@@ -73,7 +73,17 @@ def save_profile(db, draft):
         return profiles(db)
 
 
-def declarations(lines):
+def literal(key, value, quoted=False):
+    if value is None:
+        return "null"
+    if quoted and len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
+        value = value[1:-1]
+    if value == "":
+        return "empty"
+    return value if value in PREFERENCES.get(key, ()) else "masked"
+
+
+def declarations(lines, quoted=True):
     result = {}
     for line in lines:
         line = line.strip()
@@ -85,7 +95,10 @@ def declarations(lines):
         value = value.strip()
         if value.startswith(("'", '"')) and not re.fullmatch(r"""(['"]).*\1(?:\s+#.*)?""", value):
             raise ValueError("Unsupported multiline value")
-        result[name.strip()] = "unresolved" if not sep else "empty" if value in ("", '""', "''") else "masked"
+        name = name.strip()
+        if name in result:
+            raise ValueError("Duplicate environment key")
+        result[name] = literal(name, value, quoted) if sep else "unresolved"
     return result
 
 
@@ -94,10 +107,9 @@ def service_block(text, service):
         spec = json.loads(text).get("services", {}).get(service, {})
         env, files = spec.get("environment", {}), spec.get("env_file", [])
         if isinstance(env, list):
-            keys = declarations(env)
+            keys = declarations(env, quoted=False)
         else:
-            keys = {k: "null" if v is None else "empty" if v == "" else "masked"
-                    for k, v in env.items() if KEY.fullmatch(k)}
+            keys = {k: literal(k, v) for k, v in env.items() if KEY.fullmatch(k)}
         return keys, [files] if isinstance(files, str) else files
 
     # Only support conventional block mappings and lists. Skip ambiguous YAML.
@@ -127,19 +139,25 @@ def service_block(text, service):
             if section == "env_file":
                 files.append(value.removeprefix("- ").strip("'\""))
             elif value.startswith("- "):
-                keys.update(declarations([value[2:].strip("'\"")]))
+                line = value[2:].strip()
+                if len(line) >= 2 and line[0] in "'\"" and line[-1] == line[0]:
+                    line = line[1:-1]
+                entry = declarations([line], quoted=False)
+                if keys.keys() & entry.keys():
+                    raise ValueError("Duplicate environment key")
+                keys.update(entry)
             else:
                 key, sep, raw = value.partition(":")
-                if not sep or not KEY.fullmatch(key) or raw.strip().startswith(("|", ">")):
+                if not sep or key in keys or not KEY.fullmatch(key) or raw.strip().startswith(("|", ">")):
                     raise ValueError("Unsupported YAML")
-                keys[key] = ("null" if raw.strip() in ("", "null", "~") else
-                             "empty" if raw.strip() in ("''", '""') else "masked")
+                raw = raw.strip()
+                keys[key] = "null" if raw in ("", "null", "~") else literal(key, raw, True)
     return keys, files
 
 
 def compose_inventory(rows):
     entries = []
-    skipped = 0
+    gaps = {}
 
     @lru_cache(maxsize=96)
     def read(path):
@@ -148,6 +166,9 @@ def compose_inventory(rows):
             raise ValueError("Outside allowed roots or limit")
         return read_config(path)[0]
 
+    for row in rows[128:]:
+        if row[7] and row[15]:
+            gaps["container:"+row[0]] = {"Container count limit": row[15].count(",")+1}
     for row in rows[:128]:
         cid, service, labels = row[0], row[7], row[15]
         if not service or not labels:
@@ -155,13 +176,21 @@ def compose_inventory(rows):
         paths = labels.split(",")
         project = Path(paths[0]).parent
         start = len(entries)
-        prior_skipped = skipped
+        skipped = {}
+        def skip(reason, count=1):
+            skipped[reason] = skipped.get(reason, 0) + count
+
         for index, label in enumerate(paths[:12]):
             path = Path(label)
             try:
-                if (path.suffix.lower() not in (".yaml", ".yml", ".json")
-                        or not index and not any(path.is_relative_to(root) for root in ROOTS)):
-                    raise ValueError("Unknown source")
+                roots = ROOTS + OVERRIDES if index else ROOTS
+                if (not any(path.is_relative_to(root) for root in roots)
+                        or ".." in path.parts or ":" in str(path)[2:]):
+                    skip("Outside allowed roots")
+                    continue
+                if path.suffix.lower() not in (".yaml", ".yml", ".json"):
+                    skip("Unsupported file type")
+                    continue
                 env, files = service_block(read(path), service)
                 if env:
                     entries.append(dict(uid="container:"+cid, scope="environment", path=str(path), keys=env))
@@ -169,26 +198,31 @@ def compose_inventory(rows):
                     files = [*files, ".env"]
                 for pos, filename in enumerate(files):
                     if not isinstance(filename, str):
-                        skipped += 1
+                        skip("Unsupported env_file declaration")
                         continue
                     source = project / filename
                     if (not any(source.is_relative_to(root) for root in ROOTS)
                             or not (re.fullmatch(r"(?:\./)?[\w.-]+", filename)
                                     or re.fullmatch(r"(?:[Dd]:/)?[\w./-]+\.env", filename.replace("\\", "/")))):
-                        skipped += 1
+                        skip("Unsupported env_file path")
                         continue
                     default = index == 0 and pos == len(files)-1
                     try:
                         keys = declarations(read(source).splitlines())
                     except FileNotFoundError:
                         if not default:
-                            skipped += 1
+                            skip("Missing env_file")
                         continue
                     entries.append(dict(uid="container:"+cid, scope="interpolation candidate" if default else "env_file",
                                         path=str(source), keys=keys))
-            except (OSError, ValueError, TypeError, AttributeError, RecursionError):
-                skipped += 1
-        skipped += max(0, len(paths)-12)
+            except OSError:
+                skip("File unavailable")
+            except (ValueError, TypeError, AttributeError, RecursionError):
+                skip("Unsupported syntax or read limit")
+        if len(paths) > 12:
+            skip("File count limit", len(paths)-12)
+        if skipped:
+            gaps["container:"+cid] = skipped
         # Only rank recognized Compose declarations. The project .env is not
         # itself a container environment source.
         seen = set()
@@ -197,6 +231,6 @@ def compose_inventory(rows):
                 if item["scope"] != scope:
                     continue
                 item["shadowed"] = sorted(seen.intersection(item["keys"]))
-                item["partial"] = skipped != prior_skipped
+                item["partial"] = bool(skipped)
                 seen.update(item["keys"])
-    return entries, skipped
+    return entries, gaps

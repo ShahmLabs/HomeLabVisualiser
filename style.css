@@ -258,6 +258,7 @@ dialog label input {margin:0}
 #briefResult {margin-top:15px}
 #briefResult p {color:#d6e1e8;margin-bottom:0}
 #registry {width:min(970px,96vw)}
+#registry .filters {grid-template-columns:1fr 1.5fr 1.5fr}
 #registryRows {max-height:48dvh;overflow:auto;margin:12px 0}
 #comparison {max-height:32dvh;overflow:auto;font-size:13px}
 #comparison section {display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:0;margin-bottom:8px}
@@ -293,6 +294,24 @@ dialog label input {margin:0}
 #registry td:first-child button {color:inherit;font:inherit;text-decoration:none}
 #registry td:first-child button:hover {text-decoration:underline}
 #registry td:last-child {color:#a4b8c6}
-@media(max-width:600px){#registry {padding:12px}#registry table {min-width:600px}#registry .filters {grid-template-columns:1fr}}
+#registry td.good {color:#67dbc4}
+#registry td summary {margin:0;font:inherit;color:#a4b8c6;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#registry td details[open] summary {color:#78dfca}
+#registry .audit th:first-child {width:14%}
+#registry .audit th:last-child {width:23%}
+#registry .audit th:nth-child(2) {width:21%}
+@media(max-width:600px){
+  #registry {padding:12px}
+  #registry .filters {grid-template-columns:1fr 1fr}
+  #findKey {grid-column:1/-1;grid-row:2}
+  #registry .bar {gap:6px}
+  #registry .bar button {padding:6px;font-size:12px}
+  #registry table,#registry tbody {display:block}
+  #registry thead {display:none}
+  #registry tr {display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid #35424c;padding:6px 0;gap:2px 8px}
+  #registry td {padding:0;border:0;min-width:0;overflow-wrap:anywhere}
+  #registry td:last-child,#registry td:nth-child(3):nth-last-child(2) {grid-column:1/-1}
+  #registry td[data-label]::before {content:attr(data-label) ' · ';color:#a4b8c6}
+}
 #status button {width:auto;padding:4px 9px;margin-left:8px;color:#78dfca}
 @media(max-width:520px){#preferenceList .serviceRow{grid-template-columns:1fr 1fr auto;font-size:13px}}

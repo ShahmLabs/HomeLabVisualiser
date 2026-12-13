@@ -87,9 +87,10 @@
 <p id="opsStatus"></p><div id="tiles"></div>
 </dialog>
 <dialog id="registry" aria-labelledby="registryTitle">
-<div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="windowsSettings">Edit Windows preferences</button><button id="closeRegistry">Close</button></div>
+<div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="windowsSettings">Windows</button><button id="closeRegistry">Close</button></div>
 <p id="registryStatus"></p>
-<div class="filters"><input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
+<div class="filters"><select id="envView" aria-label="Environment view"><option value="all">All observations</option><option value="compare">Compose vs Docker</option><option value="gaps">Coverage gaps</option></select>
+<input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
 <select id="consumer" aria-label="Environment scope"></select></div>
 <div class="bar"><span id="keyCount"></span><button id="makeDraft" disabled>Draft changes</button><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
 <form id="envDraft" hidden>
@@ -115,8 +116,8 @@
 </form>
 <input type="file" id="envFile" hidden>
 <div id="comparison" role="status"></div>
-<div id="registryRows"><table><thead><tr><th>Key</th><th>Consumer</th><th>Observed state</th><th>Source</th></tr></thead><tbody id="keys"></tbody></table></div>
-<small>Select a key to see all scopes. Explicit Compose entries outrank env_file entries. Project .env files are possible interpolation inputs. Docker inspect reports the created environment. External overrides and value equality are unverified.</small>
+<div id="registryRows"><table><thead><tr id="envHead"></tr></thead><tbody id="keys"></tbody></table></div>
+<small id="envHelp"></small>
 </dialog>
 <dialog id="brief" aria-labelledby="briefTitle">
 <div class="bar"><h2 id="briefTitle">Component brief</h2><button id="closeBrief">Close</button></div>

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {project, simulate, exportGraph, environmentDraft} from './topology.mjs'
+import {project, simulate, exportGraph, environmentDraft, compareEnvironment} from './topology.mjs'
+
+test('compare only ranked settings and distinguish incomplete evidence from differences', () => {
+  const item = {uid:'a',keys:{TZ:'UTC',TOKEN:'masked'},scope:'environment',shadowed:[]}
+  const docker = {nodes:{a:{environment:['TZ'],name:'web'}},preferences:{a:{TZ:'Asia/Amman'}},
+    choices:{TZ:['UTC','Asia/Amman']},environment:[item,{...item,shadowed:['TZ']},
+      {...item,scope:'interpolation candidate'},{...item,partial:true},{...item,keys:{TZ:'masked'}}]}
+  assert.deepEqual(compareEnvironment(docker).map(r => r.result),['Differs','Partial coverage','Unknown'])
+  docker.preferences.a = {}
+  assert.equal(compareEnvironment(docker)[0].result,'Unknown')
+})
 
 function analyze(edges, root, scenario = 'loss') {
   const nodes = Object.fromEntries(edges.flatMap(e => [e.a,e.b]).map(id =>

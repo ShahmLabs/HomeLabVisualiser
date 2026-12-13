@@ -149,8 +149,17 @@ class EnvironmentTests(unittest.TestCase):
         from environment import compose_inventory
         row = ["id"] + [None]*6 + ["service"] + [None]*7 + ["D:/Docker/Compose/../other.yml,C:/other.json"]
         with patch("environment.read_config") as read:
-            self.assertEqual(compose_inventory([row]), ([], 2))
+            self.assertEqual(compose_inventory([row]), ([], {"container:id":{"Outside allowed roots":2}}))
             read.assert_not_called()
+
+    def test_only_known_environment_literals_are_comparable(self):
+        from environment import declarations, service_block
+        self.assertEqual(declarations(["TZ='UTC'", "TOKEN=UTC", 'LANG=${LOCALE}', "AIO_LOG_LEVEL=private"]),
+                         dict(TZ="UTC", TOKEN="masked", LANG="masked", AIO_LOG_LEVEL="masked"))
+        keys, _ = service_block('services:\n  web:\n    environment:\n      - "S6_VERBOSITY=0"\n      - TZ="UTC"', "web")
+        self.assertEqual(keys, dict(S6_VERBOSITY="0", TZ="masked"))
+        with self.assertRaises(ValueError):
+            declarations(["TZ=UTC", "TZ=other"])
 
     def test_override_order_and_absolute_env_file(self):
         from environment import compose_inventory
@@ -163,8 +172,8 @@ class EnvironmentTests(unittest.TestCase):
         paths = "D:/Docker/Compose/web/compose.json,D:/Docker/Maintenance/Container-Renames/overrides/web.rename.json"
         row = ["id"] + [None]*6 + ["web"] + [None]*7 + [paths]
         with patch("environment.read_config", side_effect=lambda p: (files[p.name], "")):
-            entries, skipped = compose_inventory([row])
-        self.assertEqual(skipped, 1)
+            entries, gaps = compose_inventory([row])
+        self.assertEqual(gaps, {"container:id":{"Unsupported env_file path":1}})
         self.assertEqual([item.get("shadowed") for item in entries], [["A"], ["A"], None, []])
         self.assertTrue(entries[-1]["partial"])
         self.assertNotIn("hidden", str(entries))

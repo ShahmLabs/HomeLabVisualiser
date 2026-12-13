@@ -1,4 +1,4 @@
-import {evidence, simulate, project, exportGraph, environmentDraft} from './topology.mjs'
+import {evidence, simulate, project, exportGraph, environmentDraft, compareEnvironment} from './topology.mjs'
 
 const $ = id => document.getElementById(id)
 if (location.hash) {
@@ -1346,13 +1346,19 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
   preview()
 }
 $('discardEnv').onclick = () => { $('envDraft').hidden = true }
-function environment(uid, key) {
+function environment(uid, key, view = 'all') {
   if (!snapshot) return
   const {Docker,Windows} = snapshot.sources
   const rows = []
   const scope = $('consumer')
   const search = $('findKey')
   const comparison = $('comparison')
+  const mode = $('envView')
+  mode.value = view
+  const compared = compareEnvironment(Docker)
+  if (Docker && stale(Docker)) for (const row of compared) row.result = 'Stale'
+  const gaps = Object.entries(Docker?.gaps || {}).flatMap(([id,reasons]) =>
+    Object.entries(reasons).map(([reason,count]) => ({id,owner:Docker.nodes[id]?.name || id,state:reason,count})))
   comparison.replaceChildren()
   scope.replaceChildren(new Option('All scopes',''))
   search.value = key || ''
@@ -1392,40 +1398,87 @@ function environment(uid, key) {
     (Docker?.skipped ? ' / ' + Docker.skipped + ' Compose references skipped' : '')
   function filter() {
     const term = search.value.toLowerCase().trim()
-    const visible = rows.filter(r => (!scope.value || r.id === scope.value) && (exactKey ? r.key === exactKey :
-      [r.key,r.owner,r.source,r.state].some(s => s.toLowerCase().includes(term))))
+    const audit = mode.value === 'compare', missing = mode.value === 'gaps'
+    const visible = (audit ? compared : missing ? gaps : rows).filter(r =>
+      (!scope.value || r.id === scope.value) && (exactKey ? r.key === exactKey :
+        [r.key,r.owner,r.source,r.state,r.result,r.current,r.declared].some(s => s?.toLowerCase().includes(term))))
     const count = (n,label) => n + ' ' + label + (n === 1 ? '' : 's')
-    $('keyCount').textContent = [count(new Set(visible.map(r => r.key)).size,'key'),
-      count(new Set(visible.map(r => r.id)).size,'scope'),count(visible.length,'observation')].join(' / ')
+    const scopes = count(new Set(visible.map(r => r.id)).size,'scope')
+    const header = $('envHead')
+    header.classList.toggle('audit',audit)
+    header.replaceChildren()
+    const labels = missing ? ['Consumer','Skipped','Reason'] : audit ?
+      ['Key','Consumer','Compose','Docker','Result','Source'] : ['Key','Consumer','Observed state','Source']
+    for (const label of labels) add(header,'th',label)
+    $('envHelp').textContent = missing ? 'Skipped sources can change precedence. Inspect them with the stack owner.' :
+      audit ? 'Highest observed declaration vs Docker at creation. Select a consumer to review its environment or a key to find every consumer.' :
+      'Select a key to see all scopes. Explicit Compose entries outrank env_file. Project .env files are possible interpolation inputs. Masked values are never compared.'
+    $('keyCount').textContent = missing ? count(visible.reduce((n,r) => n+r.count,0),'skipped reference') + ' / ' + scopes :
+      audit ? [count(visible.length,'setting'),count(visible.filter(r => r.result === 'Differs').length,'difference'),
+        visible.filter(r => !['Matches','Differs'].includes(r.result)).length + ' uncertain'].join(' / ') :
+      [count(new Set(visible.map(r => r.key)).size,'key'),scopes,count(visible.length,'observation')].join(' / ')
+    const scoped = scope.value.startsWith('container:')
+    $('template').hidden = audit || missing || !scoped
+    for (const option of scope.options) option.hidden = mode.value !== 'all' && option.value.startsWith('Windows ')
+    $('compare').hidden = $('makeDraft').hidden = missing || !scoped
     const keys = [...new Set(visible.filter(r => r.template).map(r => r.key).filter(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)))]
     $('template').disabled = !scope.value.startsWith('container:') || !keys.length
     $('template').onclick = () => downloadEnv('service.env.example',keys.map(k => k + '='))
     const body = $('keys')
     body.replaceChildren()
     $('registryRows').scrollTop = 0
+    if (!visible.length) {
+      const empty = add(add(body,'tr',''),'td',missing && Docker && !stale(Docker) && Docker.gaps ?
+        'No skipped Compose references in this selection.' : 'No matching observations.')
+      empty.colSpan = labels.length
+    }
     function page(start) {
       for (const r of visible.slice(start,start+100)) {
         const tr = add(body,'tr','')
-        const key = add(add(tr,'td',''),'button',r.key)
-        key.title = 'Find this key across all scopes'
-        key.onclick = () => {
-          scope.value = ''
-          exactKey = search.value = r.key
-          scope.onchange()
+        if (!missing) {
+          const key = add(add(tr,'td',''),'button',r.key)
+          key.title = 'Find this key across all scopes'
+          key.onclick = () => {
+            mode.value = 'all'
+            scope.value = ''
+            exactKey = search.value = r.key
+            scope.onchange()
+          }
         }
         const owner = add(tr,'td','')
-        if (nodes[r.id]) add(owner,'button',r.owner).onclick = () => {
+        if (audit) add(owner,'button',r.owner).onclick = () => {
+          scope.value = r.id
+          mode.value = 'all'
+          search.value = ''
+          scope.onchange()
+        }
+        else if (nodes[r.id]) add(owner,'button',r.owner).onclick = () => {
           $('registry').close()
           if (nodes[r.id]) choose(r.id)
         }
         else owner.textContent = r.owner
-        add(tr,'td',r.state)
-        add(tr,'td',r.source)
+        if (missing) {
+          add(tr,'td',r.count).dataset.label = 'Skipped'
+          add(tr,'td',r.state)
+          continue
+        }
+        if (audit) {
+          add(tr,'td',r.declared).dataset.label = 'Compose'
+          add(tr,'td',r.current).dataset.label = 'Docker'
+          const status = add(tr,'td',r.result)
+          status.className = status.textContent === 'Matches' ? 'good' : 'warn'
+        } else add(tr,'td',r.state)
+        const source = add(tr,'td','')
+        if (r.source.length > 32) {
+          const detail = add(source,'details','')
+          add(detail,'summary',r.source.split(/[\\/]/).pop()).title = r.source
+          add(detail,'small',r.source)
+        } else source.textContent = r.source
       }
       if (visible.length > start + 100) {
         const more = add(body,'tr','')
         const cell = add(more,'td','')
-        cell.colSpan = 4
+        cell.colSpan = labels.length
         add(cell,'button','Show more').onclick = () => { more.remove(); page(start+100) }
       }
     }
@@ -1487,6 +1540,12 @@ function environment(uid, key) {
     }
   }
   search.oninput = () => { exactKey = null; filter() }
+  mode.onchange = () => {
+    exactKey = null
+    search.value = ''
+    if (mode.value !== 'all' && scope.value.startsWith('Windows ')) scope.value = ''
+    scope.onchange()
+  }
   if (uid) scope.value = uid
   scope.onchange()
   $('registry').showModal()
@@ -1510,6 +1569,8 @@ function commands() {
     if (!button.disabled) action(button.textContent,() => button.click())
   }
   if (term) {
+    action('Environment · Compose vs Docker',() => environment(null,null,'compare'),'compare drift')
+    action('Environment · Coverage gaps',() => environment(null,null,'gaps'),'skipped compose')
     for (const button of $('settingsNav').children) {
       const page = button.dataset.page
       action('Settings · ' + button.textContent,() => {

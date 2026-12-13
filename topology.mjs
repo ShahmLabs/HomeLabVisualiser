@@ -221,6 +221,26 @@ export function exportGraph(nodes, ids, edges, format, anonymous) {
       rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')
 }
 
+export function compareEnvironment(docker) {
+  const rows = []
+  for (const item of docker?.environment || []) {
+    if (!item.shadowed || item.scope === 'interpolation candidate') continue
+    const node = docker.nodes[item.uid]
+    if (!node) continue
+    for (const [key,declared] of Object.entries(item.keys)) {
+      if (!Object.hasOwn(docker.choices,key) || item.shadowed.includes(key)) continue
+      const observed = docker.preferences[item.uid]?.[key]
+      const current = observed ?? (!node.environment.includes(key) ? 'Absent' :
+        node.emptyKeys?.includes(key) ? 'Empty' : 'Masked')
+      const known = docker.choices[key].includes(declared)
+      const result = item.partial ? 'Partial coverage' : !known || current === 'Masked' ? 'Unknown' :
+        declared === current ? 'Matches' : 'Differs'
+      rows.push({id:item.uid,key,owner:node.name,source:item.path,declared:known ? declared : 'Unknown',current,result})
+    }
+  }
+  return rows.sort((a,b) => Number(b.result === 'Differs') - Number(a.result === 'Differs') || a.owner.localeCompare(b.owner))
+}
+
 export function environmentDraft(text, keys, emptyKeys, observed = {}, choices = {}) {
   const rows = new Map()
   for (const [index, raw] of text.split(/\r?\n/).entries()) {

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.9
+# Homelab Visualizer 0.10
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,14 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## Changes from 0.8
+## 0.10 changes and verification
+
+- The WUD coordinator now contributes report timestamps, per-container results, policy names and correlated links. The live report had 33 entries, 21 digest changes and one source change. This is historical evidence. The authenticated update API remains unavailable.
+- Docker inspection matched 37 non-secret preferences across 22 containers. Scoped draft downloads include only changed keys and the target comment. No Compose files or workloads were modified.
+- Monitoring previews include a separately signed rollback tied to the forward fingerprint. The parent must remain the current revision.
+- Chromium verified report filtering, Radarr navigation, draft export at desktop and mobile sizes and the paired approval flow on isolated SQLite. The downloaded draft contained exactly the intended TZ change. Automated coverage includes report redaction, ambiguous preference rejection and mismatched rollback parents.
+
+## Previous 0.9 changes
 
 - Host overview with disk navigation, searchable Docker services, resource sorting, scoped environment inspection and configured HTTPS shortcuts.
 - Compose override precedence, additional approved declaration roots and key-to-consumer navigation.
@@ -46,6 +53,6 @@ The per-user collector has the current account's Docker permissions and binds to
 
 ## Operating limits
 
-The WUD API required authentication. Existing Kuma checks are visible, pending update counts are unknown. Directory presence and heartbeat labels do not prove a restore. The observed PhotoPrism root and a candidate source mount shared a reported disk. Review independent copies. Windows scripts and Compose files are analyzed within bounded allowlists. Two Compose references remained outside approved roots in the 0.9 scan, down from 42 in 0.8. No conclusion about missing keys is justified by partial coverage.
+The WUD API required authentication. Existing Kuma checks and local coordinator reports are visible. Pending update counts are unknown. Directory presence and heartbeat labels do not prove a restore. The observed PhotoPrism root and a candidate source mount shared a reported disk. Review independent copies. Windows scripts and Compose files are analyzed within bounded allowlists. Two Compose references remained outside approved roots in the 0.9 scan, down from 42 in 0.8. No conclusion about missing keys is justified by partial coverage.
 
 The assistant ranks scoped evidence and proposes a polling delay. It cannot read arbitrary files, invoke shell tools, chat over raw logs or apply changes. Forecasts require sufficient history. No forecast or health sample ratio is a guarantee of future availability. See progress.json for outstanding work and README.md for installation, API, recovery and rollback instructions.

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.9
+# Homelab Visualizer 0.10
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -40,6 +40,8 @@ Filter inventory by type, state and collector in addition to text. Export captur
 
 ## Monitoring
 
+Overview → WUD and Operations → WUD registry report read the coordinator's registry-status.json under D:/Docker/Maintenance/WUD-Custom-Updates. The report is normally generated twice a day. A file older than 14 hours is marked stale. The modification time and collector time are separate. Changes count digest and source differences only. Review also includes unverified provenance, failed checks and unrecognized results. Name matches can point to a replacement container. The report cannot establish pending update counts or authorize deployment. No WUD login, registry check or update is initiated.
+
 Host shows Windows CPU and physical memory from CIM. Kuma lists existing monitors and links them to parent groups. A fixed Docker exec command runs a read-only Node SQLite query inside local-uptime-kuma against /app/data/kuma.db. It needs the local Node SQLite module and the matching monitor and heartbeat schema. It reads monitor names, IDs, groups, types, intervals, active flags, latest status, sample time and ping. No new health checks are issued. The collector leaves URLs, messages and credentials out of the query. A heartbeat older than two intervals or more than 60 seconds in the future is marked stale. Only a current UP sample resolves a DOWN incident. Group membership does not imply dependency or target ownership.
 
 The Stats collector samples Docker CPU, memory, network and block I/O independently of container discovery. CPU can exceed 100% across cores. Memory percentage is relative to the container limit. Network and block counters are cumulative. CPU and memory samples are kept for 24 hours. Charts show the last hour, scaled separately to each peak. Gaps are left blank. Restart counts and start times come from Docker inspect.
@@ -58,7 +60,7 @@ The local process queries the desktop-linux Docker CLI, Windows services, tasks 
 
 GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Windows and media settings are queried separately on demand. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
 
-The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Full exports and the database include internal names, paths, addresses and environment key names. Keep them private. Docker CLI output excludes environment values. Compose and .env parsers read local files in memory and retain recognized key names and value states only. Local SQLite is ACL-protected on new installs. It is not encrypted at rest.
+The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Full exports and the database include internal names, paths, addresses and environment key names. Keep them private. Docker CLI output includes only exact approved non-secret environment choices. Other values stay inside Docker. Compose and .env parsers read local files in memory and retain recognized key names and value states only. Local SQLite is ACL-protected on new installs. It is not encrypted at rest.
 
 ## Network and proxy evidence
 
@@ -86,6 +88,8 @@ Within the observed declarations, explicit environment entries take precedence o
 
 Select a container to export a blank template for the filtered keys or compare a UTF-8 .env file locally in the browser. Comparison is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and simple braced references within that draft. External references, cycles and duplicate keys are rejected. Values stay in the browser. Try the included .env.example. Comparison never publishes a file or recreates a container.
 
+For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains changed keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
+
 ## Local assistant
 
 Open Component brief to inspect the selected component, linked evidence, health, incidents, task or script observations and relevant metrics. Expand an evidence ID to see its source and suggested check. Choose a focus, gateway and already resident 4B model for an optional review. The selectable gateways are AWAC loopback and its HTTPS endpoint. The local catalog comes from /api/tags and /api/ps. No model tag is assumed. Missing AI does not prevent monitoring or settings edits.
@@ -94,7 +98,7 @@ Inference receives bounded facts from a fixed vocabulary and numeric observation
 
 ## Local settings
 
-Open Settings to edit seconds between scans (30–600) or the low disk threshold (1–30 percent). Preview the changed fields, target and expiry before approving. The approval stores a new SQLite revision and wakes the collector. Compare Saved with Last scan to verify adoption. A completed scan can include individual source failures, so check Windows freshness for disk warnings. Load previous values, preview and approve to restore the prior revision as a new change. Only the visualizer is affected.
+Open Settings to edit seconds between scans (30–600) or the low disk threshold (1–30 percent). Preview the changed fields, target and expiry before approving. The approval stores a new SQLite revision and wakes the collector. Compare Saved with Last scan to verify adoption. A completed scan can include individual source failures, so check Windows freshness for disk warnings. Expand Rollback plan to review the separate fingerprint before applying. Approve rollback is available immediately after a save until the original expiry. It only works for the exact parent change. After expiry, load previous values and approve a fresh preview to restore the prior revision. Only the visualizer is affected.
 
 GET /api/settings returns the schema, current saved revision and most recent receipt. POST /api/settings/preview with application/json and a body such as {"revision":0,"values":{"pollSeconds":90,"diskFreePercent":10}}. The server returns a signed plan valid for five minutes in the current process. POST that exact response to /api/settings/apply only after reviewing it. Both routes require the launch bearer token. Stale, invalid and replayed plans are rejected. SQLite serializes approval and records the old and new values together. The receipt verifies saved values. GET /api/topology exposes the revision and effective values used by the last scan. This local journal does not provide tamper resistance against the Windows account.
 
@@ -112,7 +116,7 @@ Use Load previous after a verified change to preview a compensating change. On d
 
 ## CLI and additional API routes
 
-Run Configure.ps1 with no switches to read settings or with -Topology for the private snapshot. To preview, inspect and then approve a specific local revision in PowerShell use the following commands individually. Only run the last line after reviewing the exact plan. Use another preview with the prior values for rollback.
+Run Configure.ps1 with no switches to read settings or with -Topology for the private snapshot. To preview, inspect and then approve a specific local revision in PowerShell use the following commands individually. Only run the last line after reviewing the exact plan. To roll back before expiry, review $draft.rollback and approve it separately with .\Configure.ps1 -Approve $draft.rollback. Approval of the forward plan alone never executes rollback.
 
     $draft = .\Configure.ps1 -Preview @{pollSeconds=90}
     $draft | ConvertTo-Json -Depth 5

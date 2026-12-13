@@ -19,6 +19,11 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS samples(
             observed REAL, uid TEXT, cpu REAL, memory REAL, PRIMARY KEY(observed, uid)
         );
+        CREATE INDEX IF NOT EXISTS sample_series ON samples(uid, observed);
+        CREATE TABLE IF NOT EXISTS heartbeats(
+            uid TEXT, observed INTEGER, latency REAL, state TEXT, PRIMARY KEY(uid, observed)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS heartbeat_expiry ON heartbeats(observed);
         CREATE TABLE IF NOT EXISTS incidents(
             id INTEGER PRIMARY KEY, source TEXT, uid TEXT, name TEXT,
             symptom TEXT, opened REAL, last_seen REAL, ended REAL, outcome TEXT
@@ -167,6 +172,13 @@ def record(db, source, current, settings, old, docker=None):
             ram_alerts(db,current,old,settings,observations,docker)
         if source == "Docker":
             service_readings(db,current,old,settings,readings)
+        if source == "Kuma":
+            db.executemany("INSERT OR IGNORE INTO heartbeats VALUES(?,?,?,?)", (
+                (uid, node["heartbeat"], node.get("pingMs") if node["state"] == "up" else None, node["state"])
+                for uid, node in current["nodes"].items()
+                if node["kind"] == "monitor" and node["state"] in ("up", "down", "pending", "maintenance")
+                and now - 86400 <= node["heartbeat"] <= now
+            ))
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
@@ -327,10 +339,25 @@ def summaries(db, now):
     return {uid: entry for uid, entry in result.items() if entry}
 
 
+def trend(db, request):
+    uid, seconds = request.get("uid"), request.get("seconds")
+    if (set(request) != {"uid", "seconds"} or not isinstance(uid, str)
+            or not uid.startswith(("host:", "container:", "monitor:"))
+            or type(seconds) is not int or seconds not in (900, 3600, 21600, 86400)):
+        raise ValueError("Choose a component and a supported chart range")
+    end = time.time()
+    query = ("SELECT observed, latency, state FROM heartbeats" if uid.startswith("monitor:")
+             else "SELECT observed, cpu, memory FROM samples")
+    rows = db.execute(query + " WHERE uid=? AND observed BETWEEN ? AND ? ORDER BY observed",
+                      (uid, end - seconds, end))
+    return dict(end=end, points=list(rows))
+
+
 def history(db):
     now = time.time()
     with db:
         db.execute("DELETE FROM samples WHERE observed < ?", (now - 86400,))
+        db.execute("DELETE FROM heartbeats WHERE observed < ?", (now - 86400,))
         db.execute("DELETE FROM hourly WHERE hour < ?", (int(now//3600)-168,))
         db.execute("""DELETE FROM incidents WHERE id IN (
             SELECT id FROM incidents WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT -1 OFFSET 200

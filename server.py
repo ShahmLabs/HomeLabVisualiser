@@ -29,7 +29,7 @@ import settings
 import verification
 from discovery import DOCKER, PROBES, WUD_TASK, admission, graph
 from environment import profiles, save_profile
-from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs
+from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -318,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply",
-                             "/api/media/check-backup"):
+                             "/api/media/check-backup", "/api/trend"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -352,7 +352,9 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path == "/api/verification":
+                if self.path == "/api/trend":
+                    result = trend(db, request)
+                elif self.path == "/api/verification":
                     if request != {"run": True}:
                         raise ValueError("Expected a verification request")
                     verification.run(db,ROOT,json.loads(latest),PROBES)

@@ -136,6 +136,26 @@ class InventoryTests(unittest.TestCase):
         json.loads(scan(self.db, {"Stats": lambda: {}}))
         self.assertEqual(self.db.execute("SELECT count(*) FROM samples").fetchone()[0], 0)
 
+    def test_chart_ranges_and_distinct_kuma_heartbeats(self):
+        import time
+        from monitoring import trend
+        now = int(time.time())
+        row = dict(id=4, name="Proxy", type="http", active=1, parent=None, status=1,
+                   interval=60, heartbeat=now-60, ping=0)
+        for status, at in [(1, now-60), (1, now-60), (0, now), (1, now-600)]:
+            row.update(status=status, heartbeat=at)
+            scan(self.db, {"Kuma": lambda: [row]})
+        request = dict(uid="monitor:4", seconds=900)
+        self.assertEqual(trend(self.db, request)["points"], [(now-60, 0, "up"), (now, None, "down")])
+        self.db.executemany("INSERT INTO samples VALUES(?,?,?,?)", [
+            (now-4000, "container:a", 240, 30), (now, "container:b", 1, 50)])
+        request["uid"] = "container:a"
+        self.assertEqual(trend(self.db, request)["points"], [])
+        request["seconds"] = 86400
+        self.assertEqual(trend(self.db, request)["points"], [(now-4000, 240, 30)])
+        with self.assertRaises(ValueError):
+            trend(self.db, dict(request, seconds=999999))
+
     def test_kuma_gaps_and_maintenance_do_not_clear_outage(self):
         import time
         now = int(time.time())

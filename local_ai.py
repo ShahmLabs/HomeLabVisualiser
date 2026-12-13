@@ -8,13 +8,16 @@ import threading
 import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from settings import SCHEMA
+
 ENDPOINTS = {"loopback": "http://127.0.0.1:11434", "https": "https://ollama.lab.home.arpa"}
 TOPICS = {
     "health": "Prioritize health status, open incidents and possible gaps.",
     "dependencies": "Prioritize dependency relationships, especially shared resources.",
     "resources": "Prioritize resource measurements, reservations and contention indicators.",
     "operations": "Find evidence relevant to operational safety, script side effects and scheduler failures.",
-    "settings": "Prioritize settings and observations relevant to tuning local monitoring. Never approve changes.",
+    "faster": "Propose a shorter monitoring delay for faster detection.",
+    "lighter": "Propose a longer monitoring delay to reduce collector overhead.",
 }
 LOCK = threading.Lock()
 CACHE = OrderedDict()
@@ -114,7 +117,8 @@ def brief(snapshot, uid):
         ref = "E" + str(len(facts)+1)
         facts[ref] = text
         checks[ref] = check
-        provenance[ref] = dict(source=origin, observed=sources[origin]["observed"])
+        provenance[ref] = dict(source=origin, observed=sources.get(origin, source)["observed"])
+        return ref
 
     add(kind + " / " + (", ".join(states) or "status not classified") +
         (" / current observation" if available else " / stale observation"),
@@ -181,24 +185,40 @@ def brief(snapshot, uid):
         add(f"Passing health samples: {int(history['passing'])} of {int(history['checks'])}.",
             "Review gaps and the underlying checks. Sample share is not time-based uptime.")
     config = snapshot.get("effective")
+    poll_ref = None
     if config:
-        add(f"Monitoring delay: {int(config['pollSeconds'])} seconds between scans.",
-            "Check collector duration and freshness before changing the polling interval in Settings.")
+        poll_ref = add(f"Monitoring delay: {int(config['pollSeconds'])} seconds between scans.",
+                       "Check collector duration and freshness before changing the polling interval in Settings.",
+                       "Visualizer settings")
+        if type(snapshot.get("scanMs")) is int:
+            add(f"Last collection took {snapshot['scanMs']} ms.",
+                "The delay starts after each round. Longer scans also affect detection time.", "Visualizer scan")
         if kind == "disk":
             add(f"Low space warning below {int(config['diskFreePercent'])}% free.",
-                "Preview a threshold change in Settings. A lower threshold can hide warnings.")
+                "Preview a threshold change in Settings. A lower threshold can hide warnings.", "Visualizer settings")
     incidents = [i for i in snapshot["incidents"] if i["uid"] == uid]
     add(f"Retained incidents: {len(incidents)}. Open: {sum(not i['ended'] for i in incidents)}.",
-        "Check collector coverage and recent incidents. Missing alerts do not establish health.")
-    fingerprint = hashlib.sha256(json.dumps([uid, facts], sort_keys=True).encode()).hexdigest()
+        "Check collector coverage and recent incidents. Missing alerts do not establish health.", "Incident journal")
+    fingerprint = hashlib.sha256(json.dumps([uid, facts, node.get("sha256"), snapshot.get("revision")],
+                                             sort_keys=True).encode()).hexdigest()
     return dict(facts=facts, checks=checks, provenance=provenance, fingerprint=fingerprint,
-                current=available, source=key, observed=source["observed"])
+                current=available, source=key, observed=source["observed"], pollRef=poll_ref)
 
 
-def generate(model, topic, facts, endpoint):
+def generate(model, topic, context, endpoint, current):
+    facts = context["facts"]
     instructions = ("Rank up to three distinct evidence IDs by relevance to the task. "
                     'Return only a JSON array of IDs like ["E2","E1"]. No prose or markdown. '
                     "Only select IDs present in the evidence. " + TOPICS[topic])
+    draft = topic in ("faster", "lighter")
+    if draft:
+        rule = SCHEMA["pollSeconds"]
+        low, high = (rule["min"], current-1) if topic == "faster" else (current+1, rule["max"])
+        if low > high:
+            raise ValueError("No setting in range")
+        instructions = (TOPICS[topic] + f" Choose an integer between {low} and {high} inclusive. "
+                        f"Return only JSON with keys pollSeconds (integer) and citations (array of one to three "
+                        f"distinct evidence IDs including {context['pollRef']}). No prose or markdown.")
     body = dict(model=model, messages=[dict(role="system", content=instructions),
                                       dict(role="user", content=json.dumps(facts))],
                 stream=False, think=False, options=dict(temperature=0, num_predict=64))
@@ -209,11 +229,19 @@ def generate(model, topic, facts, endpoint):
             or message.get("tool_calls") or not isinstance(answer, str) or not 1 <= len(answer) <= 1600):
         raise ValueError("Unusable local response")
     citations = json.loads(answer)
+    proposal = None
+    if draft:
+        if not isinstance(citations, dict) or set(citations) != {"pollSeconds", "citations"}:
+            raise ValueError("Invalid proposal")
+        proposal, citations = citations["pollSeconds"], citations["citations"]
+        if (type(proposal) is not int or not low <= proposal <= high or
+                not isinstance(citations, list) or context["pollRef"] not in citations):
+            raise ValueError("Invalid proposal")
     if (not isinstance(citations, list) or not 1 <= len(citations) <= 3
             or not all(isinstance(ref, str) and ref in facts for ref in citations)
             or len(set(citations)) != len(citations)):
         raise ValueError("Invalid evidence references")
-    return citations
+    return dict(answer=citations, proposal=proposal)
 
 
 def explain(snapshot, query, telemetry):
@@ -225,6 +253,9 @@ def explain(snapshot, query, telemetry):
     context = brief(snapshot, query["id"])
     if not context["current"] or context["fingerprint"] != query.get("fingerprint"):
         raise ValueError("Evidence changed or stale. Reopen the component brief.")
+    poll = (snapshot.get("effective") or {}).get("pollSeconds")
+    if topic in ("faster", "lighter") and (not poll or poll == SCHEMA["pollSeconds"]["min" if topic == "faster" else "max"]):
+        raise ValueError("No further change in that direction is supported.")
     if not LOCK.acquire(blocking=False):
         raise ValueError("Another local explanation is in progress")
     try:
@@ -236,13 +267,13 @@ def explain(snapshot, query, telemetry):
             key = (context["fingerprint"], topic, model, selected["digest"], endpoint)
             cached = CACHE.get(key)
             if cached and time.monotonic()-cached[0] < 600 and query.get("refresh") is not True:
-                return dict(answer=cached[1], cached=True, created=cached[2])
+                return dict(**cached[1], cached=True, created=cached[2])
             if telemetry().get("availableForBrief") is not True:
                 raise ValueError("Busy")
         except Exception:
             raise ValueError("Deferred. AWAC must be idle and the selected 4B model already resident.") from None
         try:
-            answer = generate(model, topic, context["facts"], endpoint)
+            answer = generate(model, topic, context, endpoint, poll)
             if [m for m in current if m["state"] == "resident"] != [
                     m for m in catalog(endpoint) if m["state"] == "resident"]:
                 raise ValueError("Placement changed")
@@ -253,6 +284,6 @@ def explain(snapshot, query, telemetry):
         CACHE.move_to_end(key)
         if len(CACHE) > 64:
             CACHE.popitem(last=False)
-        return dict(answer=answer, cached=False, created=created)
+        return dict(**answer, cached=False, created=created)
     finally:
         LOCK.release()

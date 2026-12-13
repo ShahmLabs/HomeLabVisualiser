@@ -509,7 +509,8 @@ function fields(values) {
   showRevision()
 }
 
-$('settings').onclick = async () => {
+$('settings').onclick = () => editSettings()
+async function editSettings(proposal, revision) {
   $('editor').showModal()
   $('draft').hidden = true
   $('message').textContent = 'Loading…'
@@ -517,8 +518,10 @@ $('settings').onclick = async () => {
   $('revision').textContent = ''
   try {
     registry = await api('settings')
-    fields(registry.values)
+    if (proposal && registry.revision !== revision) throw Error('Settings changed. Reopen the brief for a new proposal.')
+    fields(proposal ? {...registry.values,pollSeconds:proposal} : registry.values)
     $('draft').hidden = false
+    if (proposal) $('draft').requestSubmit()
   } catch (e) { $('message').textContent = e.message }
 }
 $('close').onclick = () => $('editor').close()
@@ -790,7 +793,7 @@ new ResizeObserver(() => { if ($('explorer').open) drawScene('open') }).observe(
 
 let brief
 $('openBrief').onclick = async () => {
-  const view = {id:selected}
+  const view = {id:selected,revision:snapshot.revision}
   brief = view
   $('briefTitle').textContent = shortName(selected)
   $('briefSource').textContent = 'Reading evidence…'
@@ -799,6 +802,7 @@ $('openBrief').onclick = async () => {
   $('rankFacts').hidden = true
   for (const control of $('rankFacts').elements) control.disabled = false
   $('rank').disabled = true
+  $('topic').value = 'health'
   $('rank').textContent = 'Prioritize checks'
   $('brief').showModal()
   try {
@@ -833,7 +837,7 @@ $('closeBrief').onclick = () => $('brief').close()
 $('brief').onclose = () => { brief = null }
 $('rankFacts').onchange = () => {
   $('rank').disabled = !$('model').value
-  $('rank').textContent = 'Prioritize checks'
+  $('rank').textContent = ['faster','lighter'].includes($('topic').value) ? 'Suggest interval' : 'Prioritize checks'
   $('briefResult').replaceChildren()
   brief.ranked = false
 }
@@ -858,7 +862,13 @@ $('rankFacts').onsubmit = async event => {
       add(result,'p','[' + ref + '] ' + view.facts[ref])
       add(result,'small',view.checks[ref])
     }
-    $('rank').textContent = 'Rank again'
+    if (data.proposal) {
+      add(result,'button','Preview proposed delay · ' + data.proposal + ' s').onclick = () => {
+        $('brief').close()
+        editSettings(data.proposal,view.revision)
+      }
+    }
+    $('rank').textContent = data.proposal ? 'Suggest again' : 'Rank again'
   } catch (e) {
     if (brief === view) result.textContent = e.message
   } finally {

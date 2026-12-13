@@ -68,3 +68,15 @@ class BriefTests(unittest.TestCase):
         with patch.object(ai, "request", side_effect=changed), self.assertRaisesRegex(ValueError, "No verified"):
             self.explain()
         self.assertFalse(ai.CACHE)
+
+    def test_proposals_require_in_range_integer_and_specific_evidence(self):
+        self.snapshot.update(effective=dict(pollSeconds=60), revision=1)
+        self.query.update(topic="faster", fingerprint=ai.brief(self.snapshot,"task:id")["fingerprint"])
+        with patch.object(ai, "request", side_effect=self.gateway):
+            for value, citation in [(True,"E2"), (1,"E2"), (61,"E2"), (45,"E1")]:
+                self.reply["message"]["content"] = json.dumps(dict(pollSeconds=value, citations=[citation]))
+                with self.assertRaisesRegex(ValueError, "No verified"):
+                    self.explain()
+            self.reply["message"]["content"] = '{"pollSeconds":45,"citations":["E2"]}'
+            self.assertEqual(self.explain()["proposal"], 45)
+            self.assertEqual(self.snapshot["effective"]["pollSeconds"], 60)

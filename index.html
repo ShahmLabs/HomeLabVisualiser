@@ -71,14 +71,15 @@
 <p id="briefSource"></p>
 <div id="briefFacts"></div>
 <h2>Local AI review</h2>
-<p>Rank the evidence above using a resident 4B model. Only the numbered observations go to AWAC.</p>
+<p>Only numbered observations and the selected goal go to the resident model. Settings proposals require separate review and approval.</p>
 <form id="rankFacts">
 <label>Focus<select id="topic">
 <option value="health">Health and incidents</option>
 <option value="dependencies">Dependencies and impact</option>
 <option value="resources">Resource pressure</option>
 <option value="operations">Automation and side effects</option>
-<option value="settings">Monitoring settings</option>
+<option value="faster">Draft faster monitoring</option>
+<option value="lighter">Draft lighter monitoring</option>
 </select></label>
 <label>Gateway<select id="endpoint"><option value="loopback">AWAC loopback</option><option value="https">AWAC HTTPS</option></select></label>
 <label>Resident model<select id="model"></select></label>

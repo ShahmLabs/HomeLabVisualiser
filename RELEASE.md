@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.10
+# Homelab Visualizer 0.11
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,17 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.10 changes and verification
+## 0.11 changes and verification
+
+Settings now supports staged Compose overrides with explicit approvals, source checks and rollback. Profiles support shared defaults and project overrides. Operations includes live verification and separate scheduler evidence. WUD automatic reports are linked to the tasks named in recognized maintenance waits.
+
+- The portable candidate passed 39 Python tests and five Node tests. An upgrade from 0.10 preserved a saved profile and staged Radarr override through a rollback to 0.10 and an upgrade back to 0.11. Clearing the override and uninstalling succeeded. The prior release cannot manage the new local records.
+- A live sample found 14 eligible Compose targets. Docker Compose 5.7.1 validated the standalone override. Chromium on desktop and at 390 pixels verified the service-only export, profile inheritance, unsupported key handling, receipts, task navigation and verification filters.
+- Verification found 19 installed files matching the manifest. All three local checks, 34 Docker health checks and 81 Kuma heartbeats passed. Two Docker containers lacked health probes. Counts reflect the sample.
+- The eight latest WUD automatic reports showed preflight waits expiring. Time-triggered WhisperSubs maintenance actions also returned a nonzero result. This does not establish a root cause. Neither coordinator nor AWAC was modified. The default account can read some task events without visibility into their definitions.
+- Staging is local. Live Compose deployment, service restarts, reboot acceptance, application-specific recovery and Windows or media production writes remain unverified.
+
+## Previous 0.10 changes and verification
 
 Installed on December 13 with per-user logon startup retained. All 35 release checksums matched. All 33 Python and five Node tests passed. The installed live check matched 36 Docker IDs, 81 Kuma monitors, one resident model, eight supported Windows preferences, four compatible media apps and 14 collectors. Unauthorized inventory access returned 401. Installed Chromium opened a populated dashboard in 145 ms. Cold launch and sign-in timings remain unmeasured.
 

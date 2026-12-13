@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.10
+# Homelab Visualizer 0.11
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -54,6 +54,8 @@ Use Operations for full-screen health, storage, workload and filtered dashboards
 
 A separate Docker events client follows lifecycle and health changes. It requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 entries and serves the latest 50. Event-triggered Docker refreshes reuse the other collectors' original observations. The engine's own buffer can lose events. Full scans continue after gaps. The activity panel polls each second while visible.
 
+Operations → Live verification checks the installed files against the local installation manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads fresh Docker and Kuma results. It does not trigger health probes. The database stores ten reports. The latest is shown with its check version and time. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check. Valid results apply only to the named observation. An unknown Docker probe, a green heartbeat and an application transaction are different kinds of evidence.
+
 ## Data and trust boundary
 
 The local process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. SQLite writes remain serialized. No remote scans or automatic inference. Missing sources show errors and retain last known data. The visible browser checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
@@ -74,6 +76,10 @@ Filter by task and select a task to see its principal, triggers, timing, last sc
 
 Process identities include host, PID and creation time. Parent links require a strictly older process. Service links use the sampled service PID and exclude newer replacement processes. Process churn is omitted from the change log. Snapshot sampling can miss short runs. WSL discovery reads current-user registrations and the running list without starting distributions or entering them. The two PowerShell probes require a local execution policy that permits the scripts.
 
+Operations → Task verification groups events by task and run instance. Time triggers, manual launches, startup and logon are separate evidence. An action is reported as returning zero only with matching action starts and successful finishes and a completed scheduler run. Execution entries can exist without access to task definitions. When available, a versioned result includes a fingerprint of observed registration metadata, action paths and indexed script hashes. A changed fingerprint invalidates that association. It cannot establish which bytes executed before collection. Loss of retained events closes an incident as expired evidence.
+
+The WUD dashboard also reads up to eight automatic coordinator reports under V19-Automatic/Reports. It uses bounded filenames, timestamps, report hashes, selected outcome categories and two recognized wait targets. It does not return raw errors, approvals or commands. Open the coordinator to compare prior outcomes and inspect linked scheduler evidence. A reported timeout is historical. Confirm current ownership before any intervention.
+
 ## Storage and task evidence
 
 Windows CIM supplies drive and partition mappings and logical disk throughput. Device IDs use hashes. A shared reported drive warrants review even if drive letters differ. The PhotoPrism backup collector lists up to 100 matching directory candidates beneath D:/Docker/Backups/PhotoPrism. Source association is inferred from the root name. Directory dates and section names cannot verify contents, integrity or restoration. Tailscale connection modes reflect the local status command. UDP bindings are grouped by address and sampled PID.
@@ -88,7 +94,15 @@ Within the observed declarations, explicit environment entries take precedence o
 
 Select a container to export a blank template for the filtered keys or compare a UTF-8 .env file locally in the browser. Comparison is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and simple braced references within that draft. External references, cycles and duplicate keys are rejected. Values stay in the browser. Try the included .env.example. Comparison never publishes a file or recreates a container.
 
-For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains changed keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
+For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains explicitly selected keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
+
+### Compose overrides and profiles
+
+Settings → Compose lists uniquely identified running services with supported choices and readable Compose files. Select Review, or use Env → Draft changes on a container. Inherit omits a key from the override. Select a value to pin it. The application compares the full proposed override with the staged revision, fingerprints the runtime identity, image ID, selected observations and labeled Compose sources, and checks the standalone JSON structure with Docker Compose. The check uses config with interpolation, env_file resolution, path resolution, normalization and whole-project consistency disabled. It never passes the underlying project files to Compose.
+
+Preview staging and approve the exact fingerprint to store the override in local SQLite. A new check runs before writing. Download staged JSON rechecks the source and revision. Changed sources require review before export. Choose Load previous to review and restore the prior staged revision, or return all choices to Inherit to clear it. History tracks both operations. No deployment file, task, image or running container is modified. Verify the merged project, application semantics, maintenance locks and rollback readiness with the stack owner before a separate deployment.
+
+Store up to 50 named sets of supported choices in Reusable profiles. A profile is either project-specific or available for explicit selection in any project. Save new creates an immutable entry. The base profile must exist in the same project or be shared. Explicit choices override inherited values. Removing a referenced base is blocked. Load values replaces this draft only and lists unsupported keys. Profile names are visible locally. Keep secrets out of them.
 
 ## Local assistant
 
@@ -126,6 +140,11 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 
 | Method and path | Data and behavior |
 |---|---|
+| GET /api/compose | Current bindings, source fingerprints, observations, staged revisions, comparisons and eligible overrides. CLI -Compose |
+| POST /api/compose/preview | Supply target, source, version (zero initially) and a values object. An empty object removes an existing override. CLI -ComposeDraft |
+| POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |
+| GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |
+| GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
 | POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
 | POST /api/media/preview | Supply app, revision, source, action and all four values for set. CLI -MediaDraft accepts a hashtable |

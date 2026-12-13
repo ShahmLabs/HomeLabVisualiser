@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import settings
 from discovery import PROBES, graph
-from monitoring import history, initialize, record
+from monitoring import history, initialize, record, task_runs
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -28,6 +28,8 @@ def scan(db, probes=PROBES):
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
         try:
             current = graph(source, probe())
+            if source == "Events":
+                task_runs(current, old)
         except Exception as exc:
             sources[source] = dict(old, error=type(exc).__name__)
             with db:
@@ -37,6 +39,8 @@ def scan(db, probes=PROBES):
             record(db, source, current, limit)
             if previous:
                 for uid in old["nodes"].keys() | current["nodes"].keys():
+                    if uid.startswith("process:"):
+                        continue
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
                     if not before or not after or any(before.get(k) != after.get(k) for k in ("state", "health")):
                         change = "added" if not before else "removed" if not after else "state changed"
@@ -45,6 +49,8 @@ def scan(db, probes=PROBES):
             db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
+    if "Events" in sources:
+        sources["Events"].pop("records", None)
     return json.dumps(dict(sources=sources, effective=config["values"], revision=config["revision"], **history(db), changes=db.execute(
         "SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall())).encode()
 

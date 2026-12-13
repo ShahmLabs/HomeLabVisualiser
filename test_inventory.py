@@ -100,3 +100,42 @@ class InventoryTests(unittest.TestCase):
             self.assertIsNone(result["incidents"][0]["ended"])
         row.update(status=1, active=1, heartbeat=now)
         self.assertEqual(collect()["incidents"][0]["outcome"], "Recovered")
+
+    def test_pid_reuse_and_service_timing(self):
+        def process(pid, parent, created):
+            return dict(Name="job.exe", pid=pid, parent=parent, created=created, workingSet=100)
+
+        rows = dict(resources=dict(total=100, free=20, cpu=1), serviceObserved="2026-01-02",
+                    process=[process(3, 0, "2026-01-03"), process(4, 3, "2026-01-01")],
+                    service=[dict(Name="Job", pid=3)])
+        def windows():
+            result = json.loads(scan(self.db, {"Windows": lambda: rows}))
+            return result["sources"]["Windows"]
+
+        first = windows()
+        self.assertEqual({e["relation"] for e in first["edges"]}, {"runs on"})
+        rows["process"][0]["created"] = "2025-12-31"
+        second = windows()
+        self.assertEqual({e["relation"] for e in second["edges"]}, {"runs on", "hosted by", "started by"})
+        self.assertEqual(len(first["nodes"].keys() - second["nodes"].keys()), 1)
+
+    def test_task_overlap_replay_and_gap(self):
+        def event(record, run, code, result=None):
+            return dict(task="Example", run=run, record=record, at=record * 1000, event=code, result=result)
+
+        def collect(events):
+            return json.loads(scan(self.db, {"Events": lambda: events}))["sources"]["Events"]
+
+        first = [event(1, "one", 100), event(2, "two", 100)]
+        collect(first)
+        more = first + [event(3, "one", 201, "1"), event(4, "one", 102), event(5, "two", 102)]
+        collect(more)
+        replay = collect(more)
+        runs = replay["runs"]["Example"]
+        self.assertEqual(len(runs), 2)
+        self.assertEqual(runs[0]["durationMs"], 3000)
+        self.assertEqual(runs[1]["outcome"], "Action needs review")
+        self.assertEqual(len(runs[1]["events"]), 3)
+        self.assertNotIn("gap", replay)
+        gap = collect([event(i, str(i), 100) for i in range(10, 510)])
+        self.assertIn("gap", gap)

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.4
+# Homelab Visualizer 0.5
 
 Read-only Windows companion to AWAC. AWAC retains all model, workload and interlock control.
 
@@ -28,6 +28,12 @@ GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer
 
 The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Exports and the database include internal names, paths, addresses and environment key names. Keep them private. The app does not request environment values in CLI output or collect credential contents.
 
+## Windows automation and WSL
+
+Filter by task and select a task to see its principal, triggers, timing, last scheduler result, run policy, executable actions and recognized script paths. Configured actions are separate from observed executions. The Events probe reads at most 500 recent matching Task Scheduler operational records per scan. It retains 2,000 records and shows up to six matching runs per task with durations and event IDs. Missing starts or completions leave incomplete evidence. A scheduler completion does not verify application success. A nonzero action result needs review against the program's own exit conventions. The collector never executes a discovered script or exports task arguments. Exports include principal names and paths.
+
+Process identities include host, PID and creation time. Parent links require a strictly older process. Service links use the sampled service PID and exclude newer replacement processes. Process churn is omitted from the change log. Snapshot sampling can miss short runs. WSL discovery reads current-user registrations and the running list without starting distributions or entering them. The two PowerShell probes require a local execution policy that permits the scripts.
+
 ## Local settings
 
 Open Settings to edit seconds between scans (30–600) or the low disk threshold (1–30 percent). Preview the changed fields, target and expiry before approving. The approval stores a new SQLite revision and wakes the collector. Compare Saved with Last scan to verify adoption. A completed scan can include individual source failures, so check Windows freshness for disk warnings. Load previous values, preview and approve to restore the prior revision as a new change. Only the visualizer is affected.
@@ -36,6 +42,6 @@ GET /api/settings returns the schema, current saved revision and most recent rec
 
 ## Verification and limits
 
-Run python.exe -m unittest for the disconnected collector and container replacement fixture. Live Windows checks on 2026-12-13 observed 36 containers and 871 unique components, including AWAC controller telemetry. Chromium smoke checks covered unauthorized API rejection, search, environment key filtering, graph navigation, dependency tracing and narrow viewport overflow. Two live rounds matched 36 resource samples per round by container ID. The live Kuma count matched the existing dashboard at 81 up with 30 additional groups. Two live host samples rendered alongside the Docker trends. An isolated browser session applied and restored a polling change, with subsequent scans confirming both revisions. Offline fixtures cover repeated failures, gaps, recovery, removal and sample expiry.
+Run python.exe -m unittest for the disconnected collector and container replacement fixture. Live Windows checks on 2026-12-13 observed 36 containers and 1,392 unique components in one snapshot, including AWAC controller telemetry. Chromium smoke checks covered unauthorized API rejection, search, environment key filtering, graph navigation, dependency tracing and narrow viewport overflow. Two live rounds matched 36 resource samples per round by container ID. The live Kuma count matched the existing dashboard at 81 up with 30 additional groups. Two live host samples rendered alongside the Docker trends. An isolated browser session applied and restored a polling change, with subsequent scans confirming both revisions. A live browser check opened the Kuma inventory task, verified its script link and expanded a correlated scheduler run. Two WSL registrations matched the local inventory. Offline fixtures cover PID reuse, overlapping runs, replay, repeated failures, gaps, recovery, removal and sample expiry.
 
 This preview lacks comprehensive WSL, network and application discovery, cross-source incident correlation, configurable alert routing, AI enrichment, a settings broker, production changes and verified rollback. Installer lifecycle, long-running performance, crash recovery and reboot acceptance remain unverified. See progress.json.

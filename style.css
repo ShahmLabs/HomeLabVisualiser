@@ -54,3 +54,7 @@ dialog label {display:grid;grid-template-columns:1fr 88px;align-items:center;mar
 dialog label small {grid-column:1/-1}
 dialog label input {margin:0}
 #review button {margin-top:16px;text-align:center;background:#20564e}
+#runs details {padding:7px 0;border-bottom:1px solid #35424c;overflow-wrap:anywhere}
+#runs summary {margin:0;font-size:14px;font-weight:500}
+#runs details div {font-size:13px;padding:4px 0}
+#runs small {overflow-wrap:anywhere}

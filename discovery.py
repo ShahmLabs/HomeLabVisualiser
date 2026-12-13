@@ -1,4 +1,6 @@
 import json
+import ntpath
+from pathlib import Path
 import socket
 import subprocess
 import sys
@@ -7,18 +9,7 @@ import time
 HOST = socket.gethostname()
 PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
 DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
-WINDOWS = """
-$ErrorActionPreference='Stop'
-[Console]::OutputEncoding=[Text.Encoding]::UTF8
-$os=Get-CimInstance Win32_OperatingSystem
-$cpu=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
-@{
- resources=@{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
- service=@(Get-Service | Select-Object Name,@{n='state';e={$_.Status.ToString()}},@{n='start';e={$_.StartType.ToString()}})
- task=@(Get-ScheduledTask | Select-Object @{n='Name';e={$_.TaskPath+$_.TaskName}},@{n='state';e={$_.State.ToString()}})
- disk=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object @{n='Name';e={$_.DeviceID}},Size,FreeSpace)
-} | ConvertTo-Json -Compress
-"""
+ROOT = Path(__file__).parent
 # Only request selected fields. Environment values and command lines stay in Docker.
 FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null],{{json .RestartCount}},{{json .State.StartedAt}}"""
 
@@ -88,7 +79,26 @@ def monitor_state(row, now):
     return {0: "down", 1: "up", 2: "pending", 3: "maintenance"}.get(row["status"], "unknown")
 
 
+def wsl():
+    import winreg
+    running = subprocess.run([r"C:\Windows\System32\wsl.exe", "--list", "--running", "--quiet"],
+                             capture_output=True, check=True, timeout=10,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout.decode("utf-16-le")
+    names = {line.strip().casefold() for line in running.lstrip("\ufeff").splitlines()}
+    rows = []
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss") as base:
+        for index in range(winreg.QueryInfoKey(base)[0]):
+            key = winreg.EnumKey(base, index)
+            with winreg.OpenKey(base, key) as item:
+                name = winreg.QueryValueEx(item, "DistributionName")[0]
+                rows.append(dict(name=name, key=key, version=winreg.QueryValueEx(item, "Version")[0],
+                                 state="Running" if name.casefold() in names else "Stopped"))
+    return rows
+
+
 def graph(source, rows):
+    if source == "Events":
+        return dict(nodes={}, edges=[], events=rows, observed=time.time())
     if source == "Stats":
         return dict(nodes={}, edges=[], samples=rows, observed=time.time())
     nodes, edges = {}, []
@@ -115,20 +125,51 @@ def graph(source, rows):
         return dict(nodes=nodes, edges=edges, observed=now)
 
     host = node("host", HOST)
-    if source == "AWAC":
+    if source == "WSL":
+        for row in rows:
+            edge(node("wsl", **row), "registered on", host)
+    elif source == "AWAC":
         edge(node("controller", "AWAC", **rows), "runs on", host)
     elif source == "Windows":
         resources = rows["resources"]
         total, free = resources["total"], resources["free"]
         sample = dict(cpu=int(resources["cpu"]), memory=round(100 * (total-free) / total, 2),
                       usage=f"{(total-free)/2**20:.2f} / {total/2**20:.2f} GiB")
+        processes = {}
+        for proc in rows.get("process", []):
+            pid = proc["pid"]
+            key = f"{HOST}:{pid}:{proc['created']}"
+            uid = node("process", f"{proc['Name']} ({pid})", key, pid=pid,
+                       created=proc["created"], workingSet=proc["workingSet"])
+            processes[pid] = uid
+            edge(uid, "runs on", host)
+        for proc in rows.get("process", []):
+            parent = processes.get(proc["parent"])
+            if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
+                edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind == "resources":
+            if kind in ("resources", "process", "serviceObserved"):
                 continue
             for item in items:
                 name = item["Name"]
                 details = {k: v for k, v in item.items() if k != "Name"}
-                edge(node(kind, name, **details), "runs on" if kind != "disk" else "attached to", host)
+                actions = details.pop("actions", [])
+                uid = node(kind, name, **details)
+                edge(uid, "runs on" if kind != "disk" else "attached to", host)
+                if kind == "service" and item.get("pid") and item["pid"] in processes:
+                    process = processes[item["pid"]]
+                    if nodes[process]["created"] <= rows["serviceObserved"]:
+                        edge(uid, "hosted by", process)
+                for index, action in enumerate(actions, 1):
+                    for role, path in action.items():
+                        if not path:
+                            continue
+                        key = ntpath.normcase(ntpath.normpath(path))
+                        if not ntpath.isabs(path):
+                            key = uid + ":" + key
+                        target = node(role, path, key)
+                        edge(uid, "configured to launch" if role == "program" else "references script",
+                             target, action=index)
         return dict(nodes=nodes, edges=edges, samples={host: sample}, observed=time.time())
     else:
         for cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started in rows:
@@ -180,5 +221,7 @@ PROBES = {
     "Stats": docker_stats,
     "Kuma": kuma,
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
-    "Windows": lambda: json.loads(run(PS, "-NoProfile", "-Command", WINDOWS)),
+    "Windows": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1")),
+    "Events": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
+    "WSL": wsl,
 }

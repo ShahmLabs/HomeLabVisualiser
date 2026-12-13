@@ -30,7 +30,16 @@ function inventory() {
       (id + JSON.stringify(item)).toLowerCase().includes(term)
   }).sort((a,b) => nodes[a].name.localeCompare(nodes[b].name))
   $('total').textContent = ids.length + ' of ' + Object.keys(nodes).length + ' components'
-  for (const id of ids) link($('inventory'), id)
+  let offset = 0
+  function more() {
+    for (const id of ids.slice(offset,offset+120)) link($('inventory'), id)
+    offset += 120
+    if (offset < ids.length) {
+      const next = add($('inventory'),'button','Show more')
+      next.onclick = () => { next.remove(); more() }
+    }
+  }
+  more()
 }
 function trace() {
   const box = $('impact')
@@ -39,7 +48,7 @@ function trace() {
   const seen = new Set([selected])
   for (const id of seen) {
     for (const e of edges) {
-      if (e.b !== id || seen.has(e.a) || ['publishes','attached to','grouped under'].includes(e.relation)) continue
+      if (e.b !== id || seen.has(e.a) || ['publishes','attached to','grouped under','started by'].includes(e.relation)) continue
       seen.add(e.a)
       link(box, e.a, e.relation + ' ' + nodes[id].name)
     }
@@ -56,6 +65,7 @@ function render() {
   for (const id of ['map','facts','impact','title','status']) $(id).replaceChildren()
   document.getElementById("diagram").replaceChildren()
   showMetrics(selected)
+  showRuns(selected)
   if (!selected) return
   diagram()
   const {source, name, kind, ...details} = nodes[selected]
@@ -65,6 +75,11 @@ function render() {
     add($('facts'),'dt',key)
     if (key === 'heartbeat') {
       add($('facts'),'dd',value ? clock(value) : 'None observed')
+    } else if (Array.isArray(value) && key !== 'environment') {
+      const cell = add($('facts'),'dd',value.length ? '' : 'None observed')
+      for (const entry of value) add(cell,'div',entry)
+    } else if (key === 'workingSet') {
+      add($('facts'),'dd',(value / 2**20).toFixed(1) + ' MiB')
     } else if (key === 'environment') {
       const cell = add($('facts'),'dd',value.length ? '' : 'No keys observed')
       for (const variable of value) {
@@ -93,7 +108,7 @@ function render() {
     let count = 0
     function more() {
       for (const {a,b,relation,...info} of matches.slice(count,count+20)) {
-        const caption = [relation, info.address, ...new Set(info.aliases || []), info.internal, info.condition,
+        const caption = [relation, info.action && 'Action ' + info.action, info.address, ...new Set(info.aliases || []), info.internal, info.condition,
           info.destination, info.destination && (info.writable ? 'read/write' : 'read only')].filter(Boolean).join(' · ')
         link(column, incoming ? a : b, caption)
       }
@@ -117,7 +132,7 @@ async function refresh() {
     edges = []
     const coverage = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
-      source.method = ({Docker:'Docker inspect', Windows:'PowerShell / CIM', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      source.method = ({Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       coverage.push(key + ' ' + (stale(source) ? 'stale · ' + (source.error || 'overdue') : new Date(source.observed * 1000).toLocaleTimeString()))
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges)
@@ -352,4 +367,31 @@ $('draft').onsubmit = async event => {
       } catch (e) { $('message').textContent = e.message }
     }
   } catch (e) { $('message').textContent = e.message }
+}
+
+function showRuns(id) {
+  const box = $('runs')
+  box.replaceChildren()
+  if (nodes[id]?.kind !== 'task') return
+  const source = snapshot.sources.Events
+  const runs = source?.runs?.[nodes[id].name] || []
+  add(box,'h2','Task Scheduler runs')
+  if (!source || stale(source)) add(box,'small','Event log unavailable or stale').className = 'warn'
+  if (source?.gap) add(box,'small','Possible gap detected ' + clock(source.gap)).className = 'warn'
+  if (!runs.length) {
+    add(box,'small','No matching runs in the retained event window.')
+    return
+  }
+  add(box,'small','Application results are unverified. Times and result codes come from the scheduler log.')
+  for (const run of runs.slice(0,6)) {
+    const row = add(box,'details','')
+    const duration = run.durationMs == null ? '' : ' · ' + (run.durationMs / 1000).toFixed(2) + ' s'
+    const heading = add(row,'summary',clock(run.events[0].at / 1000) + ' · ' + run.outcome + duration)
+    if (run.outcome !== 'Scheduler completed') heading.className = 'warn'
+    add(row,'small',run.correlation)
+    for (const event of run.events) {
+      const result = event.result == null ? '' : ' · Code ' + event.result
+      add(row,'div',clock(event.at / 1000) + ' · ' + event.label + result + ' · #' + event.record)
+    }
+  }
 }

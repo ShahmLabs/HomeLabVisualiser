@@ -83,3 +83,55 @@ def history(db):
                          ORDER BY ended IS NULL DESC, coalesce(ended, last_seen) DESC""")
     keys = [c[0] for c in rows.description]
     return dict(trends=trends, incidents=[dict(zip(keys, row)) for row in rows])
+
+
+TASK_EVENTS = {
+    100: "Started", 101: "Start failed", 102: "Scheduler completed", 111: "Terminated",
+    200: "Action started", 201: "Action finished", 203: "Action launch failed",
+}
+
+
+def task_runs(current, old):
+    # The event channel also contains unrelated record IDs. Detect lost overlap
+    # with the previous filtered batch instead of assuming consecutive IDs.
+    batch = current.pop("events")
+    prior = old.get("records", [])
+    records = {(e["record"], e["at"]): e for e in prior}
+    incoming = {(e["record"], e["at"]): e for e in batch}
+    if prior and batch and max(e["record"] for e in batch) < prior[0]["record"]:
+        records.clear()
+        current["gap"] = current["observed"]
+    elif prior and len(batch) == 500 and records.keys().isdisjoint(incoming):
+        current["gap"] = current["observed"]
+    elif "gap" in old:
+        current["gap"] = old["gap"]
+    records.update(incoming)
+    current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
+    runs = {}
+    for event in current["records"]:
+        task = event["task"].casefold()
+        correlation = (event["run"] or f"record:{event['record']}").strip("{}").lower()
+        run = runs.setdefault((task, correlation), dict(task=event["task"], correlation=correlation,
+                                                      events=[], outcome="Incomplete evidence"))
+        code = event["event"]
+        run["events"].append(dict(at=event["at"], record=event["record"], result=event["result"],
+                                  label=TASK_EVENTS[code]))
+        if code == 100:
+            run["start"] = event["at"]
+        if code in (101, 102, 111):
+            run["end"] = event["at"]
+            run["outcome"] = TASK_EVENTS[code]
+        if code == 203 or (code == 201 and event["result"] not in (None, "0", 0)):
+            run["outcome"] = "Action needs review"
+    current["runs"] = {}
+    for run in runs.values():
+        run["events"].reverse()
+        if "start" not in run and run["outcome"] == "Scheduler completed":
+            run["outcome"] = "Completion only"
+        if "start" in run and "end" in run:
+            elapsed = run["end"] - run["start"]
+            if elapsed >= 0:
+                run["durationMs"] = elapsed
+            else:
+                run["outcome"] = "Clock discrepancy"
+        current["runs"].setdefault(run["task"], []).append(run)

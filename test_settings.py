@@ -49,6 +49,21 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(restored["revision"], 2)
         self.assertEqual(restored["incidents"][0]["outcome"], "Closed after threshold change")
 
+    def test_rollback_only_applies_to_its_exact_parent(self):
+        with patch("settings.time.time", return_value=100):
+            first = settings.preview(self.db,self.draft)
+            with self.assertRaisesRegex(ValueError,"Stale"):
+                settings.apply(self.db, first["rollback"])
+        with patch("settings.time.time", return_value=101):
+            second = settings.preview(self.db,self.draft)
+            settings.apply(self.db,second)
+            with self.assertRaisesRegex(ValueError,"Stale"):
+                settings.apply(self.db,first["rollback"])
+            restored = settings.apply(self.db,second["rollback"])
+            self.assertEqual(restored["values"],first["plan"]["before"])
+            with self.assertRaisesRegex(ValueError,"Stale"):
+                settings.apply(self.db,second["rollback"])
+
 class EnvironmentTests(unittest.TestCase):
     def test_only_unique_exact_preference_matches_leave_docker(self):
         from environment import preferences

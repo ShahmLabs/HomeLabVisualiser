@@ -52,7 +52,10 @@ def preview(db, draft):
         raise ValueError("No changes to preview")
     plan = dict(revision=current["revision"], before=current["values"], values=values,
                 target="inventory.sqlite / settings", expires=int(time.time()) + 300)
-    return dict(plan=plan, fingerprint=sign(plan))
+    fingerprint = sign(plan)
+    rollback = dict(plan, revision=plan["revision"]+1, before=values, values=plan["before"],
+                    requires=fingerprint)
+    return dict(plan=plan, fingerprint=fingerprint, rollback=dict(plan=rollback, fingerprint=sign(rollback)))
 
 
 def apply(db, request):
@@ -65,7 +68,8 @@ def apply(db, request):
         current = read(db)
         if plan["expires"] <= time.time():
             raise ValueError("Approval expired. Preview again.")
-        if current["revision"] != plan["revision"] or current["values"] != plan["before"]:
+        if (current["revision"] != plan["revision"] or current["values"] != plan["before"]
+                or "requires" in plan and current.get("fingerprint") != plan["requires"]):
             raise ValueError("Stale plan. Reload settings.")
         db.execute("""INSERT INTO settings(approved,fingerprint,previous,desired,actor)
                       VALUES(?,?,?,?,?)""", (time.time(), request["fingerprint"],

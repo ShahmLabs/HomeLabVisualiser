@@ -679,24 +679,35 @@ $('draft').onsubmit = async event => {
   try {
     const draft = await api('settings/preview', {revision:registry.revision, values})
     if (Object.keys(values).some(k => Number($('draft').elements[k].value) !== values[k])) return
-    const {plan, fingerprint} = draft
-    box.replaceChildren()
-    for (const [key,value] of Object.entries(plan.values)) {
-      if (value !== plan.before[key]) add(box,'p',registry.schema[key].label + ' · ' + plan.before[key] + ' → ' + value)
-    }
-    add(box,'p',plan.target + ' · Applies on the next scan. Restore through another approved preview.')
-    add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
-    const approve = add(box,'button','Approve this plan')
-    approve.onclick = async () => {
-      approve.disabled = true
-      try {
-        const result = await api('settings/apply', draft)
-        registry = {...result, schema:registry.schema}
-        fields(result.values)
-        $('message').textContent = 'Saved revision ' + result.revision + ' · ' + result.fingerprint
-      } catch (e) { $('message').textContent = e.message }
-    }
+    reviewMonitoring(draft)
   } catch (e) { $('message').textContent = e.message }
+}
+
+function reviewMonitoring({plan, fingerprint, rollback}) {
+  const box = $('review')
+  box.replaceChildren()
+  for (const [key,value] of Object.entries(plan.values)) {
+    if (value !== plan.before[key]) add(box,'p',registry.schema[key].label + ' · ' + plan.before[key] + ' → ' + value)
+  }
+  add(box,'p',plan.target + ' · Applies on the next scan.')
+  add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
+  if (rollback) {
+    const detail = add(box,'details','')
+    add(detail,'summary','Rollback plan')
+    add(detail,'small','Restore the current values before the same expiry. Requires separate approval.')
+    add(detail,'small',rollback.fingerprint)
+  }
+  const approve = add(box,'button',rollback ? 'Approve this plan' : 'Approve rollback')
+  approve.onclick = async () => {
+    approve.disabled = true
+    try {
+      const result = await api('settings/apply', {plan,fingerprint})
+      registry = {...result, schema:registry.schema}
+      fields(result.values)
+      $('message').textContent = 'Saved revision ' + result.revision + ' · ' + result.fingerprint
+      if (rollback) reviewMonitoring(rollback)
+    } catch (e) { $('message').textContent = e.message }
+  }
 }
 
 function showRuns(id) {

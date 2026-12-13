@@ -107,7 +107,7 @@ partial class Dashboard {
                     else if(edge.Str("b")==row.id) text.AppendLine("←  "+DisplayName(nodes.Map(edge.Str("a")).Str("name"))+"   "+edge.Str("relation"));
                 }
                 Command(f,"Topology",20,424,112).Click+=delegate { f.Close(); LocalTool("map",row.id); };
-                Command(f,"AI brief",141,424,108).Click+=delegate { f.Close(); LocalTool("brief",row.id); };
+                Command(f,"AI brief",141,424,108).Click+=delegate { f.Close(); ComponentBrief(row.id); };
                 if(n.Str("kind")=="container") {
                     Command(f,"Environment",258,424,125).Click+=delegate {
                         f.Close(); Navigate("Environment","@"+n.Str("name"));
@@ -294,7 +294,7 @@ partial class Dashboard {
             default:return Char.ToUpperInvariant(key[0])+key.Substring(1);
         }
     }
-    void Edit(Entry r,string route,string focus="",string access="") {
+    void Edit(Entry r,string route,string focus="",string access="",int? suggested=null) {
         var n=r.record;
         var labels=new Dictionary<string,string>();
         var options=new Dictionary<string,object[]>();
@@ -444,6 +444,7 @@ partial class Dashboard {
                 foreach(var radio in modes) radio.CheckedChanged+=delegate { if(radio.Checked) refreshMode(); };
                 refreshMode();
             }
+            if(suggested.HasValue) load(new Obj{{focus,suggested.Value}});
             form.Shown+=delegate {
                 if(controls.ContainsKey(focus) && controls[focus].Enabled) controls[focus].Focus();
             };

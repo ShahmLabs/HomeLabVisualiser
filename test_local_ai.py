@@ -53,6 +53,35 @@ class BriefTests(unittest.TestCase):
         docker["pending"] = True
         self.assertFalse(ai.brief(self.snapshot,"a")["environment"])
 
+    def test_ram_proposal_requires_fresh_samples_cap_and_peak_citation(self):
+        now = time.time()
+        node = dict(kind="container", name="private", state="running", limits=dict(memory=2**30))
+        stats = dict(observed=now, nodes={}, edges=[], samples={"a":dict(memory=72.1)}, pressure={})
+        self.snapshot["sources"].update(Docker=dict(nodes={"a":node}, observed=now, edges=[]), Stats=stats)
+        samples = [[now-i*60, 1, 72.1] for i in reversed(range(6))]
+        self.snapshot["trends"] = {"a":samples}
+        context = ai.brief(self.snapshot,"a")
+        self.query.update(id="a", topic="ram", fingerprint=context["fingerprint"])
+        ref = context["ram"]["ref"]
+        with patch.object(ai,"request",side_effect=self.gateway):
+            for percent, citation in [(77,ref), (89,ref), (80,"E1")]:
+                self.reply["message"]["content"] = json.dumps(dict(percent=percent,citations=[citation]))
+                with self.assertRaisesRegex(ValueError,"No verified"):
+                    self.explain()
+            self.reply["message"]["content"] = json.dumps(dict(percent=80,citations=[ref]))
+            self.assertEqual(self.explain()["proposal"],80)
+            node["limits"]["memory"] *= 2
+            with self.assertRaisesRegex(ValueError,"stale"):
+                self.explain()
+        for change in (dict(error="timeout"), dict(pressure={"a":dict(after=dict(threshold=60))})):
+            self.snapshot["sources"]["Stats"] = dict(stats,**change)
+            self.assertIsNone(ai.brief(self.snapshot,"a")["ram"])
+        self.snapshot["sources"]["Stats"] = stats
+        samples[0][2] = 91
+        self.assertIsNone(ai.brief(self.snapshot,"a")["ram"])
+        samples.pop(0)
+        self.assertIsNone(ai.brief(self.snapshot,"a")["ram"])
+
     def test_scoped_cache_refresh_and_stale(self):
         with patch.object(ai, "request", side_effect=self.gateway) as gateway:
             self.assertEqual(self.explain()["answer"], ["E1"])

@@ -66,7 +66,7 @@ partial class Dashboard : Form {
     readonly Label title = Caption("",new Font("Segoe UI Semibold",17),Ink), status = Caption("",Small,Hint),
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
-        environment = ActionButton("Environment"), review = ActionButton("Needs review");
+        environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief");
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
     readonly Chart[] plots = new Chart[2];
@@ -177,7 +177,8 @@ partial class Dashboard : Form {
         content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer,priorPage,nextPage});
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief});
+        brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
         for(int i=0;i<4;i++) {
             var dest=new[]{"Containers","Monitors","Incidents","Verification"}[i];
@@ -282,6 +283,7 @@ partial class Dashboard : Form {
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
+            else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
             else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
             else if(e.Control && e.KeyCode==Keys.PageUp && priorPage.Enabled) Filter(-1);
             else if(e.KeyCode==Keys.F5) Reload(true);
@@ -317,7 +319,7 @@ partial class Dashboard : Form {
         }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,review}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,review,brief}) if(b.Visible) {
             int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -718,6 +720,8 @@ partial class Dashboard : Form {
     }
     void Actions() {
         var r=Selected;
+        brief.Visible=page=="Overview" || page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents";
+        brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":"Environment";
         environment.Visible=page=="Overview" || page=="Containers" || page=="Environment" || page=="Compose";
         environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));

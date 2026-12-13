@@ -2,7 +2,7 @@
 param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.23.zip'))
 $ErrorActionPreference = 'Stop'
 $files = @(
-    'Dashboard.cs','DesktopSettings.cs','LocalTools.cs','Build-Desktop.ps1','Homelab.ico','HomelabVisualizer.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt',
+    'Dashboard.cs','DesktopSettings.cs','DesktopBrief.cs','LocalTools.cs','Build-Desktop.ps1','Homelab.ico','HomelabVisualizer.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt',
     'Backup.ps1','Configure.ps1','Install.ps1','Update.ps1','Uninstall.ps1','Export-Diagnostics.ps1',
     'WindowsInventory.ps1','WindowsBroker.ps1','NetworkInventory.ps1','TaskEvents.ps1','Test-Acceptance.ps1','Build-Release.ps1',
     'control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','test_control.py',

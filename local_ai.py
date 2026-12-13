@@ -19,6 +19,7 @@ TOPICS = {
     "operations": "Find evidence relevant to operational safety, script side effects and scheduler failures.",
     "faster": "Propose a shorter monitoring delay for faster detection.",
     "lighter": "Propose a longer monitoring delay to reduce collector overhead.",
+    "ram": "Propose a new container RAM alert above observed Docker memory usage.",
 }
 LOCK = threading.Lock()
 CACHE = OrderedDict()
@@ -197,6 +198,7 @@ def brief(snapshot, uid):
                 add(f"Sync log pipe read timeouts overlapped {timed_out} retained runs.",
                     "Compare hold times with the scheduler actions. The log does not identify the pipe or cause.", "Events")
     metrics = sources.get("Stats", {}) if kind == "container" else source
+    ram = None
     sample = metrics.get("samples", {}).get(uid)
     if sample and fresh(snapshot, metrics):
         for field in ("cpu", "memory"):
@@ -205,6 +207,19 @@ def brief(snapshot, uid):
                 add(f"Latest {field} sample: {value:.1f}%",
                     "Compare the latest sample with the hour trend before inferring sustained pressure.",
                     "Stats" if kind == "container" else key)
+        if kind == "container" and key == "Docker" and available and node.get("state") == "running":
+            usage = [v for _, _, v in snapshot.get("trends", {}).get(uid, [])
+                     if type(v) in (float, int) and math.isfinite(v) and v >= 0]
+            cap = node.get("limits", {}).get("memory")
+            policy = metrics.get("pressure", {}).get(uid, {})
+            if usage:
+                peak = max(usage)
+                ref = add(f"Docker RAM peak: {peak:.2f}% across {len(usage)} samples in the last hour.",
+                          "Compare with the current cap. Gaps or cap changes can skew this sample peak.", "Stats")
+                if (len(usage) >= 6 and type(cap) is int and cap > 0 and not policy.get("after")
+                        and sample.get("memory") == usage[-1] and peak <= 90):
+                    low = max(60, math.ceil(peak)+5)
+                    ram = dict(ref=ref, low=low, high=min(95, low+10), limit=cap, version=policy.get("version", 0))
     history = snapshot.get("summaries", {}).get(uid, {})
     if history.get("checks"):
         add(f"Passing health samples: {int(history['passing'])} of {int(history['checks'])}.",
@@ -224,10 +239,11 @@ def brief(snapshot, uid):
     incidents = [i for i in snapshot["incidents"] if i["uid"] == uid]
     add(f"Retained incidents: {len(incidents)}. Open: {sum(not i['ended'] for i in incidents)}.",
         "Check collector coverage and recent incidents. Missing alerts do not establish health.", "Incident journal")
-    fingerprint = hashlib.sha256(json.dumps([uid, facts, node.get("sha256"), snapshot.get("revision")],
+    fingerprint = hashlib.sha256(json.dumps([uid, facts, node.get("sha256"), snapshot.get("revision"), ram],
                                              sort_keys=True).encode()).hexdigest()
     return dict(facts=facts, checks=checks, provenance=provenance, fingerprint=fingerprint,
-                current=available, source=key, observed=source["observed"], pollRef=poll_ref, environment=environment)
+                current=available, source=key, observed=source["observed"], pollRef=poll_ref, environment=environment,
+                revision=snapshot.get("revision"), ram=ram)
 
 
 def generate(model, topic, context, endpoint, current):
@@ -235,15 +251,21 @@ def generate(model, topic, context, endpoint, current):
     instructions = ("Rank up to three distinct evidence IDs by relevance to the task. "
                     'Return only a JSON array of IDs like ["E2","E1"]. No prose or markdown. '
                     "Only select IDs present in the evidence. " + TOPICS[topic])
-    draft = topic in ("faster", "lighter")
+    draft = topic in ("faster", "lighter", "ram")
     if draft:
-        rule = SCHEMA["pollSeconds"]
-        low, high = (rule["min"], current-1) if topic == "faster" else (current+1, rule["max"])
+        if topic == "ram":
+            limits = context["ram"]
+            field, ref = "percent", limits["ref"]
+            low, high = limits["low"], limits["high"]
+        else:
+            rule = SCHEMA["pollSeconds"]
+            field, ref = "pollSeconds", context["pollRef"]
+            low, high = (rule["min"], current-1) if topic == "faster" else (current+1, rule["max"])
         if low > high:
             raise ValueError("No setting in range")
         instructions = (TOPICS[topic] + f" Choose an integer between {low} and {high} inclusive. "
-                        f"Return only JSON with keys pollSeconds (integer) and citations (array of one to three "
-                        f"distinct evidence IDs including {context['pollRef']}). No prose or markdown.")
+                        f"Return only JSON with keys {field} (integer) and citations (array of one to three "
+                        f"distinct evidence IDs including {ref}). No prose or markdown.")
     body = dict(model=model, messages=[dict(role="system", content=instructions),
                                       dict(role="user", content=json.dumps(facts))],
                 stream=False, think=False, options=dict(temperature=0, num_predict=64))
@@ -256,11 +278,11 @@ def generate(model, topic, context, endpoint, current):
     citations = json.loads(answer)
     proposal = None
     if draft:
-        if not isinstance(citations, dict) or set(citations) != {"pollSeconds", "citations"}:
+        if not isinstance(citations, dict) or set(citations) != {field, "citations"}:
             raise ValueError("Invalid proposal")
-        proposal, citations = citations["pollSeconds"], citations["citations"]
+        proposal, citations = citations[field], citations["citations"]
         if (type(proposal) is not int or not low <= proposal <= high or
-                not isinstance(citations, list) or context["pollRef"] not in citations):
+                not isinstance(citations, list) or ref not in citations):
             raise ValueError("Invalid proposal")
     if (not isinstance(citations, list) or not 1 <= len(citations) <= 3
             or not all(isinstance(ref, str) and ref in facts for ref in citations)
@@ -279,6 +301,8 @@ def explain(snapshot, query, telemetry):
     if not context["current"] or context["fingerprint"] != query.get("fingerprint"):
         raise ValueError("Evidence changed or stale. Reopen the component brief.")
     poll = (snapshot.get("effective") or {}).get("pollSeconds")
+    if topic == "ram" and not context["ram"]:
+        raise ValueError("No RAM suggestion available for this selection.")
     if topic in ("faster", "lighter") and (not poll or poll == SCHEMA["pollSeconds"]["min" if topic == "faster" else "max"]):
         raise ValueError("No further change in that direction is supported.")
     if not LOCK.acquire(blocking=False):

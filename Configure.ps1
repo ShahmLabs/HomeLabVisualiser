@@ -4,6 +4,8 @@ param(
     [Parameter(ParameterSetName='Start',Mandatory)][switch]$Start,
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
+    [Parameter(ParameterSetName='Read')][ValidateNotNullOrEmpty()][string]$Brief,
+    [Parameter(ParameterSetName='Read')][hashtable]$Explain,
     [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
     [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
@@ -70,6 +72,11 @@ if ($Stop) {
     return
 }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
+if ($Explain) {
+    if (!$Brief -or $Explain.ContainsKey('id')) { throw 'Supply the component ID via -Brief.' }
+    return Invoke-VisualizerApi 'explain' (@{id=$Brief} + $Explain)
+}
+if ($Brief) { return Invoke-VisualizerApi 'brief' @{id=$Brief} }
 if ($Registry) { return Invoke-VisualizerApi 'registry' }
 if ($Environment) { return Invoke-VisualizerApi 'environment' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }

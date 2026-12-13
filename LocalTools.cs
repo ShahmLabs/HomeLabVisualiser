@@ -7,7 +7,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 partial class Dashboard {
     void LocalTool(string view,string id="") {
-        string title=view=="map"?"Topology map":view=="brief"?"AI brief":view=="compose"?"Bulk editor":
+        string title=view=="map"?"Topology map":view=="compose"?"Bulk editor":
             view=="environment"?"Environment comparison":"Operations";
         using(var tool=new Form { Text=title+" · Homelab Visualizer",ShowInTaskbar=false,Icon=Icon,
             StartPosition=FormStartPosition.CenterParent,ClientSize=ClientSize,MinimumSize=MinimumSize,

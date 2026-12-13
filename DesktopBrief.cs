@@ -1,0 +1,171 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using Obj = System.Collections.Generic.Dictionary<string,object>;
+
+partial class Dashboard {
+    void ComponentBrief(string uid) {
+        var node=nodes.Map(uid);
+        string name=DisplayName(node.Str("name"));
+        bool container=node.Str("kind")=="container";
+        using(var f=Sheet("AI brief · "+name,550)) {
+            f.ClientSize=new Size(D(820),D(550));
+            var heading=Caption(name,Section,Ink);
+            heading.SetBounds(D(20),D(8),D(438),D(36));
+            var stamp=Caption("",Small,Hint);
+            stamp.TextAlign=ContentAlignment.MiddleRight;
+            stamp.SetBounds(D(460),D(8),D(340),D(36));
+            var facts=new Table { AccessibleName="Component evidence",ReadOnly=true,AllowUserToAddRows=false,
+                AllowUserToDeleteRows=false,AllowUserToResizeRows=false,MultiSelect=false,RowHeadersVisible=false,
+                SelectionMode=DataGridViewSelectionMode.FullRowSelect,BorderStyle=BorderStyle.None,GridColor=Line,
+                BackgroundColor=Color.White,CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,
+                EnableHeadersVisualStyles=false,ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None,
+                ColumnHeadersDefaultCellStyle=grid.ColumnHeadersDefaultCellStyle.Clone(),
+                ColumnHeadersHeight=D(32),DefaultCellStyle=grid.DefaultCellStyle.Clone(),
+                AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells };
+            facts.SetBounds(D(20),D(46),D(780),D(245));
+            foreach(string label in new[]{"ID","Evidence","Source","Observed"}) {
+                int index=facts.Columns.Add(label,label);
+                facts.Columns[index].SortMode=DataGridViewColumnSortMode.NotSortable;
+            }
+            facts.Columns[0].Width=D(59); facts.Columns[2].Width=D(152); facts.Columns[3].Width=D(149);
+            facts.Columns[1].AutoSizeMode=DataGridViewAutoSizeColumnMode.Fill;
+            facts.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+            facts.DefaultCellStyle.Padding=new Padding(D(7),D(5),D(6),D(5));
+            var check=Caption("",TextFont,Ink);
+            check.BackColor=Paper; check.Padding=new Padding(D(10),0,D(8),0);
+            check.SetBounds(D(20),D(294),D(780),D(57));
+            f.Controls.AddRange(new Control[]{heading,stamp,facts,check});
+            Func<string,int,int,ComboBox> choice=delegate(string title,int x,int w) {
+                var label=Caption(title,Small,Hint);
+                label.SetBounds(D(x),D(362),D(w),D(23));
+                var box=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=title };
+                box.SetBounds(D(x),D(386),D(w),D(30));
+                f.Controls.AddRange(new Control[]{label,box});
+                return box;
+            };
+            var topic=choice("Review",20,202);
+            var model=choice("Resident model",234,245);
+            var endpoint=choice("Gateway",491,141);
+            endpoint.Items.AddRange(new[]{"Local AWAC","AWAC HTTPS"}); endpoint.SelectedIndex=0;
+            var run=Command(f,"Ask model",644,382,156); Accent(run);
+            var statusLine=Caption("",TextFont,Hint);
+            statusLine.SetBounds(D(20),D(420),D(780),D(50)); f.Controls.Add(statusLine);
+            var reload=Command(f,"Reload evidence",20,490,150);
+            if(container) Command(f,"Environment",181,490,134).Click+=delegate {
+                f.Close(); Navigate("Environment","@"+node.Str("name"));
+            };
+            var edit=Command(f,"Edit suggestion",431,490,242);
+            var close=Command(f,"Close",685,490,115); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
+
+            string[] keys={"health","configuration","resources","dependencies","operations","faster","lighter","ram"};
+            topic.Items.AddRange(new[]{"Health","Configuration","Resources","Dependencies","Operations","Faster monitoring","Lighter monitoring"});
+            topic.SelectedIndex=0;
+            Obj data=new Obj(), result=null;
+            Obj[] models=new Obj[0];
+            bool busy=false;
+            Action<bool> working=delegate(bool active) {
+                busy=active;
+                reload.Enabled=topic.Enabled=model.Enabled=endpoint.Enabled=edit.Enabled=!active;
+                run.Enabled=!active && data.Yes("current") && model.SelectedIndex>=0 && Fresh("Ollama");
+            };
+            facts.SelectionChanged+=delegate {
+                var row=facts.CurrentRow;
+                check.Text=row==null?"":data.Map("checks").Str(Convert.ToString(row.Cells[0].Value));
+            };
+            Action display=delegate {
+                var ranked=result.Items("answer").Cast<string>().ToArray();
+                facts.Rows.Clear();
+                foreach(string id in ranked.Concat(data.Map("facts").Keys.Except(ranked))) {
+                    var origin=data.Map("provenance").Map(id);
+                    int i=facts.Rows.Add(id,data.Map("facts").Str(id),origin.Str("source"),When(origin.Get("observed")));
+                    if(i<ranked.Length) {
+                        facts.Rows[i].Cells[0].Style.Font=Strong;
+                        facts.Rows[i].Cells[0].Style.ForeColor=Sea;
+                    }
+                }
+                if(facts.RowCount>0) facts.CurrentCell=facts[0,0];
+                run.Text=result==null?"Ask model":"Ask again";
+                edit.Visible=result.Get("proposal")!=null;
+                if(edit.Visible) edit.Text=keys[topic.SelectedIndex]=="ram"?"Edit RAM alert · "+result.Str("proposal")+"%":
+                    "Edit scan delay · "+result.Str("proposal")+" s";
+                statusLine.ForeColor=Hint;
+                statusLine.Text=result!=null?(result.Yes("cached")?"Cached":"Ranked")+" · "+When(result.Get("created"))+
+                    "     First picks    "+String.Join(", ",ranked)+(edit.Visible?"     Draft only. Review before applying.":""):
+                    !data.Yes("current")?"Stale evidence. Reload after the next successful scan.":
+                    models.Length==0?"No eligible resident 4B model in the latest scan. Select evidence to see the next check.":
+                    keys[topic.SelectedIndex]=="ram"?"Suggest an alert between "+data.Map("ram").Str("low")+"% and "+
+                        data.Map("ram").Str("high")+"% of the Docker cap. This leaves the cap unchanged.":
+                    "Select a row for the next check. Ask the model to rank evidence when AWAC is idle.";
+            };
+            EventHandler reset=delegate { if(!busy) { result=null; display(); } };
+            topic.SelectedIndexChanged+=reset; model.SelectedIndexChanged+=reset; endpoint.SelectedIndexChanged+=reset;
+            EventHandler request=async delegate(object sender,EventArgs args) {
+                working(true);
+                statusLine.Text=sender==run?"Checking AWAC and reviewing evidence…":"Loading evidence…";
+                try {
+                    if(sender==run) {
+                        var selected=models[model.SelectedIndex];
+                        var answer=await Api("explain",new {id=uid,topic=keys[topic.SelectedIndex],
+                            model=selected.Str("name"),digest=selected.Str("digest"),endpoint=endpoint.SelectedIndex==0?"loopback":"https",
+                            fingerprint=data.Str("fingerprint"),refresh=result!=null});
+                        if(!f.Visible) return;
+                        result=answer;
+                    } else {
+                        var context=await Api("brief",new {id=uid});
+                        if(!f.Visible) return;
+                        data=context; result=null;
+                        stamp.Text=data.Str("source")+"   ·   "+When(data.Get("observed"))+(data.Yes("current")?"":"   ·   Stale");
+                        if(data.Get("ram")!=null && topic.Items.Count==7) topic.Items.Add("New RAM alert");
+                        if(data.Get("ram")==null && topic.Items.Count==8) {
+                            if(topic.SelectedIndex==7) topic.SelectedIndex=2;
+                            topic.Items.RemoveAt(7);
+                        }
+                        models=Sources.Map("Ollama").Map("nodes").Values.OfType<Obj>()
+                            .Where(n=>n.Yes("eligible") && Fresh("Ollama")).ToArray();
+                        string previous=model.Text;
+                        model.Items.Clear();
+                        foreach(var m in models) model.Items.Add(m.Str("name")+" · "+m.Str("device"));
+                        if(models.Length>0) model.SelectedIndex=Math.Max(0,model.Items.IndexOf(previous));
+                    }
+                    display();
+                } catch(Exception ex) {
+                    if(!f.Visible) return;
+                    result=null; display();
+                    statusLine.ForeColor=Amber; statusLine.Text=ex is ApiError?ex.Message:"The collector did not respond. Reload evidence.";
+                } finally { if(f.Visible) working(false); }
+            };
+            f.Shown+=request; reload.Click+=request; run.Click+=request;
+            edit.Click+=async delegate {
+                working(true);
+                try {
+                    bool ram=keys[topic.SelectedIndex]=="ram";
+                    var current=await Api("brief",new {id=uid});
+                    if(!f.Visible) return;
+                    var rule=current.Map("ram");
+                    var target=ram?nodes.Map(uid):await Api("settings");
+                    if(!f.Visible) return;
+                    int proposal=(int)result.Num("proposal");
+                    if(!current.Yes("current") || (ram?
+                        rule.Count==0 || rule.Num("limit")!=data.Map("ram").Num("limit") ||
+                        rule.Num("version")!=data.Map("ram").Num("version") ||
+                        target.Map("limits").Num("memory")!=rule.Num("limit") ||
+                        Stats.Map("pressure").Map(uid).Num("version")!=rule.Num("version") ||
+                        proposal<rule.Num("low") || proposal>rule.Num("high"):
+                        target.Str("revision")!=data.Str("revision"))) {
+                        statusLine.ForeColor=Amber; statusLine.Text="Settings or measurements changed. Reload evidence and ask again.";
+                        edit.Visible=false; return;
+                    }
+                    f.Close();
+                    Edit(new Entry{id=uid,record=target,cells=new[]{name}},ram?"ram":"settings",ram?"percent":"pollSeconds","",proposal);
+                } catch(Exception ex) {
+                    if(!f.Visible) return;
+                    statusLine.ForeColor=Amber; statusLine.Text=ex is ApiError?ex.Message:"Could not check the latest settings.";
+                } finally { if(f.Visible) working(false); }
+            };
+            edit.Visible=false; working(true);
+            f.ShowDialog(this);
+        }
+    }
+}

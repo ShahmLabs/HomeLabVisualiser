@@ -29,6 +29,29 @@ class BriefTests(unittest.TestCase):
             return self.reply
         return dict(models=[self.model] if method == "tags" else [self.resident])
 
+    def test_monitor_evidence_requires_current_unique_route_and_scoped_change(self):
+        now = time.time()
+        self.snapshot["sources"].update(
+            Kuma=dict(observed=now, nodes={"m":dict(kind="monitor", state="down")},
+                      edges=[dict(a="m", b="p", relation="possible monitor target")]),
+            Proxy=dict(observed=now, nodes={"p":dict(kind="proxy")},
+                       edges=[dict(a="p", b="c", relation="proxies to")]),
+            Docker=dict(observed=now, nodes={"c":dict(kind="container", health="healthy", name="private")}, edges=[]))
+        self.snapshot["incidents"] = [dict(uid="m", opened=now, ended=None)]
+        self.snapshot["events"] = [dict(uid=uid, observed=now-offset, change="configuration changed")
+                                   for uid,offset in [("m", 901), ("m", -1), ("c", 1), ("m", 42)]]
+        context = ai.brief(self.snapshot, "m")
+        self.assertIn("Possible target through a proxy. Docker probe healthy", str(context["facts"]))
+        self.assertNotIn("private", json.dumps(context))
+        change, = [p for p in context["provenance"].values() if p["area"] == "configuration"]
+        self.assertEqual(change["observed"], now-42)
+        self.snapshot["events"].pop()
+        self.snapshot["sources"]["Docker"]["pending"] = True
+        self.assertNotRegex(str(ai.brief(self.snapshot, "m")["facts"]), "Docker probe|Configuration changed")
+        self.snapshot["sources"]["Docker"]["pending"] = False
+        self.snapshot["sources"]["Proxy"]["edges"].append(dict(a="p", b="other", relation="proxies to"))
+        self.assertNotIn("Docker probe", str(ai.brief(self.snapshot, "m")["facts"]))
+
     def test_execution_brief_only_reports_scoped_sync_counts(self):
         name = "private"
         node = dict(name=name,kind="execution",state="Action needs review")

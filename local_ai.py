@@ -118,11 +118,12 @@ def brief(snapshot, uid):
     available = fresh(snapshot, source)
     facts, checks, provenance = {}, {}, {}
 
-    def add(text, check, origin=key):
+    def add(text, check, origin=key, area="health", observed=None):
         ref = "E" + str(len(facts)+1)
         facts[ref] = text
         checks[ref] = check
-        provenance[ref] = dict(source=origin, observed=sources.get(origin, source)["observed"])
+        provenance[ref] = dict(source=origin, area=area,
+                               observed=observed if observed is not None else sources.get(origin, source)["observed"])
         return ref
 
     add(kind + " / " + (", ".join(states) or "status not classified") +
@@ -136,9 +137,30 @@ def brief(snapshot, uid):
         for (relation, other, origin), count in sorted(counts.items())[:10]:
             target = other if other in KINDS else "component"
             a, b = ("Selection", target) if side == "a" else (target, "selection")
-            add(f"{a} -> {relation} -> {b}. Link count: {count}.",
+            add(f"{a} -> {relation} -> {b} ({count}).",
                 "Inspect the outgoing links for current dependencies and configuration evidence."
-                if side == "a" else "Review incoming links and trace dependents before maintenance.", origin)
+                if side == "a" else "Review incoming links and trace dependents before maintenance.", origin, "dependencies")
+    if kind == "monitor" and key == "Kuma" and available:
+        targets = {e["b"] for e in source["edges"] if e["a"] == uid and e["relation"] == "possible monitor target"}
+        if len(targets) == 1:
+            target = targets.pop()
+            proxy = sources.get("Proxy", {})
+            indirect = linked.get(target, {}).get("kind") == "proxy"
+            if indirect:
+                upstream = {e["b"] for e in proxy.get("edges", []) if e["a"] == target and e["relation"] == "proxies to"}
+                target = upstream.pop() if len(upstream) == 1 and fresh(snapshot, proxy) else None
+            docker = sources.get("Docker", {})
+            candidate = docker.get("nodes", {}).get(target, {})
+            if candidate.get("kind") == "container" and fresh(snapshot, docker):
+                status = candidate.get("health")
+                probe = status if status in ("healthy", "unhealthy", "starting") else "unconfirmed"
+                route = "through a proxy" if indirect else "by network alias"
+                add(f"Possible target {route}. Docker probe {probe}.",
+                    "Verify the target mapping. Compare the monitor route with the container probe. They can test different paths.",
+                    "Docker")
+        if node.get("state") == "up" and type(node.get("pingMs")) is int and node["pingMs"] >= 0:
+            add(f"Latest successful response took {node['pingMs']} ms.",
+                "Compare with earlier heartbeats on the Monitors chart.", observed=node.get("heartbeat"))
     if kind == "backup":
         add("Backup directory observed. Contents and restore capability unverified.",
             "Review the backup receipt and the latest isolated restore test.")
@@ -148,13 +170,13 @@ def brief(snapshot, uid):
     if kind == "model" and node.get("state") == "resident":
         if type(node.get("allocatedVRAM")) is int:
             add(f"Gateway-reported VRAM allocation: {node['allocatedVRAM'] / 2**20:.0f} MiB.",
-                "Compare allocation with AWAC placement. Allocation does not establish active GPU use.")
+                "Compare allocation with AWAC placement. Allocation does not establish active GPU use.", area="resources")
     if kind == "controller":
         add("Ready for an optional brief at sample time: " + ("yes" if node.get("availableForBrief") else "no"),
             "Review AWAC admission, workload contention and maintenance status.")
     if kind == "disk" and type(node.get("Size")) is int and node["Size"] > 0 and type(node.get("FreeSpace")) is int:
         add(f"Free disk space: {100 * node['FreeSpace'] / node['Size']:.1f}%",
-            "Compare free space with the warning threshold and upcoming workload needs.")
+            "Compare free space with the warning threshold and upcoming workload needs.", area="resources")
     if kind == "container" and type(node.get("restarts")) is int:
         add(f"Container restart count: {node['restarts']}",
             "Compare the restart count with the container start time and recent incidents.")
@@ -165,38 +187,38 @@ def brief(snapshot, uid):
         if counts:
             ref = add(f"Compose preferences vs container at creation. Matches: {counts['Matches']}. "
                       f"Differences: {counts['Differs']}. Uncertain: {counts['Unknown']+counts['Partial coverage']}.",
-                      "Compare the highest observed declaration with Docker. Check other overrides before staging.")
+                      "Compare the highest observed declaration with Docker. Check other overrides before staging.", area="configuration")
             environment[ref] = "compare"
         missing = sum(source.get("gaps",{}).get(uid,{}).values())
         if missing:
             ref = add(f"Skipped Compose references: {missing}. Precedence may be incomplete.",
-                      "Review skipped sources with the stack owner. Do not assume the visible files are authoritative.")
+                      "Review skipped sources with the stack owner. Do not assume the visible files are authoritative.", area="configuration")
             environment[ref] = "gaps"
     if kind == "task" and re.fullmatch(r"0x[0-9A-F]{8}", str(node.get("lastResult"))):
         add(f"Last scheduler result: {node['lastResult']}. Application outcome unverified.",
-            "Match the scheduler run to an application receipt or log entry.")
+            "Match the scheduler run to an application receipt or log entry.", area="operations")
     if kind == "script" and node.get("analysis") == "PowerShell AST":
         for operation in node["operations"]:
             if operation in ("File write", "HTTP request", "Potential deletion", "Launch or dispatch",
                              "Service control", "Docker command"):
                 add(f"PowerShell command category: {operation}. Execution unverified.",
-                    "Check conditional branches and scheduled principals before changing the script.")
+                    "Check conditional branches and scheduled principals before changing the script.", area="operations")
         add(f"Static try blocks: {int(node['tryBlocks'])}.",
-            "Review failure propagation and retries. A try block does not verify recovery.")
+            "Review failure propagation and retries. A try block does not verify recovery.", area="operations")
     events = sources.get("Events")
     if kind == "coordinator" and available:
         add(f"Maintenance waits timed out in {int(node['waitTimeouts'])} of {int(node['reportsChecked'])} reports.",
-            "Review the coordinator reports and current maintenance owners. Earlier waits do not prove a current lock.")
+            "Review the coordinator reports and current maintenance owners. Earlier waits do not prove a current lock.", area="operations")
     if kind in ("task","execution") and events and fresh(snapshot, events):
         runs = events["runs"].get(node["name"], [])
         if runs:
             failures = sum(bool(r.get("holds")) or r["outcome"] in ("Start failed", "Terminated", "Action needs review") for r in runs)
             add(f"Retained scheduler runs: {len(runs)}. Runs needing review: {failures}.",
-                "Open Task Scheduler runs and compare event IDs and completion receipts.", "Events")
+                "Open Task Scheduler runs and compare event IDs and completion receipts.", "Events", "operations")
             timed_out = sum(any(h["category"] == "Pipe read timeout" for h in r.get("holds",[])) for r in runs)
             if timed_out:
                 add(f"Sync log pipe read timeouts overlapped {timed_out} retained runs.",
-                    "Compare hold times with the scheduler actions. The log does not identify the pipe or cause.", "Events")
+                    "Compare hold times with the scheduler actions. The log does not identify the pipe or cause.", "Events", "operations")
     metrics = sources.get("Stats", {}) if kind == "container" else source
     ram = None
     sample = metrics.get("samples", {}).get(uid)
@@ -204,9 +226,9 @@ def brief(snapshot, uid):
         for field in ("cpu", "memory"):
             value = sample.get(field)
             if type(value) in (float, int) and math.isfinite(value):
-                add(f"Latest {field} sample: {value:.1f}%",
+                add(f"{'CPU' if field == 'cpu' else 'Memory'} usage {value:.1f}%",
                     "Compare the latest sample with the hour trend before inferring sustained pressure.",
-                    "Stats" if kind == "container" else key)
+                    "Stats" if kind == "container" else key, "resources")
         if kind == "container" and key == "Docker" and available and node.get("state") == "running":
             usage = [v for _, _, v in snapshot.get("trends", {}).get(uid, [])
                      if type(v) in (float, int) and math.isfinite(v) and v >= 0]
@@ -215,7 +237,7 @@ def brief(snapshot, uid):
             if usage:
                 peak = max(usage)
                 ref = add(f"Docker RAM peak: {peak:.2f}% across {len(usage)} samples in the last hour.",
-                          "Compare with the current cap. Gaps or cap changes can skew this sample peak.", "Stats")
+                          "Compare with the current cap. Gaps or cap changes can skew this sample peak.", "Stats", "resources")
                 if (len(usage) >= 6 and type(cap) is int and cap > 0 and not policy.get("after")
                         and sample.get("memory") == usage[-1] and peak <= 90):
                     low = max(60, math.ceil(peak)+5)
@@ -229,14 +251,22 @@ def brief(snapshot, uid):
     if config:
         poll_ref = add(f"Monitoring delay: {int(config['pollSeconds'])} seconds between scans.",
                        "Check collector duration and freshness before changing the polling interval in Settings.",
-                       "Visualizer settings")
+                       "Visualizer settings", "monitoring")
         if type(snapshot.get("scanMs")) is int:
             add(f"Last collection took {snapshot['scanMs']} ms.",
-                "The delay starts after each round. Longer scans also affect detection time.", "Visualizer scan")
+                "The delay starts after each round. Longer scans also affect detection time.", "Visualizer scan", "monitoring")
         if kind == "disk":
             add(f"Low space warning below {int(config['diskFreePercent'])}% free.",
                 "Preview a threshold change in Settings. A lower threshold can hide warnings.", "Visualizer settings")
     incidents = [i for i in snapshot["incidents"] if i["uid"] == uid]
+    onset = max((i["opened"] for i in incidents if i["ended"] is None), default=None)
+    if onset is not None:
+        changes = [e["observed"] for e in snapshot.get("events", []) if e["uid"] == uid
+                   and e["change"] == "configuration changed" and 0 <= onset - e["observed"] <= 900]
+        if changes:
+            add("Configuration changed within 15 minutes before or at the latest open incident.",
+                "Compare Activity with the change receipt. Timing alone cannot establish a cause.",
+                "Change journal", "configuration", max(changes))
     add(f"Retained incidents: {len(incidents)}. Open: {sum(not i['ended'] for i in incidents)}.",
         "Check collector coverage and recent incidents. Missing alerts do not establish health.", "Incident journal")
     fingerprint = hashlib.sha256(json.dumps([uid, facts, node.get("sha256"), snapshot.get("revision"), ram],

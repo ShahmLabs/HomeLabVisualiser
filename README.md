@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.26
+# Homelab Visualizer 0.27
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -194,6 +194,10 @@ Use Settings → Windows or Media apps. Review the current owner, scope, effecti
 
 Windows supports DOCKER_CLI_HINTS, POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT at machine and user scopes. PYTHONUTF8 and PYTHONUNBUFFERED are user-only. Only the listed string choices and removal are supported. The fresh session estimate uses Windows CreateEnvironmentBlock. User values override machine values. Existing processes keep their original environment. Sign out and back in to refresh inherited values.
 
+In History, select a current reversible change and choose **Preview restore**. Compare the changed fields, then check the new fingerprint and expiry in Plan details. Restore uses a fresh approval. The collector reads the prior values from its own records and checks the current target and revision. A multi-service Compose receipt restores the whole batch of drafts. Monitoring, RAM alerts, Windows preferences, sign-in flags and media edits with a recorded instance can also be eligible. Replaced targets, superseded changes, tracking decisions and connection changes require separate review.
+
+Choose **Admin session** on Windows or Startup to check availability. **Start 60 min session** requests UAC under the same account. The button requires the PowerShell 7 installation under Program Files and an administrator-installed, hash-matched copy of this release's WindowsBroker.ps1 at `C:\Program Files\HomelabVisualizer\WindowsBroker-FC910411.ps1`. The dashboard checks the paths for links before launch. Close the broker console to finish early. Sessions do not renew automatically.
+
 Machine preferences and supported startup changes require PowerShell 7.4 or newer and a separate temporary broker. After checking the release hashes, an administrator can copy WindowsBroker.ps1 to an administrator-controlled directory and run it there in an elevated interactive terminal under the same account with -Minutes 60. Check availability with .\WindowsBroker.ps1 -Check from the package. Match the fingerprint, key and values in the local prompt. Decline mismatches. The broker uses a local named pipe, accepts only three machine keys and two sign-in flags for changes and closes at timeout. It registers no service. Broker write receipts are retained under %ProgramFiles%\HomelabVisualizer\machine-changes.jsonl. The per-user uninstaller leaves the separate administrator copy and journal in place. Let the session end before replacing or removing that copy.
 
 Settings → Startup checks the existing Custom - Startup - Steam and Custom - Startup - JetBrains Toolbox logon tasks. It checks the account, single trigger, delay, limited run level, exact launch action and signed executable. Changes use the Windows [RegisteredTask.Enabled property](https://learn.microsoft.com/en-us/windows/win32/taskschd/registeredtask-enabled). No task is created, launched or stopped. A busy task is read-only. If the broker is offline, you can preview an idle task. Refresh after starting the broker and preview again.
@@ -203,6 +207,15 @@ Review the next sign-in effect, expiry, target and fingerprint. Request administ
 Media apps displays API version evidence, health report counts and available queue counts. Only matching loopback Docker publications with the expected local config mount, image, app identity, version and UI schema are eligible for editing. The API key stays in the native config.xml and is read into memory for local requests. Theme, first weekday, relative dates and color accessibility affect all app users. The UI configuration endpoints are described in the [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/develop/src/Sonarr.Api.V3/openapi.json), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/develop/src/Radarr.Api.V3/openapi.json), [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/develop/src/Lidarr.Api.V1/openapi.json) and [Prowlarr](https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/Prowlarr.Api.V1/openapi.json) OpenAPI specifications. Compatibility still depends on the live version and fields.
 
 Use Load previous after a verified change to preview a compensating change. On drift, compare the desired value to the observed one. Adopt observed records the current state locally. Mark externally managed ends tracking for that target. Both require approval. No automatic reconciliation runs. Recheck the native app when a change fails. Failed verification triggers a conditional restore only if the written state is still identifiable. A machine readback failure can require manual recovery. Interrupted operations are marked Recovery required on startup. Review History and the original source, wait for the plan to expire, then adopt the verified observation before planning another change. Never restore a whole database to undo external writes.
+
+### Jellyfin stored preferences
+
+Choose Media apps → Jellyfin → Review values. Six playback, library and log preferences come from the local Windows service's system.xml. The collector verifies the configured service paths and queries the public identity of Jellyfin Server 12.4.0 on loopback port 8096. These values describe the file on disk. Runtime values are unverified.
+
+Track changes records the reviewed values locally. Update baseline accepts a new observation after drift. Stop tracking clears the desired state. Each requires a separate preview and approval. The adapter never rewrites the file, posts server configuration or restarts Jellyfin. To preview tracking from PowerShell, use
+
+    $row = (.\Configure.ps1 -Media).apps | Where-Object app -eq jellyfin
+    .\Configure.ps1 -MediaDraft @{app='jellyfin';action='adopt';revision=$row.revision;source=$row.source}
 
 ### Media jobs and backups
 
@@ -256,6 +269,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET or POST /api/maintenance | Read the saved maintenance review or submit {"run":true} to check local evidence |
 | GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
+| POST /api/history/preview | Preview a compensating plan for a current receipt from -History. Use `-History -RestoreReceipt @{id=$receipt.id;fingerprint=$receipt.fingerprint}`. Only the new plan can be approved |
 | GET /api/startup | Read task eligibility, binding, current state and broker availability with -Startup |
 | GET /api/schedules | Read restricted schedule metadata on demand with -Schedules while the broker is running |
 | POST /api/startup/preview | Use -StartupDraft with target, version, binding, observed boolean, action and a boolean value for set. Submit the approved preview to /api/windows/apply using -Approve |

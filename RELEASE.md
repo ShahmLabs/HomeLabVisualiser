@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.26
+# Homelab Visualizer 0.27
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.27 changes and verification
+
+Settings identifies stored and effective values. Windows preferences use readable labels and retain exact variable search. Startup shows delays in minutes. The Windows and Startup pages can check the installed administrator broker and offer a timed session. The installed copy matched the pinned hash and was offline. The UAC launch and privileged changes were not exercised.
+
+Approval previews compare changed fields. History can rebuild eligible reversals from local receipts and current observations. The isolated restore of the two real monitoring receipts offered only the latest revision. Both the desktop and CLI previewed a return to 65 seconds. The installed scan interval stayed at 60 seconds.
+
+Jellyfin reported version 12.4.0. The native review displayed six stored settings, and the local tracking preview was canceled. No Jellyfin preferences were changed. Media writes, startup changes and live deployment of Compose drafts remain outside this verification.
 
 ## 0.26 changes and verification
 

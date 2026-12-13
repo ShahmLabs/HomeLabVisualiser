@@ -74,11 +74,12 @@
 <small id="viewStatus" role="status"></small>
 </dialog>
 <dialog id="operations" aria-labelledby="opsTitle">
-<div class="bar"><h2 id="opsTitle">Operations</h2><button id="readSchedules" hidden>Read broker schedules</button><button id="runChecks" hidden>Run checks</button><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
+<div class="bar"><h2 id="opsTitle">Operations</h2><button id="readSchedules" hidden>Read broker schedules</button><button id="checkMaintenance" hidden>Check maintenance</button><button id="runChecks" hidden>Run checks</button><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
 <div class="filters"><select id="board" aria-label="Dashboard">
 <option value="monitor">Kuma health</option><option value="container">Docker health</option>
 <option value="reliability">Service reliability</option>
 <option value="storage">Storage and backups</option><option value="maintenance">Workload coordination</option>
+<option value="readiness">Maintenance review</option>
 <option value="update">WUD registry report</option>
 <option value="task">Scheduled tasks</option><option value="execution">Task verification</option>
 <option value="verification">Live verification</option>

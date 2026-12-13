@@ -653,7 +653,7 @@ setInterval(showActivity, 1000)
 let registry
 async function api(path, data) {
   const response = await fetch('/api/' + path, {
-    signal:AbortSignal.timeout(['windows/apply','media/apply','verification','backups'].includes(path) ? 110000 : 45000),
+    signal:AbortSignal.timeout(['windows/apply','media/apply','verification','backups','maintenance'].includes(path) ? 110000 : 45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
@@ -1249,6 +1249,7 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
   }
   if (receipt) add(status,'small',receipt.outcome + ' · Receipt ' + receipt.id)
   if (item) {
+    add(status,'small','WUD · ' + item.policy + ' · ' + item.baseline)
     if (item.sourceChanged) add(status,'small','Source changed. Review staged values again before export.').className = 'warn'
     if (item.desired && Object.keys(item.desired).length) {
       add(status,'small','Staged · ' + Object.entries(item.desired).map(([k,v]) => k + '=' + v).join(', ') +
@@ -1337,6 +1338,7 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
       if (!active() || check !== review.firstChild) return
       review.replaceChildren()
       add(review,'b',target + ' · Local registry only')
+      add(review,'small','WUD · ' + draft.plan.policy + ' · ' + draft.plan.baseline)
       composeDiff(review,draft.plan.before,draft.plan.after)
       const files = add(review,'details','')
       add(files,'summary',item.files.length + ' Compose sources')
@@ -1910,12 +1912,121 @@ function scheduledTasks(grid,term,inspect) {
   }
   if (!visible.length) add(add(body,'tr',''),'td','No matching tasks').colSpan = 6
 }
+let maintenanceReport, maintenanceError, reviewExpiry, readingMaintenance = false
+async function loadMaintenance(run = false) {
+  if (readingMaintenance) return
+  readingMaintenance = true
+  maintenanceError = ''
+  $('checkMaintenance').disabled = true
+  $('opsStatus').textContent = run ? 'Checking coordinator evidence and local archive checksums…' : 'Reading the last maintenance review…'
+  try {
+    maintenanceReport = await api('maintenance',run ? {run:true} : undefined)
+    clearTimeout(reviewExpiry)
+    const remaining = maintenanceReport.checked*1000 + 90000 - Date.now()
+    if (remaining > 0) reviewExpiry = setTimeout(() => {
+      if ($('operations').open && $('board').value === 'readiness') dashboard()
+    },remaining+100)
+  } catch (e) { maintenanceError = e.message }
+  finally {
+    readingMaintenance = false
+    $('checkMaintenance').disabled = false
+    if ($('board').value === 'readiness') dashboard()
+  }
+}
+$('checkMaintenance').onclick = () => loadMaintenance(true)
+function showMaintenance(grid,term,inspect) {
+  grid.className = 'verification readiness'
+  const status = $('opsStatus'), report = maintenanceReport
+  if (readingMaintenance) return
+  if (!report && !maintenanceError) return loadMaintenance()
+  if (!report?.finished) {
+    status.textContent = maintenanceError || 'Check WUD policy, task waits, AWAC gates and recovery artifacts. Reads up to 512 MiB of local backups.'
+    return
+  }
+  const {markers,locks,tasks,gates,rows} = report
+  const expired = Date.now()/1000 - report.checked > 90 || report.checked > Date.now()/1000 + 5
+  const present = Object.entries(markers).filter(([,item]) => item.state === 'Present')
+  const blocked = present.length || report.unresolved || (report.runnerMatches && tasks.busy.length) ||
+    Object.values(gates).some(gate => gate.active || gate.closed)
+  const label = expired ? 'Historical review · Check again' : blocked ? 'Review required' : 'Clearance unverified'
+  status.replaceChildren()
+  add(status,'b',label).className = 'warn'
+  status.append(' · ' + clock(report.checked) + ' · ' + report.baseline + ' · No deployment or restore performed')
+  if (maintenanceError) add(status,'small',maintenanceError).className = 'warn'
+  const lines = add(grid,'div','')
+  lines.className = 'readinessFacts'
+  function fact(label,text,warn) {
+    add(lines,'b',label)
+    const value = add(lines,'div',text ?? 'Unknown')
+    if (warn) value.className = 'warn'
+    return value
+  }
+  const unknown = Object.values(markers).filter(item => item.state === 'Unknown').length
+  fact('Markers',present.map(([name,item]) => name + (item.label ? ' (' + item.label + ')' : '')).join(' · ') ||
+    (unknown ? 'Incomplete coverage' : 'None of the checked markers present'),present.length || unknown)
+  const waiting = fact(report.runnerMatches ? 'V19 wait matches' : 'Possible waits',
+    tasks.busy.length ? '' : 'None in available observations',tasks.busy.length)
+  for (const {name,state} of tasks.busy) {
+    const id = ['task:' + name,'execution:' + name.toLowerCase()].find(uid => nodes[uid])
+    const row = add(waiting,'div','')
+    if (id) add(row,'button',name).onclick = () => inspect(id)
+    else row.textContent = name
+    row.append(' · ' + state)
+  }
+  add(waiting,'small','Coordinator · ' + tasks.runner + ' / Windows · ' + (tasks.windows ? clock(tasks.windows) : 'Unavailable') +
+    ' / Broker · ' + (tasks.broker ? clock(tasks.broker) : 'Unavailable'))
+  const gateNames = {hevc:'HEVC',whisper:'WhisperSubs',photoprism:'PhotoPrism',gateway:'Gateway'}
+  fact('AWAC gates',Object.entries(gateNames).map(([key,name]) => {
+    const gate = gates[key]
+    return name + ' · ' + (gate ? (gate.closed ? 'closed' : 'open') + ' / ' + gate.active + ' active' : 'unknown')
+  }).join('   |   '))
+  fact('WUD journals',report.attempts == null ? 'Unavailable or inconsistent' :
+    report.attempts + ' attempts · ' + report.unresolved + ' unresolved · ' +
+    rows.filter(item => item.receipt).length + ' latest receipts · ' + report.policyCount + ' policy entries',
+    report.attempts == null || report.unresolved)
+  const detail = add(grid,'details','')
+  add(detail,'summary','Marker and lock files · Lock ownership unverified')
+  for (const [name,item] of Object.entries(markers)) {
+    add(detail,'div',name + ' · ' + item.state + (item.modified ? ' · Modified ' + clock(item.modified) : ''))
+  }
+  for (const [name,state] of Object.entries(locks)) add(detail,'div',name + ' lock file · ' + state)
+  add(detail,'small','Only file metadata indicates presence. Keep requests in place until the owner verifies release.')
+  const table = add(grid,'table','')
+  const head = add(add(table,'thead',''),'tr','')
+  for (const label of ['Container','Update policy','Last WUD receipt','Recovery image','Data archive']) add(head,'th',label)
+  const body = add(table,'tbody','')
+  const visible = rows.filter(item => [item.name,item.policy,item.receipt,item.archive,item.recovery,item.health,item.runtime]
+    .join(' ').toLowerCase().includes(term.trim())).sort((a,b) => Number(!!b.receipt)-Number(!!a.receipt))
+  for (const item of visible) {
+    const tr = add(body,'tr','')
+    const title = add(tr,'td','')
+    if (nodes[item.uid]) add(title,'button',item.name).onclick = () => inspect(item.uid)
+    else title.textContent = item.name
+    add(title,'small',[item.state,item.health].filter(Boolean).join(' · '))
+    add(tr,'td',item.policy)
+    const receipt = add(tr,'td',item.receipt || (report.attempts == null ? 'Journal unavailable' : 'No journal entry'))
+    if (item.receipt) {
+      add(receipt,'small',clock(item.started))
+      if (item.runtime) add(receipt,'small',item.runtime)
+      if (item.runtime !== 'Matches receipt') receipt.className = 'warn'
+    }
+    const image = add(tr,'td',item.recovery || '—')
+    const archive = add(tr,'td',item.archive || '—')
+    if (item.receipt) {
+      image.className = item.recovery === 'Previous image matched' ? 'good' : 'warn'
+      archive.className = item.archive === 'Checksum matched' ? 'good' : 'warn'
+      if (item.bytes) add(archive,'small',(item.bytes/1048576).toFixed(1) + ' MiB')
+    }
+  }
+  if (!visible.length) add(add(body,'tr',''),'td','No matching containers').colSpan = 5
+}
 function dashboard() {
   const mode = $('board').value
   const grid = $('tiles')
   $('runChecks').hidden = mode !== 'verification'
   $('taskScope').hidden = mode !== 'task'
   $('readSchedules').hidden = mode !== 'task'
+  $('checkMaintenance').hidden = mode !== 'readiness'
   if (mode === 'verification') {
     grid.className = 'verification'
     checkResults()
@@ -1926,6 +2037,7 @@ function dashboard() {
   grid.className = mode === 'matrix' ? 'matrix' : ''
   const term = $('findTile').value.toLowerCase()
   const inspect = id => { $('operations').close(); choose(id) }
+  if (mode === 'readiness') return showMaintenance(grid,term,inspect)
   if (mode === 'task') return scheduledTasks(grid,term,inspect)
   if (mode === 'reliability') return reliability(grid,term,inspect)
   const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model','coordinator'],
@@ -2207,11 +2319,18 @@ async function settingsPage(page, uid) {
     if (page === 'startup') return showStartup(list,data,generation)
     if (page === 'backups') return showBackups(list,data,generation)
     if (page === 'compose') {
-      add(list,'p','Overrides are staged locally. Deployment stays with the stack owner.')
+      const tools = add(list,'div','')
+      tools.className = 'bar'
+      add(tools,'small','Overrides stay local. The stack owner handles deployment.')
+      add(tools,'button','Maintenance review').onclick = () => {
+        $('editor').close()
+        openBoard('readiness')
+      }
       for (const [target,row] of Object.entries(data).sort()) {
         const line = add(list,'div','')
         line.className = 'serviceRow'
-        add(line,'div',target.slice(8))
+        const service = add(line,'div',target.slice(8))
+        if (row.policy) add(service,'small','WUD · ' + row.policy)
         const state = add(line,'small',!row.uid ? 'Binding unavailable' : row.sourceChanged ? 'Source changed' :
           !row.override ? 'No override' : row.differences.length ? 'Differs from runtime' : 'Matches runtime')
         if (row.sourceChanged || row.differences?.length) state.className = 'warn'

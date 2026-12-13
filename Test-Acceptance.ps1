@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','media.py','seerr.py','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -90,6 +90,7 @@ try {
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count
+        ComposePolicyMatches=@($eligible | Where-Object { $_.Value.policy -in 'ManualRegistry','AutomaticRequestedNotEnabled','CustomSourcePending','CustomUpstream','LocalSource' }).Count
         StartupTasks=@($startup.rows | Where-Object { !$_.unavailable }).Count
         StartupBroker=$startup.broker
         BrokerSchedules=if ($startup.broker) { $schedules.rows.Count } else { 'Offline' }

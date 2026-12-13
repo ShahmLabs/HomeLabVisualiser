@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import compose
 import control
 import local_ai
+import maintenance
 import media
 import network
 import seerr
@@ -258,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
-                             "/api/compose/preview", "/api/compose/apply", "/api/startup/preview",
+                             "/api/compose/preview", "/api/compose/apply", "/api/startup/preview", "/api/maintenance",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
@@ -298,6 +299,10 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Expected a verification request")
                     verification.run(db,ROOT,json.loads(latest),PROBES)
                     result = verification.report(db,ROOT,json.loads(latest))
+                elif self.path == "/api/maintenance":
+                    if request != {"run":True}:
+                        raise ValueError("Expected a maintenance review request")
+                    result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
                 elif self.path == "/api/compose/preview":
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":
@@ -341,7 +346,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
-                         "/api/backups", "/api/startup", "/api/schedules"):
+                         "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -366,6 +371,8 @@ class Handler(BaseHTTPRequestHandler):
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                     if self.path == "/api/backups":
                         return self.respond(json.dumps(verification.archives(db,ROOT)).encode())
+                    if self.path == "/api/maintenance":
+                        return self.respond(json.dumps(maintenance.saved(db)).encode())
                     if self.path == "/api/compose":
                         return self.respond(json.dumps(compose.registry(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/verification":

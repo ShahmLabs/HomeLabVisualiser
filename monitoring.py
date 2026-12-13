@@ -41,6 +41,9 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS archive_checks(
             name TEXT PRIMARY KEY, modified INTEGER, size INTEGER, checked REAL, result TEXT
         );
+        CREATE TABLE IF NOT EXISTS maintenance_review(
+            id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS profiles(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
             project TEXT NOT NULL, parent INTEGER, settings TEXT NOT NULL

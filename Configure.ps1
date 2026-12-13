@@ -7,6 +7,8 @@ param(
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
     [Parameter(ParameterSetName='Schedules',Mandatory)][switch]$Schedules,
+    [Parameter(ParameterSetName='Maintenance',Mandatory)][switch]$Maintenance,
+    [Parameter(ParameterSetName='ReviewMaintenance',Mandatory)][switch]$ReviewMaintenance,
     [Parameter(ParameterSetName='StartupDraft',Mandatory)][hashtable]$StartupDraft,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
     [Parameter(ParameterSetName='Connect',Mandatory)][switch]$ConnectSeerr,
@@ -65,6 +67,8 @@ if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Startup) { return Invoke-VisualizerApi 'startup' }
 if ($Schedules) { return Invoke-VisualizerApi 'schedules' }
+if ($Maintenance) { return Invoke-VisualizerApi 'maintenance' }
+if ($ReviewMaintenance) { return Invoke-VisualizerApi 'maintenance' @{run=$true} }
 if ($StartupDraft) { return Invoke-VisualizerApi 'startup/preview' $StartupDraft }
 if ($Media) { return Invoke-VisualizerApi 'media' }
 if ($ConnectSeerr -or $DisconnectSeerr) {

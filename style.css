@@ -38,6 +38,12 @@ header button {width:auto;padding:5px 10px}
 #operations .filters:has(#taskScope:not([hidden])) {grid-template-columns:1fr 1fr 1.5fr}
 #tiles.schedules td {vertical-align:top;max-width:310px}
 #tiles.schedules td:nth-child(4),#tiles.schedules td:nth-child(5) {font-variant-numeric:tabular-nums}
+.readinessFacts {display:grid;grid-template-columns:140px 1fr;font-size:13px;gap:8px 14px;overflow-wrap:anywhere}
+.readinessFacts b {color:#a4b8c6}
+#tiles.readiness .readinessFacts button {width:auto}
+#tiles.readiness details {font-size:13px;margin:12px 0}
+#tiles.readiness summary {margin:6px 0;font:inherit;color:#78dfca}
+#tiles.readiness td {vertical-align:top}
 @media(max-width:640px) {
   #tiles.verification :is(td,th) {padding:5px 3px}
   #tiles.verification :is(td,th):last-child {display:none}
@@ -61,6 +67,15 @@ header button {width:auto;padding:5px 10px}
   #tiles.schedules td {max-width:none;border:none}
   #tiles.schedules td:first-child,#tiles.schedules td:last-child {display:block;grid-column:1/-1}
   #tiles.schedules td[data-label]::before {content:attr(data-label) ' · ';color:#a4b8c6}
+  .readinessFacts {grid-template-columns:79px 1fr;gap:8px}
+  #tiles.readiness {max-height:calc(93dvh - 322px)}
+  #tiles.readiness table,#tiles.readiness tbody {display:block}
+  #tiles.readiness thead {display:none}
+  #tiles.readiness tr {display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #435261;padding-block:7px}
+  #tiles.readiness td {border:0;overflow-wrap:anywhere}
+  #tiles.readiness td:nth-child(3) {grid-column:1/-1}
+  #tiles.readiness td:last-child {display:block}
+  #checkMaintenance {width:100%;order:1}
 }
 @media(max-width:640px){header{padding:8px 12px}header button,#explore{font-size:12px;padding:5px 6px}
 #operations .filters{grid-template-columns:1fr;gap:0}#operations {padding:14px}#opsStatus {margin-top:0}}

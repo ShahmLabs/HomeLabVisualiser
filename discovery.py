@@ -461,18 +461,29 @@ idle = (data.get('Controller health') == 'Ready flag set'
         and data.get('Training lease') == 'None recorded'
         and maintenance
         and residency.get('state') == 'unloaded' and residency.get('desired') is False)
-if idle and 'admission' in sys.argv:
+summary = {}
+if (idle and 'admission' in sys.argv) or 'review' in sys.argv:
     status = client('AWAC-Production', {'action':'status'}, timeout=3)
     storage = client('AWAC-Production', {'action':'native-storage-status'}, timeout=3)
     control, state = status['result'], storage['result']
     gates = state['gates']
-    idle = (status['ok'] is True and storage['ok'] is True
+    if 'review' in sys.argv and status['ok'] is True and storage['ok'] is True:
+        for name in ('photoprism','hevc','whisper','gateway'):
+            gate = state['gateway'] if name == 'gateway' else gates.get(name,{})
+            closed = gate.get('closed')
+            if name == 'gateway':
+                if type(gate.get('admitting')) is not bool or type(gate.get('drained')) is not bool:
+                    continue
+                closed = gate['drained'] or not gate['admitting']
+            if type(closed) is bool and type(gate.get('active')) is int and 0 <= gate['active'] < 1000000:
+                summary[name] = dict(active=gate['active'],closed=closed)
+    idle = (idle and status['ok'] is True and storage['ok'] is True
             and control['mode'] == state['mode'] == 'normal' and control['ready'] is True
             and control['fault'] is False and control['target'] is None and state['fenced'] is False
             and state['gateway'] == {'admitting': True, 'active': 0, 'drained': False}
             and {'hevc','whisper','photoprism'} <= gates.keys()
             and all(gate == {'closed': False, 'active': 0} for gate in gates.values()))
-print(json.dumps({'availableForBrief': idle, 'state': data['Controller health'],
+print(json.dumps({'availableForBrief': idle, 'state': data['Controller health'], 'gates': summary,
                   'workloads': [k + (' · idle / open' if v else ' · busy, closed or unknown') for k,v in workloads.items()],
                   'maintenance': 'Kuma inactive' if maintenance else 'Active or unknown',
                   'training': 'None recorded' if data.get('Training lease') == 'None recorded' else 'Reserved or unknown',

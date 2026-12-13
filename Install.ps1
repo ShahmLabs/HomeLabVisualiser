@@ -15,7 +15,7 @@ if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user ins
 if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected linked installation root.'
 }
-$files = 'server.py','discovery.py','environment.py','control.py','compose.py','verification.py','media.py','seerr.py','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
+$files = 'server.py','discovery.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'

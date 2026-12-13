@@ -45,6 +45,16 @@ if path.is_file():
         row = db.execute('SELECT checked,result FROM archive_checks ORDER BY checked DESC LIMIT 1').fetchone()
         if row:
             report['lastBackupCheck'] = dict(at=row[0],passed=not json.loads(row[1]).get('failed',False))
+    if 'maintenance_review' in tables:
+        row = db.execute('SELECT body FROM maintenance_review WHERE id=1').fetchone()
+        if row:
+            result = json.loads(row[0])
+            report['lastMaintenanceReview'] = dict(checked=result['checked'],policy=result['baseline'],
+                markers=sum(item['state']=='Present' for item in result['markers'].values()),
+                busyTasks=len(result['tasks']['busy']),unresolved=result.get('unresolved'),
+                imageMatches=sum(item.get('recovery')=='Previous image matched' for item in result['rows']),
+                checksumMatches=sum(item.get('archive')=='Checksum matched' for item in result['rows']),
+                checksumFailures=sum(item.get('archive')=='Checksum mismatch' for item in result['rows']))
     if 'verification' in tables:
         latest = db.execute('SELECT checked,version,results FROM verification ORDER BY id DESC LIMIT 1').fetchone()
         if latest:

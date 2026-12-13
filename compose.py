@@ -9,6 +9,7 @@ import subprocess
 import time
 
 import control
+import maintenance
 from discovery import DOCKER
 from environment import ROOTS, OVERRIDES, PREFERENCES, preferences
 from network import read_config
@@ -16,6 +17,7 @@ from settings import sign
 
 
 def bindings(rows):
+    policy = maintenance.policy()
     targets = {}
     for row in rows:
         project, service = row[6:8]
@@ -48,8 +50,9 @@ def bindings(rows):
             except (OSError, ValueError):
                 break
         else:
-            source = json.dumps([row[0],row[2],row[15],hashes,values],sort_keys=True)
+            source = json.dumps([row[0],row[2],row[15],hashes,values,policy["digest"],policy["baseline"]],sort_keys=True)
             result[target] = dict(uid="container:"+row[0], observed=values,
+                                  policy=maintenance.binding(policy,row),baseline=policy["baseline"],
                                   source=hashlib.sha256(source.encode()).hexdigest(),
                                   files=[str(p) for p in paths])
     return result
@@ -107,6 +110,7 @@ def preview(db, draft, docker):
         raise ValueError("No staging change to review")
     validate_override(target,after)
     plan = dict(target=target, scope="compose", uid=current["uid"], source=current["source"],
+                policy=current["policy"],baseline=current["baseline"],
                 version=current.get("version",0), observed=current["observed"], before=before,
                 after=after, expires=int(time.time())+300, nonce=secrets.token_hex(12))
     return dict(plan=plan, fingerprint=sign({"compose":plan}))

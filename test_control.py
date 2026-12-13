@@ -18,6 +18,9 @@ class ComposeOverrides(unittest.TestCase):
         self.row = ["id","/web","image","tag","running",None,"stack","web",None,{}, {},[],
                     ["TZ","TOKEN",None],0,None,"D:/Docker/Compose/stack/compose.yaml",[],False,["TZ=UTC",None]]
         self.docker = lambda: [self.row]
+        self.policy = dict(digest="version1",baseline="Matched",targets={
+            "web":dict(project="stack",service="web",mode="ManualRegistry",excluded=False)})
+        self.enterContext(patch("maintenance.policy",return_value=self.policy))
         self.read = self.enterContext(patch.object(compose,"read_config",return_value=("private","hash")))
         self.run = self.enterContext(patch.object(compose.subprocess,"run"))
         self.run.return_value.stdout = '{"services":{"web":{"environment":{"TZ":"Asia/Amman"}}}}'
@@ -42,6 +45,16 @@ class ComposeOverrides(unittest.TestCase):
         receipts = control.receipts(self.db)
         self.assertEqual([r["outcome"] for r in receipts],["Cleared","Staged"])
         self.assertNotIn("private",str(receipts))
+
+    def test_staging_rechecks_coordinator_policy(self):
+        request = compose.preview(self.db,self.draft,self.docker)
+        self.assertEqual(request["plan"]["policy"],"ManualRegistry")
+        self.policy["targets"]["web"]["project"] = "other"
+        self.policy["digest"] = "version2"
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,request,self.docker)
+        self.assertIn("mismatch",compose.bindings(self.docker())[self.target]["policy"])
+        self.assertIsNone(control.latest(self.db,self.target))
 
     def test_unsupported_keys_duplicates_and_replacements(self):
         for values in ({"TOKEN":"private"},{"TZ":"private"},{"LANG":"C"}):

@@ -247,6 +247,39 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["failedRuns"],1)
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
 
+    def test_recovery_checks_bind_journal_to_receipt_and_archive(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import maintenance
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            journal = root/"attempt-journal"/("a"*64+"-"+"b"*32+".json")
+            journal.parent.mkdir()
+            folder = root/"managed-receipts"/"web-20260101-010203-450"
+            folder.mkdir(parents=True)
+            receipt = folder/"receipt.json"
+            record = dict(Schema=1,Container="web",CandidateId="sha256:"+"a"*64,
+                          StartedUtc="2026-01-01T01:02:03Z",Receipt=str(receipt))
+            journal.write_text(json.dumps(record))
+            self.assertEqual(maintenance.attempts(root)[2],1)
+            data = dict(Container="web",Candidate=record["CandidateId"],Previous="sha256:"+"b"*64,
+                        Status="Healthy",RecoveryTag="local/update-recovery:"+folder.name)
+            receipt.write_text(json.dumps(data))
+            self.assertEqual(maintenance.attempts(root)[2],0)
+            (folder/"data.tar").write_bytes(b"abc")
+            (folder/"data.sha256").write_text(hashlib.sha256(b"abc").hexdigest())
+            self.assertEqual(maintenance.archive(folder,3),("Checksum matched",3))
+            self.assertEqual(maintenance.archive(folder,2),("Outside read budget",0))
+            (folder/"data.tar").write_bytes(b"bad")
+            self.assertEqual(maintenance.archive(folder,3),("Checksum mismatch",3))
+            receipt.write_text(json.dumps(dict(data,Container="other")))
+            self.assertEqual(maintenance.attempts(root)[2],1)
+            journal.write_text(json.dumps(dict(record,Receipt=str(root/"other"/"receipt.json"))))
+            with self.assertRaises(ValueError):
+                maintenance.attempts(root)
+
     def test_automatic_report_keeps_only_known_wait_names(self):
         from unittest.mock import patch
         import discovery

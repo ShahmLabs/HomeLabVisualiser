@@ -29,6 +29,7 @@ def initialize(db):
             sequence INTEGER PRIMARY KEY AUTOINCREMENT, observed REAL, source TEXT, uid TEXT,
             name TEXT, change TEXT
         );
+        CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, body TEXT NOT NULL);
     """)
 
 

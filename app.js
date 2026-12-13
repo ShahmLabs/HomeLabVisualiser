@@ -274,6 +274,7 @@ async function refresh() {
       document.querySelector('aside').scrollTop = 0
     }
     showIncidents()
+    if ($('operations').open) dashboard()
     $('changes').replaceChildren()
     for (const [index,[at,name,event]] of snapshot.changes.entries()) {
       const item = snapshot.events?.[index]
@@ -288,6 +289,10 @@ async function refresh() {
   } catch {
     refresh.tag = null
     $('coverage').textContent = 'Disconnected · displayed data may be stale'
+    if (snapshot) {
+      snapshot.collectorError = 'Disconnected'
+      if ($('operations').open) dashboard()
+    }
   } finally { refresh.busy = false }
 }
 $('query').oninput = $('kind').onchange = $('health').onchange = $('provider').onchange = inventory
@@ -935,4 +940,136 @@ $('environment').onclick = () => {
   scope.onchange = search.oninput = filter
   filter()
   $('registry').showModal()
+}
+
+const viewFields = ['query','kind','health','provider']
+let savedViews = []
+function commands() {
+  const box = $('commands')
+  const term = $('command').value.trim().toLowerCase()
+  box.replaceChildren()
+  for (const id of ['explore','ops','environment','settings','openBrief','export','coverage']) {
+    const button = $(id)
+    if (button.disabled || !button.textContent.toLowerCase().includes(term)) continue
+    add(box,'button',button.textContent).onclick = () => { $('viewPicker').close(); button.click() }
+  }
+  for (const view of savedViews) {
+    if (!(view.name + ' ' + view.note).toLowerCase().includes(term)) continue
+    const row = add(box,'div','')
+    row.className = 'bar'
+    const run = add(row,'button',view.name)
+    add(run,'small',[nodes[view.uid]?.name || 'Selection unavailable',view.note].filter(Boolean).join(' · '))
+    run.onclick = () => {
+      for (const key of viewFields) {
+        $(key).value = view[key]
+        if ($(key).selectedIndex === -1) $(key).selectedIndex = 0
+      }
+      $('viewPicker').close()
+      if (nodes[view.uid]) choose(view.uid)
+      else inventory()
+    }
+    add(row,'button','Remove').onclick = async () => {
+      try {
+        await api('views',{name:view.name,remove:true})
+        savedViews = savedViews.filter(v => v !== view)
+        commands()
+      } catch (e) { $('viewStatus').textContent = e.message }
+    }
+  }
+  if (!term) return
+  for (const id of Object.keys(nodes).filter(id => nodes[id].name.toLowerCase().includes(term)).slice(0,20)) {
+    const hit = add(box,'button',nodes[id].name)
+    add(hit,'small',nodes[id].kind + ' · ' + state(nodes[id]))
+    hit.onclick = () => { $('viewPicker').close(); if (nodes[id]) choose(id) }
+  }
+}
+$('command').oninput = commands
+$('command').onkeydown = e => { if (e.key === 'Enter') $('commands').querySelector('button')?.click() }
+$('views').onclick = async () => {
+  $('command').value = $('viewStatus').textContent = ''
+  $('viewPicker').showModal()
+  commands()
+  try { savedViews = await api('views'); commands() }
+  catch (e) { $('viewStatus').textContent = e.message }
+}
+$('closeViews').onclick = () => $('viewPicker').close()
+$('saveView').onsubmit = async e => {
+  e.preventDefault()
+  if (!selected) return
+  const view = Object.fromEntries(viewFields.map(key => [key,$(key).value]))
+  try {
+    await api('views',{...view,name:$('viewName').value,uid:selected,note:$('note').value})
+    savedViews = await api('views')
+    $('saveView').reset()
+    $('command').value = ''
+    $('viewStatus').textContent = 'Saved on this host.'
+    commands()
+  } catch (error) { $('viewStatus').textContent = error.message }
+}
+document.addEventListener('keydown',e => {
+  if (e.ctrlKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
+    e.preventDefault()
+    $('views').click()
+  }
+})
+
+$('ops').onclick = () => { $('operations').showModal(); dashboard() }
+$('closeOps').onclick = () => $('operations').close()
+$('operations').onclose = () => { if (document.fullscreenElement) document.exitFullscreen() }
+$('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : $('operations').requestFullscreen()
+document.onfullscreenchange = () => { $('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen' }
+$('board').onchange = () => { $('findTile').value = ''; dashboard() }
+$('findTile').oninput = dashboard
+function dashboard() {
+  const mode = $('board').value
+  const grid = $('tiles')
+  grid.replaceChildren()
+  grid.className = mode === 'matrix' ? 'matrix' : ''
+  const term = $('findTile').value.toLowerCase()
+  const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model'],matrix:['container']}
+  const list = (mode === 'filtered' ? matchingIds() : Object.keys(nodes).filter(id =>
+    (kinds[mode] || [mode]).includes(nodes[id].kind))).filter(id => nodes[id].name.toLowerCase().includes(term))
+  const inspect = id => { $('operations').close(); choose(id) }
+  const status = $('opsStatus')
+  const warnings = id => ['unhealthy','down','stale','expired','dead','restarting','exited'].includes(state(nodes[id])) ||
+    nodes[id].sharedDrive || (nodes[id].kind === 'disk' && nodes[id].Size && nodes[id].FreeSpace != null &&
+      nodes[id].FreeSpace/nodes[id].Size < snapshot.effective?.diskFreePercent/100)
+  list.sort((a,b) => Number(!!warnings(b))-Number(!!warnings(a)) || nodes[a].name.localeCompare(nodes[b].name))
+  status.textContent = list.length + ' components · ' + list.filter(warnings).length + ' to review · ' + $('coverage').textContent
+  if (mode === 'matrix') {
+    const visible = list.slice(0,60)
+    const links = edges.filter(e => visible.includes(e.a) && !stale(e.source) && nodes[e.b] &&
+      ['mounts','joins','uses image'].includes(e.relation))
+    const columns = [...new Set(links.map(e => e.b))].sort((a,b) => nodes[a].name.localeCompare(nodes[b].name))
+    status.textContent = visible.length + ' of ' + list.length + ' containers · ' + columns.length +
+      ' current resources · M mount / N network / I image'
+    const table = add(grid,'table','')
+    const head = add(table,'tr','')
+    add(head,'th','Container')
+    for (const id of columns) add(head,'th',shortName(id)).title = nodes[id].name
+    for (const id of visible) {
+      const row = add(table,'tr','')
+      add(add(row,'td',''),'button',nodes[id].name).onclick = () => inspect(id)
+      const matches = new Map(links.filter(e => e.a === id).map(e => [e.b,e.relation]))
+      for (const col of columns) {
+        const label = matches.get(col)
+        const cell = add(row,'td',({mounts:'M',joins:'N','uses image':'I'})[label] || '')
+        if (label) { cell.className = 'linked'; cell.title = nodes[id].name + ' · ' + label + ' · ' + nodes[col].name }
+      }
+    }
+    return
+  }
+  if (list.length > 240) status.textContent += ' · First 240 shown'
+  for (const id of list.slice(0,240)) {
+    const n = nodes[id]
+    const button = add(grid,'button',shortName(id))
+    button.onclick = () => inspect(id)
+    const current = n.kind === 'device' && !stale(n.source) ? 'Reported placement' : state(n)
+    button.className = warnings(id) ? 'warn' : ['healthy','up'].includes(current) ? 'good' : ''
+    const detail = n.kind === 'disk' && n.Size && n.FreeSpace != null ? (100*n.FreeSpace/n.Size).toFixed(1) + '% free' :
+      n.sharedDrive ? 'Shared drive' : n.kind === 'container' && !n.health ? 'No health result' :
+      n.kind === 'controller' ? n.transition : n.device || (n.pingMs != null ? n.pingMs + ' ms' : '')
+    add(button,'small',[current,detail].filter(Boolean).join(' · '))
+    for (const item of n.workloads || []) add(button,'small',item)
+  }
 }

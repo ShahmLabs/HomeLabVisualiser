@@ -142,6 +142,27 @@ def collect():
             stopping.wait(15)
 
 
+def save_view(db, request):
+    name = request.get("name")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+        raise ValueError("Enter a view name of up to 80 characters")
+    name = name.strip()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if request.get("remove") is True:
+            db.execute("DELETE FROM views WHERE name=?", (name,))
+            return {"removed": True}
+        fields = {"query": 128, "kind": 40, "health": 80, "provider": 40, "uid": 512, "note": 512}
+        if any(not isinstance(request.get(k), str) or len(request[k]) > size for k, size in fields.items()):
+            raise ValueError("Invalid or oversized view")
+        if db.execute("SELECT count(*) FROM views").fetchone()[0] >= 50:
+            raise ValueError("Remove a saved view first. Limit 50.")
+        body = json.dumps({k: request[k] for k in fields})
+        if not db.execute("INSERT OR IGNORE INTO views VALUES(?,?)", (name, body)).rowcount:
+            raise ValueError("That view name is already in use")
+    return {"saved": True}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -160,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
-                             "/api/acknowledge", "/api/stop"):
+                             "/api/acknowledge", "/api/stop", "/api/views"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -189,7 +210,9 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path == "/api/acknowledge":
+                if self.path == "/api/views":
+                    result = save_view(db, request)
+                elif self.path == "/api/acknowledge":
                     result = acknowledge(db, request)
                 elif self.path.endswith("/preview"):
                     result = settings.preview(db, request)
@@ -205,7 +228,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/topology":
@@ -220,6 +243,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                    if self.path == "/api/views":
+                        rows = db.execute("SELECT name,body FROM views ORDER BY name COLLATE NOCASE")
+                        return self.respond(json.dumps([dict(name=k, **json.loads(v)) for k,v in rows]).encode())
                     return self.respond(json.dumps(dict(schema=settings.SCHEMA, **settings.read(db))).encode())
             except sqlite3.Error:
                 return self.send_error(503)

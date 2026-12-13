@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Homelab · Topology</title>
 <link rel="stylesheet" href="/style.css">
-<header><strong>Homelab</strong><button id="explore" disabled>Explore map</button> <button id="coverage">Discovering infrastructure…</button></header>
+<header><strong>Homelab</strong><button id="explore" disabled>Explore map</button><button id="ops">Operations</button><button id="views">Views · Ctrl K</button><button id="coverage">Discovering infrastructure…</button></header>
 <main>
 <aside>
 <nav><button id="host" disabled>Host</button><button id="monitors" disabled>Kuma</button></nav>
@@ -37,6 +37,26 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="viewPicker" aria-labelledby="viewHeading">
+<div class="bar"><h2 id="viewHeading">Commands and saved views</h2><button id="closeViews">Close</button></div>
+<input id="command" type="search" aria-label="Find command or component" placeholder="Find a command, view or component" autofocus>
+<div id="commands"></div>
+<details><summary>Save selection and filters</summary>
+<form id="saveView">
+<input id="viewName" maxlength="80" placeholder="View name" aria-label="View name" required>
+<input id="note" maxlength="512" placeholder="Operator note (optional, no secrets)" aria-label="Operator note">
+<button>Save view</button></form></details>
+<small id="viewStatus" role="status"></small>
+</dialog>
+<dialog id="operations" aria-labelledby="opsTitle">
+<div class="bar"><h2 id="opsTitle">Operations</h2><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
+<div class="filters"><select id="board" aria-label="Dashboard">
+<option value="monitor">Kuma health</option><option value="container">Docker health</option>
+<option value="storage">Storage and backups</option><option value="maintenance">Workload coordination</option>
+<option value="matrix">Dependency matrix</option><option value="filtered">Filtered inventory</option>
+</select><input type="search" id="findTile" aria-label="Filter dashboard" placeholder="Filter components"></div>
+<p id="opsStatus"></p><div id="tiles"></div>
+</dialog>
 <dialog id="registry" aria-labelledby="registryTitle">
 <div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="closeRegistry">Close</button></div>
 <p id="registryStatus"></p>

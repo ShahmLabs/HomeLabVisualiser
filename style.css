@@ -4,6 +4,31 @@ header,.bar {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 header {padding:16px 24px;background:#19232c;border-bottom:1px solid #35424c}
 strong {font-size:18px;color:#67dbc4}
 #coverage {margin-left:auto;font:13px Consolas,monospace}
+header button {width:auto;padding:5px 10px}
+#viewPicker {width:min(575px,96vw)}
+#command,#operations .filters {margin-top:12px}
+#commands {max-height:45dvh;overflow:auto}
+#commands .bar {flex-wrap:nowrap;gap:4px}
+#commands button {background:transparent;border:0;border-bottom:1px solid #35424c}
+#commands .bar button:first-child {flex:1}
+#commands button:is(:hover,:focus) {background:#20443f}
+#operations {width:96vw;max-width:none;height:93dvh;max-height:none}
+#operations:fullscreen {width:100vw;height:100dvh}
+#opsTitle {margin-right:auto}
+#tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(190px,100%),1fr));gap:5px}
+#tiles button {border:0;border-radius:0;border-left:3px solid #8193a0;padding:7px 10px;font-size:13px}
+#tiles button.good {border-color:#65cfaf;background:#193730}
+#tiles button.warn {border-color:#ffbb75;background:#3c2c21}
+#tiles button:hover {outline:1px solid #8baedd}
+#tiles.matrix {display:block;overflow:auto;max-height:65dvh}
+#tiles table {border-collapse:separate;border-spacing:1px;font-size:12px}
+#tiles th {background:#1e2b36;position:sticky;top:0;z-index:1}
+#tiles tr>*:first-child {position:sticky;left:0;background:#1e2b36;min-width:150px}
+#tiles th:not(:first-child) {writing-mode:vertical-rl;padding:6px;max-height:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tiles td {text-align:center;background:#19232c;min-width:29px}
+#tiles td.linked {background:#20564e}
+@media(max-width:640px){header{padding:8px 12px}header button,#explore{font-size:12px;padding:5px 6px}
+#operations .filters{grid-template-columns:1fr;gap:0}#operations {padding:14px}#opsStatus {margin-top:0}}
 main {display:grid;grid-template-columns:260px minmax(0,1fr) 276px;height:calc(100dvh - 60px)}
 aside,article,section {padding:20px;overflow:auto}
 aside,article {background:#141d25}

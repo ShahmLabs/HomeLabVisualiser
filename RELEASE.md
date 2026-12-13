@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.13
+# Homelab Visualizer 0.14
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.13 changes and verification
+## 0.14 changes and verification
+
+Environment → Compose vs Docker compares supported declarations with the environment Docker recorded at creation. Coverage gaps lists skipped references per consumer. The local assistant can prioritize those observations and link to the filtered registry. It receives counts only for this part of the review.
+
+Live Chromium checks covered both views at desktop and 390 px widths, filtering by service, selecting a key across scopes, opening source paths and returning from an AWAC-ranked Radarr brief. The observed 19 declarations across 12 containers matched. Two overrides outside the configured roots remained unread. A match cannot establish which input supplied the runtime value. The app does not recreate containers.
+
+The installed 0.13 upgrade passed 118 checks with two unknown Docker probes, and the in-app encrypted backup passed an independent restore. Both monitoring receipts were preserved. Revision 2 kept the 60-second interval.
+
+## Previous 0.13 changes and verification
 
 Ctrl+K opens individual settings sections, operations dashboards, application preferences, container environments and key consumers. Chromium checks covered keyboard selection and a 390 px viewport.
 

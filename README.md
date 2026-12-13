@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.13
+# Homelab Visualizer 0.14
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -119,6 +119,8 @@ Preview staging and approve the exact fingerprint to store the override in local
 Store up to 50 named sets of supported choices in Reusable profiles. A profile is either project-specific or available for explicit selection in any project. Save new creates an immutable entry. The base profile must exist in the same project or be shared. Explicit choices override inherited values. Removing a referenced base is blocked. Load values replaces this draft only and lists unsupported keys. Profile names are visible locally. Keep secrets out of them.
 
 ## Local assistant
+
+For containers with supported settings or skipped inputs, choose Compose settings and coverage. The evidence includes counts specific to that container. Follow Compare settings or Review coverage gaps to inspect sources locally. Environment names, values and paths stay out of model requests. Diagnostics include counts across the last Docker snapshot.
 
 Open Component brief to inspect the selected component, linked evidence, health, incidents, task or script observations and relevant metrics. Expand an evidence ID to see its source and suggested check. Choose a focus, gateway and already resident 4B model for an optional review. The selectable gateways are AWAC loopback and its HTTPS endpoint. The local catalog comes from /api/tags and /api/ps. No model tag is assumed. Missing AI does not prevent monitoring or settings edits.
 

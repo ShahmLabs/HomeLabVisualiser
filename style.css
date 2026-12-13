@@ -162,16 +162,24 @@ dialog label input {margin:0}
 #driftActions button {width:auto}
 #mediaForm label {grid-template-columns:1fr minmax(120px,40%);gap:6px;margin-bottom:12px}
 #mediaForm select {margin:0}
+#mediaForm .bar[hidden] {display:none}
+#mediaFields > small {margin:0 0 12px}
 #mediaReview button {background:#20564e;text-align:center;margin-top:12px}
 #mediaDrift {display:flex;gap:10px;margin-top:12px}
 #mediaDrift button {width:auto;background:none;color:#78dfca;border:none;padding:0;text-decoration:underline}
 #mediaReview small {margin:6px 0}
+#seerrConnection {border-top:1px solid #35424c;margin-top:14px;padding-top:12px}
+#seerrConnection label {grid-template-columns:1fr 55%;margin:10px 0}
+#seerrConnection small {margin:8px 0}
+#seerrConnection button {width:auto;padding:6px 10px}
+#disconnectSeerr {margin-top:8px}
+#connectionReview button {background:#20564e}
 #preferenceList .serviceRow {display:grid;grid-template-columns:minmax(135px,1fr) minmax(110px,1fr) auto;align-items:center;gap:8px;border-bottom:1px solid #35424c;padding:12px 0}
 #preferenceList .serviceRow button {width:auto;padding:6px 10px}
 @media(max-width:550px){
   #editor{padding:12px}
   #preferenceForm dl{grid-template-columns:104px 1fr}
-  #settingsNav button{font-size:12px;padding:6px 4px;min-width:0}
+  #settingsNav button{font-size:12px;padding:6px 4px;min-width:0;flex-basis:29%}
   #preferenceList table,#preferenceList tbody{display:block}
   #preferenceList thead{display:none}
   #preferenceList tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid #435261;padding:8px 0}

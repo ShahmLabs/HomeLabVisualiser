@@ -5,6 +5,8 @@ from unittest.mock import patch
 import control
 import compose
 import settings
+import seerr
+import media
 
 
 class ComposeOverrides(unittest.TestCase):
@@ -136,9 +138,89 @@ class WindowsPreferences(unittest.TestCase):
         self.write.assert_called_once()
 
 
+class SeerrSettings(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        control.initialize(self.db)
+        settings.initialize_settings(self.db)
+        self.row = ["runtime","/seerr","image","ghcr.io/seerr-team/seerr:latest","running",
+                    None,None,None,None,{},{"5055/tcp":[{"HostIp":"127.0.0.1","HostPort":"9535"}]},
+                    [{"Destination":"/app/config","Type":"volume","Name":"local-seerr-data"}]]
+        self.docker = lambda: [self.row]
+        self.values = dict(hideAvailable=False,hideRequested=False,hideBlocklisted=True)
+        self.writes = []
+        self.key = "private-seerr-fixture"
+        self.enterContext(patch.object(seerr,"request",side_effect=self.respond))
+        self.addCleanup(setattr,seerr,"pending",None)
+
+    def respond(self,binding,resource,token=None,changes=None):
+        if resource == "status?checkUpdateAvailable=false":
+            return dict(version="3.5.2")
+        if resource == "settings/public":
+            return dict(self.values,initialized=True)
+        self.assertEqual(resource,"settings/main")
+        self.assertEqual(token,self.key)
+        if changes:
+            self.writes.append(changes)
+            self.values.update(changes)
+        return dict(self.values,apiKey=self.key,extra="private")
+
+    def test_scoped_connection_expiry_replacement_and_disconnect(self):
+        draft = dict(action="connect",days=1,version=0,key=self.key)
+        approval = seerr.preview(self.db,draft,self.docker)
+        self.assertNotIn(self.key,str(approval))
+        self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])
+        seerr.apply(self.db,approval,self.docker)
+        with self.assertRaises(ValueError):
+            seerr.apply(self.db,approval,self.docker)
+        self.assertNotIn(self.key.encode(),self.db.serialize())
+        self.assertNotIn("private",str(control.receipts(self.db)))
+        with patch("seerr.time.time",return_value=approval["plan"]["deadline"]):
+            self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])
+            with self.assertRaises(ValueError):
+                media.verified_read(self.db,"seerr",self.docker)
+        self.row[0] = "replaced"
+        self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])
+        retry = seerr.preview(self.db,dict(draft,version=1),self.docker)
+        self.row[0] = "different"
+        with self.assertRaises(ValueError):
+            seerr.apply(self.db,retry,self.docker)
+        self.assertEqual(seerr.connection(self.db)["version"],1)
+        self.key += "-rotated"
+        retry = seerr.preview(self.db,dict(draft,version=1,key=self.key),self.docker)
+        seerr.apply(self.db,retry,self.docker)
+        self.assertEqual(seerr.connection(self.db)["version"],2)
+        offline = lambda: []
+        remove = seerr.preview(self.db,dict(action="disconnect",version=2),offline)
+        seerr.apply(self.db,remove,offline)
+        self.assertIsNone(self.db.execute("SELECT sealed FROM connections").fetchone()[0])
+        self.assertFalse(self.writes)
+
+    def test_partial_update_and_conditional_rollback(self):
+        approval = seerr.preview(self.db,dict(action="connect",version=0,key=self.key,days=30),self.docker)
+        seerr.apply(self.db,approval,self.docker)
+        row = media.seerr_row(self.db,self.docker())[0]
+        values = dict(row["values"],hideRequested=True)
+        draft = dict(app="seerr",source=row["source"],revision=0,action="set",values=values)
+        with self.assertRaises(ValueError):
+            media.preview(self.db,dict(draft,values=dict(values,hideBlocklisted=False)),self.docker)
+        approved = media.preview(self.db,draft,self.docker)
+        self.assertNotIn("private",str(approved))
+        def interrupted(*args):
+            result = self.respond(*args)
+            if len(self.writes) == 1 and len(args) == 4:
+                raise TimeoutError()
+            return result
+        with patch.object(seerr,"request",side_effect=interrupted),self.assertRaisesRegex(ValueError,"Rolled back"):
+            media.apply(self.db,approved,self.docker)
+        self.assertEqual(self.writes,[{"hideRequested":True},{"hideRequested":False}])
+        self.assertTrue(self.values["hideBlocklisted"])
+        self.assertNotIn("private",str(control.receipts(self.db)))
+
+
 class MediaSettings(unittest.TestCase):
     def setUp(self):
-        import media
         self.media = media
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)

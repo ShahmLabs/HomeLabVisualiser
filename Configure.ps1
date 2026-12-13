@@ -6,6 +6,9 @@ param(
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
+    [Parameter(ParameterSetName='Connect',Mandatory)][switch]$ConnectSeerr,
+    [Parameter(ParameterSetName='Connect')][ValidateRange(1,365)][int]$Days=90,
+    [Parameter(ParameterSetName='Disconnect',Mandatory)][switch]$DisconnectSeerr,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
@@ -55,6 +58,20 @@ if ($Stop) {
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Media) { return Invoke-VisualizerApi 'media' }
+if ($ConnectSeerr -or $DisconnectSeerr) {
+    $item = (Invoke-VisualizerApi 'media').apps | Where-Object app -eq 'seerr'
+    if (!$item.connection) { throw 'Seerr connection information unavailable.' }
+    $draft = @{version=$item.connection.version;action='disconnect'}
+    if ($ConnectSeerr) {
+        if ($item.unavailable) { throw 'Seerr binding unavailable.' }
+        $draft.action = 'connect'
+        $draft.days = $Days
+        $value = Read-Host 'Seerr API key' -AsSecureString
+        try { $draft.key = ConvertFrom-SecureString $value -AsPlainText } finally { $value.Dispose() }
+    }
+    try { return Invoke-VisualizerApi 'seerr/preview' $draft } finally { $draft.Remove('key') }
+}
+if ($Approve -and $Approve.plan.scope -eq 'connection') { return Invoke-VisualizerApi 'seerr/apply' $Approve }
 if ($History) { return Invoke-VisualizerApi 'history' }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
 if ($Profiles) { return Invoke-VisualizerApi 'profiles' }

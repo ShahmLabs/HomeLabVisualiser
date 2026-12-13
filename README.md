@@ -138,6 +138,16 @@ Media apps displays API version evidence, health report counts and available que
 
 Use Load previous after a verified change to preview a compensating change. On drift, compare the desired value to the observed one. Adopt observed records the current state locally. Mark externally managed ends tracking for that target. Both require approval. No automatic reconciliation runs. Recheck the native app when a change fails. Failed verification triggers a conditional restore only if the written state is still identifiable. A machine readback failure can require manual recovery. Interrupted operations are marked Recovery required on startup. Review History and the original source, wait for the plan to expire, then adopt the verified observation before planning another change. Never restore a whole database to undo external writes.
 
+### Seerr
+
+Open Settings → Media apps → Seerr. The visualizer reads the public discovery settings for Seerr 3.5.2 on the verified local Docker publication. Hide available titles and Hide requested titles can be edited after connection. Hide blocklisted titles is read-only. The [3.5.2 API specification](https://raw.githubusercontent.com/seerr-team/seerr/v3.5.2/seerr-api.yml) lists the first two preferences and API key authentication. The [settings route](https://raw.githubusercontent.com/seerr-team/seerr/v3.5.2/server/routes/settings/index.ts) merges partial updates.
+
+To connect, enter an existing Seerr API key and a lifetime of 1–365 days. Use a trusted browser on this Windows host. The browser submits the key to the authenticated loopback server and clears the field. The server uses Windows DPAPI for the current account. It holds one encrypted candidate in memory. A new preview supersedes the old one. Review the container, port, validity period and approval fingerprint. Only approval sends the key to the local Seerr settings endpoint to verify access. It does not rotate the key in Seerr. Existing keys have broader privileges than these two settings. Protect the account, browser and local installation.
+
+Only the encrypted key and its binding are saved in the connections table. The key is bound to this Windows account, service, container ID, image ID, port, version of the connection and expiry. The API, receipts, AI and diagnostics exclude it. An expired or changed binding requires reconnecting. To rotate, obtain the replacement from Seerr and preview a replacement here. An unsuccessful replacement keeps the previous connection. Preview disconnect removes the local reference after approval, even if Seerr is offline. To revoke access in Seerr, use Seerr's own key management. Disconnecting does not erase older encrypted backups. Uninstall retains the database. Review connections after restoring a backup.
+
+Configured means a current local reference matches this binding. Edits require a fresh authenticated check. An approved settings change posts only changed booleans to the fixed main settings route. Verification compares authenticated values with the public settings seen by clients. On disagreement, check History before retrying. The previous selections are available for a new approved rollback when the source is still supported. Neither connecting nor reading the public settings authorizes a change.
+
 ## CLI and additional API routes
 
 Run Configure.ps1 with no switches to read settings or with -Topology for the private snapshot. To preview, inspect and then approve a specific local revision in PowerShell use the following commands individually. Only run the last line after reviewing the exact plan. To roll back before expiry, review $draft.rollback and approve it separately with .\Configure.ps1 -Approve $draft.rollback. Approval of the forward plan alone never executes rollback.
@@ -157,7 +167,9 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
 | POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
-| POST /api/media/preview | Supply app, revision, source, action and all four values for set. CLI -MediaDraft accepts a hashtable |
+| POST /api/seerr/preview | Use -ConnectSeerr -Days 90 for a secure prompt or -DisconnectSeerr for removal. The API takes the connection version, action connect or disconnect, plus key and days for connect only |
+| POST /api/seerr/apply | Supply the exact reviewed preview via -Approve. Five minute expiry. Never put a key in a command argument |
+| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. CLI -MediaDraft accepts a hashtable |
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, recent events and AI counters |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |

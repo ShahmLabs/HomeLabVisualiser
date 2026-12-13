@@ -21,9 +21,10 @@ import control
 import local_ai
 import media
 import network
+import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, PS, WUD_TASK, admission, graph
+from discovery import DOCKER, PROBES, WUD_TASK, admission, graph
 from environment import profiles, save_profile
 from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs
 
@@ -258,6 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply",
+                             "/api/seerr/preview", "/api/seerr/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
@@ -300,6 +302,10 @@ class Handler(BaseHTTPRequestHandler):
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":
                     result = compose.apply(db, request, PROBES["Docker"])
+                elif self.path == "/api/seerr/preview":
+                    result = seerr.preview(db,request,PROBES["Docker"])
+                elif self.path == "/api/seerr/apply":
+                    result = seerr.apply(db,request,PROBES["Docker"])
                 elif self.path == "/api/media/preview":
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":
@@ -391,14 +397,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def protect_token(value, decrypt=False):
-    command = ("ConvertTo-SecureString ([Console]::ReadLine()) | ConvertFrom-SecureString -AsPlainText"
-               if decrypt else "ConvertTo-SecureString ([Console]::ReadLine()) -AsPlainText -Force | ConvertFrom-SecureString")
-    return subprocess.run([PS, "-NoProfile", "-NonInteractive", "-Command", command], input=value+"\n",
-                          capture_output=True, check=True, timeout=10, text=True,
-                          creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
-
-
 def launch():
     DATA.mkdir(exist_ok=True)
     background = "--background" in sys.argv
@@ -415,7 +413,7 @@ def launch():
                     time.sleep(0.1)
                 current = json.loads(session.read_text())
                 port = int(current["port"])
-                token = protect_token(current["protected"], decrypt=True)
+                token = control.protect_token(current["protected"], decrypt=True)
                 if len(token) == 43 and token.isascii():
                     webbrowser.open(f"http://127.0.0.1:{port}/#{token}")
             return
@@ -434,7 +432,7 @@ def serve(session, background):
         worker.start()
         try:
             draft = session.with_suffix(".new")
-            draft.write_text(json.dumps(dict(port=server.server_port, protected=protect_token(TOKEN), pid=os.getpid())))
+            draft.write_text(json.dumps(dict(port=server.server_port, protected=control.protect_token(TOKEN), pid=os.getpid())))
             draft.replace(session)
             if not background:
                 webbrowser.open(f"http://127.0.0.1:{server.server_port}/#{TOKEN}")

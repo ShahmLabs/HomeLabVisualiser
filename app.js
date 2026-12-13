@@ -115,7 +115,7 @@ function trace() {
   }
   more()
 }
-const mediaApp = name => /^local-(sonarr|radarr|lidarr|prowlarr)$/.test(name)
+const mediaApp = name => /^(local-(sonarr|radarr|lidarr|prowlarr)|seerr)$/.test(name)
 function updateSummary() {
   const source = snapshot.sources.WUD
   if (!source?.reported) return 'WUD report unavailable'
@@ -706,6 +706,11 @@ async function editSettings(proposal, revision) {
   } catch (e) { $('message').textContent = e.message }
 }
 $('close').onclick = () => $('editor').close()
+$('editor').onclose = () => {
+  settingsGeneration++
+  $('connectSeerr').reset()
+  $('connectionReview').replaceChildren()
+}
 $('restore').onclick = () => fields(registry.previous)
 $('draft').oninput = () => {
   $('review').replaceChildren()
@@ -1814,6 +1819,9 @@ async function settingsPage(page, uid) {
   $('preferences').hidden = page === 'monitoring'
   $('preferenceForm').hidden = true
   $('mediaForm').hidden = true
+  $('seerrConnection').hidden = true
+  $('connectSeerr').reset()
+  $('connectionReview').replaceChildren()
   const list = $('preferenceList')
   list.hidden = false
   list.replaceChildren()
@@ -1959,7 +1967,9 @@ const mediaFields = {
   theme:['Appearance',['auto','dark','light'],['Automatic','Dark','Light']],
   firstDayOfWeek:['Week starts on',[0,1,2,3,4,5,6],['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']],
   showRelativeDates:['Relative dates',[true,false],['On','Off']],
-  enableColorImpairedMode:['Color vision accessibility',[true,false],['On','Off']]
+  enableColorImpairedMode:['Color vision accessibility',[true,false],['On','Off']],
+  hideAvailable:['Hide available titles',[true,false],['On','Off']],
+  hideRequested:['Hide requested titles',[true,false],['On','Off']]
 }
 const appName = key => key[0].toUpperCase() + key.slice(1)
 function mediaValue(key,value) {
@@ -1979,11 +1989,13 @@ function mediaList(apps,uid) {
     const name = add(row,'div',appName(item.app))
     if (item.unavailable) {
       add(row,'small','API unavailable or identity unverified').className = 'warn'
+      if (item.connection?.deadline) add(row,'button','Connection').onclick = () => inspectMedia(item)
       continue
     }
     add(name,'small','v' + item.version + (item.drift ? ' · Drift' : ''))
     if (['Pending','Recovery required'].includes(item.outcome)) add(name,'small',item.outcome).className = 'warn'
-    const health = add(row,'div',item.reports == null ? 'Health unavailable' : item.reports + ' health reports')
+    const health = add(row,'div',item.connection ? item.connection.state :
+      item.reports == null ? 'Health unavailable' : item.reports + ' health reports')
     if (item.reports || item.queueWarning) health.className = 'warn'
     if (item.queued != null) add(health,'small',item.queued + ' queued' + (item.queueWarning ? ' · Check queue' : ''))
     const edit = add(row,'button',item.supported ? 'Edit' : 'Inspect')
@@ -1997,13 +2009,16 @@ function inspectMedia(item) {
   preference = item
   $('preferenceList').hidden = true
   $('mediaForm').hidden = false
-  $('mediaName').textContent = appName(item.app) + ' · ' + item.version
-  $('mediaStatus').textContent = item.supported ? 'Read from the application at ' + clock(item.observed) +
+  $('mediaName').textContent = appName(item.app) + (item.version ? ' · ' + item.version : '')
+  $('mediaStatus').textContent = item.unavailable ? 'Application unavailable. You can disconnect the stored key.' :
+    item.connection && !item.supported ? 'Read only · Connect an API key to edit discovery settings.' :
+    item.supported ? 'Read from the application at ' + clock(item.observed) +
     (item.drift ? ' · External changes detected' : '') : 'Read only · This version or schema has not been verified.'
   const form = $('mediaFields')
   form.replaceChildren()
   $('mediaReview').replaceChildren()
   for (const [key,[title,values,labels]] of Object.entries(mediaFields)) {
+    if (!item.values || !Object.hasOwn(item.values,key)) continue
     const label = add(form,'label',title)
     const input = add(label,'select','')
     input.name = key
@@ -2012,6 +2027,11 @@ function inspectMedia(item) {
     input.value = JSON.stringify(item.values[key])
     if (item.desired && item.values[key] !== item.desired[key]) add(label,'small','Desired · ' + mediaValue(key,item.desired[key])).className = 'warn'
   }
+  if (item.connection) {
+    if (!item.unavailable) add(form,'small','Hide blocklisted titles · ' + (item.hideBlocklisted ? 'On' : 'Off') + ' · Read only')
+    showConnection(item)
+  }
+  $('mediaForm').querySelector('[type=submit]').closest('.bar').hidden = !item.supported
   $('mediaForm').querySelector('[type=submit]').disabled = !item.supported
   $('mediaRestore').disabled = !item.supported || !item.restore
   const drift = $('mediaDrift')
@@ -2024,6 +2044,56 @@ function inspectMedia(item) {
     }
   }
 }
+function showConnection(item) {
+  const panel = $('seerrConnection')
+  const {deadline,state,version} = item.connection
+  panel.hidden = false
+  panel.open = !item.supported
+  panel.querySelector('summary').textContent = 'Seerr connection · ' + state +
+    (deadline ? ' · Key v' + version + ' · Expires ' + clock(deadline) : '')
+  const form = $('connectSeerr')
+  form.hidden = Boolean(item.unavailable)
+  panel.ontoggle = () => { if (!panel.open) $('seerrKey').value = '' }
+  form.querySelector('button').textContent = deadline ? 'Preview replacement' : 'Preview connection'
+  $('disconnectSeerr').hidden = !deadline
+  const box = $('connectionReview')
+  form.oninput = () => { settingsGeneration++; box.replaceChildren(); $('mediaReview').replaceChildren(); $('message').textContent = '' }
+  form.onsubmit = event => { event.preventDefault(); review('connect') }
+  $('disconnectSeerr').onclick = () => review('disconnect')
+  async function review(action) {
+    const generation = ++settingsGeneration
+    const data = {action,version}
+    if (action === 'connect') Object.assign(data,{days:Number($('seerrDays').value),key:$('seerrKey').value})
+    $('seerrKey').value = ''
+    $('mediaReview').replaceChildren()
+    box.textContent = 'Preparing review…'
+    $('message').textContent = ''
+    try {
+      const pending = api('seerr/preview',data)
+      delete data.key
+      const draft = await pending
+      if (generation !== settingsGeneration) return
+      const {plan,fingerprint} = draft
+      box.replaceChildren()
+      add(box,'p',plan.before + ' → ' + plan.after)
+      if (plan.binding) {
+        add(box,'small','Verify on 127.0.0.1 port ' + plan.binding.port + ' · ' + plan.binding.uid.slice(0,22))
+        add(box,'small','Store for this Windows account until ' + clock(plan.deadline) + '. Replacing a key requires re-entry to undo.')
+      } else add(box,'small','Remove the local key. Reconnecting requires re-entry. The key remains valid in Seerr.')
+      add(box,'small','No Seerr settings will change. Approval expires ' + clock(plan.expires) + ' · ' + fingerprint)
+      const button = add(box,'button',plan.binding ? 'Approve and verify key' : 'Approve disconnect')
+      button.onclick = async () => {
+        button.disabled = true
+        try {
+          const result = await api('seerr/apply',draft)
+          if (preference !== item || !$('editor').open) return
+          await settingsPage('media',item.binding?.uid)
+          $('message').textContent = 'Seerr connection · ' + result.outcome + ' · Receipt ' + result.id
+        } catch (e) { if (preference === item) box.textContent = e.message }
+      }
+    } catch (e) { if (generation === settingsGeneration) box.textContent = e.message }
+  }
+}
 $('mediaRestore').onclick = () => {
   for (const [k,v] of Object.entries(preference.restore)) $('mediaForm').elements[k].value = JSON.stringify(v)
   $('mediaForm').onchange()
@@ -2031,6 +2101,8 @@ $('mediaRestore').onclick = () => {
 $('mediaForm').onchange = () => { settingsGeneration++; $('mediaReview').replaceChildren(); $('message').textContent = '' }
 $('mediaForm').onsubmit = e => { e.preventDefault(); previewMedia('set') }
 async function previewMedia(action) {
+  $('connectionReview').replaceChildren()
+  $('seerrKey').value = ''
   const generation = ++settingsGeneration
   const item = preference
   const box = $('mediaReview')

@@ -39,6 +39,8 @@ if path.is_file():
                         for name in ('samples','settings','incidents','changes','events','hourly','acknowledgments','views','profiles','docker_events') if name in tables}
     if 'control_changes' in tables:
         report['controlChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
+    if 'connections' in tables:
+        report['storedConnections'] = db.execute("SELECT count(*) FROM connections WHERE sealed IS NOT NULL").fetchone()[0]
     if 'verification' in tables:
         latest = db.execute('SELECT checked,version,results FROM verification ORDER BY id DESC LIMIT 1').fetchone()
         if latest:

@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','media.py','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','media.py','seerr.py','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -42,7 +42,11 @@ try {
     $history = .\Configure.ps1 -Portable:$Portable -History
     if ($windows.rows.Count -ne 8 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
     $supported = @($media.apps | Where-Object supported)
-    if ($supported.Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
+    if (@($supported | Where-Object app -ne seerr).Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
+    $seerr = $media.apps | Where-Object app -eq seerr
+    if (!$seerr -or $seerr.unavailable) { Write-Warning 'Seerr public preferences unavailable.' }
+    elseif ($seerr.values.hideAvailable -isnot [bool] -or $seerr.values.hideRequested -isnot [bool] -or
+            $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
     if ($null -eq $inventory.scanMs -or $inventory.collectorError -or $inventory.revision -ne $settings.revision) {
         throw 'No completed scan with current settings'
@@ -75,6 +79,7 @@ try {
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count
-        WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; Receipts=$history.receipts.Count
+        WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state
+        Receipts=$history.receipts.Count
         SkippedComposeReferences=$inventory.sources.Docker.skipped}
 } finally { Pop-Location }

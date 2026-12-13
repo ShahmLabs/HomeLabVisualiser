@@ -24,7 +24,7 @@ def installed(root):
         manifest = json.loads((root.parent/"installation.json").read_text(encoding="utf-8-sig"))
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
-                not {"server.py","verification.py","app.js","index.html","style.css"} <= files.keys()):
+                not {"server.py","verification.py","control.py","media.py","seerr.py","app.js","index.html","style.css"} <= files.keys()):
             raise ValueError
         actual = {}
         for name in files:

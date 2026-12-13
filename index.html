@@ -208,6 +208,17 @@
 <div id="mediaDrift"></div>
 <div id="mediaReview"></div>
 </form>
+<details id="seerrConnection" hidden>
+<summary>Seerr connection</summary>
+<form id="connectSeerr" autocomplete="off">
+<small>Use an existing Seerr API key. Windows protects it for this account. Only this container can receive it.</small>
+<label>API key<input id="seerrKey" type="password" autocomplete="new-password" required minlength="16" maxlength="256" spellcheck="false"></label>
+<label>Expires in days<input id="seerrDays" type="number" min="1" max="365" value="90" required></label>
+<button type="submit">Preview connection</button>
+</form>
+<button type="button" id="disconnectSeerr">Preview disconnect</button>
+<div id="connectionReview"></div>
+</details>
 <form id="preferenceForm" hidden>
 <div class="bar"><h2 id="preferenceName"></h2><button id="returnPreferences" type="button">Back</button></div>
 <dl id="preferenceFacts"></dl>

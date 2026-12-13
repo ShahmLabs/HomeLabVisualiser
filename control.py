@@ -23,6 +23,15 @@ MACHINE = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 SCOPES = {"user": (winreg.HKEY_CURRENT_USER, "Environment"), "machine": (winreg.HKEY_LOCAL_MACHINE, MACHINE)}
 LOCK = threading.Lock()
 UNKNOWN = "Unsupported value"
+PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
+
+
+def protect_token(value, decrypt=False):
+    command = ("ConvertTo-SecureString ([Console]::ReadLine()) | ConvertFrom-SecureString -AsPlainText"
+               if decrypt else "ConvertTo-SecureString ([Console]::ReadLine()) -AsPlainText -Force | ConvertFrom-SecureString")
+    return subprocess.run([PS, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; "+command],
+                          input=value+"\n", capture_output=True, check=True, timeout=10, text=True,
+                          creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
 
 
 def initialize(db):
@@ -30,6 +39,8 @@ def initialize(db):
         id INTEGER PRIMARY KEY, target TEXT, approved REAL, finished REAL,
         fingerprint TEXT UNIQUE, plan TEXT, actor TEXT, outcome TEXT)""")
     db.execute("CREATE INDEX IF NOT EXISTS control_target ON control_changes(target,id)")
+    db.execute("""CREATE TABLE IF NOT EXISTS connections(
+        target TEXT PRIMARY KEY, version INTEGER NOT NULL, deadline INTEGER, binding TEXT, sealed TEXT)""")
 
 
 def safe_value(key, value):
@@ -186,7 +197,7 @@ def write_machine(plan, fingerprint):
     payload = {k: plan[k] for k in ("key", "before", "after", "expires")}
     payload["fingerprint"] = fingerprint
     try:
-        result = subprocess.run([r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoProfile", "-NonInteractive",
+        result = subprocess.run([PS, "-NoProfile", "-NonInteractive",
                                  "-File", str(Path(__file__).with_name("WindowsBroker.ps1")), "-Client"],
                                 input=json.dumps(payload), text=True, timeout=100, capture_output=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW, check=True)

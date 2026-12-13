@@ -11,6 +11,7 @@ import time
 import xml.etree.ElementTree as XML
 
 import control
+import seerr
 import settings
 
 # Internal port, API version, installed version whose UI schema has been reviewed.
@@ -29,10 +30,10 @@ def digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def validate(values):
-    if not isinstance(values, dict) or values.keys() != FIELDS.keys():
+def validate(values, fields=FIELDS):
+    if not isinstance(values, dict) or values.keys() != fields.keys():
         raise ValueError("Expected only the supported display preferences")
-    for key, choices in FIELDS.items():
+    for key, choices in fields.items():
         if type(values[key]) is not type(choices[0]) or values[key] not in choices:
             raise ValueError("Unsupported display preference")
     return values
@@ -123,6 +124,15 @@ def read(app, rows, details=False):
     return row, config
 
 
+def seerr_row(db,rows):
+    binding,config = seerr.public(rows)
+    connection = seerr.connection(db,binding)
+    return dict(app="seerr", version=seerr.VERSION, binding=binding, connection=connection,
+                values={k:config[k] for k in seerr.FIELDS}, hideBlocklisted=config["hideBlocklisted"],
+                supported=connection["state"] == "Configured", observed=time.time(),
+                source=digest([binding,seerr.VERSION,config,connection])), config
+
+
 def registry(db, rows):
     def inspect(app):
         try:
@@ -132,6 +142,10 @@ def registry(db, rows):
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(inspect, APPS))
+    try:
+        results.append(seerr_row(db,rows)[0])
+    except Exception:
+        results.append(dict(app="seerr", unavailable=True, connection=seerr.connection(db)))
     for row in results:
         if row.get("unavailable"):
             continue
@@ -151,11 +165,13 @@ def registry(db, rows):
     return dict(apps=results)
 
 
-def verified_read(app, docker):
+def verified_read(db, app, docker):
     try:
-        row, config = read(app, docker())
+        row, config = seerr_row(db,docker()) if app == "seerr" else read(app,docker())
         if not row["supported"]:
             raise ValueError
+        if app == "seerr":
+            seerr.authorize(db,row["binding"],config,docker)
         return row, config
     except Exception:
         raise ValueError("Application unavailable or version, identity or schema unsupported") from None
@@ -163,24 +179,38 @@ def verified_read(app, docker):
 
 def preview(db, draft, docker):
     app, action = draft.get("app"), draft.get("action")
-    if not isinstance(app,str) or app not in APPS or action not in ("set","adopt","external"):
+    if not isinstance(app,str) or (app not in APPS and app != "seerr") or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
     target = "media/"+app
-    current, config = verified_read(app,docker)
+    current, config = verified_read(db,app,docker)
     last = control.latest(db,target)
     revision = last[0] if last else 0
     if current["source"] != draft.get("source") or revision != draft.get("revision"):
         raise ValueError("Application or settings changed. Refresh and review again.")
     control.check_recovery(last, action)
     before = current["values"]
-    after = validate(draft.get("values")) if action == "set" else before
+    fields = seerr.FIELDS if app == "seerr" else FIELDS
+    after = validate(draft.get("values"),fields) if action == "set" else before
     if action == "set" and before == after:
         raise ValueError("No display change to preview")
+    if app == "seerr" and current["connection"]["deadline"] <= time.time()+420:
+        raise ValueError("Refresh the Seerr connection before planning changes")
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
                 before=before, after=after, source=current["source"], version=current["version"],
-                path=f"/api/v{current['binding']['api']}/config/ui/{config['id']}",
+                path="/api/v1/settings/main" if app == "seerr" else f"/api/v{current['binding']['api']}/config/ui/{config['id']}",
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
+
+
+def write(db,app,binding,before,after,docker,expires=None):
+    if app == "seerr":
+        key = seerr.authorize(db,binding,before,docker)
+        changes = {k:after[k] for k in seerr.FIELDS if before[k] != after[k]}
+        if expires and expires <= time.time():
+            raise ValueError
+        seerr.request(binding,"settings/main",key,changes)
+    else:
+        request(app,binding,"config/ui/1",after)
 
 
 def apply(db, approval, docker):
@@ -191,7 +221,7 @@ def apply(db, approval, docker):
         raise ValueError("A change is already in progress")
     try:
         app = plan["app"]
-        current, config = verified_read(app,docker)
+        current, config = verified_read(db,app,docker)
         with db:
             db.execute("BEGIN IMMEDIATE")
             last = control.latest(db,plan["target"])
@@ -207,24 +237,24 @@ def apply(db, approval, docker):
             desired = {**config, **plan["after"]}
             outcome = "Recovery required"
             try:
-                if verified_read(app,docker)[0]["source"] != plan["source"] or plan["expires"] <= time.time():
+                if verified_read(db,app,docker)[0]["source"] != plan["source"] or plan["expires"] <= time.time():
                     raise ValueError
-                request(app,binding,"config/ui/1",desired)
-                new, actual = verified_read(app,docker)
+                write(db,app,binding,config,desired,docker,plan["expires"])
+                new, actual = verified_read(db,app,docker)
                 if new["binding"] != binding or digest(actual) != digest(desired):
                     raise ValueError
                 # Independent UI configuration read plus application response.
-                if not isinstance(request(app,binding,"health"),list):
+                if app != "seerr" and not isinstance(request(app,binding,"health"),list):
                     raise ValueError
                 outcome = "Verified"
             except Exception:
                 try:
-                    now, observed = verified_read(app,docker)
+                    now, observed = verified_read(db,app,docker)
                     if now["source"] == plan["source"]:
                         outcome = "Unchanged"
                     elif now["binding"] == binding and digest(observed) == digest(desired):
-                        request(app,binding,"config/ui/1",config)
-                        if verified_read(app,docker)[0]["source"] == plan["source"]:
+                        write(db,app,binding,observed,config,docker)
+                        if verified_read(db,app,docker)[0]["source"] == plan["source"]:
                             outcome = "Rolled back"
                 except Exception:
                     pass

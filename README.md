@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.22.1
+# Homelab Visualizer 0.22.2
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -28,7 +28,7 @@ Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt
 
 Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends. Select Containers and choose a row to see one hour of CPU and memory for that instance. Hover over a line to read a sample. Missing samples leave gaps. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
-Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Inspect shows the original name. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Clicking a column sorts the rows. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
+Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Inspect shows the original name. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
 
 Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Press Ctrl+K to search Settings by name, key, owner and scope. Combine terms like `radarr rss` or filter to entries requiring review. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Jobs & backups and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
 

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.22.1.zip'))
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.22.2.zip'))
 $ErrorActionPreference = 'Stop'
 $files = @(
     'Dashboard.cs','DesktopSettings.cs','LocalTools.cs','Build-Desktop.ps1','Homelab.ico','HomelabVisualizer.exe','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt',

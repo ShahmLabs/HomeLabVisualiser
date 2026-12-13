@@ -115,7 +115,7 @@ function trace() {
   }
   more()
 }
-const mediaApp = name => /^(local-(sonarr|radarr|lidarr|prowlarr)|seerr)$/.test(name)
+const mediaApp = name => /^(local-(sonarr|radarr|lidarr|prowlarr)|seerr|qbittorrent)$/.test(name)
 function updateSummary() {
   const source = snapshot.sources.WUD
   if (!source?.reported) return 'WUD report unavailable'
@@ -2820,6 +2820,8 @@ async function previewPreference(action) {
 }
 
 const mediaFields = {
+  dl_limit:['Download (KiB/s)'], up_limit:['Upload (KiB/s)'],
+  alt_dl_limit:['Alternate download (KiB/s)'], alt_up_limit:['Alternate upload (KiB/s)'],
   rssSyncInterval:['RSS sync interval (min)'],
   theme:['Appearance',['auto','dark','light'],['Automatic','Dark','Light']],
   firstDayOfWeek:['Week starts on',[0,1,2,3,4,5,6],['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']],
@@ -2828,8 +2830,9 @@ const mediaFields = {
   hideAvailable:['Hide available titles',[true,false],['On','Off']],
   hideRequested:['Hide requested titles',[true,false],['On','Off']]
 }
-const appName = key => key[0].toUpperCase() + key.slice(1)
+const appName = key => key === 'qbittorrent' ? 'qBittorrent' : key[0].toUpperCase() + key.slice(1)
 function mediaValue(key,value) {
+  if (key.endsWith('_limit')) return value ? value + ' KiB/s' : 'Unlimited'
   if (key === 'rssSyncInterval') return value + ' min'
   const [,values,labels] = mediaFields[key]
   return labels[values.indexOf(value)]
@@ -2850,7 +2853,7 @@ function mediaList(apps,uid) {
       if (item.connection?.deadline) add(row,'button','Connection').onclick = () => inspectMedia(item)
       continue
     }
-    add(name,'small','v' + item.version + (item.drift ? ' · Drift' : ''))
+    add(name,'small',(item.version ? 'v' + item.version : 'Stored configuration') + (item.drift ? ' · Drift' : ''))
     if (['Pending','Recovery required'].includes(item.outcome)) add(name,'small',item.outcome).className = 'warn'
     const health = add(row,'div',item.connection ? item.connection.state :
       item.reports == null ? 'Health unavailable' : item.reports + ' health reports')
@@ -2931,6 +2934,25 @@ function inspectMedia(app,jobs = false) {
   const form = $('mediaFields')
   form.replaceChildren()
   $('mediaReview').replaceChildren()
+  if (item.app === 'qbittorrent' && !item.unavailable) {
+    const saved = item.stored
+    $('mediaStatus').textContent = item.values ? 'Web API ' + item.apiVersion + ' · ' +
+      (item.alternative ? 'Alternate' : 'Normal') + ' limits active · ' + clock(item.observed) :
+      item.unverified ? 'API verification failed. Check the key, version and Docker binding.' :
+      'File only · Connect an API key to verify live rates and edit limits.'
+    if (item.values) {
+      add(form,'p','Download ' + (item.down/1024).toFixed(1) + ' KiB/s · Upload ' + (item.up/1024).toFixed(1) + ' KiB/s')
+      if (!item.supported) add(form,'small','Saved limits differ from the API. Editing blocked.').className = 'warn'
+      else add(form,'small','Use 0 for unlimited.')
+    }
+    const summary = add(form,'details','')
+    summary.open = !item.supported
+    add(summary,'summary','qBittorrent.conf · Saved preferences')
+    for (const key of ['dl_limit','up_limit','alt_dl_limit','alt_up_limit'])
+      add(summary,'small',mediaFields[key][0] + ' · ' + (saved[key] == null ? 'Not explicit' : mediaValue(key,saved[key])))
+    add(summary,'small','Queue · ' + (saved.queue == null ? 'Unknown' : saved.queue ? 'On' : 'Off') +
+      ' · Max active ' + (saved.active ?? '—') + ' · Downloads ' + (saved.downloads ?? '—') + ' · Uploads ' + (saved.uploads ?? '—'))
+  }
   if (jobs) {
     $('mediaStatus').textContent = 'Native API · ' + clock(app.observed) +
       (app.rss ? ' · Scheduler ' + item.effective + ' min' + (item.drift ? ' · External changes detected' : '') :
@@ -2947,12 +2969,13 @@ function inspectMedia(app,jobs = false) {
     input.name = key
     input.disabled = !item.supported
     if (values) values.forEach((v,i) => input.add(new Option(labels[i],JSON.stringify(v))))
+    else if (key.endsWith('_limit')) Object.assign(input,{type:'number',required:true,min:0,max:2097151,step:1})
     else Object.assign(input,{type:'number',required:true,min:10,max:120,step:1,title:'10–120 minutes'})
     input.value = JSON.stringify(item.values[key])
     if (item.desired && item.values[key] !== item.desired[key]) add(label,'small','Desired · ' + mediaValue(key,item.desired[key])).className = 'warn'
   }
   if (item.connection) {
-    if (!item.unavailable) add(form,'small','Hide blocklisted titles · ' + (item.hideBlocklisted ? 'On' : 'Off') + ' · Read only')
+    if (item.app === 'seerr' && !item.unavailable) add(form,'small','Hide blocklisted titles · ' + (item.hideBlocklisted ? 'On' : 'Off') + ' · Read only')
     showConnection(item)
   }
   $('mediaForm').querySelector('[type=submit]').closest('.bar').hidden = !item.supported
@@ -2977,13 +3000,15 @@ function inspectMedia(app,jobs = false) {
   }
 }
 function showConnection(item) {
+  const name = appName(item.app)
   const panel = $('seerrConnection')
   const {deadline,state,version} = item.connection
   panel.hidden = false
   panel.open = !item.supported
-  panel.querySelector('summary').textContent = 'Seerr connection · ' + state +
+  panel.querySelector('summary').textContent = name + ' connection · ' + state +
     (deadline ? ' · Key v' + version + ' · Expires ' + clock(deadline) : '')
   const form = $('connectSeerr')
+  form.querySelector('small').textContent = 'Use an existing ' + name + ' API key. Windows protects it for this account. Only this container can receive it.'
   form.hidden = Boolean(item.unavailable)
   panel.ontoggle = () => { if (!panel.open) $('seerrKey').value = '' }
   form.querySelector('button').textContent = deadline ? 'Preview replacement' : 'Preview connection'
@@ -3001,7 +3026,7 @@ function showConnection(item) {
     box.textContent = 'Preparing review…'
     $('message').textContent = ''
     try {
-      const pending = api('seerr/preview',data)
+      const pending = api(item.app+'/preview',data)
       delete data.key
       const draft = await pending
       if (generation !== settingsGeneration) return
@@ -3011,16 +3036,16 @@ function showConnection(item) {
       if (plan.binding) {
         add(box,'small','Verify on 127.0.0.1 port ' + plan.binding.port + ' · ' + plan.binding.uid.slice(0,22))
         add(box,'small','Store for this Windows account until ' + clock(plan.deadline) + '. Replacing a key requires re-entry to undo.')
-      } else add(box,'small','Remove the local key. Reconnecting requires re-entry. The key remains valid in Seerr.')
-      add(box,'small','No Seerr settings will change. Approval expires ' + clock(plan.expires) + ' · ' + fingerprint)
+      } else add(box,'small','Remove the local key. Reconnecting requires re-entry. The key remains valid in ' + name + '.')
+      add(box,'small','No ' + name + ' settings will change. Approval expires ' + clock(plan.expires) + ' · ' + fingerprint)
       const button = add(box,'button',plan.binding ? 'Approve and verify key' : 'Approve disconnect')
       button.onclick = async () => {
         button.disabled = true
         try {
-          const result = await api('seerr/apply',draft)
+          const result = await api(item.app+'/apply',draft)
           if (preference !== item || !$('editor').open) return
           await settingsPage('media',item.binding?.uid)
-          $('message').textContent = 'Seerr connection · ' + result.outcome + ' · Receipt ' + result.id
+          $('message').textContent = name + ' connection · ' + result.outcome + ' · Receipt ' + result.id
         } catch (e) { if (preference === item) box.textContent = e.message }
       }
     } catch (e) { if (generation === settingsGeneration) box.textContent = e.message }
@@ -3049,7 +3074,10 @@ async function previewMedia(action) {
     const {plan,fingerprint} = draft
     if (action === 'set') {
       mediaDiff(box,plan.before,plan.after)
-      if (plan.section === 'rss') {
+      if (plan.app === 'qbittorrent') {
+        add(box,'small','qBittorrent · ' + plan.path + ' · ' + (plan.alternative ? 'Alternate' : 'Normal') +
+          ' limits currently apply. This affects all transfers, including scheduled mode changes. Zero removes a limit.')
+      } else if (plan.section === 'rss') {
         add(box,'small',appName(item.app) + ' · ' + plan.path + ' · Applies to all enabled RSS indexers without restart.')
         add(box,'small',plan.after.rssSyncInterval < plan.before.rssSyncInterval ?
           'More frequent requests may hit indexer limits. An overdue sync may start immediately.' :

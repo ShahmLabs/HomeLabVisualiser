@@ -85,7 +85,10 @@ if ($ConnectSeerr -or $DisconnectSeerr) {
     }
     try { return Invoke-VisualizerApi 'seerr/preview' $draft } finally { $draft.Remove('key') }
 }
-if ($Approve -and $Approve.plan.scope -eq 'connection') { return Invoke-VisualizerApi 'seerr/apply' $Approve }
+if ($Approve -and $Approve.plan.scope -eq 'connection') {
+    $route = if ($Approve.plan.target -eq 'connection/qbittorrent') { 'qbittorrent/apply' } else { 'seerr/apply' }
+    return Invoke-VisualizerApi $route $Approve
+}
 if ($History) { return Invoke-VisualizerApi 'history' }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
 if ($Profiles) { return Invoke-VisualizerApi 'profiles' }

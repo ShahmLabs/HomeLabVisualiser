@@ -1,0 +1,114 @@
+"""Expiring, application-bound API keys protected by Windows DPAPI."""
+import json
+import os
+import re
+import secrets
+import time
+
+import control
+import settings
+
+pending = {}
+
+
+def connection(db,adapter, binding=None):
+    row = db.execute("SELECT version,deadline,binding FROM connections WHERE target=?",(adapter.TARGET,)).fetchone()
+    if not row or not row[1]:
+        return dict(version=row[0] if row else 0,state="Disconnected")
+    version,deadline,source = row
+    state = ("Expired" if time.time() >= deadline else "Offline" if not binding else
+             "Binding changed" if json.loads(source) != binding else "Configured")
+    return dict(version=version,deadline=deadline,state=state)
+
+
+def open_key(adapter,sealed,version,deadline,binding):
+    data = json.loads(control.protect_token(sealed, decrypt=True))
+    key = data.pop("key")
+    if (data != dict(target=adapter.TARGET,version=version,deadline=deadline,binding=binding)
+            or time.time() >= deadline or not re.fullmatch(adapter.KEY_PATTERN,key)):
+        raise ValueError
+    return key
+
+
+def authorize(db,adapter,binding,values,docker):
+    revision,deadline,sealed = db.execute(
+        "SELECT version,deadline,sealed FROM connections WHERE target=?",(adapter.TARGET,)).fetchone()
+    key = open_key(adapter,sealed,revision,deadline,binding)
+    if adapter.endpoint(docker()) != binding:
+        raise ValueError
+    return key,adapter.authenticate(binding,values,key)
+
+
+def preview(db,adapter,draft,docker):
+    action = draft.get("action")
+    current = connection(db,adapter)
+    version = current["version"]
+    if draft.get("version") != version or action not in ("connect","disconnect"):
+        raise ValueError("Refresh the application connection before previewing")
+    plan = dict(target=adapter.TARGET,scope="connection",version=version,action=action,nonce=secrets.token_hex(12),
+                before="Key v"+str(version) if current.get("deadline") else "Disconnected",
+                after="Disconnected",expires=int(time.time())+300)
+    sealed = None
+    if action == "connect":
+        key,days = draft.get("key"),draft.get("days")
+        if not isinstance(key,str) or not re.fullmatch(adapter.KEY_PATTERN,key):
+            raise ValueError("Enter a valid application API key")
+        if type(days) is not int or not 1 <= days <= 365:
+            raise ValueError("Choose a lifetime of 1 to 365 days")
+        try:
+            binding,_ = adapter.public(docker())
+            deadline = int(time.time()) + days*86400
+            plan.update(binding=binding,deadline=deadline,after="Key v"+str(version+1))
+            sealed = control.protect_token(json.dumps(dict(target=adapter.TARGET,version=version+1,
+                                                           deadline=deadline,binding=binding,key=key)))
+            plan["candidate"] = settings.sign([plan["nonce"],sealed])
+        except Exception:
+            raise ValueError("Application binding or Windows protection unavailable") from None
+    elif not current.get("deadline"):
+        raise ValueError("No stored application key")
+    fingerprint = settings.sign({"connection":plan})
+    pending[adapter.TARGET] = (fingerprint,sealed)
+    return dict(plan=plan,fingerprint=fingerprint)
+
+
+def apply(db,adapter,approval,docker):
+    plan,fingerprint = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or plan.get("target") != adapter.TARGET or fingerprint != settings.sign({"connection":plan}):
+        raise ValueError("Invalid application connection approval")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Another change is in progress")
+    try:
+        candidate = pending.get(adapter.TARGET)
+        if (not candidate or candidate[0] != fingerprint or plan["expires"] <= time.time()
+                or plan["version"] != connection(db,adapter)["version"]):
+            raise ValueError("Expired or superseded connection preview")
+        del pending[adapter.TARGET]
+        sealed = candidate[1]
+        version = plan["version"]+1
+        if plan["action"] == "connect":
+            try:
+                if plan["candidate"] != settings.sign([plan["nonce"],sealed]):
+                    raise ValueError
+                key = open_key(adapter,sealed,version,plan["deadline"],plan["binding"])
+                binding,values = adapter.public(docker())
+                if binding != plan["binding"]:
+                    raise ValueError
+                if plan["expires"] <= time.time():
+                    raise ValueError
+                adapter.authenticate(binding,values,key)
+            except Exception:
+                raise ValueError("Application could not verify the key and binding. Connection unchanged.") from None
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            if plan["expires"] <= now or connection(db,adapter)["version"] != plan["version"]:
+                raise ValueError("Expired or stale connection plan")
+            db.execute("INSERT OR REPLACE INTO connections VALUES(?,?,?,?,?)",
+                       (adapter.TARGET,version,plan.get("deadline"),json.dumps(plan.get("binding")),sealed))
+            if db.execute("SELECT version,sealed FROM connections WHERE target=?",(adapter.TARGET,)).fetchone() != (version,sealed):
+                raise ValueError("Connection readback failed")
+            change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,?,'Verified')""",(adapter.TARGET,now,now,fingerprint,json.dumps(plan),os.getlogin())).lastrowid
+        return dict(id=change,outcome="Verified",fingerprint=fingerprint)
+    finally:
+        control.LOCK.release()

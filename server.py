@@ -17,11 +17,13 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import compose
+import connections
 import control
 import local_ai
 import maintenance
 import media
 import network
+import qbittorrent
 import seerr
 import settings
 import verification
@@ -267,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/startup/preview", "/api/maintenance",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
+                             "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
@@ -323,10 +326,10 @@ class Handler(BaseHTTPRequestHandler):
                     result = compose.apply(db, request, PROBES["Docker"])
                 elif self.path == "/api/backups":
                     result = verification.backup(db,ROOT,request)
-                elif self.path == "/api/seerr/preview":
-                    result = seerr.preview(db,request,PROBES["Docker"])
-                elif self.path == "/api/seerr/apply":
-                    result = seerr.apply(db,request,PROBES["Docker"])
+                elif self.path.startswith(("/api/seerr/","/api/qbittorrent/")):
+                    adapter = seerr if self.path.startswith("/api/seerr/") else qbittorrent
+                    action = connections.preview if self.path.endswith("/preview") else connections.apply
+                    result = action(db,adapter,request,PROBES["Docker"])
                 elif self.path == "/api/media/preview":
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":
@@ -392,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/api/verification":
                         return self.respond(json.dumps(verification.report(db,ROOT,json.loads(latest))).encode())
                     if self.path == "/api/media":
-                        return self.respond(json.dumps(media.registry(db, PROBES["Docker"]())).encode())
+                        return self.respond(json.dumps(media.registry(db, PROBES["Docker"](),PROBES["Docker"])).encode())
                     if self.path == "/api/startup":
                         return self.respond(json.dumps(control.startup_registry(db)).encode())
                     if self.path == "/api/windows":

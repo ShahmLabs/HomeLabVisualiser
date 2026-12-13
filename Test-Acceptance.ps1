@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -60,7 +60,12 @@ try {
             throw 'Media scheduler evidence disagrees with the settings registry'
         }
     }
-    if (@($supported | Where-Object app -ne seerr).Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
+    if (@($supported | Where-Object { !$_.connection }).Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
+    $qb = $media.apps | Where-Object app -eq qbittorrent
+    if (!$qb -or $qb.unavailable) { Write-Warning 'qBittorrent configuration unavailable.' }
+    elseif (!$qb.connection.state -or ($qb.supported -and ($qb.connection.state -ne 'Configured' -or !$qb.apiVersion))) {
+        throw 'Incomplete qBittorrent registry'
+    }
     $seerr = $media.apps | Where-Object app -eq seerr
     if (!$seerr -or $seerr.unavailable) { Write-Warning 'Seerr public preferences unavailable.' }
     elseif ($seerr.values.hideAvailable -isnot [bool] -or $seerr.values.hideRequested -isnot [bool] -or
@@ -104,6 +109,7 @@ try {
         ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |
             ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state
+        QbittorrentConnection=$qb.connection.state
         MediaJobs=@($media.apps | ForEach-Object { if ($_.tasks) { $_.tasks.psobject.Properties.Name } }).Count
         ScheduledBackups=@($media.apps | ForEach-Object { if ($_.backups) { $_.backups } }).Count
         RssIntervals=$intervals.Count

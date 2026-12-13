@@ -11,7 +11,9 @@ import secrets
 import time
 import xml.etree.ElementTree as XML
 
+import connections
 import control
+import qbittorrent
 import seerr
 import settings
 
@@ -209,14 +211,33 @@ def read(app, rows, details=False):
 
 def seerr_row(db,rows):
     binding,config = seerr.public(rows)
-    connection = seerr.connection(db,binding)
+    connection = connections.connection(db,seerr,binding)
     return dict(app="seerr", version=seerr.VERSION, binding=binding, connection=connection,
                 values={k:config[k] for k in seerr.FIELDS}, hideBlocklisted=config["hideBlocklisted"],
                 supported=connection["state"] == "Configured", observed=time.time(),
                 source=digest([binding,seerr.VERSION,config,connection])), config
 
 
-def registry(db, rows):
+def transfer_row(db,rows,docker):
+    binding,disk = qbittorrent.public(rows)
+    connection = connections.connection(db,qbittorrent,binding)
+    item = dict(app="qbittorrent",binding=binding,connection=connection,stored=disk,
+                supported=False,observed=time.time())
+    if connection["state"] != "Configured":
+        return item, None
+    try:
+        _,live = connections.authorize(db,qbittorrent,binding,disk,docker)
+    except Exception:
+        item["unverified"] = True
+        return item, None
+    values = live["values"]
+    matches = all(disk.get(k,v) == v for k,v in values.items())
+    item.update(live,version=qbittorrent.VERSION,apiVersion=qbittorrent.API,supported=matches,
+                source=digest([binding,connection,values,live["alternative"]]))
+    return item,values
+
+
+def registry(db, rows, docker=None):
     def inspect(app):
         try:
             return read(app, rows, details=True)[0]
@@ -228,9 +249,13 @@ def registry(db, rows):
     try:
         results.append(seerr_row(db,rows)[0])
     except Exception:
-        results.append(dict(app="seerr", unavailable=True, connection=seerr.connection(db)))
+        results.append(dict(app="seerr", unavailable=True, connection=connections.connection(db,seerr)))
+    try:
+        results.append(transfer_row(db,rows,docker)[0])
+    except Exception:
+        results.append(dict(app="qbittorrent",unavailable=True,connection=connections.connection(db,qbittorrent)))
     for row in results + [r["rss"] for r in results if "rss" in r]:
-        if row.get("unavailable"):
+        if row.get("unavailable") or "values" not in row:
             continue
         target = "media/" + row["app"] + ("/rss" if row.get("section") == "rss" else "")
         last = control.latest(db,target)
@@ -250,7 +275,9 @@ def registry(db, rows):
 
 def verified_read(db, app, docker, section=None):
     try:
-        if section == "rss":
+        if app == "qbittorrent":
+            row,config = transfer_row(db,docker(),docker)
+        elif section == "rss":
             binding = endpoint(app,docker())
             version = identity(app,binding)
             row,config = rss_settings(app,binding,version,tasks(app,binding))
@@ -259,7 +286,7 @@ def verified_read(db, app, docker, section=None):
         if not row["supported"]:
             raise ValueError
         if app == "seerr":
-            seerr.authorize(db,row["binding"],config,docker)
+            connections.authorize(db,seerr,row["binding"],config,docker)
         return row, config
     except Exception:
         raise ValueError("Application unavailable or version, identity or schema unsupported") from None
@@ -267,7 +294,7 @@ def verified_read(db, app, docker, section=None):
 
 def preview(db, draft, docker):
     app, action = draft.get("app"), draft.get("action")
-    if not isinstance(app,str) or (app not in APPS and app != "seerr") or action not in ("set","adopt","external"):
+    if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent")) or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
     section = draft.get("section")
     if section is not None and (section != "rss" or app not in RSS_APPS):
@@ -280,24 +307,35 @@ def preview(db, draft, docker):
         raise ValueError("Application or settings changed. Refresh and review again.")
     control.check_recovery(last, action)
     before = current["values"]
-    fields = RSS_FIELDS if section else seerr.FIELDS if app == "seerr" else FIELDS
+    fields = RSS_FIELDS if section else {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app,FIELDS)
     after = validate(draft.get("values"),fields) if action == "set" else before
     if action == "set" and before == after:
         raise ValueError("No settings change to preview")
-    if app == "seerr" and current["connection"]["deadline"] <= time.time()+420:
-        raise ValueError("Refresh the Seerr connection before planning changes")
+    if "connection" in current and current["connection"]["deadline"] <= time.time()+420:
+        raise ValueError("Refresh the API connection before planning changes")
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
                 before=before, after=after, source=current["source"], version=current["version"],
-                path="/api/v1/settings/main" if app == "seerr" else f"/api/v{current['binding']['api']}/config/ui/{config['id']}",
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
-    if section:
+    if app == "qbittorrent":
+        plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
+    elif app == "seerr":
+        plan.update(path="/api/v1/settings/main")
+    elif section:
         plan.update(section=section,task=current["task"],path=f"/api/v{current['binding']['api']}/config/indexer/1")
+    else:
+        plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
 
 
 def write(db,app,binding,before,after,docker,expires=None,section=None):
-    if app == "seerr":
-        key = seerr.authorize(db,binding,before,docker)
+    if app == "qbittorrent":
+        key,live = connections.authorize(db,qbittorrent,binding,None,docker)
+        disk = qbittorrent.stored()
+        if live["values"] != before or any(disk.get(k,v) != v for k,v in before.items()):
+            raise ValueError
+        qbittorrent.write(binding,key,before,after,expires)
+    elif app == "seerr":
+        key,_ = connections.authorize(db,seerr,binding,before,docker)
         changes = {k:after[k] for k in seerr.FIELDS if before[k] != after[k]}
         if expires and expires <= time.time():
             raise ValueError
@@ -359,7 +397,7 @@ def apply(db, approval, docker):
                 new, actual = verified_read(db,app,docker,section)
                 if new["binding"] != binding or new.get("task") != plan.get("task") or digest(actual) != digest(desired):
                     raise ValueError
-                if app != "seerr" and not isinstance(request(app,binding,"health"),list):
+                if app in APPS and not isinstance(request(app,binding,"health"),list):
                     raise ValueError
                 outcome = "Verified"
             except Exception:

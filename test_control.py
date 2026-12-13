@@ -7,6 +7,8 @@ from unittest.mock import patch
 import control
 import compose
 import settings
+import connections
+import qbittorrent
 import seerr
 import media
 
@@ -265,6 +267,52 @@ class WindowsPreferences(unittest.TestCase):
             control.startup_preview(self.db,dict(draft,version=3))
 
 
+class TransferSettings(unittest.TestCase):
+    def test_api_key_scope_live_limits_and_verified_restore(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.addCleanup(connections.pending.clear)
+        control.initialize(db)
+        settings.initialize_settings(db)
+        docker = lambda: [["id","/qbittorrent","image","lscr.io/linuxserver/qbittorrent@sha256:"+"a"*64,
+                            "running",None,None,None,None,{},{"9432/tcp":[{"HostIp":"127.0.0.1","HostPort":"9432"}]},
+                            [{"Destination":"/config","Type":"bind","Source":str(qbittorrent.ROOT)}]]]
+        saved = dict(dl_limit=120,up_limit=40,alt_dl_limit=5,alt_up_limit=0)
+        key = "qbt_"+"X"*28
+        writes = []
+        def respond(binding,token,path,values=None):
+            self.assertEqual(token,key)
+            if values:
+                self.assertEqual(path,"transfer/setSpeedLimits")
+                saved.update(values)
+                writes.append(values)
+                if len(writes)==1:
+                    raise TimeoutError
+                return ""
+            return {"app/version":"v5.3.1","app/webapiVersion":"2.16.2","transfer/speedLimitsMode":"0",
+                    "transfer/getSpeedLimits":json.dumps({k:v*1024 for k,v in saved.items()}),
+                    "transfer/info":json.dumps(dict(dl_rate_limit=saved["dl_limit"]*1024,up_rate_limit=40960,
+                                                    dl_info_speed=0,up_info_speed=0))}[path]
+        self.enterContext(patch.object(qbittorrent,"stored",side_effect=lambda:dict(saved)))
+        self.enterContext(patch.object(qbittorrent,"request",side_effect=respond))
+        self.assertFalse(media.transfer_row(db,docker(),docker)[0]["supported"])
+        draft = dict(action="connect",version=0,key=key,days=1)
+        connect = connections.preview(db,qbittorrent,draft,docker)
+        with self.assertRaises(ValueError):
+            connections.apply(db,seerr,connect,docker)
+        connections.apply(db,qbittorrent,connect,docker)
+        row,_ = media.verified_read(db,"qbittorrent",docker)
+        change = dict(app="qbittorrent",source=row["source"],revision=0,action="set",values=dict(saved,dl_limit=100))
+        with self.assertRaisesRegex(ValueError,"Rolled back"):
+            media.apply(db,media.preview(db,change,docker),docker)
+        self.assertEqual(saved["dl_limit"],120)
+        change["revision"] = control.latest(db,"media/qbittorrent")[0]
+        approved = media.preview(db,change,docker)
+        self.assertEqual(media.apply(db,approved,docker)["outcome"],"Verified")
+        self.assertEqual(saved["dl_limit"],100)
+        self.assertNotIn(key.encode(),db.serialize())
+
+
 class SeerrSettings(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -279,7 +327,7 @@ class SeerrSettings(unittest.TestCase):
         self.writes = []
         self.key = "private-seerr-fixture"
         self.enterContext(patch.object(seerr,"request",side_effect=self.respond))
-        self.addCleanup(setattr,seerr,"pending",None)
+        self.addCleanup(connections.pending.clear)
 
     def respond(self,binding,resource,token=None,changes=None):
         if resource == "status?checkUpdateAvailable=false":
@@ -295,38 +343,38 @@ class SeerrSettings(unittest.TestCase):
 
     def test_scoped_connection_expiry_replacement_and_disconnect(self):
         draft = dict(action="connect",days=1,version=0,key=self.key)
-        approval = seerr.preview(self.db,draft,self.docker)
+        approval = connections.preview(self.db,seerr,draft,self.docker)
         self.assertNotIn(self.key,str(approval))
         self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])
-        seerr.apply(self.db,approval,self.docker)
+        connections.apply(self.db,seerr,approval,self.docker)
         with self.assertRaises(ValueError):
-            seerr.apply(self.db,approval,self.docker)
+            connections.apply(self.db,seerr,approval,self.docker)
         self.assertNotIn(self.key.encode(),self.db.serialize())
         self.assertNotIn("private",str(control.receipts(self.db)))
-        with patch("seerr.time.time",return_value=approval["plan"]["deadline"]):
+        with patch("connections.time.time",return_value=approval["plan"]["deadline"]):
             self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])
             with self.assertRaises(ValueError):
                 media.verified_read(self.db,"seerr",self.docker)
         self.row[0] = "replaced"
         self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])
-        retry = seerr.preview(self.db,dict(draft,version=1),self.docker)
+        retry = connections.preview(self.db,seerr,dict(draft,version=1),self.docker)
         self.row[0] = "different"
         with self.assertRaises(ValueError):
-            seerr.apply(self.db,retry,self.docker)
-        self.assertEqual(seerr.connection(self.db)["version"],1)
+            connections.apply(self.db,seerr,retry,self.docker)
+        self.assertEqual(connections.connection(self.db,seerr)["version"],1)
         self.key += "-rotated"
-        retry = seerr.preview(self.db,dict(draft,version=1,key=self.key),self.docker)
-        seerr.apply(self.db,retry,self.docker)
-        self.assertEqual(seerr.connection(self.db)["version"],2)
+        retry = connections.preview(self.db,seerr,dict(draft,version=1,key=self.key),self.docker)
+        connections.apply(self.db,seerr,retry,self.docker)
+        self.assertEqual(connections.connection(self.db,seerr)["version"],2)
         offline = lambda: []
-        remove = seerr.preview(self.db,dict(action="disconnect",version=2),offline)
-        seerr.apply(self.db,remove,offline)
+        remove = connections.preview(self.db,seerr,dict(action="disconnect",version=2),offline)
+        connections.apply(self.db,seerr,remove,offline)
         self.assertIsNone(self.db.execute("SELECT sealed FROM connections").fetchone()[0])
         self.assertFalse(self.writes)
 
     def test_partial_update_and_conditional_rollback(self):
-        approval = seerr.preview(self.db,dict(action="connect",version=0,key=self.key,days=30),self.docker)
-        seerr.apply(self.db,approval,self.docker)
+        approval = connections.preview(self.db,seerr,dict(action="connect",version=0,key=self.key,days=30),self.docker)
+        connections.apply(self.db,seerr,approval,self.docker)
         row = media.seerr_row(self.db,self.docker())[0]
         values = dict(row["values"],hideRequested=True)
         draft = dict(app="seerr",source=row["source"],revision=0,action="set",values=values)

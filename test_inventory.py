@@ -177,3 +177,16 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(forecast(rows+[(60,80)]))
         self.assertIsNone(forecast([(h, h%2*80) for h in range(24)]))
         self.assertEqual(forecast(rows)["estimate"], 79)
+
+    def test_docker_stream_replay_and_partial_reconciliation(self):
+        from monitoring import docker_event, recent_activity
+        line = "1797180413000000000 " + "a"*64 + " health_status: healthy"
+        self.assertTrue(docker_event(self.db, line))
+        self.assertFalse(docker_event(self.db, line))
+        self.assertEqual(len(recent_activity(self.db)), 1)
+        with self.assertRaises(ValueError):
+            docker_event(self.db, line + " private")
+        initial = json.loads(scan(self.db, {"Docker": lambda: [], "Stats": lambda: {"container:id": {"cpu": 1, "memory": 2}}}))
+        updated = json.loads(scan(self.db, {"Docker": lambda: []}, initial))
+        self.assertEqual(initial["sources"]["Stats"], updated["sources"]["Stats"])
+        self.assertEqual(initial["trends"], updated["trends"])

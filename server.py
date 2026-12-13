@@ -19,8 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import local_ai
 import network
 import settings
-from discovery import PROBES, PS, admission, graph
-from monitoring import acknowledge, history, initialize, record, task_runs
+from discovery import DOCKER, PROBES, PS, admission, graph
+from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -28,6 +28,10 @@ if ROOT.name.startswith("release-") and (ROOT.parent / "installation.json").is_f
     DATA = ROOT.parent
 reload_settings = threading.Event()
 stopping = threading.Event()
+docker_changed = threading.Event()
+stream = None
+stream_status = "Starting"
+activity = []
 TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
@@ -39,13 +43,21 @@ def observe(source, probe):
     return result
 
 
-def scan(db, probes=PROBES):
+def scan(db, probes=PROBES, prior=None):
     start = time.monotonic()
     with ThreadPoolExecutor(max_workers=3) as pool:
         pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
-    config = settings.read(db)
+    config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
     limit = config["values"]["diskFreePercent"]
     sources = {}
+    if prior is not None:
+        for name, previous in prior["sources"].items():
+            if name in probes:
+                continue
+            row = db.execute("SELECT body FROM snapshot WHERE source=?", (name,)).fetchone()
+            sources[name] = json.loads(row[0]) if row else dict(nodes={}, edges=[])
+            if previous.get("error"):
+                sources[name]["error"] = previous["error"]
     for source, future in pending.items():
         previous = db.execute("SELECT body FROM snapshot WHERE source=?", (source,)).fetchone()
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
@@ -83,7 +95,8 @@ def scan(db, probes=PROBES):
             db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
-    return encode_snapshot(db, sources, config, round((time.monotonic() - start) * 1000))
+    duration = prior["scanMs"] if prior is not None else round((time.monotonic() - start) * 1000)
+    return encode_snapshot(db, sources, config, duration)
 
 
 def encode_snapshot(db, sources, config, duration=None):
@@ -122,6 +135,42 @@ def etag(body):
     return 'W/"' + hashlib.sha256(body).hexdigest() + '"'
 
 
+def watch_docker():
+    global stream, stream_status, activity
+    args = [DOCKER, "--context", "desktop-linux", "events", "--filter", "type=container",
+            "--format", "{{.TimeNano}} {{.Actor.ID}} {{.Action}}"]
+    for action in ("create", "destroy", "start", "stop", "die", "restart", "pause", "unpause", "rename", "health_status"):
+        args.extend(["--filter", "event="+action])
+    while not stopping.is_set():
+        try:
+            with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                activity = recent_activity(db)
+                since = int(max(time.time()-300, activity[0]["observed"] if activity else time.time()-300))
+                until = int(time.time())+300
+                with subprocess.Popen([*args, "--since", str(since), "--until", str(until)], stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as process:
+                    stream = process
+                    try:
+                        stream_status = "Listening"
+                        while not stopping.is_set():
+                            line = process.stdout.readline(256)
+                            if not line:
+                                break
+                            if docker_event(db, line.decode("ascii")):
+                                activity = recent_activity(db)
+                                docker_changed.set()
+                    finally:
+                        if process.poll() is None:
+                            process.terminate()
+                        stream = None
+                if process.returncode == 0 and time.time() >= until-1:
+                    continue
+        except (OSError, ValueError, sqlite3.Error):
+            pass
+        stream_status = "Disconnected · possible event gap"
+        stopping.wait(15)
+
+
 def collect():
     global latest
     while not stopping.is_set():
@@ -132,9 +181,17 @@ def collect():
                 latest = cached_snapshot(db)
                 while not stopping.is_set():
                     reload_settings.clear()
+                    docker_changed.clear()
                     latest = scan(db)
-                    if not stopping.is_set():
-                        reload_settings.wait(settings.read(db)["values"]["pollSeconds"])
+                    deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
+                    while not stopping.is_set() and time.monotonic() < deadline:
+                        if reload_settings.wait(min(0.5, max(0, deadline-time.monotonic()))):
+                            break
+                        if docker_changed.is_set():
+                            docker_changed.clear()
+                            latest = scan(db, {"Docker": PROBES["Docker"]}, json.loads(latest))
+                            if reload_settings.wait(1):
+                                break
         except Exception as exc:
             failed = json.loads(latest)
             failed["collectorError"] = type(exc).__name__
@@ -228,9 +285,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity"):
             if not self.authorized():
                 return self.send_error(401)
+            if self.path == "/api/activity":
+                return self.respond(json.dumps(dict(status=stream_status, events=activity)).encode())
             if self.path == "/api/topology":
                 body = latest
                 tag = etag(body)
@@ -308,6 +367,10 @@ def launch():
 
 def serve(session, background):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+            initialize(db)
+        watcher = threading.Thread(target=watch_docker, daemon=True)
+        watcher.start()
         worker = threading.Thread(target=collect, daemon=True)
         worker.start()
         try:
@@ -322,6 +385,10 @@ def serve(session, background):
         finally:
             stopping.set()
             reload_settings.set()
+            active_stream = stream
+            if active_stream and active_stream.poll() is None:
+                active_stream.terminate()
+            watcher.join(3)
             session.unlink(missing_ok=True)
             worker.join(25)
 

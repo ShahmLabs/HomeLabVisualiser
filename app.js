@@ -275,6 +275,7 @@ async function refresh() {
     }
     showIncidents()
     if ($('operations').open) dashboard()
+    showActivity.last = null
     $('changes').replaceChildren()
     for (const [index,[at,name,event]] of snapshot.changes.entries()) {
       const item = snapshot.events?.[index]
@@ -469,6 +470,30 @@ function showIncidents() {
     }
   }
 }
+
+async function showActivity() {
+  if (document.hidden || showActivity.busy) return
+  showActivity.busy = true
+  const box = $('activity')
+  try {
+    const {status,events} = await api('activity')
+    const tag = status + (events[0]?.sequence || 0)
+    if (tag === showActivity.last) return
+    showActivity.last = tag
+    box.replaceChildren()
+    add(box,'small',status + (events.length ? '' : ' · No retained lifecycle events'))
+    for (const item of events.slice(0,6)) {
+      const row = add(box,'p',nodes[item.uid]?.name || item.uid.slice(10,22))
+      add(row,'small',item.action + ' · ' + clock(item.observed))
+      if (item.observed > item.received + 5) add(row,'small','Check source clock').className = 'warn'
+    }
+  } catch {
+    showActivity.last = null
+    box.textContent = 'Stream unavailable'
+  } finally { showActivity.busy = false }
+}
+showActivity()
+setInterval(showActivity, 1000)
 
 let registry
 async function api(path, data) {

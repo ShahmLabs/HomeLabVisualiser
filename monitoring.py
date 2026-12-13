@@ -1,4 +1,5 @@
 import time
+import re
 from collections import defaultdict
 from statistics import linear_regression, stdev
 
@@ -30,7 +31,31 @@ def initialize(db):
             name TEXT, change TEXT
         );
         CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS docker_events(
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT, nanos INTEGER, uid TEXT, action TEXT, received REAL,
+            UNIQUE(nanos,uid,action)
+        );
     """)
+
+
+def docker_event(db, line):
+    match = re.fullmatch(r"(\d{19}) ([0-9a-f]{64}) (create|destroy|start|stop|die|restart|pause|unpause|rename|"
+                         r"health_status: (?:healthy|unhealthy|starting))", line.strip())
+    if not match:
+        raise ValueError("Unexpected lifecycle event")
+    nanos, identity, action = match.groups()
+    with db:
+        inserted = db.execute("""INSERT OR IGNORE INTO docker_events(nanos,uid,action,received)
+                                 VALUES(?,?,?,?)""", (int(nanos), "container:"+identity, action, time.time()))
+        if not inserted.rowcount:
+            return False
+        db.execute("DELETE FROM docker_events WHERE sequence <= (SELECT sequence FROM docker_events ORDER BY sequence DESC LIMIT 1 OFFSET 500)")
+    return True
+
+
+def recent_activity(db):
+    return [dict(sequence=seq, observed=nanos/1e9, uid=uid, action=action, received=received)
+            for seq,nanos,uid,action,received in db.execute("SELECT * FROM docker_events ORDER BY sequence DESC LIMIT 50")]
 
 
 def record(db, source, current, limit):

@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 import itertools
 import ntpath
 import re
@@ -107,6 +108,9 @@ def wsl():
 
 
 WUD_REPORT = Path("D:/Docker/Maintenance/WUD-Custom-Updates/registry-status.json")
+WUD_AUTOMATIC = WUD_REPORT.parent/"V19-Automatic"/"Reports"
+WUD_TASK = r"\Custom - WUD - Automatic Update Coordinator V19"
+WUD_WAITS = ("AWAC-Mobile-Web","Custom - AWAC - WhisperSubs Kuma Maintenance")
 WUD_STATES = {
     "DigestChangedReview": "Digest changed",
     "ObservedSourceChanged": "Source changed",
@@ -117,15 +121,47 @@ WUD_MODES = {"CustomSourcePending", "ManualRegistry", "NativeAIO", "LocalSource"
              "AutomaticRequestedNotEnabled", "CustomUpstream"}
 
 
+def automatic_reports():
+    if WUD_AUTOMATIC.resolve(strict=True) != WUD_AUTOMATIC:
+        raise ValueError("Linked report root")
+    files = list(itertools.islice(WUD_AUTOMATIC.glob("WUD-V19-Automatic-*.json"),513))
+    if len(files) > 512:
+        raise ValueError("Unbounded report directory")
+    reports = []
+    for path in sorted(files,reverse=True)[:8]:
+        if not re.fullmatch(r"WUD-V19-Automatic-\d{8}-\d{6}-\d{3}\.json",path.name):
+            continue
+        body,digest = network.read_config(path)
+        doc = json.loads(body)
+        if doc["Schema"] != 1 or doc["Apply"] is not True or doc["TrialOnly"] is not False:
+            continue
+        start,end = (datetime.fromisoformat(doc[key]) for key in ("StartedUtc","FinishedUtc"))
+        if not start.tzinfo or not end.tzinfo or start > end or end.timestamp() > time.time()+60:
+            raise ValueError("Invalid coordinator timestamps")
+        states = {"PreflightBlocked":"Preflight blocked","TrialFailedOrWithheld":"Trial failed or withheld",
+                  "AutomaticRouteTrialPassed":"Route trial passed","NoDeploymentPerformed":"No deployment performed"}
+        state = states.get(doc["Status"], "Unrecognized result")
+        error = doc.get("Error")
+        timeout = isinstance(error,str) and error.startswith("Maintenance wait expired:")
+        waits = error.partition(":")[2].strip().split(", ") if timeout else []
+        reports.append(dict(state=state,started=start.timestamp(),finished=end.timestamp(),file=path.name,
+                            sha256=digest,timeout=timeout,waitingFor=[name for name in WUD_WAITS if name in waits]))
+    return reports
+
+
 def wud():
     modified = WUD_REPORT.stat().st_mtime
     body, _ = network.read_config(WUD_REPORT)
     if WUD_REPORT.stat().st_mtime != modified or modified > time.time()+60:
         raise ValueError("Unstable report timestamp")
-    return modified, json.loads(body)
+    try:
+        reports = automatic_reports()
+    except (ValueError,TypeError,OSError,KeyError,RecursionError):
+        reports = []
+    return modified, json.loads(body), reports
 
 
-def update_report(modified, rows):
+def update_report(modified, rows, reports=()):
     if not isinstance(rows, list) or not 0 < len(rows) <= 512:
         raise ValueError("Unsupported coordinator report")
     nodes = {}
@@ -138,7 +174,12 @@ def update_report(modified, rows):
         mode = row["Mode"] if row["Mode"] in WUD_MODES else "Unknown policy"
         nodes[uid] = dict(kind="update", name=name, state=state, policy=mode, modified=modified,
                           review=state != "Upstream unchanged" or mode == "Unknown policy")
-    return dict(nodes=nodes, edges=[], observed=time.time(), reported=modified)
+    if reports:
+        last = reports[0]
+        nodes["coordinator:wud-v19"] = dict(kind="coordinator",name="WUD automatic updates",**last,
+            waitTimeouts=sum(r["timeout"] for r in reports),reportsChecked=len(reports),
+            review=last["state"] not in ("Route trial passed","No deployment performed"))
+    return dict(nodes=nodes, edges=[], observed=time.time(), reported=modified, automatic=reports)
 
 
 def backups():

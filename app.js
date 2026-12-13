@@ -119,7 +119,7 @@ const mediaApp = name => /^local-(sonarr|radarr|lidarr|prowlarr)$/.test(name)
 function updateSummary() {
   const source = snapshot.sources.WUD
   if (!source?.reported) return 'WUD report unavailable'
-  const rows = Object.values(source.nodes)
+  const rows = Object.values(source.nodes).filter(row => row.kind === 'update')
   const changes = rows.filter(r => ['Digest changed','Source changed'].includes(r.state)).length
   return 'WUD · ' + (stale(source) ? 'Stale · ' : '') + clock(source.reported) +
     ' · ' + changes + ' changes / ' + rows.length + ' entries'
@@ -247,7 +247,8 @@ function render() {
   }
   for (const [key,value] of Object.entries({identity:selected, method:source.method, ...details})) {
     add($('facts'),'dt',key)
-    if (['heartbeat','expires','validFrom','modified'].includes(key)) {
+    if (['heartbeat','expires','validFrom','modified','lastEvent','finished'].includes(key) ||
+        key === 'started' && kind === 'coordinator') {
       add($('facts'),'dd',value ? clock(value) : 'None observed')
     } else if (Array.isArray(value) && key !== 'environment') {
       const cell = add($('facts'),'dd',value.length ? '' : 'None observed')
@@ -348,7 +349,7 @@ async function refresh() {
     edges = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
       source.key = key
-      source.method = ({WUD:'WUD coordinator · registry-status.json', Backups:'PhotoPrism backup directory metadata', Tailscale:'Tailscale status', Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      source.method = ({WUD:'WUD registry and automatic reports', Backups:'PhotoPrism backup directory metadata', Tailscale:'Tailscale status', Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges.map(e => ({...e,source})))
     }
@@ -713,10 +714,34 @@ function reviewMonitoring({plan, fingerprint, rollback}) {
 function showRuns(id) {
   const box = $('runs')
   box.replaceChildren()
-  if (nodes[id]?.kind !== 'task') return
+  const node = nodes[id]
+  if (node?.kind === 'coordinator') {
+    add(box,'h2','Automatic coordinator reports')
+    add(box,'p',node.waitTimeouts + ' maintenance timeouts in the last ' + node.reportsChecked + ' reports. ' +
+      'Reported waits describe earlier runs. Current lock ownership is unverified.')
+    if (node.waitingFor.length) add(box,'p','Last wait · ' + node.waitingFor.join(' / ')).className = 'warn'
+    if (Date.now()/1000 - node.finished > 14*3600) add(box,'small','Latest report is overdue.').className = 'warn'
+    for (const result of node.source.automatic) {
+      const item = add(box,'details','')
+      add(item,'summary',clock(result.finished) + ' · ' + result.state)
+      add(item,'small',result.file + ' · ' + Math.round(result.finished-result.started) + ' seconds')
+      if (result.timeout) add(item,'small',['Maintenance wait expired',...result.waitingFor].join(' · '))
+      add(item,'small',result.sha256)
+    }
+    return
+  }
+  if (!['task','execution'].includes(node?.kind)) return
   const source = snapshot.sources.Events
-  const runs = source?.runs?.[nodes[id].name] || []
+  const runs = source?.runs?.[node.name] || []
   add(box,'h2','Task Scheduler runs')
+  const execution = node.kind === 'execution' ? node : source?.nodes?.['execution:' + node.name.toLowerCase()]
+  if (execution) {
+    add(box,'small',execution.failedRuns + ' results to review / ' + execution.retainedRuns + ' retained runs · ' +
+      execution.binding).className = execution.review ? 'warn' : ''
+    if (execution.binding === 'Unavailable') add(box,'small','Task definition unavailable. Evidence comes from the event log.')
+    if (execution.binding === 'Changed since observation')
+      add(box,'small','Task configuration changed. Verify a new run before relying on previous results.').className = 'warn'
+  }
   if (!source || stale(source)) add(box,'small','Event log unavailable or stale').className = 'warn'
   if (source?.gap) add(box,'small','Possible gap detected ' + clock(source.gap)).className = 'warn'
   if (!runs.length) {
@@ -727,11 +752,13 @@ function showRuns(id) {
   for (const run of runs.slice(0,6)) {
     const row = add(box,'details','')
     const duration = run.durationMs == null ? '' : ' · ' + (run.durationMs / 1000).toFixed(2) + ' s'
-    const heading = add(row,'summary',clock(run.events[0].at / 1000) + ' · ' + run.outcome + duration)
+    const heading = add(row,'summary',clock(run.events[0].at / 1000) + ' · ' + (run.trigger || 'Trigger unknown') +
+      ' · ' + run.outcome + duration)
     if (run.outcome !== 'Scheduler completed') heading.className = 'warn'
     add(row,'small',run.correlation)
     for (const event of run.events) {
-      const result = event.result == null ? '' : ' · Code ' + event.result
+      const result = event.result == null ? '' : ' · Code ' + event.result +
+        (/^\d+$/.test(event.result) && Number(event.result) > 255 ? ' (0x' + Number(event.result).toString(16).toUpperCase() + ')' : '')
       add(row,'div',clock(event.at / 1000) + ' · ' + event.label + result + ' · #' + event.record)
     }
   }
@@ -1464,7 +1491,8 @@ function dashboard() {
   grid.replaceChildren()
   grid.className = mode === 'matrix' ? 'matrix' : ''
   const term = $('findTile').value.toLowerCase()
-  const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model'],matrix:['container']}
+  const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model','coordinator'],
+    update:['update','coordinator'],matrix:['container']}
   const list = (mode === 'filtered' ? matchingIds() : Object.keys(nodes).filter(id =>
     (kinds[mode] || [mode]).includes(nodes[id].kind) ||
     (mode === 'maintenance' && nodes[id].kind === 'monitor' && /^(WUD\b|.*\| .*?(Backup|Maintenance) Task)/i.test(nodes[id].name))
@@ -1477,7 +1505,10 @@ function dashboard() {
   list.sort((a,b) => Number(!!warnings(b))-Number(!!warnings(a)) || nodes[a].name.localeCompare(nodes[b].name))
   status.textContent = list.length + (list.length === 1 ? ' component · ' : ' components · ') + list.filter(warnings).length + ' to review · ' + $('coverage').textContent
   if (mode === 'maintenance') status.textContent += ' · ' + updateSummary() + ' · Safe drain status unknown.'
+  if (mode === 'execution') status.textContent += ' · Scheduler evidence only. Zero exit codes do not establish application success.'
   if (mode === 'update') status.textContent += ' · ' + updateSummary() + '. Changes require review. Update availability is unverified.'
+  if (['update','maintenance'].includes(mode) && !snapshot.sources.WUD?.automatic?.length)
+    status.textContent += ' Automatic coordinator reports unavailable.'
   if (mode === 'matrix') {
     const visible = list.slice(0,60)
     const links = edges.filter(e => visible.includes(e.a) && !stale(e.source) && nodes[e.b] &&
@@ -1513,6 +1544,12 @@ function dashboard() {
       n.kind === 'controller' ? n.transition : n.device || (n.pingMs != null ? n.pingMs + ' ms' : '')
     add(button,'small',[current,detail].filter(Boolean).join(' · '))
     if (n.kind === 'update') add(button,'small',n.policy)
+    if (n.kind === 'coordinator') add(button,'small',clock(n.finished) + ' · ' + n.waitTimeouts + '/' + n.reportsChecked + ' waits expired')
+    if (n.kind === 'execution') {
+      add(button,'small',n.trigger + ' · ' + clock(n.lastEvent))
+      add(button,'small',n.failedRuns + '/' + n.retainedRuns + ' to review')
+      if (n.binding !== 'Matched at observation') add(button,'small','Definition · ' + n.binding)
+    }
     for (const item of n.workloads || []) add(button,'small',item)
     if (n.kind === 'controller') add(button,'small',[n.maintenance,n.training && 'Training · ' + n.training].filter(Boolean).join(' / '))
   }

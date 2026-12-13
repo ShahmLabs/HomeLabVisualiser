@@ -1,3 +1,5 @@
+import hashlib
+import json
 import time
 import re
 from collections import defaultdict
@@ -78,6 +80,20 @@ def record(db, source, current, limit):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
             elif node["kind"] == "monitor" and node["state"] in ("down", "up"):
                 symptom = "Kuma reported DOWN" if node["state"] == "down" else None
+            elif node["kind"] == "execution":
+                if node["state"] == "Action returned zero":
+                    symptom = None
+                elif node["state"] in ("Action needs review", "Terminated", "Start failed"):
+                    symptom = "Scheduler · " + node["state"]
+                else:
+                    continue
+            elif node["kind"] == "coordinator":
+                if node["state"] in ("Preflight blocked","Trial failed or withheld"):
+                    symptom = "WUD · " + node["state"]
+                elif node["state"] in ("No deployment performed","Route trial passed"):
+                    symptom = None
+                else:
+                    continue
             elif node["kind"] == "certificate" and node["state"] != "unknown":
                 symptom = None if node["state"] == "within validity dates" else "TLS certificate " + node["state"]
             elif node["kind"] == "disk" and node.get("Size") and node.get("FreeSpace") is not None:
@@ -118,8 +134,8 @@ def record(db, source, current, limit):
     if "error" not in current:
         for uid, incident in active.items():
             if uid not in current["nodes"]:
-                db.execute("UPDATE incidents SET ended=?, outcome='No longer observed' WHERE id=?",
-                           (now, incident))
+                outcome = "Evidence expired" if uid.startswith(("execution:","coordinator:")) else "No longer observed"
+                db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now,outcome,incident))
 
 
 def acknowledge(db, request):
@@ -195,13 +211,15 @@ def history(db):
     return dict(trends=trends, summaries=summaries(db, now), incidents=[dict(zip(keys, row)) for row in rows])
 
 
+TRIGGERS = {107:"Time trigger", 110:"User launch", 118:"System startup", 119:"User logon"}
 TASK_EVENTS = {
+    **TRIGGERS,
     100: "Started", 101: "Start failed", 102: "Scheduler completed", 111: "Terminated",
     200: "Action started", 201: "Action finished", 203: "Action launch failed",
 }
 
 
-def task_runs(current, old):
+def task_runs(current, old, windows=None):
     # The event channel also contains unrelated record IDs. Detect lost overlap
     # with the previous filtered batch instead of assuming consecutive IDs.
     batch = current.pop("events")
@@ -228,6 +246,8 @@ def task_runs(current, old):
                                   label=TASK_EVENTS[code]))
         if code == 100:
             run["start"] = event["at"]
+        if code in TRIGGERS:
+            run["trigger"] = TRIGGERS[code]
         if code in (101, 102, 111):
             run["end"] = event["at"]
             run["outcome"] = TASK_EVENTS[code]
@@ -245,3 +265,44 @@ def task_runs(current, old):
             else:
                 run["outcome"] = "Clock discrepancy"
         current["runs"].setdefault(run["task"], []).append(run)
+    execution_evidence(current,old,windows or {})
+
+
+def execution_evidence(current, old, windows):
+    tasks = {} if windows.get("error") else {uid.casefold():uid for uid,n in windows.get("nodes",{}).items()
+                                             if n["kind"] == "task"}
+    actions = defaultdict(list)
+    for edge in windows.get("edges",[]):
+        if edge["relation"] in ("references script","configured to launch"):
+            target = edge["b"]
+            actions[edge["a"]].append((edge.get("action"),target,windows["nodes"][target].get("sha256")))
+    for name, runs in current["runs"].items():
+        uid = "execution:" + name.casefold()
+        task = tasks.get("task:" + name.casefold())
+        definition = None
+        if task:
+            node = windows["nodes"][task]
+            identity = {k:node.get(k) for k in ("principal","triggers","timeout","actionTypes","overlap","retryCount",
+                                               "idleRequired","networkRequired")}
+            definition = hashlib.sha256(json.dumps([identity,sorted(actions[task])],sort_keys=True).encode()).hexdigest()
+        # A new in-flight run must not hide the last finished action.
+        run = next((r for r in runs if "end" in r or r["outcome"] == "Action needs review"), runs[0])
+        events = run["events"]
+        finished = [e for e in events if e["label"] == TASK_EVENTS[201]]
+        state = run["outcome"]
+        if (state == "Scheduler completed" and finished and all(e["result"] in (0,"0") for e in finished)
+                and len(finished) == sum(e["label"] == TASK_EVENTS[200] for e in events)):
+            state = "Action returned zero"
+        observed = events[-1]["at"]/1000
+        previous = old.get("nodes",{}).get(uid,{})
+        key = run["correlation"]
+        bound = previous.get("definition") if previous.get("correlation") == key else definition
+        binding = ("Unavailable" if not definition or not bound else
+                   "Changed since observation" if definition != bound else "Matched at observation")
+        current["nodes"][uid] = dict(kind="execution",name=name,state=state,trigger=run.get("trigger","Unknown"),
+            correlation=key, lastEvent=observed, definition=bound, binding=binding, checkVersion=1,
+            failedRuns=sum(r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
+            retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
+            binding == "Changed since observation")
+        if task:
+            current["edges"].append(dict(a=uid,b=task,relation="execution of"))

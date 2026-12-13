@@ -161,6 +161,45 @@ class InventoryTests(unittest.TestCase):
         gap = collect([event(i, str(i), 100) for i in range(10, 510)])
         self.assertIn("gap", gap)
 
+    def test_time_trigger_and_action_are_distinct_from_scheduler_completion(self):
+        def collect(correlation,code,trigger):
+            batch = [dict(task="Example",run=correlation,record=i,at=i*1000,event=event,
+                          result=code if event==201 else None)
+                     for i,event in enumerate([107,100,200,201,102],1 if correlation=="a" else 6)]
+            windows = dict(resources=dict(total=100,free=50,cpu=0),
+                           task=[dict(Name="Example",triggers=[trigger])])
+            return json.loads(scan(self.db, {"Windows":lambda:windows,"Events":lambda:batch}))
+
+        failed = collect("a","2147942401","Daily")
+        evidence = failed["sources"]["Events"]["nodes"]["execution:example"]
+        self.assertEqual(evidence["trigger"],"Time trigger")
+        self.assertEqual(evidence["state"],"Action needs review")
+        self.assertIsNone(failed["incidents"][0]["ended"])
+        changed = collect("a","2147942401","Hourly")
+        self.assertEqual(changed["sources"]["Events"]["nodes"]["execution:example"]["binding"],
+                         "Changed since observation")
+        recovered = collect("b","0","Hourly")
+        current = recovered["sources"]["Events"]["nodes"]["execution:example"]
+        self.assertEqual(current["state"],"Action returned zero")
+        self.assertEqual(current["failedRuns"],1)
+        self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
+
+    def test_automatic_report_keeps_only_known_wait_names(self):
+        from unittest.mock import patch
+        import discovery
+        report = dict(Schema=1,Apply=True,TrialOnly=False,Status="PreflightBlocked",
+                      StartedUtc="2026-01-01T01:00:00+00:00",FinishedUtc="2026-01-01T01:05:00+00:00",
+                      Error="Maintenance wait expired: AWAC-Mobile-Web, private",AuthorizationId="private")
+        path = discovery.WUD_AUTOMATIC/"WUD-V19-Automatic-20260101-010000-000.json"
+        with patch.object(discovery,"WUD_AUTOMATIC") as root, patch.object(discovery.network,"read_config",
+                return_value=(json.dumps(report),"hash")):
+            root.resolve.return_value = root
+            root.glob.return_value = [path]
+            result = discovery.automatic_reports()
+        self.assertEqual(result[0]["waitingFor"], ["AWAC-Mobile-Web"])
+        self.assertNotIn("private",json.dumps(result))
+        self.assertTrue(result[0]["timeout"])
+
     def test_acknowledgement_is_bound_to_one_incident_and_health_samples_exclude_gaps(self):
         import time
         from monitoring import acknowledge

@@ -22,7 +22,7 @@ import local_ai
 import media
 import network
 import settings
-from discovery import DOCKER, PROBES, PS, admission, graph
+from discovery import DOCKER, PROBES, PS, WUD_TASK, admission, graph
 from environment import profiles, save_profile
 from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs
 
@@ -70,7 +70,7 @@ def scan(db, probes=PROBES, prior=None):
             if source == "Network" and previous:
                 network.rates(current, old)
             if source == "Events":
-                task_runs(current, old)
+                task_runs(current,old,sources.get("Windows"))
         except Exception as exc:
             sources[source] = dict(old, error=type(exc).__name__)
             with db:
@@ -106,6 +106,16 @@ def scan(db, probes=PROBES, prior=None):
 def encode_snapshot(db, sources, config, duration=None):
     network.correlate(sources)
     report = sources.get("WUD", {})
+    coordinator = report.get("nodes",{}).get("coordinator:wud-v19")
+    if coordinator:
+        for name in [WUD_TASK] + ["\\"+task for task in coordinator["waitingFor"]]:
+            task = "task:" + name
+            if task not in sources.get("Windows",{}).get("nodes",{}):
+                task = "execution:" + name.casefold()
+                if task not in sources.get("Events",{}).get("nodes",{}):
+                    continue
+            report["edges"].append(dict(a="coordinator:wud-v19",b=task,
+                                        relation="coordinator task" if name == WUD_TASK else "reported wait"))
     for uid, node in sources.get("Docker", {}).get("nodes", {}).items():
         if node["kind"] == "container" and "update:"+node["name"] in report.get("nodes", {}):
             report["edges"].append(dict(a="update:"+node["name"], relation="same container name", b=uid))

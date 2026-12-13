@@ -66,7 +66,9 @@ try {
     [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
         Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
-        WudReportEntries=$wud.nodes.psobject.Properties.Name.Count
+        WudReportEntries=@($wud.nodes.psobject.Properties.Value | Where-Object kind -eq update).Count
+        AutomaticReports=$wud.automatic.Count
+        TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; Receipts=$history.receipts.Count
         SkippedComposeReferences=$inventory.sources.Docker.skipped}

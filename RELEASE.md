@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.28
+# Homelab Visualizer 0.29
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.29 changes and verification
+
+Sonarr, Radarr and Lidarr expose stored release size and Usenet age limits through Media apps and Settings. Each installation reported no size cap and no delay. The native Sonarr preview compared a one-minute delay with the stored value. CLI previews covered an 8192 MB proposal for all three apps. All were discarded. Isolated checks exercised signed changes, recovery, rollback and rejection of stale approvals across the shared indexer configuration. No live indexer write or download was requested.
+
+The native backup tab checked two different Sonarr copies. All 16 scheduled archives across Sonarr, Radarr, Lidarr and Prowlarr passed the selected-copy checks via the CLI. SQLite, configuration and ZIP failures were exercised on isolated inputs. These checks establish evidence of readability and internal consistency only. A full application restore remains untested.
 
 ## 0.28 changes and verification
 

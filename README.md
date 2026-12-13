@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.28
+# Homelab Visualizer 0.29
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -225,7 +225,11 @@ Track changes records the reviewed values locally. Update baseline accepts a new
 
 ### Media jobs and backups
 
-In Settings → Media apps, select a job count or open Jobs and backups. Times come from the application's own scheduler. Review last execution, duration, next scheduled run and interval. The listing does not establish success. Expand scheduled backups to see recorded times and sizes.
+In Media apps, select Sonarr, Radarr, Lidarr or Prowlarr and open Jobs & backups. The Jobs tab shows the last and next scheduled run and interval. A listed run alone cannot establish success. On Backups, choose a scheduled copy and click Check backup. Results apply to the selected archive at the time shown. The app never extracts files to disk or opens the live application database.
+
+Use **Release limits** on Sonarr, Radarr or Lidarr to set a minimum age for new Usenet releases in minutes or a maximum release size in MB. The installed applications describe zero as no delay or unlimited size, respectively. These are stored indexer settings. The app never initiates a download to test the limits. Review the changed fields and exact target before approval. A change affects future decisions. Restoring settings cannot undo downloads already initiated.
+
+The limits and RSS editors have separate histories but update the same native resource. A new receipt in either invalidates a pending approval in the other. Both preserve unrelated fields, verify the full configuration and check scheduler identity and interval. An uncertain write blocks further changes to that indexer resource until the operator reconciles the affected section. Use History → Preview restore to review a compensating change.
 
 For Sonarr, Radarr and Lidarr, the RSS control affects polling of all enabled RSS indexers. It accepts whole minutes from 10 through 120. A shorter interval can cause a sync to become due immediately or increase requests. A longer interval can delay detection. The editor stays read-only if the app version, schema, scheduler identity or interval cannot be verified. Prowlarr job schedules are read-only.
 
@@ -233,7 +237,7 @@ Preview and approve the exact application and interval. The visualizer preserves
 
 The [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/v4.0.20.3014/src/NzbDrone.Core/Jobs/TaskManager.cs), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/v7.0.3.10918/src/NzbDrone.Core/Jobs/TaskManager.cs) and [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/v3.1.6.5079/src/NzbDrone.Core/Jobs/TaskManager.cs) task managers handle configuration changes asynchronously.
 
-Operations → Live verification v3 checks the latest scheduled ZIP per app under the known configuration mount. It compares the API size and schedule age, checks for a database and config.xml, and verifies ZIP entry CRCs without extracting files. Each archive is limited to 32 MiB stored, 128 MiB expanded and 16 entries. This is a point-in-time integrity check. It cannot prove authenticity, database consistency or recoverability. Rerun after replacing an archive.
+Verification → Run checks compares the latest scheduled ZIP per supported app with its API size and schedule. Verification v4 checks ZIP entry CRCs, parses the configuration XML and verifies required application tables and SQLite quick_check in an isolated, query-only memory database. The limits are 32 MiB stored, 128 MiB expanded, 16 ZIP entries, 48 MiB per database and 64 KiB per configuration. Unsupported journals or an interrupted check leave the result unknown. The checks cannot prove authenticity, application recovery or independent storage. Rerun after replacing a copy.
 
 ### qBittorrent
 
@@ -282,7 +286,8 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
 | POST /api/seerr/preview | Use -ConnectSeerr -Days 90 for a secure prompt or -DisconnectSeerr for removal. The API takes the connection version, action connect or disconnect, plus key and days for connect only |
 | POST /api/seerr/apply | Supply the exact reviewed preview via -Approve. Five minute expiry. Never put a key in a command argument |
-| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. CLI -MediaDraft accepts a hashtable |
+| POST /api/media/check-backup | Use `-Media -CheckMediaBackup @{app=$app.app;id=$app.backups[0].id}` with an app from `(.\Configure.ps1 -Media).apps`. The server resolves the selected copy against the current application, version and backup list. No file path is accepted |
+| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. For section "limits", use revision and source from the limits object and values containing both minimumAge and maximumSize as nonnegative 32-bit integers. CLI -MediaDraft accepts a hashtable |
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, recent events and AI counters |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |

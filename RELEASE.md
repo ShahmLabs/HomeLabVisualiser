@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.22
+# Homelab Visualizer 0.22.1
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.22.1 changes
+
+Inventory shows Docker mount names with their parent folders. Original paths remain searchable and visible in Inspect. Topology opens with the filter focused. Before the first live scan, the charts use the default sampling interval if none is available.
+
+Resource check on 0.22 with Overview visible and no renderer or UI inspection attached, over 81.5 seconds on 24 logical processors, measured 0.0056% average host CPU for the dashboard alone. Private working set was 49.9 MiB median and 71.1 MiB peak. Automated accessibility inspection can impose much higher CPU costs. This sample excludes the collector.
 
 ## 0.22 changes
 

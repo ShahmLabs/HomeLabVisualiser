@@ -16,7 +16,7 @@ function link(parent, id, caption) {
   const n = nodes[id]
   const button = add(parent, 'button', n.name)
   const info = add(button, 'small', [caption, n.kind, stale(n.source) ? 'stale' : n.health || n.state].filter(Boolean).join(' · '))
-  if (stale(n.source) || n.health === 'unhealthy') info.className = 'warn'
+  if (stale(n.source) || n.health === 'unhealthy' || ['down','stale'].includes(n.state)) info.className = 'warn'
   if (selected === id) button.className = 'active'
   button.onclick = () => choose(id)
   return button
@@ -39,7 +39,7 @@ function trace() {
   const seen = new Set([selected])
   for (const id of seen) {
     for (const e of edges) {
-      if (e.b !== id || seen.has(e.a) || ['publishes','attached to'].includes(e.relation)) continue
+      if (e.b !== id || seen.has(e.a) || ['publishes','attached to','grouped under'].includes(e.relation)) continue
       seen.add(e.a)
       link(box, e.a, e.relation + ' ' + nodes[id].name)
     }
@@ -63,7 +63,9 @@ function render() {
   $('status').textContent = [kind, details.state, details.health, stale(source) ? 'Stale' : clock(source.observed)].filter(Boolean).join(' · ')
   for (const [key,value] of Object.entries({identity:selected, method:source.method, ...details})) {
     add($('facts'),'dt',key)
-    if (key === 'environment') {
+    if (key === 'heartbeat') {
+      add($('facts'),'dd',value ? clock(value) : 'None observed')
+    } else if (key === 'environment') {
       const cell = add($('facts'),'dd',value.length ? '' : 'No keys observed')
       for (const variable of value) {
         const button = add(cell,'button',variable)
@@ -78,6 +80,8 @@ function render() {
       add($('facts'),'dd',(value / 2**30).toFixed(1) + ' GiB')
     } else add($('facts'),'dd',value ?? 'Not monitored')
   }
+  if (kind === 'monitor' && details.state === 'down' && !stale(source))
+    add($('status'),'span',' · Review the failing check in Uptime Kuma before diagnosing the target.').className = 'warn'
   if (kind === 'disk' && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < .1 && !stale(source))
     add($('status'),'span',' · Under 10% free. Check disk usage before large writes.').className = 'warn'
   if (details.health === 'unhealthy' && !stale(source))
@@ -112,9 +116,9 @@ async function refresh() {
     edges = []
     const coverage = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
-      source.method = ({Docker:'Docker inspect', Windows:'PowerShell / CIM', AWAC:'AWAC-Telemetry'})[key]
-      coverage.push(key + ' ' + (stale(source) ? 'stale · ' + (source.error || 'overdue') : clock(source.observed)))
-      for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id]) nodes[id] = {...n,source}
+      source.method = ({Docker:'Docker inspect', Windows:'PowerShell / CIM', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      coverage.push(key + ' ' + (stale(source) ? 'stale · ' + (source.error || 'overdue') : new Date(source.observed * 1000).toLocaleTimeString()))
+      for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges)
     }
     $('coverage').textContent = coverage.join('   /   ') || 'Discovering infrastructure…'
@@ -123,6 +127,20 @@ async function refresh() {
     for (const kind of [...new Set(Object.values(nodes).map(n => n.kind))].sort()) $('kind').add(new Option(kind,kind))
     $('kind').value = filter
     if ($('kind').selectedIndex < 0) $('kind').selectedIndex = 0
+    const host = Object.keys(nodes).find(id => nodes[id].kind === 'host')
+    $('host').disabled = !host
+    $('host').onclick = () => choose(host)
+    const monitors = Object.values(nodes).filter(n => n.kind === 'monitor')
+    const current = monitors.filter(n => n.state === 'up' && !stale(n.source)).length
+    $('monitors').disabled = !monitors.length
+    $('monitors').textContent = 'Kuma · ' + current + '/' + monitors.length + ' up'
+    $('monitors').onclick = () => {
+      $('query').value = ''
+      $('kind').value = 'monitor'
+      inventory()
+      $('inventory').querySelector('button')?.click()
+      document.querySelector('aside').scrollTop = 0
+    }
     showIncidents()
     $('changes').replaceChildren()
     for (const [at,name,event] of snapshot.changes) {
@@ -198,15 +216,16 @@ function choose(id) {
 function showMetrics(id) {
   const box = $('metrics')
   box.replaceChildren()
-  if (nodes[id]?.kind !== 'container') return
-  const source = snapshot.sources.Stats
+  const host = nodes[id]?.kind === 'host'
+  if (!host && nodes[id]?.kind !== 'container') return
+  const source = host ? snapshot.sources.Windows : snapshot.sources.Stats
   const sample = source?.samples?.[id]
   if (!sample) {
-    add(box, 'small', 'No Docker resource sample available')
+    add(box, 'small', 'No resource sample available')
     return
   }
   const rows = snapshot.trends[id] || []
-  const label = (stale(source) ? 'Stale · ' : '') + 'Docker stats · ' + clock(source.observed)
+  const label = (stale(source) ? 'Stale · ' : '') + (host ? 'Windows CIM · ' : 'Docker stats · ') + clock(source.observed)
   add(box, 'small', label).className = stale(source) ? 'warn' : ''
   for (const [index, title, value] of [[1, 'CPU', sample.cpu], [2, 'Memory', sample.memory]]) {
     const line = add(box, 'div', '')
@@ -227,8 +246,8 @@ function showMetrics(id) {
     }
     add(line, 'small', 'Peak ' + peak + '%')
   }
-  add(box, 'small', 'RAM ' + sample.usage + ' · Network RX/TX ' + sample.network + ' · Block read/write ' + sample.io)
-  add(box, 'small', rows.length + ' samples in the past hour · CPU can exceed 100% across cores')
+  add(box, 'small', 'RAM ' + sample.usage + (host ? '' : ' · Network RX/TX ' + sample.network + ' · Block read/write ' + sample.io))
+  add(box, 'small', rows.length + ' samples in the past hour' + (host ? '' : ' · CPU can exceed 100% across cores'))
 }
 
 function showIncidents() {

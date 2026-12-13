@@ -28,6 +28,8 @@ def record(db, source, current):
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
+            elif node["kind"] == "monitor" and node["state"] in ("down", "up"):
+                symptom = "Kuma reported DOWN" if node["state"] == "down" else None
             elif node["kind"] == "disk" and node.get("Size") and node.get("FreeSpace") is not None:
                 symptom = "Under 10% free space" if node["FreeSpace"] / node["Size"] < .1 else None
             else:

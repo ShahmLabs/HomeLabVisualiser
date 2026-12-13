@@ -10,7 +10,10 @@ DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 WINDOWS = """
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
+$os=Get-CimInstance Win32_OperatingSystem
+$cpu=Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
 @{
+ resources=@{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
  service=@(Get-Service | Select-Object Name,@{n='state';e={$_.Status.ToString()}},@{n='start';e={$_.StartType.ToString()}})
  task=@(Get-ScheduledTask | Select-Object @{n='Name';e={$_.TaskPath+$_.TaskName}},@{n='state';e={$_.State.ToString()}})
  disk=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object @{n='Name';e={$_.DeviceID}},Size,FreeSpace)
@@ -50,6 +53,41 @@ def docker_stats():
     return samples
 
 
+KUMA_QUERY = """
+const {DatabaseSync} = require('node:sqlite');
+const db = new DatabaseSync('/app/data/kuma.db', {readOnly:true});
+db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF');
+const rows = db.prepare(`
+    SELECT m.id, m.name, m.parent, m.type, m.active, m.interval,
+           h.status, unixepoch(h.time) AS heartbeat, h.ping
+    FROM monitor m LEFT JOIN heartbeat h ON h.id=(
+        SELECT id FROM heartbeat WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1
+    ) LIMIT 5001
+`).all();
+db.close();
+console.log(JSON.stringify(rows));
+"""
+
+
+def kuma():
+    rows = json.loads(run(DOCKER, "--context", "desktop-linux", "exec", "local-uptime-kuma",
+                          "node", "-e", KUMA_QUERY))
+    if len(rows) > 5000:
+        raise ValueError("Kuma inventory exceeds collection limit")
+    return rows
+
+
+def monitor_state(row, now):
+    if row["active"] == 0:
+        return "disabled"
+    if row["active"] != 1 or not row["heartbeat"] or not row["interval"]:
+        return "unknown"
+    age = now - row["heartbeat"]
+    if age < -60 or age > 2 * row["interval"]:
+        return "stale"
+    return {0: "down", 1: "up", 2: "pending", 3: "maintenance"}.get(row["status"], "unknown")
+
+
 def graph(source, rows):
     if source == "Stats":
         return dict(nodes={}, edges=[], samples=rows, observed=time.time())
@@ -63,15 +101,35 @@ def graph(source, rows):
     def edge(a, relation, b, **details):
         edges.append(dict(a=a, b=b, relation=relation, **details))
 
+    if source == "Kuma":
+        now = time.time()
+        ids = {}
+        for row in rows:
+            kind = "group" if row["type"] == "group" else "monitor"
+            ids[row["id"]] = node(kind, row["name"], str(row["id"]), state=monitor_state(row, now),
+                                  check=row["type"], heartbeat=row["heartbeat"],
+                                  intervalSeconds=row["interval"], pingMs=row["ping"])
+        for row in rows:
+            if row["parent"] in ids:
+                edge(ids[row["id"]], "grouped under", ids[row["parent"]])
+        return dict(nodes=nodes, edges=edges, observed=now)
+
     host = node("host", HOST)
     if source == "AWAC":
         edge(node("controller", "AWAC", **rows), "runs on", host)
     elif source == "Windows":
+        resources = rows["resources"]
+        total, free = resources["total"], resources["free"]
+        sample = dict(cpu=int(resources["cpu"]), memory=round(100 * (total-free) / total, 2),
+                      usage=f"{(total-free)/2**20:.2f} / {total/2**20:.2f} GiB")
         for kind, items in rows.items():
+            if kind == "resources":
+                continue
             for item in items:
                 name = item["Name"]
                 details = {k: v for k, v in item.items() if k != "Name"}
                 edge(node(kind, name, **details), "runs on" if kind != "disk" else "attached to", host)
+        return dict(nodes=nodes, edges=edges, samples={host: sample}, observed=time.time())
     else:
         for cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started in rows:
             c = node("container", name.lstrip("/"), cid, state=state, health=health, tag=tag,
@@ -120,6 +178,7 @@ print(json.dumps({'state': data['Controller health'], 'transition': data.get('Tr
 PROBES = {
     "Docker": docker,
     "Stats": docker_stats,
+    "Kuma": kuma,
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Windows": lambda: json.loads(run(PS, "-NoProfile", "-Command", WINDOWS)),
 }

@@ -74,3 +74,29 @@ class InventoryTests(unittest.TestCase):
         self.db.execute("UPDATE samples SET observed=1")
         json.loads(scan(self.db, {"Stats": lambda: {}}))
         self.assertEqual(self.db.execute("SELECT count(*) FROM samples").fetchone()[0], 0)
+
+    def test_kuma_gaps_and_maintenance_do_not_clear_outage(self):
+        import time
+        now = int(time.time())
+        row = dict(id=4, name="Proxy", type="http", active=1, parent=3, status=0,
+                   interval=60, heartbeat=now, ping=12, url="sensitive")
+        group = dict(row, id=3, name="Web", type="group", parent=None)
+
+        def collect():
+            return json.loads(scan(self.db, {"Kuma": lambda: [group, row]}))
+
+        first = collect()
+        self.assertNotIn("sensitive", str(first))
+        self.assertEqual(len(first["incidents"]), 1)
+        self.assertEqual(first["sources"]["Kuma"]["edges"][0]["b"], "group:3")
+        for status, active, heartbeat, state in [
+            (1, 1, now - 180, "stale"), (1, 1, now + 180, "stale"),
+            (1, 1, None, "unknown"), (3, 1, now, "maintenance"),
+            (1, 0, now, "disabled"), (2, 1, now, "pending")
+        ]:
+            row.update(status=status, active=active, heartbeat=heartbeat)
+            result = collect()
+            self.assertEqual(result["sources"]["Kuma"]["nodes"]["monitor:4"]["state"], state)
+            self.assertIsNone(result["incidents"][0]["ended"])
+        row.update(status=1, active=1, heartbeat=now)
+        self.assertEqual(collect()["incidents"][0]["outcome"], "Recovered")

@@ -297,12 +297,8 @@ def jellyfin_row():
 
 
 def desired_values(db,target):
-    desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
-        AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
-    if desired:
-        saved = json.loads(desired[0])
-        if saved["action"] != "external":
-            return saved["after"]
+    saved = control.tracked_plan(db,target)
+    return saved["after"] if saved else None
 
 
 def other_indexer_change(db,app,section):
@@ -408,8 +404,6 @@ def preview(db, draft, docker):
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     if app=="jellyfin":
         baseline = desired_values(db,target) or {}
-        if (action=="external" and not baseline) or (action=="adopt" and baseline==before and last[2]!="Recovery required"):
-            raise ValueError("No tracking change to review")
         plan.update(path=str(JELLYFIN_CONFIG),before=baseline,after=before if action=="adopt" else {},trackingOnly=True)
     elif app == "qbittorrent":
         plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
@@ -423,6 +417,7 @@ def preview(db, draft, docker):
                     path=f"/api/v{current['binding']['api']}/config/indexer/1")
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
+    control.review_tracking(db,plan,last)
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
 
 
@@ -482,14 +477,10 @@ def apply(db, approval, docker):
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fingerprint,json.dumps(plan),
                                                os.getlogin())).lastrowid
-            if app=="jellyfin":
-                outcome = {"adopt":"Adopted","external":"External"}[plan["action"]]
-                db.execute("UPDATE control_changes SET outcome=?,finished=? WHERE id=?",(outcome,time.time(),change))
-                if (desired_values(db,plan["target"]) or {}) != plan["after"]:
-                    raise ValueError("Tracking readback failed")
+            if plan["action"] != "set":
+                outcome = control.apply_tracking(db,plan,change)
                 return dict(id=change,outcome=outcome,fingerprint=fingerprint)
-        outcome = {"adopt":"Adopted","external":"External"}.get(plan["action"])
-        if not outcome:
+        if plan["action"] == "set":
             binding = current["binding"]
             desired = {**config, **plan["after"]}
             try:

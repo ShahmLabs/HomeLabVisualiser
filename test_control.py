@@ -217,9 +217,31 @@ class WindowsPreferences(unittest.TestCase):
         self.values["user"] = "false"
         self.assertTrue(control.registry(self.db)["rows"][0]["drift"])
         adopt = control.preview(self.db, dict(self.draft,version=1,action="adopt"))
+        self.assertEqual(adopt["plan"]["tracking"],dict(before={self.key:"true"},after={self.key:"false"}))
         control.apply(self.db, adopt)
         self.assertFalse(control.registry(self.db)["rows"][0]["drift"])
+        self.assertEqual(control.receipts(self.db)[0]["tracking"],adopt["plan"]["tracking"])
+        with self.assertRaisesRegex(ValueError,"No tracking change"):
+            control.preview(self.db,dict(self.draft,version=2,action="adopt"))
         self.write.assert_called_once()
+
+    def test_unset_is_tracked_and_failed_tracking_readback_rolls_back_the_receipt(self):
+        self.values["user"] = None
+        draft = dict(self.draft,observed=None,action="adopt")
+        approval = control.preview(self.db,draft)
+        self.assertEqual(approval["plan"]["tracking"],dict(before={},after={self.key:None}))
+        control.apply(self.db,approval)
+        stop = control.preview(self.db,dict(draft,action="external",version=1))
+        self.assertEqual(stop["plan"]["tracking"],dict(before={self.key:None},after={}))
+        self.db.execute("""CREATE TRIGGER ignore_updates BEFORE UPDATE ON control_changes
+                          BEGIN SELECT RAISE(IGNORE); END""")
+        with self.assertRaisesRegex(ValueError,"readback"):
+            control.apply(self.db,stop)
+        self.assertEqual(control.latest(self.db,draft["target"])[2],"Adopted")
+        self.db.execute("DROP TRIGGER ignore_updates")
+        control.apply(self.db,stop)
+        self.assertNotIn("desired",control.registry(self.db)["rows"][0])
+        self.write.assert_not_called()
 
     def test_source_change_and_failed_verification(self):
         request = control.preview(self.db, self.draft)
@@ -645,6 +667,22 @@ class MediaSettings(unittest.TestCase):
         self.container[0]="replacement"
         with self.assertRaisesRegex(ValueError,"identity"):
             restore_preview(self.db,receipt,self.docker)
+
+    def test_tracking_reviews_media_baseline_without_contacting_the_write_endpoint(self):
+        observed = dict(self.draft,action="adopt")
+        approved = self.media.preview(self.db,observed,self.docker)
+        self.assertEqual(approved["plan"]["tracking"]["after"]["theme"],"auto")
+        self.media.apply(self.db,approved,self.docker)
+        self.config["theme"] = "dark"
+        current = self.media.read("sonarr",self.docker())[0]
+        review = self.media.preview(self.db,dict(observed,revision=1,source=current["source"]),self.docker)
+        self.assertEqual(review["plan"]["tracking"]["before"]["theme"],"auto")
+        self.assertEqual(review["plan"]["tracking"]["after"]["theme"],"dark")
+        review["plan"]["tracking"]["before"].clear()
+        with self.assertRaisesRegex(ValueError,"Invalid application approval"):
+            self.media.apply(self.db,review,self.docker)
+        self.assertEqual(self.media.desired_values(self.db,"media/sonarr")["theme"],"auto")
+        self.assertFalse(self.writes)
 
     def test_reject_version_host_binding_and_external_edits(self):
         request = self.media.preview(self.db,self.draft,self.docker)

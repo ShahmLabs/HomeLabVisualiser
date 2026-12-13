@@ -169,7 +169,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "startup": ("version","target","binding","enabled","idle","sourceChanged"),
                 "media": ("app","section","supported","source","revision","values","trackingOnly","version"),
             }[adapter]
-            editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","restore") if k in editor}
+            editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","drift","restore") if k in editor}
         rows.append(row)
         return row
 

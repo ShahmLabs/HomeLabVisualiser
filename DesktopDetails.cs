@@ -346,9 +346,11 @@ partial class Dashboard {
                 }
                 if(page=="History") {
                     if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
-                    var diff=DetailPage(f,"Changes","Setting","Before","After");
+                    bool tracking=n.Map("tracking").Count>0;
+                    var diff=DetailPage(f,tracking?"Tracking":"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
-                    if(n.Str("target").StartsWith("ram/")) {
+                    if(tracking) TrackingDiff(diff,n);
+                    else if(n.Str("target").StartsWith("ram/")) {
                         diff.Rows.Add("RAM alert",RamRule(n.Get("before")),RamRule(n.Get("after")));
                         diff.Rows.Add("Bound RAM cap",RamCap(before.Get("limit")),RamCap(after.Get("limit")));
                     } else foreach(string key in before.Keys.Union(after.Keys))

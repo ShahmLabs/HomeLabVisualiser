@@ -99,6 +99,49 @@ def latest(db, target):
                          WHERE target=? ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
 
 
+def tracked_plan(db, target):
+    saved = db.execute("""SELECT plan FROM control_changes WHERE target=?
+        AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
+    if saved:
+        plan = json.loads(saved[0])
+        if plan["action"] != "external":
+            return plan
+
+
+def tracked_values(plan):
+    if not plan or plan["action"] == "external":
+        return {}
+    if plan["scope"] == "media":
+        return plan["after"]
+    return {"enabled" if plan["scope"] == "startup" else plan["key"]:plan["after"]}
+
+
+def review_tracking(db, plan, last):
+    if plan["action"] == "set":
+        return
+    prior = tracked_plan(db,plan["target"])
+    before,after = tracked_values(prior),tracked_values(plan)
+    change = dict(before=before,after=after)
+    if last and last[2] == "Recovery required":
+        change["recoveryReceipt"] = last[0]
+    elif prior and any(prior.get(k) != plan.get(k) for k in ("binding","instance")):
+        change["sourceChanged"] = True
+    elif before == after:
+        raise ValueError("No tracking change to review")
+    plan["tracking"] = change
+
+
+def apply_tracking(db, plan, change):
+    # Called in the transaction that inserted this receipt. No external writes.
+    outcome = {"adopt":"Adopted","external":"External"}[plan["action"]]
+    db.execute("UPDATE control_changes SET outcome=?,finished=? WHERE id=? AND outcome='Pending'",(outcome,time.time(),change))
+    receipt = latest(db,plan["target"])
+    if (not receipt or receipt[0]!=change or receipt[2]!=outcome or
+            tracked_values(tracked_plan(db,plan["target"])) != plan["tracking"]["after"]):
+        raise ValueError("Tracking readback failed")
+    return outcome
+
+
 def reconcile(db):
     # A broker or HTTP request may still complete after the app restarts.
     # Keep the target blocked until the operator reviews a fresh observation.
@@ -174,7 +217,7 @@ def ram_apply(db, approval, docker):
 def receipts(db):
     changes = db.execute("""SELECT id,CASE WHEN target LIKE 'ram/%' THEN 'ram/'||json_extract(plan,'$.name')||'/'||substr(target,15,12)
                             ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
-                                   json_extract(plan,'$.before'),json_extract(plan,'$.after'),
+                                   json_extract(plan,'$.before'),json_extract(plan,'$.after'),json_extract(plan,'$.tracking'),
                                    CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target) THEN
                                        CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target LIKE 'ram/%' AND outcome IN ('Saved','Disabled') THEN 'ram'
@@ -188,13 +231,14 @@ def receipts(db):
                                    END
                             FROM control_changes c
                             UNION ALL
-                            SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,
+                            SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
                                    CASE WHEN revision=(SELECT max(revision) FROM monitoring_history) THEN 'settings' END
                             FROM monitoring_history ORDER BY approved DESC LIMIT 50""")
     return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
+                 tracking=json.loads(tracking) if tracking else None,
                  before=json.loads(old) if old and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else old,
                  after=json.loads(new) if new and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else new)
-            for i,t,a,f,h,u,o,old,new,route in changes]
+            for i,t,a,f,h,u,o,old,new,tracking,route in changes]
 
 
 def registry(db):
@@ -211,12 +255,10 @@ def registry(db):
                 continue
             target = scope + "/" + key
             previous = latest(db, target)
-            desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
-                AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
-            managed = json.loads(desired[0]) if desired else None
+            managed = tracked_plan(db,target)
             row = dict(target=target, key=key, label=label, choices=choices, scope=scope, effectiveSource=origin,
                        version=previous[0] if previous else 0, **state)
-            if managed and managed["action"] != "external":
+            if managed:
                 row.update(desired=managed["after"], drift=managed["after"] != state[scope])
             if previous:
                 row["outcome"] = previous[2]
@@ -235,7 +277,8 @@ def preview(db, draft):
     action = draft.get("action")
     if action not in ("set", "adopt", "external"):
         raise ValueError("Select a supported action")
-    check_recovery(latest(db,target), action)
+    last = latest(db,target)
+    check_recovery(last, action)
     before = row[scope]
     if UNKNOWN in (row["user"], row["machine"], row["effective"]):
         raise ValueError("Unsupported registry value. This preference is read-only.")
@@ -258,6 +301,7 @@ def preview(db, draft):
                 effectiveBefore=row["effective"], originBefore=row["effectiveSource"], originAfter=environment_source(expected),
                 path=("HKCU" if scope == "user" else "HKLM") + "\\" + SCOPES[scope][1],
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    review_tracking(db,plan,last)
     return dict(plan=plan, fingerprint=sign({"windows": plan}))
 
 
@@ -306,15 +350,12 @@ def startup_registry(db, state=None):
             item["outcome"] = last[2]
         if item.get("unavailable"):
             continue
-        desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
-            AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
-        if desired:
-            saved = json.loads(desired[0])
-            if saved["action"] != "external":
-                item.update(desired=saved["after"], drift=saved["after"] != item["enabled"],
-                            sourceChanged=saved["binding"] != item["binding"])
-                if last[2] == "Verified" and not item["sourceChanged"]:
-                    item["restore"] = saved["before"]
+        saved = tracked_plan(db,target)
+        if saved:
+            item.update(desired=saved["after"], drift=saved["after"] != item["enabled"],
+                        sourceChanged=saved["binding"] != item["binding"])
+            if last[2] == "Verified" and not item["sourceChanged"]:
+                item["restore"] = saved["before"]
     return state
 
 
@@ -327,7 +368,8 @@ def startup_preview(db, draft, state=None):
     action = draft.get("action")
     if action not in ("set", "adopt", "external"):
         raise ValueError("Unsupported startup action")
-    check_recovery(latest(db, row["target"]), action)
+    last = latest(db,row["target"])
+    check_recovery(last, action)
     before = row["enabled"]
     after = draft.get("value") if action == "set" else before
     if action == "set" and (type(after) is not bool or before == after or not row["idle"]):
@@ -335,6 +377,7 @@ def startup_preview(db, draft, state=None):
     plan = {k: row[k] for k in ("target","version","key","name","binding","path","publisher","delay")}
     plan.update(scope="startup", action=action, before=before, after=after,
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    review_tracking(db,plan,last)
     return dict(plan=plan, fingerprint=sign({"windows":plan}))
 
 
@@ -401,8 +444,10 @@ def apply(db, request):
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES(?,?,?,?,?,'Pending')""", (plan["target"], time.time(), fingerprint, json.dumps(plan),
                 os.getlogin())).lastrowid
-        outcome = {"adopt":"Adopted", "external":"External"}.get(plan["action"])
-        if not outcome:
+            if plan["action"] != "set":
+                outcome = apply_tracking(db,plan,change)
+                return dict(outcome=outcome,id=change,fingerprint=fingerprint)
+        if plan["action"] == "set":
             outcome = "Recovery required"
             wrote = False
             try:

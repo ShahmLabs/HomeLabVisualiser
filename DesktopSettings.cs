@@ -322,7 +322,8 @@ partial class Dashboard {
             var track=Command(f,drift?"Update baseline":"Track changes",22,463,156);
             var stop=Command(f,"Stop tracking",188,463,141);
             track.BringToFront(); stop.BringToFront(); Accent(track);
-            track.Enabled=prior.Count==0 || drift; stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
+            track.Enabled=prior.Count==0 || drift || item.Str("outcome")=="Recovery required";
+            stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
             if(!track.Enabled && stop.Visible) stop.Left=track.Left;
             track.Visible=track.Enabled;
             var note=Caption("Tracking affects only the local registry.",Small,Hint); note.BackColor=Paper;
@@ -661,8 +662,9 @@ partial class Dashboard {
                     modes.Add(radio); form.Controls.Add(radio);
                 };
                 if(canSet) option("set","Edit",85);
-                if(canSet && n.ContainsKey("desired") && !n.Yes("sourceChanged")) option("desired","Use desired",133);
-                option("adopt","Adopt observed",162);
+                if(canSet && n.Yes("drift") && !n.Yes("sourceChanged")) option("desired","Use desired",133);
+                if(!n.ContainsKey("desired") || n.Yes("drift") || n.Yes("sourceChanged") || access=="Adopt only")
+                    option("adopt","Adopt observed",162);
                 if(access!="Adopt only" && n.ContainsKey("desired")) option("external","Stop tracking",151);
                 y+=46;
             }
@@ -950,17 +952,37 @@ partial class Dashboard {
             sheet.ShowDialog(parent);
         }
     }
+    static void TrackingDiff(Table table,Obj item) {
+        var change=item.Map("tracking");
+        var before=change.Map("before"); var after=change.Map("after");
+        string target=item.Str("target");
+        Func<Obj,string,string> value=(fields,key)=>{
+            if(!fields.ContainsKey(key)) return "Not tracked";
+            object v=fields[key];
+            if(target=="media/jellyfin") return JellyfinValue(key,v);
+            if(target.StartsWith("user/") || target.StartsWith("machine/")) return WindowsValue(v);
+            return LimitValue(key,v);
+        };
+        if(change.ContainsKey("recoveryReceipt"))
+            table.Rows.Add("Receipt "+change.Str("recoveryReceipt"),"Recovery required","Adopt observed");
+        if(change.Yes("sourceChanged")) table.Rows.Add("Tracked source","Previous",after.Count==0?"Not tracked":"Current");
+        foreach(string key in before.Keys.Union(after.Keys)) {
+            if(before.ContainsKey(key) && after.ContainsKey(key) && Object.Equals(before[key],after[key]) &&
+               !change.Yes("sourceChanged") && !change.ContainsKey("recoveryReceipt")) continue;
+            table.Rows.Add(key=="enabled"?"Start at sign-in":LabelFor(key),value(before,key),value(after,key));
+        }
+    }
     async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
         var plan=approval.Map("plan");
         object before=plan.Get("before"), after=plan.Get("after")??plan.Get("values");
-        bool tracking=plan.Yes("trackingOnly");
-        bool adopt=!tracking && (plan.Str("action")=="adopt" || plan.Str("action")=="external");
+        bool tracking=plan.Map("tracking").Count>0;
+        bool stop=tracking && plan.Str("action")=="external";
         bool connection=plan.Str("scope")=="connection";
         string heading=connection?AppName(caption)+" connection":caption;
         string target=plan.Str("target",plan.Items("changes").Length+" Compose services");
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         using(var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last())) {
-            var changes=DetailPage(review,adopt?"Observed":"Changes",adopt?new[]{"Setting","Current value"}:
+            var changes=DetailPage(review,tracking?"Tracking":"Changes",
                 route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
             var exact=DetailPage(review,"Plan details");
             exact.Columns[0].FillWeight=34;
@@ -983,11 +1005,15 @@ partial class Dashboard {
                 Fact(exact,"User scope",Val(plan.Map("source").Get("user")));
                 Fact(exact,"Machine scope",Val(plan.Map("source").Get("machine")));
                 Fact(exact,"New session",Val(plan.Get("effective"))+" · "+plan.Str("originAfter"));
-                if(!adopt) impact=plan.Str("scope")=="machine" && plan.Str("originAfter")=="User"?
+                if(!tracking) impact=plan.Str("scope")=="machine" && plan.Str("originAfter")=="User"?
                     "Your user override stays in effect. Other users without an override receive the machine setting at next sign-in.":
                     "New sessions use the resulting value. Already running processes keep their environment.";
             }
-            if(route=="windows" && !adopt) {
+            if(tracking) {
+                TrackingDiff(changes,plan);
+                impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
+                    "Use the observed settings as the new baseline for this target.";
+            } else if(route=="windows") {
                 changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
                 changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
                 changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
@@ -1008,15 +1034,12 @@ partial class Dashboard {
                     }
                     if(count==changes.RowCount) changes.Rows.Add(service,"Rebind",Val(item.Get("after")),Val(item.Get("observed")));
                 }
-            } else if(adopt) {
-                if(before is Obj) foreach(var p in (Obj)before) changes.Rows.Add(LabelFor(p.Key),Val(p.Value));
-                else changes.Rows.Add(plan.Str("key",heading),Val(before));
             } else if(before is Obj || after is Obj) {
                 var a=before as Obj??new Obj(); var b=after as Obj??new Obj();
                 foreach(string key in a.Keys.Union(b.Keys)) {
                     if(Object.Equals(a.Get(key),b.Get(key))) continue;
-                    string prior=tracking?JellyfinValue(key,a.Get(key)):a.ContainsKey(key)?LimitValue(key,a.Get(key)):"—";
-                    string next=tracking?JellyfinValue(key,b.Get(key)):b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
+                    string prior=a.ContainsKey(key)?LimitValue(key,a.Get(key)):"—";
+                    string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
                     changes.Rows.Add(LabelFor(key),prior,next);
                 }
             } else changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
@@ -1025,12 +1048,12 @@ partial class Dashboard {
             var note=Caption(impact,TextFont,Ink);
             note.SetBounds(D(24),D(352),D(674),D(54));
             var rollback=Caption(connection?"To restore a key, enter it again and approve a new connection.":
-                tracking?"You can stop tracking from Media apps.":"Restoring previous values requires separate approval.",Small,Hint);
+                tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
             rollback.SetBounds(D(24),D(403),D(674),D(32));
             review.Controls.AddRange(new Control[]{note,rollback});
             changes.VisibleChanged+=delegate { note.Visible=rollback.Visible=changes.Visible; };
             var back=(Button)review.CancelButton; back.Text="Back";
-            var approve=Command(review,"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
+            var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
             approve.Enabled=changes.RowCount>0;
             approve.DialogResult=DialogResult.OK;
             var copy=Command(review,"Copy fingerprint",22,463,170); copy.BringToFront();

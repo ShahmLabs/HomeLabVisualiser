@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from environment import compose_inventory
+from environment import PREFERENCES, compose_inventory, preferences
 import local_ai
 import network
 
@@ -16,8 +16,12 @@ HOST = socket.gethostname()
 PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
 DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 ROOT = Path(__file__).parent
-# Only request selected fields. Environment values and command lines stay in Docker.
+# Export only exact matches against known non-secret preferences.
 FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null],{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Config.Labels "com.docker.compose.project.config_files")}},[{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if eq . (printf "%s=" $key)}}{{json $key}},{{end}}{{end}}null],{{json .HostConfig.Privileged}}"""
+
+
+matches = " ".join(f'(eq . "{key}={value}")' for key, choices in PREFERENCES.items() for value in choices)
+FORMAT += ",[{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}null]"
 
 
 def run(*args):
@@ -334,7 +338,9 @@ def graph(source, rows):
                     edge(c, "mounts", node(mount["Type"], path),
                          destination=mount["Destination"], writable=mount["RW"])
     entries, skipped = compose_inventory([r for r in rows if len(r) > 15])
-    return dict(nodes=nodes, edges=edges, observed=time.time(), environment=entries, skipped=skipped)
+    values = {"container:"+r[0]: preferences(r[12], r[18]) for r in rows if len(r) > 18}
+    return dict(nodes=nodes, edges=edges, observed=time.time(), environment=entries, skipped=skipped,
+                preferences=values, choices=PREFERENCES)
 
 
 AWAC = """

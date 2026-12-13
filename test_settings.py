@@ -50,6 +50,12 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(restored["incidents"][0]["outcome"], "Closed after threshold change")
 
 class EnvironmentTests(unittest.TestCase):
+    def test_only_unique_exact_preference_matches_leave_docker(self):
+        from environment import preferences
+        keys = ["TZ","TZ","LANG","S6_VERBOSITY","TOKEN"]
+        matches = ["TZ=UTC","LANG=private","S6_VERBOSITY=0","TOKEN=private",None]
+        self.assertEqual(preferences(keys,matches),{"S6_VERBOSITY":"0"})
+
     def test_masked_compose_declarations_and_empty_values(self):
         from environment import declarations, service_block
         self.assertEqual(declarations(["TOKEN=private", "EMPTY=", "PASS"]),

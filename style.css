@@ -225,6 +225,13 @@ dialog label input {margin:0}
 #comparison {max-height:20dvh;overflow:auto;font-size:13px}
 #comparison div {padding:4px 0;border-bottom:1px solid #35424c}
 #keyCount {margin-right:auto}
+#envDraft {margin:12px 0;padding:14px 0;border-block:1px solid #35424c}
+#envChoices {display:flex;gap:14px;flex-wrap:wrap}
+#envChoices label {display:block;margin-bottom:0;min-width:135px;flex:1}
+#envChoices select {margin:5px 0}
+#envImpact {font-size:13px;margin:8px 0;overflow:auto;max-height:18dvh}
+#envImpact small {font-size:12px;margin:4px 0}
+#saveEnv:enabled {background:#20564e}
 #registry table {width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}
 #registry th {position:sticky;top:0;background:#243541}
 #registry th,#registry td {padding:7px;border-bottom:1px solid #35424c;vertical-align:top}

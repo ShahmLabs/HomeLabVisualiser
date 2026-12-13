@@ -10,6 +10,23 @@ ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/private-dns"), Path("D:/Dock
 OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
              Path("D:/Docker/Maintenance/Container-Renames/overrides"))
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+PREFERENCES = {
+    "TZ": ("Asia/Amman", "UTC", "Etc/UTC"),
+    "LANG": ("C", "C.UTF-8", "en_US.UTF-8"),
+    "S6_VERBOSITY": ("0", "1", "2", "3"),
+    "AIO_LOG_LEVEL": ("warn", "info", "error"),
+}
+
+
+def preferences(keys, matches):
+    values = {}
+    for entry in matches:
+        if not entry:
+            continue
+        key, _, value = entry.partition("=")
+        if keys.count(key) == 1 and value in PREFERENCES.get(key, ()):
+            values[key] = value
+    return values
 
 
 def declarations(lines):

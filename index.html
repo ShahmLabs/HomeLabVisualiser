@@ -88,7 +88,12 @@
 <p id="registryStatus"></p>
 <div class="filters"><input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
 <select id="consumer" aria-label="Environment scope"></select></div>
-<div class="bar"><span id="keyCount"></span><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
+<div class="bar"><span id="keyCount"></span><button id="makeDraft" disabled>Draft changes</button><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
+<form id="envDraft" hidden>
+<div id="envChoices"></div>
+<div id="envImpact"></div>
+<div class="bar"><button id="saveEnv" disabled>Download changes</button><button id="discardEnv" type="button">Discard draft</button></div>
+</form>
 <input type="file" id="envFile" hidden>
 <div id="comparison" role="status"></div>
 <div id="registryRows"><table><thead><tr><th>Key</th><th>Consumer</th><th>Observed state</th><th>Source</th></tr></thead><tbody id="keys"></tbody></table></div>

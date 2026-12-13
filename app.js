@@ -1019,6 +1019,69 @@ $('rankFacts').onsubmit = async event => {
 
 $('closeRegistry').onclick = () => $('registry').close()
 $('environment').onclick = () => environment()
+function downloadEnv(filename,lines) {
+  const a = document.createElement('a')
+  a.download = filename
+  a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"],{type:'text/plain'}))
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href),1000)
+}
+function draftEnvironment(id,source) {
+  const owner = source.nodes[id]
+  const values = source.preferences[id]
+  const form = $('envDraft')
+  const choices = $('envChoices')
+  const impact = $('envImpact')
+  $('comparison').replaceChildren()
+  form.hidden = false
+  choices.replaceChildren()
+  for (const [key,before] of Object.entries(values)) {
+    const label = add(choices,'label',key)
+    const input = add(label,'select','')
+    input.name = key
+    for (const value of source.choices[key]) input.add(new Option(value,value))
+    input.value = before
+  }
+  function preview() {
+    const current = snapshot.sources.Docker
+    const entries = []
+    impact.replaceChildren()
+    $('saveEnv').disabled = true
+    if ($('consumer').value !== id || !current || stale(current) || !current.nodes[id] ||
+        JSON.stringify(values) !== JSON.stringify(current.preferences?.[id])) {
+      add(impact,'div','Source changed or stale. Reopen Environment before drafting.').className = 'warn'
+      return entries
+    }
+    for (const [key,value] of new FormData(form)) {
+      if (value === values[key] || !source.choices[key]?.includes(value)) continue
+      entries.push(key + '=' + value)
+      add(impact,'div',key + ' · ' + values[key] + ' → ' + value)
+      const declarations = current.environment.filter(r => r.uid === id && Object.hasOwn(r.keys,key))
+      for (const item of declarations) add(impact,'small',item.scope + ' · ' + item.path)
+      if (declarations.some(item => item.scope === 'environment'))
+        add(impact,'small','Explicit Compose entries take priority over an env_file.').className = 'warn'
+      if (!declarations.length) add(impact,'small','No declaration observed. Check the image and stack owner.')
+    }
+    if (!entries.length) add(impact,'div','Select a different value to preview a change for ' + owner.name + '.')
+    else {
+      const {paths,unknown} = simulate(nodes,edges,id,'loss',stale)
+      add(impact,'small','Recreating ' + owner.name + ' may interrupt ' + paths.size + ' dependent components. ' +
+        unknown.length + ' uncertain links excluded. Review ownership and readiness first.')
+      add(impact,'small','Draft contains changed keys only. No deployment or restart.').className = 'warn'
+      $('saveEnv').disabled = false
+    }
+    return entries
+  }
+  form.onchange = preview
+  form.onsubmit = event => {
+    event.preventDefault()
+    const entries = preview()
+    if (entries.length) downloadEnv(owner.name + '.draft.env',
+      ['# Changes only for ' + owner.name + ' · ' + id.slice(10,22),...entries])
+  }
+  preview()
+}
+$('discardEnv').onclick = () => { $('envDraft').hidden = true }
 function environment(uid) {
   if (!snapshot) return
   const {Docker,Windows} = snapshot.sources
@@ -1041,8 +1104,11 @@ function environment(uid) {
   for (const [id,node] of Object.entries(Docker?.nodes || {})) {
     if (node.kind !== 'container') continue
     scope.add(new Option(node.name,id))
-    for (const key of node.environment)
-      entry(id,key,node.emptyKeys?.includes(key) ? 'Empty' : 'Present · masked','Docker inspect',Docker)
+    for (const key of node.environment) {
+      const prefs = Docker.preferences?.[id]
+      const value = prefs && Object.hasOwn(prefs,key) ? prefs[key] : node.emptyKeys?.includes(key) ? 'Empty' : 'Present · masked'
+      entry(id,key,value,'Docker inspect',Docker)
+    }
   }
   const priority = {environment:0, env_file:1, 'interpolation candidate':2}
   const declarations = [...(Docker?.environment || [])].reverse().sort((a,b) => priority[a.scope]-priority[b.scope])
@@ -1069,13 +1135,7 @@ function environment(uid) {
       count(new Set(visible.map(r => r.id)).size,'scope'),count(visible.length,'observation')].join(' / ')
     const keys = [...new Set(visible.filter(r => r.template).map(r => r.key).filter(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)))]
     $('template').disabled = !scope.value.startsWith('container:') || !keys.length
-    $('template').onclick = () => {
-      const a = document.createElement('a')
-      a.download = 'service.env.example'
-      a.href = URL.createObjectURL(new Blob([keys.map(k => k + '=').join("\n") + "\n"]))
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href),1000)
-    }
+    $('template').onclick = () => downloadEnv('service.env.example',keys.map(k => k + '='))
     const body = $('keys')
     body.replaceChildren()
     $('registryRows').scrollTop = 0
@@ -1109,9 +1169,13 @@ function environment(uid) {
   }
   scope.onchange = () => {
     comparison.replaceChildren()
+    $('envDraft').hidden = true
     $('compare').disabled = !scope.value.startsWith('container:') || stale(Docker)
+    $('makeDraft').disabled = $('compare').disabled || !Object.keys(Docker.preferences?.[scope.value] || {}).length
+    $('makeDraft').title = $('makeDraft').disabled ? 'Select a container with recognized non-secret preferences' : ''
     filter()
   }
+  $('makeDraft').onclick = () => draftEnvironment(scope.value,Docker)
   $('compare').disabled = true
   $('compare').onclick = () => $('envFile').click()
   $('envFile').onchange = async () => {
@@ -1120,6 +1184,7 @@ function environment(uid) {
     if (!file) return
     const id = scope.value
     const owner = Docker.nodes[id]
+    $('envDraft').hidden = true
     comparison.replaceChildren()
     try {
       if (file.size > 262144) throw Error('File exceeds 256 KiB')

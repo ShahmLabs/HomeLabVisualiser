@@ -66,7 +66,7 @@ partial class Dashboard : Form {
     readonly Panel content = new Panel(), metrics = new Panel(), toolbar = new Panel();
     readonly Label title = Caption("",new Font("Segoe UI Semibold",17),Ink), status = Caption("",Small,Hint),
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
-    readonly Button refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
+    readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
         views = ActionButton("Views"), alerts=ActionButton("Alerts off");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
@@ -183,7 +183,8 @@ partial class Dashboard : Form {
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
-        content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer,priorPage,nextPage});
+        content.Controls.AddRange(new Control[]{title,status,find,refresh,metrics,toolbar,grid,footer,priorPage,nextPage});
+        find.Click+=delegate { QuickFind(); };
         CreateMap();
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
@@ -328,6 +329,7 @@ partial class Dashboard : Form {
             if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
+            else if(e.Control && e.KeyCode==Keys.P) QuickFind();
             else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
             else if(e.Alt && e.KeyCode==Keys.Left && map.Visible) mapBack.PerformClick();
             else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
@@ -347,10 +349,11 @@ partial class Dashboard : Form {
     void Arrange() {
         int w=content.ClientSize.Width-D(48), h=content.ClientSize.Height;
         if(w<D(440)) return;
-        int titleWidth=Math.Min(D(420),w-D(415));
+        int titleWidth=Math.Min(D(420),w-D(446));
         title.SetBounds(D(24),D(12),titleWidth,D(43));
         refresh.SetBounds(D(24)+w-D(88),D(18),D(88),D(32));
-        status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(104),D(34)); status.TextAlign=ContentAlignment.MiddleRight;
+        find.SetBounds(D(24)+w-D(205),D(18),D(109),D(32));
+        status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(217),D(34)); status.TextAlign=ContentAlignment.MiddleRight;
         int top=D(66);
         if(metrics.Visible) {
             int mh=Math.Min(D(271),Math.Max(D(200),h/3));
@@ -430,13 +433,13 @@ partial class Dashboard : Form {
         {"Environment","environment"},{"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
-    void Navigate(string key,string filter="",Obj view=null,string ownerId="") {
+    void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="") {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; compareFiles=false; extra=new Obj();
         variableOwner=ownerId; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         viewFilter=view;
-        restoreSelection=view.Str("uid");
+        restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose";
@@ -708,9 +711,11 @@ partial class Dashboard : Form {
         var matches=query.ToList();
         if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
         int total=matches.Count;
-        if(page=="Inventory" && restoreSelection!="") {
+        bool absent=false;
+        if(restoreSelection!="") {
             int target=matches.FindIndex(r=>r.id==restoreSelection);
             if(target>=0) { last=restoreSelection; offset=target/PageSize*PageSize; }
+            else absent=true;
             restoreSelection="";
         }
         offset=Math.Max(0,Math.Min(offset+step*PageSize,((total-1)/PageSize)*PageSize));
@@ -719,7 +724,8 @@ partial class Dashboard : Form {
         priorPage.Enabled=offset>0;
         nextPage.Enabled=offset+visible.Count<total;
         grid.RowCount=visible.Count;
-        if(visible.Count>0) {
+        if(absent) grid.CurrentCell=null;
+        else if(visible.Count>0) {
             grid.CurrentCell=grid[0,Math.Max(0,visible.FindIndex(r=>r.id==last))];
             if(scroll>0 && scroll<visible.Count && last==Selected.id) grid.FirstDisplayedScrollingRowIndex=scroll;
         }
@@ -740,6 +746,7 @@ partial class Dashboard : Form {
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
         } else footer.ForeColor=Hint;
         if(viewFilter!=null) footer.Text=total+(total==1?" match":" matches")+"    ·    Esc clears the view    ·    Ctrl+Shift+F opens saved views";
+        if(absent) footer.Text="Selection unavailable. Choose a current result.";
         if(Board=="Maintenance review") {
             bool old=Now-extra.Num("checked")>90;
             footer.ForeColor=old?Amber:Hint;

@@ -1,9 +1,122 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
+    sealed class Destination {
+        public string name,location,index;
+        public int priority;
+        public Action open;
+    }
+    void QuickFind() {
+        using(var f=Sheet("Find in Homelab",469)) {
+            f.ClientSize=new Size(D(690),D(469));
+            var query=new TextBox {AccessibleName="Find a component, variable, setting or view",MaxLength=128,Font=Section};
+            query.SetBounds(D(20),D(18),D(650),D(32));
+            var list=ReviewTable("Search results");
+            list.SetBounds(D(20),D(61),D(650),D(334));
+            list.Columns.Add("Name","Name"); list.Columns.Add("Location","Location");
+            list.Columns[0].FillWeight=146;
+            foreach(DataGridViewColumn column in list.Columns) column.SortMode=DataGridViewColumnSortMode.NotSortable;
+            var info=Caption("",Small,Hint);
+            info.SetBounds(D(20),D(412),D(411),D(35));
+            f.Controls.AddRange(new Control[]{query,list,info});
+            var cancel=Command(f,"Cancel",454,412,99); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
+            var open=Command(f,"Open",563,412,107); Accent(open); f.AcceptButton=open;
+            var items=new List<Destination>();
+            Action<int,string,string,string,Action> add=(priority,name,location,aliases,action)=>items.Add(new Destination {
+                priority=priority,name=name,location=location,index=name+" "+location+" "+aliases,open=action
+            });
+            add(0,"Admin session","Windows","broker permissions",AdminSession);
+            add(0,"Saved views","Inventory","bookmarks",ViewPicker);
+            foreach(string name in board.Items) add(0,name,"Operations","",()=>{ board.SelectedItem=name; Navigate("Operations"); });
+            foreach(string key in nav.Keys) add(0,key,"Page","",()=>Navigate(key));
+            var keys=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var p in nodes) {
+                string id=p.Key;
+                var node=(Obj)p.Value;
+                string name=ComponentName(node).Replace(" | "," · "),kind=node.Str("kind");
+                if(kind=="container") {
+                    add(2,name,"Environment",node.Str("name")+" variables",()=>Navigate("Environment",ownerId:id));
+                    foreach(string key in node.Items("environment").OfType<string>()) keys.Add(key);
+                }
+                string source=owners.Str(id);
+                string location=Sentence(kind)+(Sentence(kind)==source?"":" · "+source);
+                add(kind=="container"?1:kind=="monitor"?4:5,name,location,node.Str("name")+" "+id,()=>{
+                    if(!nodes.ContainsKey(id)) { footer.Text="Component unavailable. Refresh inventory."; return; }
+                    Navigate("Inventory",selectId:id);
+                    if(Selected!=null && Selected.id==id) Inspect(Selected);
+                });
+            }
+            foreach(var scope in Sources.Map("Windows").Map("environment").Keys)
+                foreach(string key in Sources.Map("Windows").Map("environment").Items(scope).OfType<string>()) keys.Add(key);
+            foreach(string key in keys.OrderBy(k=>k)) add(3,key,"Environment · Variable","",()=>Navigate("Environment","="+key));
+            string availability="";
+            bool requested=false;
+            Action render=delegate {
+                string term=query.Text.Trim();
+                string[] words=term.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+                var results=term==""?items.Take(10):items.Where(item=>words.All(w=>item.index.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0))
+                    .OrderBy(item=>item.name.Equals(term,StringComparison.OrdinalIgnoreCase)?0:1)
+                    .ThenBy(item=>item.priority)
+                    .ThenByDescending(item=>item.name.StartsWith(term,StringComparison.OrdinalIgnoreCase))
+                    .ThenBy(item=>item.name)
+                    .Take(60);
+                list.Rows.Clear();
+                foreach(var item in results) {
+                    list.Rows[list.Rows.Add(item.name,item.location)].Tag=item;
+                }
+                open.Enabled=list.RowCount>0;
+                info.Text=term==""?"Type to search across the dashboard":(list.RowCount==0?"No matches":list.RowCount==60?"First 60 matches · Refine your search":
+                    list.RowCount==1?"1 result":list.RowCount+" results")+availability;
+            };
+            query.TextChanged+=async delegate {
+                if(requested || query.Text.Trim()=="") { render(); return; }
+                requested=true; availability="    ·    Reading setting names…"; render();
+                try {
+                    var data=page=="Settings" && extra.ContainsKey("rows")?extra:await Api("registry");
+                    if(!f.Visible) return;
+                    foreach(var row in data.Rows("rows")) {
+                        string key=row.Str("key"),target=row.Str("target"),owner=row.Str("owner");
+                        if(row.Str("adapter")=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
+                        if(row.Str("adapter")=="windows") owner+=" · "+row.Str("scope");
+                        string label=LabelFor(key);
+                        add(3,label,"Setting · "+Sentence(owner),target+" "+key+" "+row.Str("scope"),
+                            ()=>Navigate("Settings",label,selectId:target+"/"+key));
+                    }
+                    availability=data.Items("missing").Length>0?"    ·    Some settings unavailable":"";
+                } catch(Exception) { availability="    ·    Settings unavailable"; }
+                if(!f.Visible || list.Focused) return;
+                var selected=list.CurrentRow==null?null:list.CurrentRow.Tag;
+                bool moved=list.CurrentCell!=null && list.CurrentCell.RowIndex>0;
+                render();
+                if(moved) foreach(DataGridViewRow row in list.Rows) if(row.Tag==selected) list.CurrentCell=row.Cells[0];
+            };
+            open.Click+=delegate {
+                if(list.CurrentRow==null) return;
+                var item=(Destination)list.CurrentRow.Tag;
+                f.Close(); item.open();
+            };
+            list.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) open.PerformClick(); };
+            f.KeyPreview=true;
+            f.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.KeyCode==Keys.Enter) open.PerformClick();
+                else if(query.Focused && (e.KeyCode==Keys.Down || e.KeyCode==Keys.Up) && list.CurrentRow!=null) {
+                    int next=list.CurrentRow.Index+(e.KeyCode==Keys.Down?1:-1);
+                    if(next>=0 && next<list.RowCount) list.CurrentCell=list[0,next];
+                } else return;
+                e.SuppressKeyPress=true;
+            };
+            f.Shown+=delegate {
+                SendMessage(query.Handle,0x1501,(IntPtr)1,"Find a component, variable, setting or view");
+                render(); query.Focus();
+            };
+            f.ShowDialog(this);
+        }
+    }
     Obj viewFilter;
     string restoreSelection="";
     string ViewState(string id) {

@@ -87,6 +87,115 @@ partial class Dashboard {
         table.Rows.Add(field,value);
     }
 
+    void ComponentSummary(Table summary,string id,Obj node) {
+        Action<string,string> show=(key,value)=>Fact(summary,key,value);
+        var issue=snapshot.Rows("incidents").FirstOrDefault(r=>r.Str("uid")==id && r.Get("ended")==null);
+        if(issue!=null) {
+            show(issue.Get("acknowledged")==null?"Open issue":"Acknowledged",issue.Str("symptom"));
+            if(summary.RowCount>0) summary.Rows[0].Cells[1].Style.ForeColor=Amber;
+        }
+        switch(node.Str("kind")) {
+            case "container":
+                show("Health check",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
+                var sample=Stats.Map("samples").Map(id);
+                if(Fresh("Docker") && Fresh("Stats") && sample.Count>0) {
+                    show("CPU",Percent(sample,"cpu"));
+                    show("Memory",Units(sample.Str("usage"))+"    ("+Percent(sample,"memory")+")");
+                }
+                show("Started",DateLabel(node.Str("started")));
+                show("Restarts",node.Str("restarts"));
+                if(node.Yes("oomKilled")) show("Last stop","Out of memory");
+                break;
+            case "monitor":
+                show("Check",node.Str("check").ToUpperInvariant());
+                show("Interval",node.Num("intervalSeconds")>0?node.Str("intervalSeconds")+" s":"");
+                show("Last heartbeat",When(node.Get("heartbeat")));
+                if(State(id)=="up" && node.Get("pingMs")!=null) show("Response time",node.Str("pingMs")+" ms");
+                var history=snapshot.Map("summaries").Map(id);
+                if(history.Num("checks")>0) show("Observed up",history.Str("passing")+" of "+history.Str("checks")+" scans since "+When(history.Get("since")));
+                break;
+            case "host":
+                var host=Sources.Map("Windows").Map("samples").Map(id);
+                if(Fresh("Windows") && host.Count>0) {
+                    show("CPU",Percent(host,"cpu"));
+                    show("Memory",host.Str("usage")+"    ("+Percent(host,"memory")+")");
+                }
+                show("Storage mapping",node.Str("storageMapping"));
+                break;
+            case "task":
+                show("Next run",DateLabel(node.Str("nextRun")));
+                show("Last run",DateLabel(node.Str("lastRun")));
+                show("Scheduler result",node.Str("lastResult"));
+                if(node.Num("missed")>0) show("Missed runs",node.Str("missed"));
+                show("Run as",DisplayName(node.Str("principal")));
+                break;
+            case "execution":
+                show("Last event",When(node.Get("lastEvent")));
+                show("Retained runs",node.Str("retainedRuns"));
+                show("Need review",node.Str("failedRuns"));
+                break;
+            case "process":
+                show("Started",DateLabel(node.Str("created")));
+                show("Working set",Capacity(node.Get("workingSet")));
+                break;
+            case "service":
+                show("Startup",node.Str("start")=="Auto"?"Automatic":node.Str("start"));
+                if(node.Num("pid")>0) show("Process ID",node.Str("pid"));
+                break;
+            case "disk": case "drive": case "partition":
+                if(node.Get("FreeSpace")!=null && node.Num("Size")>0)
+                    show("Free space",Capacity(node.Get("FreeSpace"))+"    ("+(node.Num("FreeSpace")/node.Num("Size")).ToString("0.#%")+")");
+                show("Capacity",Capacity(node.Get("Size")));
+                break;
+            case "backup":
+                show("Directory modified",When(node.Get("modified")));
+                show("Folders found",String.Join(", ",node.Items("sections").Select(s=>Sentence(Convert.ToString(s)))));
+                show("Integrity",node.Str("integrity","Unknown"));
+                show("Restore test",node.Str("restoreTest","Unknown"));
+                break;
+            case "certificate":
+                show("Expires",When(node.Get("expires")));
+                show("Valid from",When(node.Get("validFrom")));
+                break;
+            case "interface": case "peer":
+                if(node.Items("addresses").Length>0) show("Addresses",Val(node.Get("addresses")));
+                show("Connection",node.Str("connection"));
+                if(node.Get("receivedMbps")!=null) show("Received",node.Str("receivedMbps")+" Mbps");
+                if(node.Get("sentMbps")!=null) show("Sent",node.Str("sentMbps")+" Mbps");
+                break;
+            case "script":
+                show("Analysis",node.Str("analysis"));
+                show("Commands",node.Str("commandCount"));
+                if(node.Items("operations").Length>0) show("Operations",Val(node.Get("operations")));
+                break;
+            case "model":
+                show("Device",node.Str("device"));
+                show("Allocated VRAM",Capacity(node.Get("allocatedVRAM")));
+                show("Context",node.Str("context"));
+                break;
+            default:
+                foreach(string key in new[]{"description","address","port","mapping","publisher","availability","residency"})
+                    if(node.Get(key)!=null) show(LabelFor(key),Val(node.Get(key)));
+                break;
+        }
+    }
+
+    void ComponentActivity(Form f,string id) {
+        var changes=snapshot.Rows("events").Where(e=>e.Str("uid")==id)
+            .Select(e=>new {at=e.Num("observed"),text=Sentence(e.Str("change")),source=e.Str("source")});
+        var incidents=snapshot.Rows("incidents").Where(e=>e.Str("uid")==id).ToArray();
+        var activity=changes.Concat(incidents.Select(e=>new {at=e.Num("opened"),text=e.Str("symptom"),source=e.Str("source")}))
+            .Concat(incidents.Where(e=>e.Get("acknowledged")!=null)
+                .Select(e=>new {at=e.Num("acknowledged"),text="Acknowledged · "+e.Str("symptom"),source=e.Str("source")}))
+            .Concat(incidents.Where(e=>e.Get("ended")!=null)
+                .Select(e=>new {at=e.Num("ended"),text=e.Str("outcome")+" · "+e.Str("symptom"),source=e.Str("source")}))
+            .OrderByDescending(e=>e.at).ToArray();
+        if(activity.Length==0) return;
+        var table=DetailPage(f,"Activity","Time","Change","Source");
+        table.Columns[0].FillWeight=106; table.Columns[1].FillWeight=210; table.Columns[2].FillWeight=76;
+        foreach(var e in activity) table.Rows.Add(When(e.at),e.text,e.source);
+    }
+
     void Inspect(Entry row) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
@@ -94,7 +203,7 @@ partial class Dashboard {
         bool component=nodes.ContainsKey(id);
         var node=nodes.Map(id);
         string kind=node.Str("kind"),source=owners.Str(id);
-        string name=row.cells[0],context=Board==""?page:Board,state="";
+        string name=component?ComponentName(node):row.cells[0],context=Board==""?page:Board,state="";
         if(incident) { context=n.Str("source")+"    ·    Last seen "+When(n.Get("last_seen")); state=row.cells[2]; }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
@@ -187,26 +296,13 @@ partial class Dashboard {
                 if(n.ContainsKey("lastApplied")) Fact(origin,"Last applied",SettingValue(n,"lastApplied")+"    ·    "+When(n.Get("appliedAt")));
                 if(n.ContainsKey("uid") && env) Fact(origin,"File priority","Compose environment overrides env files. Later entries within a source win. A project .env may supply interpolation values.");
             } else {
-                if(kind=="container" && Board=="") {
-                    bool current=Fresh("Docker");
-                    show("Health check",current?Sentence(n.Str("health","No probe")):"Stale");
-                    var sample=Stats.Map("samples").Map(id);
-                    if(current && Fresh("Stats") && sample.Count>0) {
-                        show("CPU",Percent(sample,"cpu"));
-                        show("Memory",Units(sample.Str("usage"))+"    ("+Percent(sample,"memory")+")");
-                        show("Processes",sample.Str("pids"));
-                    }
-                    show("Restarts",n.Str("restarts"));
-                    show("Restart policy",Sentence(n.Str("restartPolicy").Replace('-',' ')));
-                    if(n.Yes("oomKilled")) show("Last stop","Out of memory");
-                } else {
+                if(component && Board=="") ComponentSummary(summary,id,node);
+                else {
                     for(int i=1;i<row.cells.Length;i++) {
                         string key=grid.Columns[i].Name;
                         if(component && (key=="Kind" || key=="Observed" || key=="Source" || (key=="State" && row.cells[i]==state))) continue;
                         if(row.cells[i]!="Focus") show(key,row.cells[i]);
                     }
-                    if(component && Board=="") foreach(string key in new[]{"description","address","port","mapping","publisher"})
-                        if(n.Get(key)!=null) show(LabelFor(key),Val(n.Get(key)));
                 }
                 if(page=="Media apps") {
                     foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values")) show(LabelFor(p.Key),Val(p.Value));
@@ -242,17 +338,20 @@ partial class Dashboard {
                         string target=(string)connections.Rows[e.RowIndex].Tag;
                         f.Close(); FocusMap(target);
                     };
-                    if(summary.RowCount<3) {
+                    if(summary.RowCount==0) {
                         foreach(var group in links.GroupBy(l=>l.relation).OrderByDescending(g=>g.Count()).Take(3))
                             show(group.Key,group.Count()==1?ComponentName(nodes.Map(group.First().other)):group.Count()+" components");
                     }
                 }
+                if(kind!="task" && kind!="execution") ComponentActivity(f,id);
+                if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
+                if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="container") {
-                    if(!incident) action("Settings",105,()=>Navigate("Settings",ownerId:id));
-                    action("Environment",142,()=>Navigate("Environment",ownerId:id));
+                    if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
+                    action("Environment",124,()=>Navigate("Environment",ownerId:id));
                 }
-                action("Topology",116,()=>FocusMap(id));
-                action("AI brief",105,()=>ComponentBrief(id));
+                action("Topology",96,()=>FocusMap(id));
+                action("AI brief",82,()=>ComponentBrief(id));
             }
             if(component || page=="Operations") {
                 var evidence=DetailPage(f,"Evidence");
@@ -268,7 +367,8 @@ partial class Dashboard {
                     add("Network RX / TX",Units(sample.Str("network")));
                     add("Block read / write",Units(sample.Str("io")));
                 }
-                if(page=="Operations" || incident || kind=="execution" || kind=="task") OperationDetail(f,add,data);
+                if(page=="Operations" || incident || kind=="execution" || kind=="task" || kind=="script" ||
+                    kind=="controller" || kind=="model" || kind=="certificate") OperationDetail(f,add,data);
                 if(evidence.RowCount==0) add("Source",Board);
             }
             if(summary.RowCount==0) show("Details","No additional fields were reported.");

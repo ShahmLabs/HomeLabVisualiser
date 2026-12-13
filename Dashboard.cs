@@ -711,7 +711,10 @@ partial class Dashboard : Form {
         {"rustdesk","RustDesk"},{"qbittorrent","qBittorrent"},{"nginx","NGINX"},{"flaresolverr","FlareSolverr"}
     };
     static string ComponentName(Obj node) {
-        string name=node.Str("name");
+        string name=node.Str("name").Trim();
+        if(node.Str("kind")=="monitor" || node.Str("kind")=="group") name=name.Replace(" | "," · ");
+        if(node.Str("kind")=="task" || node.Str("kind")=="execution")
+            name=Regex.Replace(name,@"^\\?Custom - ","");
         if(name.StartsWith("sha256:") && name.Length==71) return "Image "+name.Substring(7,12);
         if(node.Str("kind")=="compose" && name.Split('/').Length==2) return ComposeName("compose/"+name);
         if(node.Str("kind")!="container") return DisplayName(name);
@@ -778,7 +781,7 @@ partial class Dashboard : Form {
             grid.Columns[0].FillWeight=235; grid.Columns[1].FillWeight=179;
             grid.Columns[2].FillWeight=113; grid.Columns[3].FillWeight=112;
             foreach(var i in page=="Overview"?open:snapshot.Rows("incidents"))
-                Row(i.Str("id"),i,DisplayName(i.Str("name")).Replace("Custom - ",""),i.Str("symptom"),
+                Row(i.Str("id"),i,nodes.ContainsKey(i.Str("uid"))?ComponentName(nodes.Map(i.Str("uid"))):DisplayName(i.Str("name")).Replace("Custom - ",""),i.Str("symptom"),
                     i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),When(i.Get("last_seen")));
         } else if(page=="Inventory") {
             bool health=viewFilter.Str("health")!="";

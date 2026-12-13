@@ -90,7 +90,7 @@
 <input type="file" id="envFile" hidden>
 <div id="comparison" role="status"></div>
 <div id="registryRows"><table><thead><tr><th>Key</th><th>Consumer</th><th>Observed state</th><th>Source</th></tr></thead><tbody id="keys"></tbody></table></div>
-<small>Docker inspect shows the created container environment. Explicit Compose entries override env_file declarations. Project .env files are possible interpolation inputs. External overrides and value equality are unverified.</small>
+<small>Select a key to see all scopes. Explicit Compose entries outrank env_file entries. Project .env files are possible interpolation inputs. Docker inspect reports the created environment. External overrides and value equality are unverified.</small>
 </dialog>
 <dialog id="brief" aria-labelledby="briefTitle">
 <div class="bar"><h2 id="briefTitle">Component brief</h2><button id="closeBrief">Close</button></div>

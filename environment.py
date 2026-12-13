@@ -7,6 +7,8 @@ import re
 from network import read_config
 
 ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/private-dns"), Path("D:/Docker/rustdesk"))
+OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
+             Path("D:/Docker/Maintenance/Container-Renames/overrides"))
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 
 
@@ -80,7 +82,7 @@ def compose_inventory(rows):
 
     @lru_cache(maxsize=96)
     def read(path):
-        if (not any(path.is_relative_to(root) for root in ROOTS) or ".." in path.parts
+        if (not any(path.is_relative_to(root) for root in ROOTS + OVERRIDES) or ".." in path.parts
                 or ":" in str(path)[2:] or read.cache_info().misses > 96):
             raise ValueError("Outside allowed roots or limit")
         return read_config(path)[0]
@@ -90,10 +92,14 @@ def compose_inventory(rows):
         if not service or not labels:
             continue
         paths = labels.split(",")
+        project = Path(paths[0]).parent
+        start = len(entries)
+        prior_skipped = skipped
         for index, label in enumerate(paths[:12]):
             path = Path(label)
             try:
-                if path.suffix.lower() not in (".yaml", ".yml", ".json"):
+                if (path.suffix.lower() not in (".yaml", ".yml", ".json")
+                        or not index and not any(path.is_relative_to(root) for root in ROOTS)):
                     raise ValueError("Unknown source")
                 env, files = service_block(read(path), service)
                 if env:
@@ -101,10 +107,15 @@ def compose_inventory(rows):
                 if index == 0:
                     files = [*files, ".env"]
                 for pos, filename in enumerate(files):
-                    if not isinstance(filename, str) or not re.fullmatch(r"(?:\./)?[\w.-]+", filename):
+                    if not isinstance(filename, str):
                         skipped += 1
                         continue
-                    source = path.parent / filename
+                    source = project / filename
+                    if (not any(source.is_relative_to(root) for root in ROOTS)
+                            or not (re.fullmatch(r"(?:\./)?[\w.-]+", filename)
+                                    or re.fullmatch(r"(?:[Dd]:/)?[\w./-]+\.env", filename.replace("\\", "/")))):
+                        skipped += 1
+                        continue
                     default = index == 0 and pos == len(files)-1
                     try:
                         keys = declarations(read(source).splitlines())
@@ -117,4 +128,14 @@ def compose_inventory(rows):
             except (OSError, ValueError, TypeError, AttributeError, RecursionError):
                 skipped += 1
         skipped += max(0, len(paths)-12)
+        # Only rank recognized Compose declarations. The project .env is not
+        # itself a container environment source.
+        seen = set()
+        for scope in ("environment", "env_file"):
+            for item in reversed(entries[start:]):
+                if item["scope"] != scope:
+                    continue
+                item["shadowed"] = sorted(seen.intersection(item["keys"]))
+                item["partial"] = skipped != prior_skipped
+                seen.update(item["keys"])
     return entries, skipped

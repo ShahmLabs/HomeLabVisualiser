@@ -1009,9 +1009,9 @@ function environment(uid) {
   comparison.replaceChildren()
   scope.replaceChildren(new Option('All scopes',''))
   search.value = ''
-  function entry(id,key,state,source,collector) {
+  function entry(id,key,state,source,collector,template = true) {
     const owner = nodes[id]?.name || id
-    rows.push({id,key,owner,state:stale(collector) ? 'Stale · ' + state : state,source})
+    rows.push({id,key,owner,state:stale(collector) ? 'Stale · ' + state : state,source,template})
   }
   for (const [name,keys] of Object.entries(Windows?.environment || {})) {
     const label = 'Windows ' + name
@@ -1024,19 +1024,30 @@ function environment(uid) {
     for (const key of node.environment)
       entry(id,key,node.emptyKeys?.includes(key) ? 'Empty' : 'Present · masked','Docker inspect',Docker)
   }
-  for (const item of Docker?.environment || []) {
-    for (const [key,value] of Object.entries(item.keys)) entry(item.uid,key,item.scope + ' · ' + value,item.path,Docker)
+  const priority = {environment:0, env_file:1, 'interpolation candidate':2}
+  const declarations = [...(Docker?.environment || [])].reverse().sort((a,b) => priority[a.scope]-priority[b.scope])
+  for (const item of declarations) {
+    const candidate = item.scope === 'interpolation candidate'
+    for (const [key,value] of Object.entries(item.keys)) {
+      const rank = item.shadowed?.includes(key) ? 'Overridden' :
+        !item.shadowed || candidate ? '' : item.partial ? 'Partial coverage' : 'Highest observed'
+      const missing = !candidate && !nodes[item.uid]?.environment.includes(key) ? 'Absent from container' : ''
+      entry(item.uid,key,[item.scope,value,rank,missing].filter(Boolean).join(' · '),item.path,Docker,!candidate)
+    }
   }
   rows.sort((a,b) => a.key.localeCompare(b.key) || a.owner.localeCompare(b.owner))
+  let exactKey
   $('registryStatus').textContent = [Windows,Docker].map((s,i) =>
     ['Windows','Docker'][i] + ' · ' + (!s || stale(s) ? 'Unavailable or stale' : clock(s.observed))).join(' / ') +
     (Docker?.skipped ? ' / ' + Docker.skipped + ' Compose references skipped' : '')
   function filter() {
     const term = search.value.toLowerCase().trim()
-    const visible = rows.filter(r => (!scope.value || r.id === scope.value) &&
-      [r.key,r.owner,r.source,r.state].some(s => s.toLowerCase().includes(term)))
-    $('keyCount').textContent = new Set(visible.map(r => r.key)).size + ' keys / ' + visible.length + ' observations'
-    const keys = [...new Set(visible.map(r => r.key).filter(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)))]
+    const visible = rows.filter(r => (!scope.value || r.id === scope.value) && (exactKey ? r.key === exactKey :
+      [r.key,r.owner,r.source,r.state].some(s => s.toLowerCase().includes(term))))
+    const count = (n,label) => n + ' ' + label + (n === 1 ? '' : 's')
+    $('keyCount').textContent = [count(new Set(visible.map(r => r.key)).size,'key'),
+      count(new Set(visible.map(r => r.id)).size,'scope'),count(visible.length,'observation')].join(' / ')
+    const keys = [...new Set(visible.filter(r => r.template).map(r => r.key).filter(k => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)))]
     $('template').disabled = !scope.value.startsWith('container:') || !keys.length
     $('template').onclick = () => {
       const a = document.createElement('a')
@@ -1051,7 +1062,13 @@ function environment(uid) {
     function page(start) {
       for (const r of visible.slice(start,start+100)) {
         const tr = add(body,'tr','')
-        add(tr,'td',r.key)
+        const key = add(add(tr,'td',''),'button',r.key)
+        key.title = 'Find this key across all scopes'
+        key.onclick = () => {
+          scope.value = ''
+          exactKey = search.value = r.key
+          scope.onchange()
+        }
         const owner = add(tr,'td','')
         if (nodes[r.id]) add(owner,'button',r.owner).onclick = () => {
           $('registry').close()
@@ -1095,7 +1112,7 @@ function environment(uid) {
         (item.refs.length ? ' · References ' + item.refs.join(', ') : ''))
     } catch (e) { add(comparison,'p',e.message).className = 'warn' }
   }
-  search.oninput = filter
+  search.oninput = () => { exactKey = null; filter() }
   if (uid) scope.value = uid
   scope.onchange()
   $('registry').showModal()

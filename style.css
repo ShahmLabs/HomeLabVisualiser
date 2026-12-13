@@ -228,6 +228,8 @@ dialog label input {margin:0}
 #registry th,#registry td {padding:7px;border-bottom:1px solid #35424c;vertical-align:top}
 #registry td:first-child {font-family:Consolas,monospace;color:#d6e1e8}
 #registry td button {background:transparent;border:0;padding:0;color:#78dfca;text-decoration:underline}
+#registry td:first-child button {color:inherit;font:inherit;text-decoration:none}
+#registry td:first-child button:hover {text-decoration:underline}
 #registry td:last-child {color:#a4b8c6}
 @media(max-width:600px){#registry {padding:12px}#registry table {min-width:600px}#registry .filters {grid-template-columns:1fr}}
 #status button {width:auto;padding:4px 9px;margin-left:8px;color:#78dfca}

@@ -76,3 +76,20 @@ class EnvironmentTests(unittest.TestCase):
         with patch("environment.read_config") as read:
             self.assertEqual(compose_inventory([row]), ([], 2))
             read.assert_not_called()
+
+    def test_override_order_and_absolute_env_file(self):
+        from environment import compose_inventory
+        files = {
+            "compose.json": '{"services":{"web":{"environment":{"A":"hidden"},"env_file":["D:/Docker/Compose/web/app.env","D:/other.env"]}}}',
+            "app.env": "A=hidden\nB=hidden",
+            "web.rename.json": '{"services":{"web":{"environment":{"A":""}}}}',
+            ".env": "B=hidden",
+        }
+        paths = "D:/Docker/Compose/web/compose.json,D:/Docker/Maintenance/Container-Renames/overrides/web.rename.json"
+        row = ["id"] + [None]*6 + ["web"] + [None]*7 + [paths]
+        with patch("environment.read_config", side_effect=lambda p: (files[p.name], "")):
+            entries, skipped = compose_inventory([row])
+        self.assertEqual(skipped, 1)
+        self.assertEqual([item.get("shadowed") for item in entries], [["A"], ["A"], None, []])
+        self.assertTrue(entries[-1]["partial"])
+        self.assertNotIn("hidden", str(entries))

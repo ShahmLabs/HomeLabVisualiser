@@ -223,14 +223,14 @@ print(json.dumps({'state': data['Controller health'], 'transition': data.get('Tr
 
 
 PROBES = {
-    "Docker": docker,
-    "Stats": docker_stats,
-    "Kuma": kuma,
-    "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Windows": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1")),
-    "Events": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
-    "WSL": wsl,
-    "DNS": lambda: network.dns_templates(*network.read_config(network.COREFILE)),
-    "Proxy": network.proxies,
+    "Stats": docker_stats,
     "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
+    "Docker": docker,
+    "Events": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
+    "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
+    "Kuma": kuma,
+    "WSL": wsl,
+    "Proxy": network.proxies,
+    "DNS": lambda: network.dns_templates(*network.read_config(network.COREFILE)),
 }

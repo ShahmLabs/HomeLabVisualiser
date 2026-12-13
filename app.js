@@ -5,7 +5,7 @@ if (location.hash) {
 }
 let snapshot, selected, nodes = {}, edges = [], tracing = false
 const clock = seconds => new Date(seconds * 1000).toLocaleString()
-const stale = source => source.error || Date.now()/1000 - source.observed > 2 * (snapshot.effective?.pollSeconds || 60) + 30
+const stale = source => source.pending || source.error || snapshot.collectorError || Date.now()/1000 - source.observed > 2 * (snapshot.effective?.pollSeconds || 60) + 30
 function add(parent, tag, text) {
   const el = document.createElement(tag)
   el.textContent = text
@@ -107,7 +107,7 @@ function render() {
   if (kind === 'listener') add($('status'),'small',details.scope + '. Firewall reachability is unverified.')
   if (kind === 'monitor' && details.state === 'down' && !stale(source))
     add($('status'),'span',' · Review the failing check in Uptime Kuma before diagnosing the target.').className = 'warn'
-  if (kind === 'disk' && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < snapshot.effective.diskFreePercent / 100 && !stale(source))
+  if (kind === 'disk' && snapshot.effective && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < snapshot.effective.diskFreePercent / 100 && !stale(source))
     add($('status'),'span',' · Under ' + snapshot.effective.diskFreePercent + '% free. Check disk usage before large writes.').className = 'warn'
   if (details.health === 'unhealthy' && !stale(source))
     add($('status'),'span',' · Check the failing Docker health probe and application logs.').className = 'warn'
@@ -133,17 +133,27 @@ function render() {
   trace()
 }
 async function refresh() {
+  if (refresh.busy) return
+  refresh.busy = true
   try {
-    const response = await fetch('/api/topology', {headers:{Authorization:'Bearer ' + sessionStorage.token}})
-    if (!response.ok) throw Error()
-    snapshot = await response.json()
+    const headers = {Authorization:'Bearer ' + sessionStorage.token}
+    if (refresh.tag) headers['If-None-Match'] = refresh.tag
+    const response = await fetch('/api/topology', {headers, signal:AbortSignal.timeout(5000)})
+    if (response.status === 304) {
+      const overdue = Object.values(snapshot.sources).filter(s => !s.pending && !s.error && stale(s)).length
+      if (overdue === refresh.overdue) return
+      refresh.overdue = overdue
+    } else {
+      if (!response.ok) throw Error()
+      snapshot = await response.json()
+      refresh.tag = response.headers.get('ETag')
+      refresh.overdue = 0
+    }
     if ($('editor').open && registry) showRevision()
     nodes = {}
     edges = []
-    const coverage = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
       source.method = ({Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
-      coverage.push(key + ' ' + (stale(source) ? 'stale · ' + (source.error || 'overdue') : new Date(source.observed * 1000).toLocaleTimeString()))
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges)
     }
@@ -174,13 +184,11 @@ async function refresh() {
       add(add($('changes'),'p',name + ' · ' + event),'small',clock(at))
     }
     if (!snapshot.changes.length) add($('changes'),'p','No recorded changes')
-    const revision = JSON.stringify([coverage, snapshot.incidents, Object.values(snapshot.sources).map(s => s.observed)])
-    if (refresh.revision !== revision) render()
-    refresh.revision = revision
+    render()
   } catch {
-    refresh.revision = null
+    refresh.tag = null
     $('coverage').textContent = 'Disconnected · displayed data may be stale'
-  }
+  } finally { refresh.busy = false }
 }
 $('query').oninput = $('kind').onchange = inventory
 $('simulate').onclick = () => { tracing = true; trace() }
@@ -193,7 +201,8 @@ $('export').onclick = () => {
   URL.revokeObjectURL(a.href)
 }
 refresh()
-setInterval(refresh, 15000)
+setInterval(() => { if (!document.hidden) refresh() }, 2000)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
 function diagram() {
   const svg = $('diagram')
   svg.replaceChildren()
@@ -414,12 +423,22 @@ function showSources() {
   const fresh = entries.filter(([,s]) => !stale(s) && !s.skipped).length
   $('coverage').textContent = entries.length ? fresh + '/' + entries.length + ' collectors current' : 'Discovering infrastructure…'
   $('coverage').className = fresh === entries.length ? '' : 'warn'
+  if (snapshot.collectorError) {
+    $('coverage').textContent = 'Collection paused: ' + snapshot.collectorError
+    $('coverage').className = 'warn'
+  } else if (entries.some(([,s]) => s.pending)) {
+    $('coverage').textContent = 'Cached inventory / refreshing'
+  }
   $('samples').replaceChildren()
+  if (snapshot.scanMs != null) {
+    add($('samples'),'dt','Last scan')
+    add($('samples'),'dd',snapshot.scanMs + ' ms')
+  }
   for (const [name,s] of entries) {
     add($('samples'),'dt',name)
     const time = s.observed ? clock(s.observed) : 'No successful scan'
-    const status = s.error || (stale(s) ? 'Overdue' : s.skipped ? s.skipped + ' unsupported files' : '')
-    add($('samples'),'dd',[status,time].filter(Boolean).join(' · ')).className = status ? 'warn' : ''
+    const status = s.pending ? 'Cached' : s.error || (stale(s) ? 'Overdue' : s.skipped ? s.skipped + ' unsupported files' : '')
+    add($('samples'),'dd',[status,time,s.durationMs != null ? s.durationMs + ' ms' : ''].filter(Boolean).join(' · ')).className = status ? 'warn' : ''
   }
   const tcp = snapshot.sources.Network?.tcp
   $('states').textContent = tcp ? Object.entries(tcp).map(([key,value]) => key + ' ' + value).join(' · ') : 'Unavailable'

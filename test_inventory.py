@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 
-from server import initialize, scan
+from server import cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
@@ -13,6 +13,15 @@ class InventoryTests(unittest.TestCase):
 
     def collect(self, probe):
         return json.loads(scan(self.db, {"Docker": probe}))
+
+    def test_cache_preserves_observation_age_without_claiming_current_settings(self):
+        original = self.collect(lambda: [])
+        cached = json.loads(cached_snapshot(self.db))
+        self.assertTrue(cached["sources"]["Docker"]["pending"])
+        self.assertEqual(cached["sources"]["Docker"]["observed"], original["sources"]["Docker"]["observed"])
+        self.assertIsNone(cached["effective"])
+        self.assertIsNone(cached["revision"])
+        self.assertNotIn("pending", self.collect(lambda: [])["sources"]["Docker"])
 
     def test_replacement_and_failure(self):
         row = ["first", "/api", "sha256:abc", "api:v1", "running", None,

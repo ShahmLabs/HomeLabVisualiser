@@ -1,10 +1,15 @@
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from functools import lru_cache
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
 import sqlite3
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,15 +27,25 @@ TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
 
+def observe(source, probe):
+    start = time.monotonic()
+    result = graph(source, probe())
+    result["durationMs"] = round((time.monotonic() - start) * 1000)
+    return result
+
+
 def scan(db, probes=PROBES):
+    start = time.monotonic()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
     config = settings.read(db)
     limit = config["values"]["diskFreePercent"]
     sources = {}
-    for source, probe in probes.items():
+    for source, future in pending.items():
         previous = db.execute("SELECT body FROM snapshot WHERE source=?", (source,)).fetchone()
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
         try:
-            current = graph(source, probe())
+            current = future.result()
             if source == "Network" and previous:
                 network.rates(current, old)
             if source == "Events":
@@ -60,22 +75,53 @@ def scan(db, probes=PROBES):
             db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
+    return encode_snapshot(db, sources, config, round((time.monotonic() - start) * 1000))
+
+
+def encode_snapshot(db, sources, config, duration=None):
     network.correlate(sources)
     if "Events" in sources:
         sources["Events"].pop("records", None)
-    return json.dumps(dict(sources=sources, effective=config["values"], revision=config["revision"], **history(db), changes=db.execute(
-        "SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall())).encode()
+    changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
+    return json.dumps(dict(sources=sources, effective=config["values"], revision=config["revision"],
+                           scanMs=duration, changes=changes, **history(db)), separators=(",", ":")).encode()
+
+
+def cached_snapshot(db):
+    sources = {name: dict(json.loads(body), pending=True)
+               for name, body in db.execute("SELECT source, body FROM snapshot") if name in PROBES}
+    if sources:
+        return encode_snapshot(db, sources, dict(values=None, revision=None))
+    return b'{"sources":{},"changes":[]}'
+
+
+@lru_cache(maxsize=1)
+def compressed(body):
+    return gzip.compress(body, compresslevel=3, mtime=0)
+
+
+@lru_cache(maxsize=1)
+def etag(body):
+    return 'W/"' + hashlib.sha256(body).hexdigest() + '"'
 
 
 def collect():
     global latest
-    DATA.mkdir(exist_ok=True)
-    with sqlite3.connect(DATA / "inventory.sqlite") as db:
-        initialize(db)
-        while True:
-            reload_settings.clear()
-            latest = scan(db)
-            reload_settings.wait(settings.read(db)["values"]["pollSeconds"])
+    while True:
+        try:
+            DATA.mkdir(exist_ok=True)
+            with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                initialize(db)
+                latest = cached_snapshot(db)
+                while True:
+                    reload_settings.clear()
+                    latest = scan(db)
+                    reload_settings.wait(settings.read(db)["values"]["pollSeconds"])
+        except Exception as exc:
+            failed = json.loads(latest)
+            failed["collectorError"] = type(exc).__name__
+            latest = json.dumps(failed).encode()
+            time.sleep(15)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,7 +171,15 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/topology":
-                return self.respond(latest)
+                body = latest
+                tag = etag(body)
+                if self.headers.get("If-None-Match") == tag:
+                    self.send_response(304)
+                    self.send_header("ETag", tag)
+                    self.end_headers()
+                    return
+                use_gzip = "gzip" in {v.strip().lower() for v in self.headers.get("Accept-Encoding", "").split(",")}
+                return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                     return self.respond(json.dumps(dict(schema=settings.SCHEMA, **settings.read(db))).encode())
@@ -139,8 +193,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         self.respond(body, mime)
 
-    def respond(self, body, mime="application/json", status=200):
+    def respond(self, body, mime="application/json", status=200, tag=None, encoded=False):
         self.send_response(status)
+        if tag:
+            self.send_header("ETag", tag)
+            self.send_header("Vary", "Accept-Encoding")
+        if encoded:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'")

@@ -148,8 +148,9 @@ partial class Dashboard {
                         if(n.Str("source")=="Machine" && !extra.Yes("broker")) show("Administrator broker","Offline");
                     } else show("Coverage","Only the key name was collected.");
                 } else {
-                    show("Effective",n.ContainsKey("effective")?SettingValue(n,"effective"):"Unknown");
-                    if(n.ContainsKey("stored") && !Object.Equals(n.Get("effective"),n.Get("stored"))) show("Stored",SettingValue(n,"stored"));
+                    if(n.ContainsKey("effective")) show("Effective",SettingValue(n,"effective"));
+                    else if(!n.ContainsKey("stored")) show("Value","Unknown");
+                    if(n.ContainsKey("stored") && (!n.ContainsKey("effective") || !Object.Equals(n.Get("effective"),n.Get("stored")))) show("Stored",SettingValue(n,"stored"));
                     if(n.ContainsKey("desired") && !Object.Equals(n.Get("effective"),n.Get("desired"))) show("Desired",SettingValue(n,"desired"));
                     show("Effect",n.Str("impact"));
                     if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max"));
@@ -157,7 +158,7 @@ partial class Dashboard {
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
                 if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
-                    action(n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
+                    action(n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
                 if(env) {
                     action("Same key",116,()=>FilterVariables("="+n.Str("key")));
                     action("Same owner",133,()=>FilterVariables("@"+n.Str("owner")));

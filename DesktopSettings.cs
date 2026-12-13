@@ -23,6 +23,7 @@ partial class Dashboard {
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
+        if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(v);
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
@@ -86,6 +87,52 @@ partial class Dashboard {
                 break;
             case "Backups": Run("backups",new {action="verify",name=r.id}); break;
             default: Edit(r,"ram"); break;
+        }
+    }
+    static string JellyfinValue(string key,object value) {
+        if(value==null) return "—";
+        int count=Convert.ToInt32(value);
+        if(key.EndsWith("Pct")) return count+"%";
+        if(key.EndsWith("Days")) return count+(count==1?" day":" days");
+        return count>=60 && count%60==0?count/60+" min":count+" s";
+    }
+    void JellyfinPreferences(Obj item) {
+        if(item.Str("app")!="jellyfin" || item.Map("values").Count==0) { footer.Text="Refresh Jellyfin and try again."; return; }
+        var stored=item.Map("values");
+        var prior=item.Map("desired");
+        bool drift=prior.Count!=0 && stored.Any(p=>!Object.Equals(p.Value,prior.Get(p.Key)));
+        using(var f=Details("Stored preferences","Jellyfin "+item.Str("version"),"Windows service    ·    Stored in system.xml    ·    Runtime values unverified",
+            prior.Count==0?"Not tracked":drift?"Drift":"Matches")) {
+            var table=DetailPage(f,"Preferences","Setting","Stored","Tracked");
+            foreach(var p in stored.OrderByDescending(p=>prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key)))) {
+                int i=table.Rows.Add(LabelFor(p.Key),JellyfinValue(p.Key,p.Value),JellyfinValue(p.Key,prior.Get(p.Key)));
+                if(prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key))) table.Rows[i].Cells[1].Style.ForeColor=Amber;
+            }
+            var track=Command(f,drift?"Update baseline":"Track changes",22,463,156);
+            var stop=Command(f,"Stop tracking",188,463,141);
+            track.BringToFront(); stop.BringToFront(); Accent(track);
+            track.Enabled=prior.Count==0 || drift; stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
+            if(!track.Enabled && stop.Visible) stop.Left=track.Left;
+            track.Visible=track.Enabled;
+            var note=Caption("Tracking affects only the local registry.",Small,Hint); note.BackColor=Paper;
+            note.SetBounds(D(drift?338:197),D(453),D(drift?246:388),D(55)); f.Controls.Add(note); note.BringToFront();
+            EventHandler plan=async delegate(object sender,EventArgs e) {
+                bool remove=sender==stop;
+                track.Enabled=stop.Enabled=false;
+                try {
+                    var review=await Api("media/preview",new {app="jellyfin",source=item.Str("source"),revision=item.Get("revision"),
+                        action=remove?"external":"adopt"});
+                    if(f.IsDisposed || !f.Visible) return;
+                    if(await Confirm(f,remove?"Stop tracking Jellyfin":"Track Jellyfin preferences","media",review,
+                        "Changes only the local baseline. Jellyfin settings and service state stay unchanged.")) {
+                        f.Close(); Reload(true);
+                    }
+                } catch(Exception ex) {
+                    if(!f.IsDisposed) { note.ForeColor=Amber; note.Text=ex is ApiError?ex.Message:"Refresh the application and try again."; }
+                } finally { if(!f.IsDisposed) track.Enabled=stop.Enabled=true; }
+            };
+            track.Click+=plan; stop.Click+=plan;
+            f.ShowDialog(this);
         }
     }
     void Schedule(Entry row) {
@@ -165,6 +212,10 @@ partial class Dashboard {
     void OpenRow() { OpenEntry(Selected); }
     void OpenEntry(Entry row) {
         if(row==null) return;
+        if(row.record.Yes("trackingOnly")) {
+            JellyfinPreferences(page=="Settings"?extra.Map("editors").Map(row.record.Str("target")):row.record);
+            return;
+        }
         switch(page) {
             case "Topology map": FocusMap(row.id); break;
             case "Environment":
@@ -194,6 +245,12 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "MinResumePct":return "Resume from";
+            case "MaxResumePct":return "Mark watched after";
+            case "MinResumeDurationSeconds":return "Minimum item duration";
+            case "LibraryMonitorDelay":return "Library scan delay";
+            case "LogFileRetentionDays":return "Server log retention";
+            case "ActivityLogRetentionDays":return "Activity log retention";
             case "mem_limit":return "Memory limit";
             case "memswap_limit":return "Memory and swap limit";
             case "container_name":return "Container name";
@@ -604,42 +661,75 @@ partial class Dashboard {
     async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
         var plan=approval.Map("plan");
         object before=plan.Get("before"), after=plan.Get("after")??plan.Get("values");
-        var text=new StringBuilder(caption).AppendLine().AppendLine(impact).AppendLine();
-        if(plan.ContainsKey("target")) text.AppendLine(plan.Str("target"));
-        if(plan.ContainsKey("path")) text.AppendLine(plan.Str("path"));
-        if(plan.ContainsKey("changes")) {
-            foreach(var item in plan.Rows("changes")) {
-                text.AppendLine(item.Str("target").Substring(8));
-                foreach(string key in item.Map("before").Keys.Union(item.Map("after").Keys)) {
-                    string oldValue=item.Map("before").Str(key,"Inherit"),newValue=item.Map("after").Str(key,"Inherit");
-                    if(oldValue!=newValue) text.AppendLine(key+"    "+oldValue+" → "+newValue+"    Docker "+item.Map("observed").Str(key));
+        bool tracking=plan.Yes("trackingOnly");
+        bool adopt=!tracking && (plan.Str("action")=="adopt" || plan.Str("action")=="external");
+        bool connection=plan.Str("scope")=="connection";
+        string heading=connection?AppName(caption)+" connection":caption;
+        string target=plan.Str("target",plan.Items("changes").Length+" Compose services");
+        if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
+        using(var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last())) {
+            var changes=DetailPage(review,adopt?"Observed":"Changes",adopt?new[]{"Setting","Current value"}:
+                route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
+            var exact=DetailPage(review,"Plan details");
+            exact.Columns[0].FillWeight=34;
+            exact.Columns[1].DefaultCellStyle.Font=Small;
+            Fact(exact,"Target",plan.Str("target")); Fact(exact,tracking?"Read from":"Path",plan.Str("path"));
+            Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
+            if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
+            if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
+            if(plan.ContainsKey("revision")) Fact(exact,"Revision",plan.Str("revision"));
+            if(plan.ContainsKey("name")) Fact(exact,"Name",plan.Str("name"));
+            if(connection && plan.ContainsKey("deadline")) {
+                Fact(exact,"Key expiry",When(plan.Get("deadline")));
+                Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
+                impact+=" Key expires "+When(plan.Get("deadline"))+".";
+            }
+            if(route=="windows") {
+                Fact(exact,"New process",Val(plan.Get("effective")));
+                if(!adopt) impact+=" New process value: "+Val(plan.Get("effective"))+".";
+            }
+            if(route=="compose") {
+                changes.Columns[0].FillWeight=200;
+                foreach(var item in plan.ContainsKey("changes")?plan.Rows("changes"):new[]{plan}) {
+                    string service=item.Str("target").Substring(8);
+                    Fact(exact,service,Words(item.Str("policy"))+"    ·    "+item.Str("baseline")+"\n"+item.Str("fileChain"));
+                    int count=changes.RowCount;
+                    foreach(string key in item.Map("before").Keys.Union(item.Map("after").Keys)) {
+                        string oldValue=item.Map("before").Str(key,"Inherit"),newValue=item.Map("after").Str(key,"Inherit");
+                        if(oldValue!=newValue) changes.Rows.Add(service+"\n"+key,oldValue,newValue,item.Map("observed").Str(key));
+                    }
+                    if(count==changes.RowCount) changes.Rows.Add(service,"Rebind",Val(item.Get("after")),Val(item.Get("observed")));
                 }
-                text.AppendLine(Words(item.Str("policy"))+"   ·   "+item.Str("baseline")).AppendLine(item.Str("fileChain")).AppendLine();
-            }
-        } else if(plan.Str("action")=="adopt" || plan.Str("action")=="external") {
-            text.AppendLine("Observed    "+Val(before));
-        } else if(before is Obj && after is Obj) {
-            foreach(string k in ((Obj)before).Keys.Union(((Obj)after).Keys)) {
-                string a=Val(((Obj)before).Get(k)),b=Val(((Obj)after).Get(k));
-                if(a!=b) text.AppendLine(LabelFor(k)+"    "+a+"  →  "+b);
-            }
-        } else text.AppendLine(Val(before)+"  →  "+Val(after));
-        if(route=="windows") text.AppendLine("New session    "+Val(plan.Get("effective")));
-        if(route=="compose") text.AppendLine("Deployment remains with the stack owner.");
-        text.AppendLine().AppendLine("Expires "+When(plan.Get("expires"))).AppendLine(approval.Str("fingerprint"));
-        if(plan.Str("scope")=="connection") {
-            if(plan.ContainsKey("deadline")) text.AppendLine("Key expiry    "+When(plan.Get("deadline")))
-                .AppendLine("Instance    "+plan.Map("binding").Str("uid")).AppendLine("Local port    "+plan.Map("binding").Str("port"));
-            text.AppendLine("To restore a previous key, enter it again and approve a new connection.");
-        } else text.AppendLine().AppendLine("Restoring previous values requires a separate review and approval.");
-        if(approval.ContainsKey("rollback")) text.AppendLine("Rollback    "+approval.Map("rollback").Str("fingerprint"));
-        using(var review=Sheet("Review change",436)) {
-            var detail=new TextBox { Multiline=true,ReadOnly=true,Text=text.ToString(),ScrollBars=ScrollBars.Vertical,
-                BackColor=Color.White,BorderStyle=BorderStyle.None,ForeColor=Ink };
-            detail.SetBounds(D(22),D(22),D(545),D(334)); detail.Select(0,0); review.Controls.Add(detail);
-            var back=Command(review,"Back",439,378,126); back.DialogResult=DialogResult.Cancel; review.CancelButton=back;
-            var approve=Command(review,"Approve this plan",22,378,198); Accent(approve);
+            } else if(adopt) {
+                if(before is Obj) foreach(var p in (Obj)before) changes.Rows.Add(LabelFor(p.Key),Val(p.Value));
+                else changes.Rows.Add(plan.Str("key",heading),Val(before));
+            } else if(before is Obj || after is Obj) {
+                var a=before as Obj??new Obj(); var b=after as Obj??new Obj();
+                foreach(string key in a.Keys.Union(b.Keys)) {
+                    if(Object.Equals(a.Get(key),b.Get(key))) continue;
+                    string prior=tracking?JellyfinValue(key,a.Get(key)):a.ContainsKey(key)?Val(a.Get(key)):"—";
+                    string next=tracking?JellyfinValue(key,b.Get(key)):b.ContainsKey(key)?Val(b.Get(key)):"—";
+                    changes.Rows.Add(LabelFor(key),prior,next);
+                }
+            } else changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
+            changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
+            changes.Height=D(222);
+            var note=Caption(impact,TextFont,Ink);
+            note.SetBounds(D(24),D(352),D(674),D(54));
+            var rollback=Caption(connection?"To restore a key, enter it again and approve a new connection.":
+                tracking?"You can stop tracking from Media apps.":"Restoring previous values requires separate approval.",Small,Hint);
+            rollback.SetBounds(D(24),D(403),D(674),D(32));
+            review.Controls.AddRange(new Control[]{note,rollback});
+            changes.VisibleChanged+=delegate { note.Visible=rollback.Visible=changes.Visible; };
+            var back=(Button)review.CancelButton; back.Text="Back";
+            var approve=Command(review,"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
+            approve.Enabled=changes.RowCount>0;
             approve.DialogResult=DialogResult.OK;
+            var copy=Command(review,"Copy fingerprint",22,463,170); copy.BringToFront();
+            copy.Click+=delegate {
+                try { Clipboard.SetText(approval.Str("fingerprint")); copy.Text="Copied"; }
+                catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
+            };
             if(review.ShowDialog(parent)!=DialogResult.OK) return false;
         }
         parent.Enabled=false;

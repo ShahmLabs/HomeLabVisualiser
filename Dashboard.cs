@@ -850,17 +850,18 @@ partial class Dashboard : Form {
             }
         } else if(page=="Settings") {
             var entries=extra.Rows("rows").ToArray();
-            Columns("All settings","Setting","Owner / scope","Effective","Status","Access");
+            Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
             grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
-            grid.Columns[2].FillWeight=101; grid.Columns[3].FillWeight=95;
-            grid.Columns[4].MinimumWidth=D(109);
+            grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
+            grid.Columns[5].MinimumWidth=D(109);
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
                 string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
                 if(adapter=="windows") owner+=" · "+n.Str("scope");
                 if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
                 if(adapter=="media") owner=AppName(owner);
+                string field=n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
                 Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
-                    SettingValue(n,"effective"),n.Str("status"),n.Str("access"));
+                    SettingValue(n,field),Sentence(field),n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
             Columns("Preferences","Variable","Scope","Stored","New process","Desired");
@@ -879,7 +880,8 @@ partial class Dashboard : Form {
         } else if(page=="Media apps") {
             Columns("Applications","Application","Version","Access","Queue","Jobs","RSS interval");
             foreach(var n in extra.Rows("apps")) Row(n.Str("app"),n,AppName(n.Str("app")),n.Str("version","—"),
-                n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("supported")?"Editable":"Read only",
+                n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("trackingOnly")?
+                (n.Yes("drift")?"Drift":n.ContainsKey("desired")?"Tracked":"Track only"):n.Yes("supported")?"Editable":"Read only",
                 n.Str("queued","—"),n.Get("tasks")==null?"—":n.Map("tasks").Count.ToString(),
                 n.Get("rss")==null?"—":n.Map("rss").Str("effective")+" min");
         } else if(page=="History") {
@@ -938,6 +940,7 @@ partial class Dashboard : Form {
             Arrange();
         }
         if(page=="Media apps") {
+            if(r!=null && !r.record.Yes("supported")) primary.Text=r.record.Yes("trackingOnly")?"Review values":"Inspect";
             secondary.Enabled=r!=null && (r.record.ContainsKey("connection") || r.record.ContainsKey("tasks") || r.record.ContainsKey("backups"));
             Arrange();
         }

@@ -18,7 +18,7 @@
 </aside>
 <section>
 <div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="settings">Settings</button><button id="export">Export</button></div>
-<h1 id="title"></h1>
+<div class="bar"><h1 id="title"></h1><button id="openBrief" disabled>Component brief</button></div>
 <div id="status"></div>
 <div id="metrics"></div>
 <div id="runs"></div>
@@ -37,6 +37,26 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="brief" aria-labelledby="briefTitle">
+<div class="bar"><h2 id="briefTitle">Component brief</h2><button id="closeBrief">Close</button></div>
+<p id="briefSource"></p>
+<div id="briefFacts"></div>
+<h2>Local AI review</h2>
+<p>Rank the evidence above using a resident 4B model. Only the numbered observations go to AWAC.</p>
+<form id="rankFacts">
+<label>Focus<select id="topic">
+<option value="health">Health and incidents</option>
+<option value="dependencies">Dependencies and impact</option>
+<option value="resources">Resource pressure</option>
+<option value="operations">Automation and side effects</option>
+<option value="settings">Monitoring settings</option>
+</select></label>
+<label>Gateway<select id="endpoint"><option value="loopback">AWAC loopback</option><option value="https">AWAC HTTPS</option></select></label>
+<label>Resident model<select id="model"></select></label>
+<button id="rank" disabled>Prioritize checks</button>
+</form>
+<div id="briefResult" role="status"></div>
+</dialog>
 <dialog id="download" aria-labelledby="exportHeading">
 <div class="bar"><h2 id="exportHeading">Export topology</h2><button id="cancelDownload">Close</button></div>
 <label>Scope<select id="scope">

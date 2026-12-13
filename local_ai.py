@@ -1,0 +1,240 @@
+"""Read-only AWAC model discovery and operator-requested, scoped local inference."""
+from collections import Counter, OrderedDict
+import hashlib
+import json
+import math
+import re
+import threading
+import time
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+ENDPOINTS = {"loopback": "http://127.0.0.1:11434", "https": "https://ollama.lab.home.arpa"}
+TOPICS = {
+    "health": "Prioritize health status, open incidents and possible gaps.",
+    "dependencies": "Prioritize dependency relationships, especially shared resources.",
+    "resources": "Prioritize resource measurements, reservations and contention indicators.",
+    "operations": "Find evidence relevant to operational safety, script side effects and scheduler failures.",
+    "settings": "Prioritize settings and observations relevant to tuning local monitoring. Never approve changes.",
+}
+LOCK = threading.Lock()
+CACHE = OrderedDict()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def request(endpoint, method, body=None):
+    url = ENDPOINTS[endpoint] + "/api/" + method
+    data = json.dumps(body).encode() if body else None
+    req = Request(url, data=data, headers={"Content-Type": "application/json"})
+    with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=25 if data else 3) as response:
+        raw = response.read(131073)
+    if len(raw) > 131072:
+        raise ValueError("Oversized gateway response")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("Invalid gateway response")
+    return value
+
+
+def catalog(endpoint="loopback"):
+    installed = request(endpoint, "tags")["models"]
+    resident = request(endpoint, "ps")["models"]
+    if not isinstance(installed, list) or not isinstance(resident, list):
+        raise ValueError("Invalid model list")
+    placements = {}
+    for row in resident:
+        if (type(row.get("residency_epoch")) is not int or row["residency_epoch"] < 1
+                or row["name"] in placements):
+            raise ValueError("Unverified AWAC placement")
+        placements[row["name"]] = row
+    models = {}
+    for item in installed:
+        name, digest = item["name"], item["digest"]
+        if (not re.fullmatch(r"[\w./:-]{1,160}", name) or name in models
+                or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)):
+            raise ValueError("Invalid model identity")
+        params = item["details"]["parameter_size"]
+        if not re.fullmatch(r"[0-9]{1,5}(?:\.\d{1,3})?[KMBT]", params):
+            raise ValueError("Invalid model size")
+        small = bool(re.fullmatch(r"4(?:\.\d+)?B", params))
+        model = dict(name=name, digest=digest, parameters=params, state="installed", eligible=False)
+        row = placements.pop(name, None)
+        if row:
+            if row["digest"] != digest or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", row["device"]):
+                raise ValueError("Conflicting placement")
+            if any(type(row.get(k)) is not int or not 0 <= row[k] < 2**53
+                   for k in ("context_length", "size_vram") if row.get(k) is not None):
+                raise ValueError("Invalid placement metadata")
+            model.update(state="resident", device=row["device"], epoch=row["residency_epoch"],
+                         context=row.get("context_length"), allocatedVRAM=row.get("size_vram"),
+                         eligible=small)
+        models[name] = model
+    if placements:
+        raise ValueError("Resident model missing from catalog")
+    return list(models.values())
+
+
+def fresh(snapshot, source):
+    age = time.time() - source.get("observed", 0)
+    return not (source.get("pending") or source.get("error") or snapshot.get("collectorError")) and (
+        -5 <= age <= 2 * (snapshot.get("effective") or {}).get("pollSeconds", 60) + 30)
+
+
+# Model inputs use an explicit vocabulary. No component names, raw logs, user text,
+# task arguments, file contents, environment names or values cross this boundary.
+KINDS = set("container compose service process disk host task wsl program script network image bind volume "
+            "port controller monitor group proxy certificate dns listener interface route model device".split())
+STATES = set("running stopped exited disabled ready healthy unhealthy down up pending maintenance "
+             "resident installed configured expired stale unknown paused restarting dead starting".split())
+STATES.update({"ready flag set", "within validity dates", "not yet valid", "expires within 30 days"})
+RELATIONS = {
+    "runs on", "mounts", "joins", "publishes", "depends on", "instantiated by", "uses image",
+    "proxies to", "hosted by", "opened by", "configured on", "configured to launch", "references script",
+    "path on", "matches A template", "configured certificate", "managed by", "placed on",
+}
+
+
+def brief(snapshot, uid):
+    sources = snapshot["sources"]
+    matches = [(key, s) for key, s in sources.items() if uid in s["nodes"]]
+    if not matches:
+        raise ValueError("Component no longer in inventory")
+    key, source = next((pair for pair in matches if pair[0] == "Windows"), matches[0])
+    node = source["nodes"][uid]
+    kind = node["kind"] if node["kind"] in KINDS else "component"
+    states = [v.lower() for v in (node.get("state"), node.get("health"))
+              if isinstance(v, str) and v.lower() in STATES]
+    available = fresh(snapshot, source)
+    facts, checks, provenance = {}, {}, {}
+
+    def add(text, check, origin=key):
+        ref = "E" + str(len(facts)+1)
+        facts[ref] = text
+        checks[ref] = check
+        provenance[ref] = dict(source=origin, observed=sources[origin]["observed"])
+
+    add(kind + " / " + (", ".join(states) or "status not classified") +
+        (" / current observation" if available else " / stale observation"),
+        "Compare the observation time and state with an independent application check.")
+    linked = {uid: n for s in sources.values() if fresh(snapshot, s) for uid, n in s["nodes"].items()}
+    for side, opposite in (("a", "b"), ("b", "a")):
+        counts = Counter((e["relation"], linked[e[opposite]]["kind"], name) for name, s in sources.items()
+                         if fresh(snapshot, s) for e in s["edges"]
+                         if e[side] == uid and e["relation"] in RELATIONS and e[opposite] in linked)
+        for (relation, other, origin), count in sorted(counts.items())[:10]:
+            target = other if other in KINDS else "component"
+            a, b = ("Selection", target) if side == "a" else (target, "selection")
+            add(f"{a} -> {relation} -> {b}. Link count: {count}.",
+                "Inspect the outgoing links for current dependencies and configuration evidence."
+                if side == "a" else "Review incoming links and trace dependents before maintenance.", origin)
+    if kind == "model" and node.get("state") == "resident":
+        if type(node.get("allocatedVRAM")) is int:
+            add(f"Gateway-reported VRAM allocation: {node['allocatedVRAM'] / 2**20:.0f} MiB.",
+                "Compare allocation with AWAC placement. Allocation does not establish active GPU use.")
+    if kind == "controller":
+        add("Ready for an optional brief at sample time: " + ("yes" if node.get("availableForBrief") else "no"),
+            "Review AWAC admission, workload contention and maintenance status.")
+    if kind == "disk" and type(node.get("Size")) is int and node["Size"] > 0 and type(node.get("FreeSpace")) is int:
+        add(f"Free disk space: {100 * node['FreeSpace'] / node['Size']:.1f}%",
+            "Compare free space with the warning threshold and upcoming workload needs.")
+    if kind == "container" and type(node.get("restarts")) is int:
+        add(f"Container restart count: {node['restarts']}",
+            "Compare the restart count with the container start time and recent incidents.")
+    if kind == "task" and re.fullmatch(r"0x[0-9A-F]{8}", str(node.get("lastResult"))):
+        add(f"Last scheduler result: {node['lastResult']}. Application outcome unverified.",
+            "Match the scheduler run to an application receipt or log entry.")
+    events = sources.get("Events")
+    if kind == "task" and events and fresh(snapshot, events):
+        runs = events["runs"].get(node["name"], [])
+        if runs:
+            failures = sum(r["outcome"] in ("Start failed", "Terminated", "Action needs review") for r in runs)
+            add(f"Retained scheduler runs: {len(runs)}. Runs needing review: {failures}.",
+                "Open Task Scheduler runs and compare event IDs and completion receipts.", "Events")
+    metrics = sources.get("Stats", {}) if kind == "container" else source
+    sample = metrics.get("samples", {}).get(uid)
+    if sample and fresh(snapshot, metrics):
+        for field in ("cpu", "memory"):
+            value = sample.get(field)
+            if type(value) in (float, int) and math.isfinite(value):
+                add(f"Latest {field} sample: {value:.1f}%",
+                    "Compare the latest sample with the hour trend before inferring sustained pressure.",
+                    "Stats" if kind == "container" else key)
+    config = snapshot.get("effective")
+    if config:
+        add(f"Monitoring delay: {int(config['pollSeconds'])} seconds between scans.",
+            "Check collector duration and freshness before changing the polling interval in Settings.")
+        if kind == "disk":
+            add(f"Low space warning below {int(config['diskFreePercent'])}% free.",
+                "Preview a threshold change in Settings. A lower threshold can hide warnings.")
+    incidents = [i for i in snapshot["incidents"] if i["uid"] == uid]
+    add(f"Retained incidents: {len(incidents)}. Open: {sum(not i['ended'] for i in incidents)}.",
+        "Check collector coverage and recent incidents. Missing alerts do not establish health.")
+    fingerprint = hashlib.sha256(json.dumps([uid, facts], sort_keys=True).encode()).hexdigest()
+    return dict(facts=facts, checks=checks, provenance=provenance, fingerprint=fingerprint,
+                current=available, source=key, observed=source["observed"])
+
+
+def generate(model, topic, facts, endpoint):
+    instructions = ("Rank up to three distinct evidence IDs by relevance to the task. "
+                    'Return only a JSON array of IDs like ["E2","E1"]. No prose or markdown. '
+                    "Only select IDs present in the evidence. " + TOPICS[topic])
+    body = dict(model=model, messages=[dict(role="system", content=instructions),
+                                      dict(role="user", content=json.dumps(facts))],
+                stream=False, think=False, options=dict(temperature=0, num_predict=64))
+    response = request(endpoint, "chat", body)
+    message = response["message"]
+    answer = message["content"]
+    if (response.get("model") != model or response.get("done") is not True
+            or message.get("tool_calls") or not isinstance(answer, str) or not 1 <= len(answer) <= 1600):
+        raise ValueError("Unusable local response")
+    citations = json.loads(answer)
+    if (not isinstance(citations, list) or not 1 <= len(citations) <= 3
+            or not all(isinstance(ref, str) and ref in facts for ref in citations)
+            or len(set(citations)) != len(citations)):
+        raise ValueError("Invalid evidence references")
+    return citations
+
+
+def explain(snapshot, query, telemetry):
+    topic, endpoint = query.get("topic"), query.get("endpoint")
+    model = query.get("model")
+    if (not all(isinstance(x, str) for x in (topic, endpoint, model))
+            or topic not in TOPICS or endpoint not in ENDPOINTS):
+        raise ValueError("Choose an available model, endpoint and topic")
+    context = brief(snapshot, query["id"])
+    if not context["current"] or context["fingerprint"] != query.get("fingerprint"):
+        raise ValueError("Evidence changed or stale. Reopen the component brief.")
+    if not LOCK.acquire(blocking=False):
+        raise ValueError("Another local explanation is in progress")
+    try:
+        try:
+            current = catalog(endpoint)
+            selected = next((m for m in current if m["name"] == model and m["eligible"]), None)
+            if not selected or selected["digest"] != query.get("digest"):
+                raise ValueError("Model unavailable")
+            key = (context["fingerprint"], topic, model, selected["digest"], endpoint)
+            cached = CACHE.get(key)
+            if cached and time.monotonic()-cached[0] < 600 and query.get("refresh") is not True:
+                return dict(answer=cached[1], cached=True, created=cached[2])
+            if telemetry().get("availableForBrief") is not True:
+                raise ValueError("Busy")
+        except Exception:
+            raise ValueError("Deferred. AWAC must be idle and the selected 4B model already resident.") from None
+        try:
+            answer = generate(model, topic, context["facts"], endpoint)
+            if [m for m in current if m["state"] == "resident"] != [
+                    m for m in catalog(endpoint) if m["state"] == "resident"]:
+                raise ValueError("Placement changed")
+        except Exception:
+            raise ValueError("No verified response. Check gateway availability, placement and citations.") from None
+        created = time.time()
+        CACHE[key] = (time.monotonic(), answer, created)
+        CACHE.move_to_end(key)
+        if len(CACHE) > 64:
+            CACHE.popitem(last=False)
+        return dict(answer=answer, cached=False, created=created)
+    finally:
+        LOCK.release()

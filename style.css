@@ -103,3 +103,18 @@ dialog label input {margin:0}
 #download input {width:auto;margin:0 6px 0 0}
 #saveGraph {text-align:center;background:#20564e}
 @media(max-width:640px){aside{max-height:39dvh}}
+#brief {width:min(610px,96vw)}
+#briefTitle {flex:1;overflow-wrap:anywhere}
+#briefFacts details {border-bottom:1px solid #35424c;padding:6px 0}
+#briefFacts summary {font-size:14px;font-weight:400;margin:0}
+#briefFacts small {padding:5px 0}
+#rankFacts:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+#rankFacts label {display:block;min-width:0;margin:0 0 4px}
+#rankFacts select {min-width:0}
+@media(max-width:520px){#rankFacts:not([hidden]){grid-template-columns:1fr}}
+#rankFacts label:nth-child(3),#rank {grid-column:1/-1}
+#rankFacts select {margin-top:5px}
+#rank {text-align:center}
+#rank:enabled {background:#20564e}
+#briefResult {margin-top:15px}
+#briefResult p {color:#d6e1e8;margin-bottom:0}

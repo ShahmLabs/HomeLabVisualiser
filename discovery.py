@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 
+import local_ai
 import network
 
 HOST = socket.gethostname()
@@ -117,6 +118,13 @@ def graph(source, rows):
     def edge(a, relation, b, **details):
         edges.append(dict(a=a, b=b, relation=relation, **details))
 
+    if source == "Ollama":
+        for row in rows:
+            uid = node("model", **row)
+            if row.get("device"):
+                edge(uid, "placed on", node("device", row["device"]), epoch=row["epoch"])
+        return dict(nodes=nodes, edges=edges, observed=time.time())
+
     if source == "Kuma":
         now = time.time()
         ids = {}
@@ -216,10 +224,40 @@ if reply.get('ok') is not True:
     raise RuntimeError('Telemetry unavailable')
 data = reply['result']
 residency = data.get('Native residency') or {}
-print(json.dumps({'state': data['Controller health'], 'transition': data.get('Transition'),
+workloads = {k: data.get(k) == 'Open | 0 ticket(s)'
+             for k in ('WhisperSubs', 'HEVC encoding', 'PhotoPrism', 'Nextcloud')}
+maintenance = 'Kuma: Maintenance inactive' in data.get('Monitoring', '')
+idle = (data.get('Controller health') == 'Ready flag set'
+        and data.get('Transition') == 'Committed normal'
+        and data.get('AI availability') == 'Enabled'
+        and data.get('Ollama', '').startswith('Gateway Open | 0 active | not drained |')
+        and all(workloads.values())
+        and data.get('Training lease') == 'None recorded'
+        and maintenance
+        and residency.get('state') == 'unloaded' and residency.get('desired') is False)
+if idle and 'admission' in sys.argv:
+    status = client('AWAC-Production', {'action':'status'}, timeout=3)
+    storage = client('AWAC-Production', {'action':'native-storage-status'}, timeout=3)
+    control, state = status['result'], storage['result']
+    gates = state['gates']
+    idle = (status['ok'] is True and storage['ok'] is True
+            and control['mode'] == state['mode'] == 'normal' and control['ready'] is True
+            and control['fault'] is False and control['target'] is None and state['fenced'] is False
+            and state['gateway'] == {'admitting': True, 'active': 0, 'drained': False}
+            and {'hevc','whisper','photoprism'} <= gates.keys()
+            and all(gate == {'closed': False, 'active': 0} for gate in gates.values()))
+print(json.dumps({'availableForBrief': idle, 'state': data['Controller health'],
+                  'workloads': [k + (' · idle / open' if v else ' · busy, closed or unknown') for k,v in workloads.items()],
+                  'maintenance': 'Kuma inactive' if maintenance else 'Active or unknown',
+                  'training': 'None recorded' if data.get('Training lease') == 'None recorded' else 'Reserved or unknown',
+                  'transition': data.get('Transition'),
                   'availability': data.get('AI availability'), 'residency': residency.get('state'),
                   'profile': residency.get('profile')}))
 """
+
+
+def admission():
+    return json.loads(run(sys.executable, "-I", "-c", AWAC, "admission"))
 
 
 PROBES = {
@@ -230,6 +268,7 @@ PROBES = {
     "Events": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Kuma": kuma,
+    "Ollama": local_ai.catalog,
     "WSL": wsl,
     "Proxy": network.proxies,
     "DNS": lambda: network.dns_templates(*network.read_config(network.COREFILE)),

@@ -10,7 +10,7 @@ if ($LASTEXITCODE) { throw 'Python 3.13 or later is required.' }
 $programs = if ($Portable) { $root } else { [Environment]::GetFolderPath('Programs') }
 $shortcut = Join-Path $programs 'Homelab Visualizer.lnk'
 $manifest = Join-Path $root 'installation.json'
-$files = 'server.py','discovery.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
+$files = 'server.py','discovery.py','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'
@@ -38,6 +38,10 @@ if ($Rollback) {
     $release = $state.previous
     if ($release -notmatch '^release-[A-F0-9]{16}$') { throw 'No previous release recorded.' }
     $hashes = $state.releases[$release]
+    if (!$hashes.Contains('server.py') -or @($hashes.Keys | Where-Object { $_ -notin $files }).Count) {
+        throw 'Unexpected previous release manifest.'
+    }
+    $files = $hashes.Keys
 } else {
     $hashes = @{}
     $checksums = Join-Path $PSScriptRoot 'SHA256SUMS'
@@ -57,6 +61,7 @@ if ($Rollback) {
 $target = Join-Path $root $release
 if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
 $existing = Test-Path -LiteralPath $target
+if ($existing -and ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected linked release.' }
 if ($existing -and !$state.releases.Contains($release)) { throw 'Release folder is not owned by this installation.' }
 if (!$existing -and $Rollback) { throw 'Previous release files are missing.' }
 $staging = if ($existing) { $target } else { Join-Path $root ([guid]::NewGuid().ToString()) }

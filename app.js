@@ -122,7 +122,7 @@ function render() {
   }
   for (const id of ['map','facts','impact','title','status']) $(id).replaceChildren()
   document.getElementById("diagram").replaceChildren()
-  $('explore').disabled = !selected
+  $('openBrief').disabled = $('explore').disabled = !selected
   if ($('explorer').open) {
     if (!nodes[focusId]) focusId = selected
     if (focusId) drawScene()
@@ -144,6 +144,8 @@ function render() {
       for (const entry of value) add(cell,'div',entry)
     } else if (key === 'received' || key === 'sent') {
       add($('facts'),'dd',value == null ? 'Unavailable' : (value / 2**20).toFixed(2) + ' MiB')
+    } else if (key === 'allocatedVRAM' && value != null) {
+      add($('facts'),'dd',(value / 2**20).toFixed(0) + ' MiB allocated')
     } else if (key === 'workingSet') {
       add($('facts'),'dd',(value / 2**20).toFixed(1) + ' MiB')
     } else if (key === 'environment') {
@@ -162,6 +164,8 @@ function render() {
       add($('facts'),'dd',(value / 2**30).toFixed(1) + ' GiB')
     } else add($('facts'),'dd',value ?? 'Not monitored')
   }
+  if (kind === 'device' || kind === 'model')
+    add($('status'),'small','Placement and allocation are gateway reports. Active GPU use is unverified.')
   if (kind === 'proxy') {
     add($('status'),'div',details.scheme + '://' + details.upstream + ':' + details.port)
     add($('status'),'small',details.mapping || 'Docker mapping unavailable')
@@ -219,7 +223,7 @@ async function refresh() {
     edges = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
       source.key = key
-      source.method = ({Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      source.method = ({Ollama:'AWAC gateway /api/tags and /api/ps', Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges.map(e => ({...e,source})))
     }
@@ -420,13 +424,14 @@ function showIncidents() {
 }
 
 let registry
-async function settingsRequest(path, data) {
-  const response = await fetch('/api/settings' + path, {
+async function api(path, data) {
+  const response = await fetch('/api/' + path, {
+    signal:AbortSignal.timeout(45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
   })
-  if (!response.headers.get('Content-Type')?.includes('application/json')) throw Error('Settings unavailable')
+  if (!response.headers.get('Content-Type')?.includes('application/json')) throw Error('Local API unavailable')
   const result = await response.json()
   if (!response.ok) throw Error(result.error)
   return result
@@ -464,7 +469,7 @@ $('settings').onclick = async () => {
   $('review').replaceChildren()
   $('revision').textContent = ''
   try {
-    registry = await settingsRequest('')
+    registry = await api('settings')
     fields(registry.values)
     $('draft').hidden = false
   } catch (e) { $('message').textContent = e.message }
@@ -482,7 +487,7 @@ $('draft').onsubmit = async event => {
   box.replaceChildren()
   $('message').textContent = ''
   try {
-    const draft = await settingsRequest('/preview', {revision:registry.revision, values})
+    const draft = await api('settings/preview', {revision:registry.revision, values})
     if (Object.keys(values).some(k => Number($('draft').elements[k].value) !== values[k])) return
     const {plan, fingerprint} = draft
     box.replaceChildren()
@@ -495,7 +500,7 @@ $('draft').onsubmit = async event => {
     approve.onclick = async () => {
       approve.disabled = true
       try {
-        const result = await settingsRequest('/apply', draft)
+        const result = await api('settings/apply', draft)
         registry = {...result, schema:registry.schema}
         fields(result.values)
         $('message').textContent = 'Saved revision ' + result.revision + ' · ' + result.fingerprint
@@ -735,3 +740,82 @@ mini.onclick = e => {
   cameraView()
 }
 new ResizeObserver(() => { if ($('explorer').open) drawScene('open') }).observe(scene)
+
+let brief
+$('openBrief').onclick = async () => {
+  const view = {id:selected}
+  brief = view
+  $('briefTitle').textContent = shortName(selected)
+  $('briefSource').textContent = 'Reading evidence…'
+  $('briefFacts').replaceChildren()
+  $('briefResult').replaceChildren()
+  $('rankFacts').hidden = true
+  for (const control of $('rankFacts').elements) control.disabled = false
+  $('rank').disabled = true
+  $('rank').textContent = 'Prioritize checks'
+  $('brief').showModal()
+  try {
+    const data = await api('brief',{id:view.id})
+    if (brief !== view) return
+    Object.assign(view,data)
+    $('briefSource').textContent = [data.source,clock(data.observed),data.current ? 'Snapshot' : 'Stale'].join(' / ')
+    for (const [ref,text] of Object.entries(data.facts)) {
+      const item = add($('briefFacts'),'details','')
+      add(item,'summary','[' + ref + '] ' + text)
+      add(item,'small',data.checks[ref])
+      const origin = data.provenance[ref]
+      add(item,'small',origin.source + ' · ' + clock(origin.observed))
+    }
+    $('model').replaceChildren(new Option('Off — select a model',''))
+    for (const n of Object.values(nodes)) {
+      if (n.kind !== 'model' || !n.eligible || stale(n.source)) continue
+      const option = new Option(n.name + ' / ' + n.device,n.name)
+      option.dataset.digest = n.digest
+      $('model').add(option)
+    }
+    if (!data.current || $('model').options.length === 1) {
+      $('briefResult').textContent = 'Review unavailable. Current evidence and a resident 4B model are required.'
+    } else {
+      $('rankFacts').hidden = false
+    }
+  } catch (e) {
+    if (brief === view) $('briefSource').textContent = e.message
+  }
+}
+$('closeBrief').onclick = () => $('brief').close()
+$('brief').onclose = () => { brief = null }
+$('rankFacts').onchange = () => {
+  $('rank').disabled = !$('model').value
+  $('rank').textContent = 'Prioritize checks'
+  $('briefResult').replaceChildren()
+  brief.ranked = false
+}
+$('rankFacts').onsubmit = async event => {
+  event.preventDefault()
+  const view = brief
+  const result = $('briefResult')
+  const model = $('model').selectedOptions[0]
+  if (!view || !model?.value) return
+  const request = {id:view.id, fingerprint:view.fingerprint, model:model.value, digest:model.dataset.digest,
+    endpoint:$('endpoint').value, topic:$('topic').value, refresh:Boolean(view.ranked)}
+  for (const control of event.target.elements) control.disabled = true
+  result.textContent = 'Checking AWAC admission and model placement…'
+  try {
+    const data = await api('explain',request)
+    if (view !== brief) return
+    view.ranked = true
+    result.replaceChildren()
+    add(result,'h2','AI-ranked checks')
+    add(result,'small',clock(data.created) + (data.cached ? ' / cached' : '') + ' / Ranking is advisory')
+    for (const ref of data.answer) {
+      add(result,'p','[' + ref + '] ' + view.facts[ref])
+      add(result,'small',view.checks[ref])
+    }
+    $('rank').textContent = 'Rank again'
+  } catch (e) {
+    if (brief === view) result.textContent = e.message
+  } finally {
+    if (view === brief) for (const control of event.target.elements) control.disabled = false
+    if (view === brief) result.scrollIntoView({block:'nearest'})
+  }
+}

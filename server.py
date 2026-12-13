@@ -13,9 +13,10 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import local_ai
 import network
 import settings
-from discovery import PROBES, graph
+from discovery import PROBES, admission, graph
 from monitoring import history, initialize, record, task_runs
 
 ROOT = Path(__file__).parent
@@ -80,6 +81,13 @@ def scan(db, probes=PROBES):
 
 def encode_snapshot(db, sources, config, duration=None):
     network.correlate(sources)
+    models = sources.get("Ollama", {})
+    controller = sources.get("AWAC", {})
+    if ("controller:AWAC" in controller.get("nodes", {}) and not controller.get("error")
+            and not models.get("error")):
+        for uid, model in models.get("nodes", {}).items():
+            if model["kind"] == "model" and model["state"] == "resident":
+                models["edges"].append(dict(a=uid, relation="managed by", b="controller:AWAC"))
     if "Events" in sources:
         sources["Events"].pop("records", None)
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
@@ -141,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if not self.authorized():
             return self.send_error(401)
-        if self.path not in ("/api/settings/preview", "/api/settings/apply"):
+        if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -152,6 +160,15 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(size))
             if not isinstance(request, dict):
                 raise ValueError("Expected an object")
+            if self.path in ("/api/brief", "/api/explain"):
+                if not isinstance(request.get("id"), str):
+                    raise ValueError("Choose a component")
+                snapshot = json.loads(latest)
+                if self.path == "/api/brief":
+                    result = local_ai.brief(snapshot, request["id"])
+                else:
+                    result = local_ai.explain(snapshot, request, admission)
+                return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                 if self.path.endswith("/preview"):
                     result = settings.preview(db, request)

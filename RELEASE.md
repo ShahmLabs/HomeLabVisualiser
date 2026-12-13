@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.18
+# Homelab Visualizer 0.19
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.18 changes and verification
+## 0.19 changes and verification
+
+Compose → Review recreation compares Docker with the mapped project and tests proposed preferences against the full merged model on two supported JSON stacks. Downloadable reviews include a scoped handoff for the owner. The app cannot recreate a running service. Staging approvals now include the deployment map inputs. Review existing staged overrides again.
+
+Live mapping found four matching file lists, seven with additional mapped layers and three different chains. Eleven services supported full model comparison. The proposed preference changes left their sibling definitions unchanged. The selected runtime fields matched apart from ten differing Compose configuration hashes. The cause remains unverified. Three YAML projects retained owner review only.
+
+Desktop and narrow Chromium checks covered Radarr, maintenance evidence, download, invalidation on edit, staging preview and the Open WebUI restriction. All 59 Python and six Node checks passed. Tests cover errors containing private data, an unrelated merged change and an owner file change after preview. No deployment or image pull was performed.
+
+## Previous 0.18 changes and verification
 
 Settings → Media apps → Jobs and backups shows native schedules, backup history and eligible RSS interval controls. Separate revisions track RSS and display preferences. Media writes now accept HTTP 202 and still require readback. A conflict detected before writing cancels the operation without attempting reversal.
 

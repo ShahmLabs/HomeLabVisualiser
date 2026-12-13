@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.18
+# Homelab Visualizer 0.19
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -124,13 +124,25 @@ Select a container to export a blank template for the filtered keys or compare a
 
 For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains explicitly selected keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
 
+### Compose recreation review
+
+In Settings → Compose, select Review and choose Review recreation. Leave all keys on Inherit to check the deployment map alone, or select preferences to examine a proposed override. Review the observed values, mapped values and proposed result. Compare source order shows which files Docker recorded at creation and which files the owner maps today. Additional project layers may only affect other services.
+
+The owner map is D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json. Staging checks its project record and mapped input hashes as well as the original Docker labels. Recheck overrides saved before 0.19. An unreadable map leaves the project unverified.
+
+For the standalone-migration and unowned-services JSON stacks, an explicit review runs local Docker Compose config against the mapped files. It disables automatic .env loading and env_file resolution. Unrecognized overlays, external inputs and [Compose variable interpolation](https://docs.docker.com/reference/compose-file/interpolation/) are unsupported. The proposed override goes to standard input. The comparison checks the entire resolved model for unrelated changes. The local process handles private configuration in memory. The browser gets selected preferences and comparison results. No native project output, environment dump or command diagnostics are exported. Do not enable tracebacks with local variable dumps when inspecting private configuration.
+
+The comparison uses selected runtime fields. A differing configuration hash needs investigation and cannot identify a specific change. Masked values, application behavior, network aliases and full security settings remain unverified. Check maintenance refreshes the WUD artifact and interlock evidence used for this point-in-time report. Download review saves the comparison, target identifiers, proposed preferences and impact counts. Keep it private.
+
+The owner script requires an explicit recreation and provides no automatic rollback. This review grants no deployment permission. No owner script, lifecycle command or file replacement runs. Resolve differences, verify backups and rollback, coordinate maintenance and obtain separate approval before any production change.
+
 ### Compose overrides and profiles
 
 Use Settings → Compose → Bulk edit for a common preference on 2–8 explicitly selected services. Choose a value or Inherit to remove that key. The list shows the Docker and staged values for eligible services. Other keys are preserved. Review each diff and the shared fingerprint. The app checks every selected source and revision before committing all overrides in one local transaction. No container is recreated. History shows a receipt per target with the same approval fingerprint.
 
 Choose Preview restoration on the result screen to review the reverse batch. Approve restoration saves new revisions only if all targets still match. After leaving the result screen use Load previous on individual services. When a source changes, review that service separately.
 
-Settings → Compose lists uniquely identified running services with supported choices and readable Compose files. Select Review, or use Env → Draft changes on a container. Inherit omits a key from the override. Select a value to pin it. The application compares the full proposed override with the staged revision, fingerprints the runtime identity, image ID, selected observations and labeled Compose sources, and checks the standalone JSON structure with Docker Compose. The check uses config with interpolation, env_file resolution, path resolution, normalization and whole-project consistency disabled. It never passes the underlying project files to Compose.
+Settings → Compose lists uniquely identified running services with supported choices and readable Compose files. Select Review, or use Env → Draft changes on a container. Inherit omits a key from the override. Select a value to pin it. The application compares the full proposed override with the staged revision, fingerprints the runtime identity, image ID, selected observations and labeled Compose sources, and checks the standalone JSON structure with Docker Compose. The check uses config with interpolation, env_file resolution, path resolution, normalization and whole-project consistency disabled. Standalone staging validation does not read the underlying project through Compose. Review recreation performs the separate mapped project comparison.
 
 Preview staging and approve the exact fingerprint to store the override in local SQLite. A new check runs before writing. Download staged JSON rechecks the source and revision. Changed sources require review before export. Choose Load previous to review and restore the prior staged revision, or return all choices to Inherit to clear it. History tracks both operations. No deployment file, task, image or running container is modified. Verify the merged project, application semantics, maintenance locks and rollback readiness with the stack owner before a separate deployment.
 
@@ -205,6 +217,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | Method and path | Data and behavior |
 |---|---|
 | GET /api/compose | Current bindings, source fingerprints, observations, staged revisions, comparisons and eligible overrides. CLI -Compose |
+| POST /api/compose/review | Single target, source, version and values as for preview. Empty values check the baseline. CLI -ComposeReview. The result cannot authorize a write |
 | POST /api/compose/preview | Supply target, source, version (zero initially) and a complete values object. An empty object removes an existing override. For a batch send only changes, an array of 2–8 distinct service drafts. CLI -ComposeDraft |
 | POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |
 | GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |

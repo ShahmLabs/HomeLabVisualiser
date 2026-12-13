@@ -1,4 +1,4 @@
-"""Native media settings. Only local, verified Docker publications are eligible."""
+"""Native media preferences and read-only Jellyfin configuration tracking."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import hashlib
@@ -13,6 +13,7 @@ import xml.etree.ElementTree as XML
 
 import connections
 import control
+from network import read_config
 import qbittorrent
 import seerr
 import settings
@@ -29,6 +30,9 @@ FIELDS = {
 CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
+JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
+JELLYFIN_FIELDS = ("MinResumePct","MaxResumePct","MinResumeDurationSeconds","LibraryMonitorDelay",
+                   "LogFileRetentionDays","ActivityLogRetentionDays")
 
 
 def digest(data):
@@ -237,6 +241,60 @@ def transfer_row(db,rows,docker):
     return item,values
 
 
+def jellyfin_file():
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r"SYSTEM\CurrentControlSet\Services\JellyfinServer\Parameters") as key:
+        if (Path(winreg.QueryValueEx(key,"Application")[0]) != Path("C:/Program Files/Jellyfin/Server/jellyfin.exe")
+                or winreg.QueryValueEx(key,"AppParameters")[0].strip() != f'--service --datadir "{JELLYFIN_CONFIG.parent.parent}"'):
+            raise ValueError
+    return read_config(JELLYFIN_CONFIG)
+
+
+def jellyfin_row():
+    text,stamp = jellyfin_file()
+    if "<!" in text:
+        raise ValueError
+    root = XML.fromstring(text)
+    if root.tag != "ServerConfiguration":
+        raise ValueError
+    stored = {}
+    for name in JELLYFIN_FIELDS:
+        nodes = root.findall(name)
+        if len(nodes)!=1 or len(nodes[0]) or not re.fullmatch(r"[0-9]{1,9}",nodes[0].text or ""):
+            raise ValueError
+        stored[name] = int(nodes[0].text)
+    if not stored["MinResumePct"] <= stored["MaxResumePct"] <= 100:
+        raise ValueError
+    # The public endpoint verifies availability and build only. No runtime settings or key are requested.
+    conn = http.client.HTTPConnection("127.0.0.1",8096,timeout=2)
+    try:
+        conn.request("GET","/System/Info/Public")
+        reply = conn.getresponse()
+        if reply.status!=200 or reply.headers.get_content_type()!="application/json":
+            raise ValueError
+        payload = reply.read(16385)
+        if len(payload)>16384:
+            raise ValueError
+        info = json.loads(payload)
+    finally:
+        conn.close()
+    if (info.get("ProductName")!="Jellyfin Server" or info.get("Version")!="12.4.0"
+            or info.get("StartupWizardCompleted") is not True or not re.fullmatch("[0-9a-f]{32}",info.get("Id",""))):
+        raise ValueError
+    return dict(app="jellyfin",version=info["Version"],supported=False,trackingOnly=True,
+                observed=time.time(),source=digest([info["Id"],info["Version"],str(JELLYFIN_CONFIG),stamp]),
+                stored=stored,values=stored)
+
+
+def desired_values(db,target):
+    desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
+        AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
+    if desired:
+        saved = json.loads(desired[0])
+        if saved["action"] != "external":
+            return saved["after"]
+
+
 def registry(db, rows, docker=None):
     def inspect(app):
         try:
@@ -254,6 +312,10 @@ def registry(db, rows, docker=None):
         results.append(transfer_row(db,rows,docker)[0])
     except Exception:
         results.append(dict(app="qbittorrent",unavailable=True,connection=connections.connection(db,qbittorrent)))
+    try:
+        results.append(jellyfin_row())
+    except Exception:
+        results.append(dict(app="jellyfin",unavailable=True))
     for row in results + [r["rss"] for r in results if "rss" in r]:
         if row.get("unavailable") or "values" not in row:
             continue
@@ -264,17 +326,16 @@ def registry(db, rows, docker=None):
             row["outcome"] = last[2]
             if last[2] == "Verified":
                 row["restore"] = json.loads(last[1])["before"]
-        desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
-            AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
-        if desired:
-            saved = json.loads(desired[0])
-            if saved["action"] != "external":
-                row.update(desired=saved["after"], drift=saved["after"] != row["values"])
+        desired = desired_values(db,target)
+        if desired is not None:
+            row.update(desired=desired, drift=desired != row["values"])
     return dict(apps=results)
 
 
 def verified_read(db, app, docker, section=None):
     try:
+        if app == "jellyfin":
+            return jellyfin_row(),None
         if app == "qbittorrent":
             row,config = transfer_row(db,docker(),docker)
         elif section == "rss":
@@ -294,8 +355,10 @@ def verified_read(db, app, docker, section=None):
 
 def preview(db, draft, docker):
     app, action = draft.get("app"), draft.get("action")
-    if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent")) or action not in ("set","adopt","external"):
+    if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
+    if app=="jellyfin" and (action=="set" or "values" in draft):
+        raise ValueError("Jellyfin supports tracking stored values only")
     section = draft.get("section")
     if section is not None and (section != "rss" or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
@@ -316,7 +379,12 @@ def preview(db, draft, docker):
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
                 before=before, after=after, source=current["source"], version=current["version"],
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
-    if app == "qbittorrent":
+    if app=="jellyfin":
+        baseline = desired_values(db,target) or {}
+        if (action=="external" and not baseline) or (action=="adopt" and baseline==before and last[2]!="Recovery required"):
+            raise ValueError("No tracking change to review")
+        plan.update(path=str(JELLYFIN_CONFIG),before=baseline,after=before if action=="adopt" else {},trackingOnly=True)
+    elif app == "qbittorrent":
         plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
     elif app == "seerr":
         plan.update(path="/api/v1/settings/main")
@@ -379,6 +447,12 @@ def apply(db, approval, docker):
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fingerprint,json.dumps(plan),
                                                os.getlogin())).lastrowid
+            if app=="jellyfin":
+                outcome = {"adopt":"Adopted","external":"External"}[plan["action"]]
+                db.execute("UPDATE control_changes SET outcome=?,finished=? WHERE id=?",(outcome,time.time(),change))
+                if (desired_values(db,plan["target"]) or {}) != plan["after"]:
+                    raise ValueError("Tracking readback failed")
+                return dict(id=change,outcome=outcome,fingerprint=fingerprint)
         outcome = {"adopt":"Adopted","external":"External"}.get(plan["action"])
         if not outcome:
             binding = current["binding"]

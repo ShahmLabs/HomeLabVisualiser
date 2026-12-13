@@ -76,6 +76,16 @@ try {
             $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
     $index = .\Configure.ps1 -Portable:$Portable -Registry
+    $jellyfin = $media.apps | Where-Object app -eq jellyfin
+    if (!$jellyfin -or $jellyfin.unavailable) { Write-Warning 'Jellyfin settings unavailable.' }
+    else {
+        $stored = @($index.rows | Where-Object target -eq 'media/jellyfin')
+        if ($jellyfin.supported -or !$jellyfin.trackingOnly -or $stored.Count -ne 6 -or
+            @($stored | Where-Object { $_.access -notin 'Tracking only','Read only','Adopt only' -or
+                $_.PSObject.Properties.Name -contains 'effective' -or $_.stored -ne $jellyfin.stored.($_.key) }).Count) {
+            throw 'Jellyfin stored values or tracking permissions disagree with the registry'
+        }
+    }
     $variables = .\Configure.ps1 -Portable:$Portable -Environment
     if (@($variables.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
         @($variables.rows | Where-Object { $_.access -ne 'Read only' -and !$variables.editors.($_.target) }).Count -or

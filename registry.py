@@ -131,7 +131,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged"),
-                "media": ("app","section","supported","source","revision","values"),
+                "media": ("app","section","supported","source","revision","values","trackingOnly","version"),
             }[adapter]
             editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","restore") if k in editor}
         rows.append(row)
@@ -187,10 +187,17 @@ def read(db, docker, snapshot, variables_only=False):
                         row["effective"] = observed[key]
                     if key in staged:
                         row["desired"] = staged[key]
-        if containers is not None and not variables_only:
-            for app in media.registry(db,containers,docker)["apps"]:
+        if not variables_only:
+            for app in media.registry(db,containers or [],docker)["apps"]:
                 if app.get("unavailable"):
-                    missing.append(app["app"])
+                    if containers is not None or app["app"]=="jellyfin":
+                        missing.append(app["app"])
+                    continue
+                if app.get("trackingOnly"):
+                    for key,value in app["stored"].items():
+                        row = field("media","media/jellyfin",key,"jellyfin","Application",str(media.JELLYFIN_CONFIG),
+                                    "Track stored preferences only. Runtime values are unverified.",app,stored=value,trackingOnly=True)
+                        row["observedAt"] = app["observed"]
                     continue
                 for item in [app] + ([app["rss"]] if "rss" in app else []):
                     name = item["app"]
@@ -271,7 +278,7 @@ def read(db, docker, snapshot, variables_only=False):
                     row.update(lastApplied=applied[row["key"]] if adapter=="media" else applied,appliedAt=last[1])
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else
                          "Draft" if adapter=="compose" else "Adopt only" if row["status"]=="Recovery required" else
-                         "Tracking only" if row.get("busy") or row["status"]=="Source changed" or
+                         "Tracking only" if row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" or
                          (adapter=="startup" or row["scope"]=="Machine") and not state["broker"]
                          else "Edit")
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])

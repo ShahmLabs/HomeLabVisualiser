@@ -225,9 +225,15 @@ class WindowsPreferences(unittest.TestCase):
         settings.initialize_settings(self.db)
         control.apply(self.db,control.preview(self.db,self.draft))
         self.values.update(user=None,machine="false")
-        with patch.object(control,"startup_state",side_effect=ValueError("private")):
+        service = dict(app="jellyfin",supported=False,trackingOnly=True,source="file",version="12.4.0",
+                       observed=1,stored={"MinResumePct":2},values={"MinResumePct":2})
+        with patch.object(control,"startup_state",side_effect=ValueError("private")), patch.object(
+                media,"jellyfin_row",return_value=service):
             report = registry.read(self.db,unittest.mock.Mock(side_effect=OSError("private")),{})
         self.assertEqual(set(report["missing"]),{"Docker","Startup"})
+        item = next(r for r in report["rows"] if r["target"]=="media/jellyfin")
+        self.assertEqual((item["stored"],item["access"]),(2,"Tracking only"))
+        self.assertNotIn("effective",item)
         self.assertNotIn("private",json.dumps(report))
         row = next(r for r in report["rows"] if r["target"] == self.draft["target"])
         self.assertIsNone(row["stored"])
@@ -424,6 +430,42 @@ class SeerrSettings(unittest.TestCase):
 
 
 class NativeMediaRequest(unittest.TestCase):
+    def test_jellyfin_tracks_only_reviewed_numeric_values_and_rechecks_the_file(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        settings.initialize_settings(db)
+        body = "<ServerConfiguration>"+"".join(f"<{key}>5</{key}>" for key in media.JELLYFIN_FIELDS)
+        body += "<Other>private</Other></ServerConfiguration>"
+        file = self.enterContext(patch.object(media,"jellyfin_file",return_value=(body,"first")))
+        client = self.enterContext(patch("media.http.client.HTTPConnection"))
+        reply = client.return_value.getresponse.return_value
+        reply.status = 200
+        reply.headers.get_content_type.return_value = "application/json"
+        reply.read.return_value = json.dumps(dict(ProductName="Jellyfin Server",Version="12.4.0",
+            StartupWizardCompleted=True,Id="a"*32)).encode()
+        item = media.jellyfin_row()
+        self.assertFalse(item["supported"])
+        draft = dict(action="adopt",app="jellyfin",revision=0,source=item["source"])
+        with self.assertRaises(ValueError):
+            media.preview(db,dict(draft,action="set",values=item["stored"]),None)
+        approved = media.preview(db,draft,None)
+        file.return_value = (body,"second")
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            media.apply(db,approved,None)
+        file.return_value = (body,"first")
+        receipt = media.apply(db,approved,None)
+        self.assertEqual(receipt["outcome"],"Adopted")
+        self.assertEqual(media.desired_values(db,"media/jellyfin"),item["stored"])
+        stop = dict(draft,action="external",revision=receipt["id"])
+        media.apply(db,media.preview(db,stop,None),None)
+        self.assertIsNone(media.desired_values(db,"media/jellyfin"))
+        self.assertNotIn("private",json.dumps([item,approved,control.receipts(db)]))
+        self.assertTrue(all(call.args==("GET","/System/Info/Public") for call in client.return_value.request.call_args_list))
+        file.return_value = (body.replace("<Other>","<MinResumePct>7</MinResumePct><Other>"),"other")
+        with self.assertRaises(ValueError):
+            media.jellyfin_row()
+
     def test_accepted_response_is_only_valid_for_writes(self):
         with patch("media.credential",return_value="test"), patch("media.http.client.HTTPConnection") as client:
             response = client.return_value.getresponse.return_value
@@ -437,6 +479,7 @@ class NativeMediaRequest(unittest.TestCase):
 
 class MediaSettings(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(media,"jellyfin_file",side_effect=OSError))
         self.media = media
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)

@@ -402,7 +402,11 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/api/verification":
                         return self.respond(json.dumps(verification.report(db,ROOT,json.loads(latest))).encode())
                     if self.path == "/api/media":
-                        return self.respond(json.dumps(media.registry(db, PROBES["Docker"](),PROBES["Docker"])).encode())
+                        try:
+                            containers = PROBES["Docker"]()
+                        except (OSError,subprocess.SubprocessError):
+                            containers = []
+                        return self.respond(json.dumps(media.registry(db,containers,PROBES["Docker"])).encode())
                     if self.path == "/api/startup":
                         return self.respond(json.dumps(control.startup_registry(db)).encode())
                     if self.path == "/api/windows":

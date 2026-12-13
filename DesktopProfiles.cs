@@ -1,34 +1,94 @@
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
-    void ImportEnvironment(Form parent,Obj service,Action<Obj> load) {
+    List<Entry> environmentMatches;
+    void EnvironmentFiles() {
+        string uid=variableOwner;
+        var menu=new ContextMenuStrip {Font=TextFont};
+        menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+        var toggle=menu.Items.Add(compareFiles?"Show variables":"Compare declarations");
+        toggle.Enabled=compareFiles || rows.Any(r=>r.record.Items("declarations").Length>0);
+        toggle.Click+=delegate {
+            compareFiles=!compareFiles; offset=0; sortField=null; expandedKeys=false; Populate();
+        };
+        var compare=menu.Items.Add("Compare local .env…");
+        compare.Enabled=!disconnected && nodes.ContainsKey(uid) && Fresh("Docker");
+        compare.Click+=delegate {
+            var targets=extra.Rows("rows").Where(n=>n.Str("uid")==uid && n.Str("access")=="Draft")
+                .Select(n=>n.Str("target")).Distinct().ToArray();
+            string target=targets.Length==1?targets[0]:"";
+            var editor=extra.Map("editors").Map(target);
+            Action<Obj> load=null;
+            if(target!="" && editor.Str("uid")==uid) load=values=>
+                Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"compose",imported:values);
+            ImportEnvironment(this,uid,load==null?Sources.Map("Docker").Map("preferences").Map(uid):editor.Map("observed"),load);
+        };
+        var keys=environmentMatches.Select(r=>r.record)
+            .Where(n=>n.Str("uid")==uid && (n.Str("observed")!="Absent" ||
+                n.Rows("declarations").Any(d=>d.Str("rank")!="Candidate")))
+            .Select(n=>n.Str("key")).Where(k=>Regex.IsMatch(k,@"\A[A-Za-z_][A-Za-z_0-9]{0,127}\z"))
+            .Distinct().OrderBy(k=>k,StringComparer.Ordinal).ToArray();
+        var save=menu.Items.Add("Save blank template…   ("+keys.Length+(keys.Length==1?" key)":" keys)"));
+        save.Enabled=keys.Length>0;
+        save.Click+=delegate {
+            string name=Regex.Replace(nodes.Map(uid).Str("name","container"),@"[^A-Za-z0-9_-]+","-").Trim('-');
+            string text="# Blank template. Fill in the values before use.\r\n"+String.Concat(keys.Select(k=>k+"=\r\n"));
+            if(SaveEnvironmentFile(this,name+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss"),".env.example","Blank template",text))
+                footer.Text="Saved "+keys.Length+" keys without values.";
+        };
+        menu.Show(secondary,0,secondary.Height);
+    }
+
+    void ImportEnvironment(Form parent,string uid,Obj observed,Action<Obj> load) {
         using(var picker=new OpenFileDialog {Filter="Environment files|.env;*.env;.env.*;*.env.example|All files|*.*",
             RestoreDirectory=true,Title="Compare a local environment file"}) {
             if(picker.ShowDialog(parent)!=DialogResult.OK) return;
-            using(var f=Sheet("Compare environment file",475)) {
+            var node=nodes.Map(uid);
+            var draft=new Obj();
+            using(var f=Sheet("Compare .env · "+ComponentName(node),494)) {
+                f.ClientSize=new Size(D(824),D(494));
                 var summary=Caption("Reading local declarations…",TextFont,Hint);
-                summary.SetBounds(D(20),D(8),D(550),D(53));
-                var choices=new CheckedListBox {CheckOnClick=true,AccessibleName="Supported overrides",BorderStyle=BorderStyle.None,
-                    IntegralHeight=false,HorizontalScrollbar=true};
-                choices.SetBounds(D(20),D(64),D(550),D(85));
-                var info=new RichTextBox {ReadOnly=true,DetectUrls=false,BorderStyle=BorderStyle.None,BackColor=Paper,
-                    AccessibleName="Masked comparison",ForeColor=Ink};
-                info.SetBounds(D(20),D(158),D(550),D(238));
-                f.Controls.AddRange(new Control[]{summary,choices,info});
-                var accept=Command(f,"Load selected",20,418,154); Accent(accept); accept.Enabled=false;
-                var cancel=Command(f,"Cancel",457,418,113); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
-                choices.ItemCheck+=delegate(object sender,ItemCheckEventArgs e) {
-                    accept.Enabled=e.NewValue==CheckState.Checked || choices.CheckedItems.Count>1;
+                summary.SetBounds(D(20),D(9),D(784),D(40));
+                var filter=new TextBox {AccessibleName="Filter variable names and references",MaxLength=128};
+                filter.SetBounds(D(20),D(442),D(231),D(30)); filter.Enabled=false;
+                var table=ReviewTable("Local file compared with Docker");
+                table.SetBounds(D(20),D(54),D(784),D(368));
+                table.ReadOnly=false;
+                table.Columns.Add(new DataGridViewCheckBoxColumn {Name="Load",HeaderText="Load",FillWeight=54,
+                    SortMode=DataGridViewColumnSortMode.NotSortable,Visible=false});
+                foreach(string label in new[]{"Variable","File","Docker","Comparison","References"})
+                    table.Columns[table.Columns.Add(label,label)].ReadOnly=true;
+                table.Columns[1].FillWeight=167; table.Columns[4].FillWeight=114;
+                var count=Caption("",Small,Hint); count.SetBounds(D(266),D(437),D(215),D(36));
+                f.Controls.AddRange(new Control[]{summary,table,filter,count});
+                var accept=Command(f,"Load selected",625,438,179); Accent(accept); accept.Enabled=accept.Visible=false;
+                accept.DialogResult=DialogResult.OK;
+                var cancel=Command(f,"Close",693,438,111); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
+                table.CurrentCellDirtyStateChanged+=delegate {
+                    if(table.IsCurrentCellDirty) table.CommitEdit(DataGridViewDataErrorContexts.Commit);
+                };
+                table.CellValueChanged+=delegate(object sender,DataGridViewCellEventArgs e) {
+                    if(e.RowIndex<0 || e.ColumnIndex!=0) return;
+                    var row=table.Rows[e.RowIndex];
+                    var item=row.Tag as Obj;
+                    if(item==null || !item.ContainsKey("choice")) return;
+                    if(true.Equals(row.Cells[0].Value)) draft[item.Str("key")]=item.Get("choice");
+                    else draft.Remove(item.Str("key"));
+                    accept.Enabled=draft.Count>0;
+                    accept.Text=draft.Count>0?"Load selected ("+draft.Count+")":"Load selected";
                 };
                 f.Shown+=async delegate {
+                    SendMessage(filter.Handle,0x1501,(IntPtr)1,"Filter key or reference");
                     try {
-                        var node=nodes.Map(service.Str("uid"));
-                        if(node.Count==0 || !Fresh("Docker")) { summary.Text="Refresh Docker before comparing."; return; }
+                        if(disconnected || node.Count==0 || !Fresh("Docker")) { summary.Text="Refresh Docker before comparing."; return; }
                         string text;
                         using(var file=File.OpenRead(picker.FileName)) {
                             if(file.Length>262144) { summary.Text="Choose a file no larger than 256 KiB."; return; }
@@ -36,29 +96,46 @@ partial class Dashboard {
                                 text=reader.ReadToEnd().TrimStart('\uFEFF');
                         }
                         var result=await RunLocalModule(new {action="environment",text,keys=node.Items("environment"),
-                            emptyKeys=node.Items("emptyKeys"),observed=service.Map("observed"),choices=Sources.Map("Docker").Map("choices")});
+                            emptyKeys=node.Items("emptyKeys"),observed,choices=Sources.Map("Docker").Map("choices")});
                         if(!f.Visible) return;
-                        var supported=result.Rows("rows").Where(r=>r.ContainsKey("choice")).ToArray();
-                        summary.Text=result.Items("rows").Length+" keys   ·   "+supported.Length+" supported   ·   "+ComponentName(node);
-                        foreach(var item in supported) choices.Items.Add(item.Str("key")+"    ·    Docker "+
-                            service.Map("observed").Str(item.Str("key"))+"   →   "+item.Str("choice"));
-                        var report=new StringBuilder("Variable\tFile\tDocker\tReferences").AppendLine();
-                        foreach(var item in result.Rows("rows"))
-                            report.AppendLine(item.Str("key")+"\t"+item.Str("state")+"\t"+item.Str("current")+"\t"+Val(item.Get("refs")));
-                        info.Text=report.ToString(); info.SelectAll(); info.SelectionTabs=new[]{D(211),D(292),D(382)};
-                        info.Select(0,0); info.ScrollToCaret();
-                        accept.Click+=delegate {
-                            var draft=new Obj();
-                            foreach(int i in choices.CheckedIndices) draft[supported[i].Str("key")]=supported[i].Get("choice");
-                            load(draft); f.Close();
+                        if(result.ContainsKey("error")) { summary.ForeColor=Amber; summary.Text=result.Str("error"); return; }
+                        var entries=result.Rows("rows").OrderByDescending(r=>r.ContainsKey("choice"))
+                            .ThenByDescending(r=>r.Str("comparison")=="Differs").ToArray();
+                        bool editable=load!=null && entries.Any(r=>r.ContainsKey("choice"));
+                        table.Columns[0].Visible=accept.Visible=editable;
+                        table.Columns[5].Visible=entries.Any(r=>r.Items("refs").Length>0);
+                        if(editable) { cancel.Text="Cancel"; cancel.Left=D(504); }
+                        summary.Text=entries.Length==0?"No declarations in this file.":entries.Length+" keys    ·    "+
+                            entries.Count(r=>r.Str("comparison")=="Differs")+" differ    ·    "+
+                            entries.Count(r=>r.Str("comparison")=="File only")+" file only    ·    "+
+                            (editable?"Select values to load into a local draft.":"Comparison only");
+                        Action render=delegate {
+                            string term=filter.Text.Trim();
+                            table.Rows.Clear();
+                            foreach(var item in entries) {
+                                string key=item.Str("key"),refs=Val(item.Get("refs"));
+                                if((key+" "+refs).IndexOf(term,StringComparison.OrdinalIgnoreCase)<0) continue;
+                                var row=table.Rows[table.Rows.Add(draft.ContainsKey(key),key,item.Str("choice",item.Str("state")),
+                                    item.Str("observed",item.Str("current")),item.Str("comparison"),refs)];
+                                if(editable && !item.ContainsKey("choice")) {
+                                    row.Cells[0]=new DataGridViewTextBoxCell();
+                                    row.Cells[0].ReadOnly=true;
+                                }
+                                if(item.Str("comparison")=="Differs") row.Cells[4].Style.ForeColor=Amber;
+                                row.Tag=item;
+                            }
+                            count.Text=term==""?"":table.RowCount+" of "+entries.Length+" shown";
                         };
+                        filter.TextChanged+=delegate { render(); };
+                        render(); filter.Enabled=entries.Length>0; filter.Focus();
                     } catch(Exception) {
                         if(!f.Visible) return;
                         summary.ForeColor=Amber;
-                        summary.Text="Cannot compare. Check file access, UTF-8, duplicate keys, references and the local Node.js installation.";
+                        summary.Text="Cannot compare. Check file access, UTF-8 encoding and the local Node.js installation.";
+                        accept.Visible=false;
                     }
                 };
-                f.ShowDialog(parent);
+                if(f.ShowDialog(parent)==DialogResult.OK && load!=null && draft.Count>0) load(draft);
             }
         }
     }

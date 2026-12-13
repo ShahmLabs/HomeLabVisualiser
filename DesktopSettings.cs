@@ -195,6 +195,7 @@ partial class Dashboard {
         if(Board=="Maintenance review") { ReadOperation("maintenance",true); return; }
         if(Board=="Scheduled tasks") { ReadOperation("schedules"); return; }
         if(page=="Environment") {
+            if(variableOwner.StartsWith("container:")) { EnvironmentFiles(); return; }
             compareFiles=!compareFiles; offset=0; sortField=null;
             Populate(); return;
         }
@@ -557,7 +558,7 @@ partial class Dashboard {
             default:return Words(key);
         }
     }
-    void Edit(Entry r,string route,string focus="",string access="",int? suggested=null) {
+    void Edit(Entry r,string route,string focus="",string access="",int? suggested=null,Obj imported=null) {
         var n=r.record;
         var labels=new Dictionary<string,string>();
         var options=new Dictionary<string,object[]>();
@@ -697,7 +698,8 @@ partial class Dashboard {
             };
             Button restore=null;
             if(route=="compose") {
-                Command(form,"Import .env",22,108,136).Click+=delegate { ImportEnvironment(form,n,load); };
+                if(imported!=null) load(imported);
+                Command(form,"Import .env",22,108,136).Click+=delegate { ImportEnvironment(form,n.Str("uid"),n.Map("observed"),load); };
                 Command(form,"Profiles",167,108,125).Click+=delegate {
                     var pinned=new Obj();
                     foreach(var field in controls) {
@@ -849,17 +851,23 @@ partial class Dashboard {
         string name=report.Str("target").Substring(8).Replace('/','.')+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss");
         string ext=template?".env.example":".review.json";
         string caption=template?"Current Docker preferences":"Compose draft for owner review";
+        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":"override"))) {
+            save.Text="Saved"; save.Enabled=false;
+        }
+    }
+    bool SaveEnvironmentFile(Form sheet,string name,string ext,string caption,string text) {
         using(var dialog=new SaveFileDialog {FileName=name+ext,AddExtension=false,
             Title="Save a new file · "+caption,Filter=caption+"|*"+Path.GetExtension(ext),RestoreDirectory=true}) {
-            if(dialog.ShowDialog(sheet)!=DialogResult.OK) return;
+            if(dialog.ShowDialog(sheet)!=DialogResult.OK) return false;
             try {
                 string path=dialog.FileName;
                 if(!path.EndsWith(ext,StringComparison.OrdinalIgnoreCase)) path+=ext;
                 using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
-                using(var writer=new StreamWriter(file,new UTF8Encoding(false))) writer.Write(report.Str(template?"template":"override"));
-                save.Text="Saved"; save.Enabled=false;
+                using(var writer=new StreamWriter(file,new UTF8Encoding(false))) writer.Write(text);
+                return true;
             } catch(Exception) {
                 MessageBox.Show(sheet,"Choose a new filename in a writable folder.","Could not save file");
+                return false;
             }
         }
     }

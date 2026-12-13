@@ -91,6 +91,7 @@ test('environment drafts stay masked and scoped, rejecting ambiguous references'
   assert.equal(JSON.stringify(rows).includes('private'),false)
   assert.deepEqual(rows[1].refs,['TOKEN'])
   assert.equal(rows[2].current,'Empty')
+  assert.deepEqual(rows.map(row => row.comparison),['File only','Not compared','Both empty','Unset in file'])
   assert.equal(rows[3].state,'Unset')
   assert.throws(() => environmentDraft('A=${B}\nB=${A}',[]), /cycle/)
   assert.throws(() => environmentDraft('A=${B}', ['B']), /Missing/)
@@ -98,10 +99,15 @@ test('environment drafts stay masked and scoped, rejecting ambiguous references'
 })
 
 test('environment import returns only exact literal choices supported on this service', () => {
-  const choices = {TZ:['UTC'],LANG:['C']}
+  const choices = {TZ:['UTC','Etc/UTC'],LANG:['C']}
   const read = text => environmentDraft(text,['TZ','TOKEN'],[],{TZ:'UTC'},choices)
   const rows = read("TOKEN=private\r\nLANG=C\r\nexport TZ='UTC'")
   assert.deepEqual(rows.map(row => row.choice),[undefined,undefined,'UTC'])
+  assert.equal(rows[2].comparison,'Matches')
+  assert.equal(read('TZ=Etc/UTC')[0].comparison,'Differs')
+  const masked = environmentDraft('TZ=UTC',['TZ'],[],{TZ:'private'},choices)[0]
+  assert.equal(masked.comparison,'Not compared')
+  assert.doesNotMatch(JSON.stringify(masked),/private/)
   assert.doesNotMatch(JSON.stringify(rows),/private/)
   for (const value of ['private','UTC # private','','${TOKEN}']) {
     const result = read('TOKEN=UTC\nTZ='+value)

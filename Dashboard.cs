@@ -411,7 +411,7 @@ partial class Dashboard : Form {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
-        variableOwner=ownerId; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
+        variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         viewFilter=view;
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
@@ -643,6 +643,7 @@ partial class Dashboard : Form {
         updatingRows=true;
         // Bound the accessibility tree as well as the painted rows. Filtering and sorting cover the entire result.
         var matches=query.ToList();
+        environmentMatches=page=="Environment" && variableOwner.StartsWith("container:")?matches:null;
         if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
         int total=matches.Count;
         bool absent=false;
@@ -920,10 +921,11 @@ partial class Dashboard : Form {
         if(page=="Environment") {
             string access=r==null?"Read only":r.record.Str("access","Read only");
             if(showOwners) primary.Text="Open";
-            secondary.Text=compareFiles?"Variables":"Compare files";
+            bool scoped=variableOwner.StartsWith("container:");
+            secondary.Text=scoped?"Files ▾":compareFiles?"Variables":"Compare files";
             environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":"Edit";
             environment.Enabled=showOwners || access!="Read only";
-            secondary.Enabled=compareFiles || variableOwner=="" || rows.Any(item=>item.record.Items("declarations").Length>0);
+            secondary.Enabled=scoped?environmentMatches!=null:compareFiles || variableOwner=="" || rows.Any(item=>item.record.Items("declarations").Length>0);
             ownerList.Visible=!showOwners && (variableOwner!="" || allVariables || compareFiles);
             subtitle.Visible=!ownerList.Visible;
             Arrange();

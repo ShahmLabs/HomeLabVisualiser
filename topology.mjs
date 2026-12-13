@@ -109,12 +109,19 @@ export function desktopGraph({nodes,edges,root,scenario,format,anonymous,selecte
   return {rows,direct,blocked,unknown:unknown.length}
 }
 
+class DeclarationError extends Error {}
+
 if (typeof process !== 'undefined' && process.argv[2] === '--desktop') {
   const {readFileSync} = await import('node:fs')
   const request = JSON.parse(readFileSync(0,'utf8'))
   if (request.action === 'environment') {
     const {text,keys,emptyKeys,observed,choices} = request
-    process.stdout.write(JSON.stringify({rows:environmentDraft(text,keys,emptyKeys,observed,choices)}))
+    try {
+      process.stdout.write(JSON.stringify({rows:environmentDraft(text,keys,emptyKeys,observed,choices)}))
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error
+      process.stdout.write(JSON.stringify({error:error.message}))
+    }
   } else process.stdout.write(JSON.stringify(desktopGraph(request)))
 }
 
@@ -253,31 +260,37 @@ export function environmentDraft(text, keys, emptyKeys, observed = {}, choices =
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
     const match = /^(?:export\s+)?([A-Za-z_][A-Za-z_0-9]{0,127})\s*(?:=(.*))?$/.exec(line)
-    if (!match) throw Error('Unsupported declaration on line ' + (index+1))
+    if (!match) throw new DeclarationError('Unsupported declaration on line ' + (index+1))
     const [,key,rawValue] = match
-    if (rows.has(key)) throw Error('Duplicate declaration on line ' + (index+1))
-    if (rows.size >= 512) throw Error('Limit 512 declarations')
+    if (rows.has(key)) throw new DeclarationError('Duplicate declaration on line ' + (index+1))
+    if (rows.size >= 512) throw new DeclarationError('Limit 512 declarations')
     const value = rawValue?.trim() || ''
-    if (/^['"]/.test(value) && !/^(['"])[^\r\n]*\1$/.test(value)) throw Error('Unsupported quoting on line ' + (index+1))
+    if (/^['"]/.test(value) && !/^(['"])[^\r\n]*\1$/.test(value)) throw new DeclarationError('Unsupported quoting on line ' + (index+1))
     const literal = value.startsWith("'")
     const refs = literal ? [] : [...value.matchAll(/\$\{([A-Za-z_][A-Za-z_0-9]{0,127})\}/g)].map(m => m[1])
     if (!literal && value.replace(/\$\{[A-Za-z_][A-Za-z_0-9]{0,127}\}/g,'').includes('$'))
-      throw Error('Only simple braced references are supported on line ' + (index+1))
+      throw new DeclarationError('Only simple braced references are supported on line ' + (index+1))
     const state = rawValue === undefined ? 'Unset' : ['', "''", '""'].includes(value) ? 'Empty' : 'Masked'
     const current = !keys.includes(key) ? 'Absent' : emptyKeys?.includes(key) ? 'Empty' : 'Present'
     const row = {key,state,current,refs:[...new Set(refs)]}
     const plain = /^['"]/.test(value) ? value.slice(1,-1) : value
-    if (state === 'Masked' && Object.hasOwn(observed,key) && Object.hasOwn(choices,key) &&
-        choices[key].includes(plain)) row.choice = plain
+    if (current === 'Present' && Object.hasOwn(observed,key) && Object.hasOwn(choices,key) &&
+        choices[key].includes(observed[key])) {
+      row.observed = observed[key]
+      if (state === 'Masked' && choices[key].includes(plain)) row.choice = plain
+    }
+    row.comparison = state === 'Unset' ? 'Unset in file' : current === 'Absent' ? 'File only' :
+      state === 'Empty' ? (current === 'Empty' ? 'Both empty' : 'Differs') :
+      row.choice === undefined ? 'Not compared' : row.choice === row.observed ? 'Matches' : 'Differs'
     rows.set(key,row)
   }
   const pending = new Set(), done = new Set()
   function check(key) {
-    if (pending.has(key)) throw Error('Reference cycle involving ' + key)
+    if (pending.has(key)) throw new DeclarationError('Reference cycle involving ' + key)
     if (done.has(key)) return
     pending.add(key)
     for (const ref of rows.get(key).refs) {
-      if (!rows.has(ref) || rows.get(ref).state === 'Unset') throw Error('Missing draft reference for ' + key)
+      if (!rows.has(ref) || rows.get(ref).state === 'Unset') throw new DeclarationError('Missing draft reference for ' + key)
       check(ref)
     }
     pending.delete(key)

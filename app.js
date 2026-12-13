@@ -1,3 +1,5 @@
+import {evidence, simulate} from './topology.mjs'
+
 const $ = id => document.getElementById(id)
 if (location.hash) {
   sessionStorage.token = location.hash.slice(1)
@@ -11,6 +13,10 @@ function add(parent, tag, text) {
   el.textContent = text
   parent.append(el)
   return el
+}
+function shortName(id) {
+  const node = nodes[id]
+  return ['program','script','bind'].includes(node.kind) ? node.name.split(/[\\/]/).pop() || node.name : node.name
 }
 function link(parent, id, caption) {
   const n = nodes[id]
@@ -45,15 +51,59 @@ function trace() {
   const box = $('impact')
   box.replaceChildren()
   if (!tracing) return
-  const seen = new Set([selected])
-  for (const id of seen) {
-    for (const e of edges) {
-      if (e.b !== id || seen.has(e.a) || ['publishes','attached to','grouped under','started by','same binding','matching publication'].includes(e.relation)) continue
-      seen.add(e.a)
-      link(box, e.a, e.relation + ' ' + nodes[id].name)
+  if (!nodes[selected] || stale(nodes[selected].source)) {
+    add(box,'p','Current evidence unavailable. Wait for a successful scan.')
+    return
+  }
+  const result = simulate(nodes, edges, selected, $('scenario').value, stale)
+  const {paths, direct, layers, blocked, unknown} = result
+  add(box, 'p', direct + ' direct / ' + (paths.size-direct) + ' indirect candidates')
+  if (direct > 1) add(box, 'small', 'Shared dependency. Failover has not been verified.')
+  if (unknown.length) add(box, 'small', unknown.length + ' stale or missing links excluded.').className = 'warn'
+  if (!paths.size) add(box, 'small', 'No current dependency paths found. Unobserved dependencies may exist.')
+  if (blocked.length) {
+    const warning = add(box, 'details', '')
+    add(warning,'summary','Cycle or blocked path (' + blocked.length + ')').className = 'warn'
+    for (const id of blocked) link(warning,id,'Review before maintenance')
+  } else if (paths.size) {
+    const order = add(box,'details','')
+    add(order,'summary','Maintenance order')
+    add(order,'small','Drain in reverse order. Restore and verify in the order below. Check owners and interlocks first.')
+    layers.forEach((layer,i) => {
+      const group = add(order,'details','')
+      add(group,'summary','Step ' + (i+1) + ' / ' + layer.length + ' components')
+      group.ontoggle = () => {
+        if (group.open && group.childElementCount === 1)
+          for (const id of layer) link(group,id,'Verify readiness')
+      }
+    })
+  }
+  const rows = [...paths]
+  let offset = 0
+  function more() {
+    for (const [id, path] of rows.slice(offset, offset + 20)) {
+      const detail = add(box,'details','')
+      add(detail,'summary',shortName(id)).title = nodes[id].name
+      const scope = path.depth === 1 ? 'Direct' : 'Indirect'
+      add(detail.querySelector('summary'),'small',scope + (path.conditional ? ' / conditional' : ' / dependent'))
+      detail.ontoggle = () => {
+        if (!detail.open || detail.childElementCount > 1) return
+        for (let step = path; step; step = paths.get(step.via.b)) {
+          const {a,b,relation,condition,source} = step.via
+          add(detail,'div',nodes[a].name + ' ' + relation + ' ' + nodes[b].name)
+          add(detail,'small',[source.method,evidence(step.via),clock(source.observed),condition,step.reason].filter(Boolean).join(' / '))
+          for (const alt of step.alternatives) link(detail,alt,'Candidate alternative')
+        }
+        link(detail,id,'Inspect component')
+      }
+    }
+    offset += 20
+    if (offset < rows.length) {
+      const next = add(box,'button','Show more results')
+      next.onclick = () => { next.remove(); more() }
     }
   }
-  box.prepend((seen.size - 1) + ' possible dependents')
+  more()
 }
 function render() {
   inventory()
@@ -117,7 +167,7 @@ function render() {
     add(column,'b',(incoming ? 'Incoming → ' : '→ Outgoing ') + matches.length)
     let count = 0
     function more() {
-      for (const {a,b,relation,...info} of matches.slice(count,count+20)) {
+      for (const {a,b,relation,source,...info} of matches.slice(count,count+20)) {
         const caption = [relation, info.action && 'Action ' + info.action, info.address, ...new Set(info.aliases || []), info.internal, info.condition,
           info.destination, info.destination && (info.writable ? 'read/write' : 'read only')].filter(Boolean).join(' · ')
         link(column, incoming ? a : b, caption)
@@ -155,7 +205,7 @@ async function refresh() {
     for (const [key,source] of Object.entries(snapshot.sources)) {
       source.method = ({Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
-      edges.push(...source.edges)
+      edges.push(...source.edges.map(e => ({...e,source})))
     }
     showSources()
     const filter = $('kind').value
@@ -192,6 +242,7 @@ async function refresh() {
 }
 $('query').oninput = $('kind').onchange = inventory
 $('simulate').onclick = () => { tracing = true; trace() }
+$('scenario').onchange = trace
 $('export').onclick = () => {
   if (!snapshot) return
   const a = document.createElement('a')
@@ -223,8 +274,8 @@ function diagram() {
   svg.setAttribute('viewBox','0 0 720 ' + height)
   function box(x,y,id) {
     const group = shape('g',{transform:'translate('+x+' '+y+')'})
-    const name = nodes[id].name
-    shape('title',{},group).textContent = name
+    const name = shortName(id)
+    shape('title',{},group).textContent = nodes[id].name
     shape('rect',{width:196,height:36,y:-18,rx:4,fill:id===selected?'#236257':'#243541'},group)
     shape('text',{x:98,y:5,'text-anchor':'middle',fill:'#e0ebef'},group).textContent =
       name.length > 24 ? name.slice(0,21)+'…' : name

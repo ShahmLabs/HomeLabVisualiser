@@ -10,7 +10,7 @@ if ($LASTEXITCODE) { throw 'Python 3.13 or later is required.' }
 $programs = if ($Portable) { $root } else { [Environment]::GetFolderPath('Programs') }
 $shortcut = Join-Path $programs 'Homelab Visualizer.lnk'
 $manifest = Join-Path $root 'installation.json'
-$files = 'server.py','discovery.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','style.css'
+$files = 'server.py','discovery.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','index.html','app.js','topology.mjs','style.css'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'

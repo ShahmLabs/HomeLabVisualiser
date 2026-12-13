@@ -25,8 +25,8 @@
 <article>
 <h2 id="incidentCount">Incidents</h2>
 <div id="incidents"></div>
-<h2>Simulate loss</h2>
-<p>Potential impact from recorded links. Redundancy and runtime behavior are unverified.</p>
+<h2>Simulate impact</h2>
+<select id="scenario" aria-label="Failure scenario"><option value="loss">Loss of component</option><option value="degradation">Degraded performance</option></select>
 <button id="simulate">Trace dependents</button>
 <div id="impact"></div>
 <h2>Recent changes</h2>
@@ -49,5 +49,5 @@
 <div id="review"></div>
 <p role="status" id="message"></p>
 </dialog>
-<script src="/app.js"></script>
+<script type="module" src="/app.js"></script>
 </html>

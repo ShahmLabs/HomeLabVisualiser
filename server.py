@@ -185,8 +185,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(json.dumps(dict(schema=settings.SCHEMA, **settings.read(db))).encode())
             except sqlite3.Error:
                 return self.send_error(503)
-        elif self.path in ("/", "/app.js", "/style.css"):
+        elif self.path in ("/", "/app.js", "/topology.mjs", "/style.css"):
             file, mime = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                          "/topology.mjs": ("topology.mjs", "text/javascript"),
                           "/style.css": ("style.css", "text/css")}[self.path]
             body = (ROOT / file).read_bytes()
         else:

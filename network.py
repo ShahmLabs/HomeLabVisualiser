@@ -153,6 +153,18 @@ def correlate(sources):
     proxy = sources.get("Proxy", {})
     local = sources.get("Network", {})
     windows = sources.get("Windows", {})
+    if windows and not windows.get("error"):
+        disks = {node["name"].upper(): uid for uid, node in windows["nodes"].items() if node["kind"] == "disk"}
+        for source in (windows, docker):
+            if source.get("error"):
+                continue
+            for uid, node in source.get("nodes", {}).items():
+                if node["kind"] not in ("script", "program", "bind"):
+                    continue
+                drive, _ = ntpath.splitdrive(node["name"])
+                disk = disks.get(drive.upper())
+                if disk and ntpath.isabs(node["name"]):
+                    source["edges"].append(dict(a=uid, relation="path on", b=disk))
     if local and not local.get("error"):
         processes = {p["pid"]: uid for uid, p in windows.get("nodes", {}).items()
                      if p["kind"] == "process" and not windows.get("error")}

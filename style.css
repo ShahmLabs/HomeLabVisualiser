@@ -61,3 +61,10 @@ dialog label input {margin:0}
 #coverage {width:auto;padding:5px 10px}
 #states {font-variant-numeric:tabular-nums;color:#a4b8c6}
 @media(max-width:800px){.bar{gap:6px}.bar button{padding:6px 8px}}
+#impact {overflow-wrap:anywhere}
+#impact details {border-bottom:1px solid #33404a;padding:9px 0}
+#impact details details {padding-left:10px;border:0}
+#impact summary {margin:0;font-size:14px;font-weight:500}
+#impact small {font-weight:400}
+#impact details div {margin-top:8px}
+#impact button {padding:7px 0;color:#90dacc}

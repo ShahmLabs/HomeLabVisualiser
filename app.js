@@ -1,4 +1,4 @@
-import {evidence, simulate} from './topology.mjs'
+import {evidence, simulate, project} from './topology.mjs'
 
 const $ = id => document.getElementById(id)
 if (location.hash) {
@@ -114,6 +114,12 @@ function render() {
   }
   for (const id of ['map','facts','impact','title','status']) $(id).replaceChildren()
   document.getElementById("diagram").replaceChildren()
+  $('explore').disabled = !selected
+  if ($('explorer').open) {
+    if (!nodes[focusId]) focusId = selected
+    if (focusId) drawScene()
+    else $('explorer').close()
+  }
   showMetrics(selected)
   showRuns(selected)
   if (!selected) return
@@ -494,3 +500,180 @@ function showSources() {
   const tcp = snapshot.sources.Network?.tcp
   $('states').textContent = tcp ? Object.entries(tcp).map(([key,value]) => key + ' ' + value).join(' · ') : 'Unavailable'
 }
+
+const scene = $('scene'), mini = $('mini')
+let focusId, layout, drag, camera = {x:0,y:0,zoom:1}
+const expanded = new Set(), positions = new Map(), trail = []
+const colors = {observed:'#72bfae', configured:'#95b5e0', correlated:'#e2b679'}
+
+function svgElement(parent, tag, attrs, text) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg',tag)
+  for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value)
+  if (text != null) el.textContent = text
+  parent.append(el)
+  return el
+}
+function cameraView() {
+  const width = scene.clientWidth / camera.zoom, height = scene.clientHeight / camera.zoom
+  const x = camera.x - width/2, y = camera.y - height/2
+  scene.setAttribute('viewBox',[x,y,width,height].join(' '))
+  mini.querySelector('.window')?.remove()
+  svgElement(mini,'rect',{x,y,width,height,class:'window',fill:'none',stroke:'#f8cf93','stroke-width':6})
+}
+function drawScene(fit = false) {
+  const mode = $('mode').value
+  const vertical = scene.clientWidth < 650
+  layout = project(nodes,edges,focusId,mode,expanded,$('findNode').value.trim().toLowerCase(),vertical)
+  const {items,links,hidden} = layout
+  const byId = new Map(items.map(item => [item.id,Object.assign(item, positions.get(mode+item.id))]))
+  $('back').disabled = !trail.length
+  $('mapStats').textContent = items.length + ' nodes / ' + links.length + ' links' +
+    (hidden ? ' / ' + hidden + ' grouped, filter to narrow' : '')
+  $('inspect').textContent = 'Inspect ' + shortName(focusId)
+  scene.replaceChildren()
+  mini.replaceChildren()
+  const marker = svgElement(scene,'marker',{id:'tip',markerWidth:7,markerHeight:7,refX:7,refY:3.5,orient:'auto'})
+  svgElement(marker,'path',{d:'M0 0 L7 3.5 L0 7Z',fill:'#94adb9'})
+  const paths = []
+  for (const edge of links) {
+    const a = byId.get(edge.a), b = byId.get(edge.b)
+    const [axis,cross,size] = vertical ? ['y','x',27] : ['x','y',112]
+    const point = (x,y) => vertical ? y+' '+x : x+' '+y
+    const sign = b[axis] >= a[axis] ? 1 : -1
+    const start = a[axis] + size*sign, end = b[axis] - size*sign
+    const bend = Math.max(56,Math.abs(start-end)/2)
+    const d = 'M'+point(start,a[cross])+' C'+point(start+sign*bend,a[cross])+' '+
+      point(end-sign*bend,b[cross])+' '+point(end,b[cross])
+    const path = svgElement(scene,'path',{d,stroke:colors[edge.type],fill:'none','stroke-width':1.6,
+      'stroke-dasharray':{observed:'none',configured:'8 5',correlated:'2 4'}[edge.type],
+      'marker-end':'url(#tip)'})
+    svgElement(path,'title',{},edge.relation + ' / ' + edge.type + ' / ' + edge.count + ' links')
+    paths.push({path,edge})
+  }
+  for (const item of items) {
+    const {id,x,y,members} = item
+    const n = nodes[id]
+    const name = members ? (item.open ? '− ' : '+ ') + item.label : shortName(id)
+    const subtitle = members ? members.length + ' components' : [n.kind,stale(n.source) ? 'stale' : n.health || n.state].filter(Boolean).join(' / ')
+    const group = svgElement(scene,'g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,
+      'aria-label':name + ' ' + subtitle,'data-id':id})
+    svgElement(group,'title',{},item.label + ' / ' + subtitle)
+    const fill = id === focusId ? '#1f594e' : members ? '#263e56' : '#1b2b37'
+    svgElement(group,'rect',{x:-112,y:-27,width:224,height:54,rx:4,fill,stroke:id === focusId ? '#67dbc4' : '#3e5667'})
+    svgElement(group,'text',{x:-99,y:-4,fill:'#e0ebef','font-size':15},name.length > 25 ? name.slice(0,23)+'…' : name)
+    const warning = n && (stale(n.source) || n.health === 'unhealthy' || ['down','expired'].includes(n.state))
+    svgElement(group,'text',{x:-99,y:16,fill:warning ? '#ffbb75' : '#b1c5d3','font-size':13},subtitle)
+    svgElement(mini,'rect',{x:x-112,y:y-27,width:224,height:54,fill:id === focusId ? '#67dbc4' : '#688294'})
+    group.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(item) }
+    }
+    group.onpointerenter = group.onfocus = () => {
+      for (const {path,edge} of paths) path.setAttribute('opacity',edge.a === id || edge.b === id ? 1 : .12)
+    }
+    group.onpointerleave = group.onblur = () => {
+      for (const {path} of paths) path.removeAttribute('opacity')
+    }
+  }
+  const xs = items.map(n => n.x), ys = items.map(n => n.y)
+  const left = Math.min(0,...xs)-140, top = Math.min(0,...ys)-50
+  const width = Math.max(0,...xs)+140-left, height = Math.max(0,...ys)+50-top
+  mini.setAttribute('viewBox',[left,top,width,height].join(' '))
+  if (fit) {
+    camera = {x:left+width/2, y:top+height/2, zoom:Math.min(1.25,scene.clientWidth/width,scene.clientHeight/height)}
+    if (fit === 'open') camera.zoom = Math.max(vertical ? Math.min(.76,scene.clientWidth/480) : .76,camera.zoom)
+  }
+  cameraView()
+}
+
+function activate(item) {
+  if (item.members) {
+    if (item.open) expanded.delete(item.id)
+    else expanded.add(item.id)
+    drawScene('open')
+    return
+  }
+  if (item.id === focusId) return $('inspect').click()
+  trail.push({id:focusId,mode:$('mode').value})
+  focusId = item.id
+  $('mode').value = 'both'
+  resetView()
+}
+function resetView() {
+  expanded.clear()
+  $('findNode').value = ''
+  drawScene('open')
+}
+$('explore').onclick = () => {
+  focusId = selected
+  trail.length = 0
+  $('mode').value = 'both'
+  $('explorer').showModal()
+  resetView()
+}
+$('leave').onclick = () => $('explorer').close()
+$('inspect').onclick = () => { $('explorer').close(); choose(focusId) }
+$('mode').onchange = resetView
+$('findNode').oninput = () => drawScene('open')
+$('back').onclick = () => {
+  const previous = trail.pop()
+  if (nodes[previous.id]) focusId = previous.id
+  $('mode').value = previous.mode
+  resetView()
+}
+$('reset').onclick = () => { positions.clear(); resetView() }
+$('fit').onclick = () => drawScene(true)
+function zoom(factor, dx=0, dy=0) {
+  const old = camera.zoom
+  camera.zoom = Math.max(.12,Math.min(3,old*factor))
+  camera.x += dx*(1/old-1/camera.zoom)
+  camera.y += dy*(1/old-1/camera.zoom)
+  cameraView()
+}
+$('minus').onclick = () => zoom(.8)
+$('plus').onclick = () => zoom(1.25)
+scene.onwheel = e => {
+  e.preventDefault()
+  const rect = scene.getBoundingClientRect()
+  zoom(e.deltaY < 0 ? 1.15 : 1/1.15, e.clientX-rect.left-rect.width/2, e.clientY-rect.top-rect.height/2)
+}
+scene.onpointerdown = e => {
+  if (e.button !== 0) return
+  const id = e.target.closest('g')?.dataset.id
+  const item = layout.items.find(n => n.id === id)
+  drag = {item,x:e.clientX,y:e.clientY,origin:{...(item || camera)}}
+  scene.setPointerCapture(e.pointerId)
+}
+scene.onpointermove = e => {
+  if (!drag || !scene.hasPointerCapture(e.pointerId)) return
+  const dx = e.clientX-drag.x, dy = e.clientY-drag.y
+  if (Math.abs(dx)+Math.abs(dy)<4 && !drag.moved) return
+  drag.moved = true
+  if (drag.item) {
+    positions.set($('mode').value+drag.item.id,{x:drag.origin.x+dx/camera.zoom,y:drag.origin.y+dy/camera.zoom})
+    drawScene()
+  } else {
+    camera.x = drag.origin.x-dx/camera.zoom
+    camera.y = drag.origin.y-dy/camera.zoom
+    cameraView()
+  }
+}
+scene.onpointerup = () => {
+  if (drag?.item && !drag.moved) activate(drag.item)
+  drag = null
+}
+scene.onpointercancel = () => { drag = null }
+scene.onkeydown = e => {
+  const direction = {ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
+  if (!direction) return
+  e.preventDefault()
+  camera.x += direction[0]*80/camera.zoom
+  camera.y += direction[1]*80/camera.zoom
+  cameraView()
+}
+mini.onclick = e => {
+  const point = new DOMPoint(e.clientX,e.clientY).matrixTransform(mini.getScreenCTM().inverse())
+  camera.x = point.x
+  camera.y = point.y
+  cameraView()
+}
+new ResizeObserver(() => { if ($('explorer').open) drawScene('open') }).observe(scene)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {simulate} from './topology.mjs'
+import {project, simulate} from './topology.mjs'
 
 function analyze(edges, root, scenario = 'loss') {
   const nodes = Object.fromEntries(edges.flatMap(e => [e.a,e.b]).map(id =>
@@ -36,4 +36,23 @@ test('cycle blocks ordering and context links do not imply impact', () => {
   assert.equal(result.paths.size,1)
   assert.deepEqual(result.blocked,['api','worker'])
   assert.deepEqual(result.unknown,['missing'])
+})
+
+test('stack groups retain all network links when collapsed and split on expansion', () => {
+  const nodes = {
+    one:{name:'one',kind:'container'}, two:{name:'two',kind:'container'},
+    service:{name:'stack/app',kind:'compose'}, net:{name:'bridge',kind:'network'}
+  }
+  const edges = ['one','two'].flatMap(id => [
+    {a:'service',b:id,relation:'instantiated by'}, {a:id,b:'net',relation:'joins'}
+  ])
+  const groups = new Set()
+  const collapsed = project(nodes,edges,'one','stacks',groups)
+  assert.equal(collapsed.links.length,1)
+  assert.equal(collapsed.links[0].count,2)
+  groups.add(collapsed.links[0].a)
+  const expanded = project(nodes,edges,'one','stacks',groups)
+  assert.equal(expanded.links.length,2)
+  assert.deepEqual(expanded.links.map(e => e.a),['one','two'])
+  assert.equal(project(nodes,edges,'one','stacks',groups,'no match').items.length,0)
 })

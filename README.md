@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.6.1
+# Homelab Visualizer 0.7
 
 Read-only Windows companion to AWAC. AWAC retains all model, workload and interlock control.
 
@@ -15,6 +15,12 @@ Run .\Update.ps1 from the new extracted package. Run .\Update.ps1 -Rollback to s
 Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filename for runtime versions, database size, SQLite quick check, last successful collector times, aggregate counts and settings revision. Use -Portable for portable installations. This report omits names of components, inventory paths and logs.
 
 Search by name, address, image, mount or environment key. Select a node to navigate incoming and outgoing links. The diagram previews six neighbors per side, with paged links below. Select an environment key to filter consumers. Trace dependents simulates loss or degradation without live changes. Expand a result to see one shortest recorded path and its evidence. The count includes resources as well as services. Conditional paths include drive letters inferred from file names, mounts, network membership, startup conditions and possible remaining replicas. Drive letters can traverse junctions and volume mount points. The simulation excludes stale links, parent process history, matching port numbers and group membership. The proposed maintenance order follows recorded dependencies and is withheld on cycles. It cannot establish actual outage impact, traffic, failover or readiness. A running task or container does not establish application health.
+
+## Explore map
+
+Use Explore map to inspect one neighborhood, follow incoming or outgoing links for two hops, or view proxy targets, Compose stacks and Docker networks together. Select a group to expand it. Large groups show up to 40 members at a time. Filter by component or stack name to narrow the set. Select a component to focus it, then Inspect to return to its evidence. The stack view shows only proxies-to and network membership links. Colored line patterns distinguish observed, configured and correlated links. They do not indicate active traffic.
+
+Drag the background to pan or drag a node to reposition it for this session. Scroll to zoom, click the minimap to recenter, or use Fit. Arrow keys pan when the map has focus. Tab and Enter activate a node. Reset layout clears manual positions.
 
 ## Monitoring
 

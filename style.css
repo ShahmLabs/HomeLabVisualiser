@@ -68,3 +68,32 @@ dialog label input {margin:0}
 #impact small {font-weight:400}
 #impact details div {margin-top:8px}
 #impact button {padding:7px 0;color:#90dacc}
+#explore {width:auto;padding:5px 12px}
+#explorer {width:96vw;max-width:none;height:93dvh;max-height:none;padding:0;overflow:hidden}
+#explorer[open] {display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.tools,#legend {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px}
+#explorer :is(button,select,input) {width:auto;margin:0;padding:7px 11px}
+#explorer input {flex:1;min-width:100px}
+#viewport {position:relative;min-height:0;border-block:1px solid #344654}
+#explorer svg {display:block;margin:0}
+#scene {height:100%;touch-action:none;cursor:grab;user-select:none}
+#scene:active {cursor:grabbing}
+#scene g:focus rect {stroke:#67dbc4;stroke-width:2}
+#scene path:hover {stroke-width:4}
+#mini {width:132px;height:96px;position:absolute;bottom:12px;right:12px;background:#16232d;border:1px solid #465665;cursor:crosshair}
+#legend {gap:18px;color:#b1c5d3;font-size:13px}
+#legend span:not(:first-child)::before {content:"";display:inline-block;width:22px;margin-right:7px;vertical-align:middle}
+.observed::before {border-top:2px solid #72bfae}
+.configured::before {border-top:2px dashed #95b5e0}
+.correlated::before {border-top:2px dotted #e2b679}
+#mapStats {margin-right:auto}
+#inspect {max-width:310px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:740px){
+  #explorer {width:100vw;height:100dvh}
+  .tools,#legend {gap:5px;padding:6px}
+  #explorer :is(button,select,input) {padding:5px 7px;max-width:100%;font-size:13px}
+  #explorer input {width:120px}
+  #mini {width:82px;height:62px}
+  #legend {font-size:12px}
+  #mapStats {width:100%}
+}

@@ -1,7 +1,7 @@
 [
   {"phase":0,"requires":[],"implementation":"partial","acceptance":"fixture passed","open":"benchmarks, service deployment"},
   {"phase":1,"requires":[0],"implementation":"partial","acceptance":"live Docker, Windows services, processes, tasks, two WSL registrations, AWAC, two DNS templates, 18 proxy routes, interfaces and listeners","open":"in-guest WSL, additional DNS formats, file analysis, incremental reconciliation"},
-  {"phase":2,"requires":[1],"implementation":"partial","acceptance":"Chromium cached restart, conditional refresh and gzip passed","open":"full graph layout, grouping, dashboards, incremental updates"},
+  {"phase":2,"requires":[1],"implementation":"partial","acceptance":"Chromium desktop and phone layouts, focus, stack grouping, drag, zoom, cached restart, conditional refresh and gzip passed","open":"saved views, dashboards, dependency matrix, incremental updates"},
   {"phase":3,"requires":[1],"implementation":"partial","acceptance":"live Docker and Windows samples, 81 Kuma monitors, scheduler event runs, fixture incident lifecycle","open":"event stream, cross-source correlation, alert delivery"},
   {"phase":4,"requires":[1,3],"implementation":"partial","acceptance":"live drive impact trace, replica and cycle fixtures, Docker alias and counter checks","open":"declared failover policies, maintenance interlocks, security, backup intelligence"},
   {"phase":5,"requires":[3,4],"implementation":"pending","acceptance":"pending","open":"AI, knowledge and forecasting"},

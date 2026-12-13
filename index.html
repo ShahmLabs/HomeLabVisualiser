@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Homelab · Topology</title>
 <link rel="stylesheet" href="/style.css">
-<header><strong>Homelab</strong> / Topology <button id="coverage">Discovering infrastructure…</button></header>
+<header><strong>Homelab</strong><button id="explore" disabled>Explore map</button> <button id="coverage">Discovering infrastructure…</button></header>
 <main>
 <aside>
 <nav><button id="host" disabled>Host</button><button id="monitors" disabled>Kuma</button></nav>
@@ -33,6 +33,26 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="explorer" aria-label="Topology explorer">
+<div class="tools">
+<button id="back">Back</button>
+<select id="mode" aria-label="Map view">
+<option value="both">Neighborhood</option>
+<option value="in">Incoming / 2 hops</option>
+<option value="out">Outgoing / 2 hops</option>
+<option value="stacks">Docker stacks</option>
+</select>
+<input type="search" id="findNode" placeholder="Filter map" aria-label="Filter map">
+<button id="minus" aria-label="Zoom out">&minus;</button><button id="plus" aria-label="Zoom in">+</button>
+<button id="fit">Fit</button><button id="reset">Reset layout</button>
+<button id="leave">Close</button>
+</div>
+<div id="viewport">
+<svg id="scene" aria-label="Interactive topology" tabindex="0"></svg>
+<svg id="mini" aria-label="Minimap"></svg>
+</div>
+<div id="legend"><span id="mapStats"></span><span class="observed">Observed</span><span class="configured">Configured</span><span class="correlated">Correlated</span><button id="inspect">Inspect selection</button></div>
+</dialog>
 <dialog id="sources" aria-labelledby="sourceTitle">
 <div class="bar"><h2 id="sourceTitle">Collector status</h2><button id="dismiss">Close</button></div>
 <dl id="samples"></dl>

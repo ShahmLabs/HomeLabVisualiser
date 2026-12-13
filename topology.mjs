@@ -89,3 +89,90 @@ export function simulate(nodes, edges, root, scenario, stale) {
   const direct = [...paths.values()].filter(path => path.depth === 1).length
   return {paths, direct, layers, blocked:[...pending.keys()], unknown:[...unknown]}
 }
+
+// Render a bounded neighborhood. Grouping changes presentation only.
+export function project(nodes, edges, root, mode, expanded, term = '', vertical = false) {
+  const layers = new Map()
+  const projects = new Map()
+  for (const e of edges) {
+    if (e.relation === 'instantiated by') projects.set(e.b, nodes[e.a].name.split('/')[0])
+  }
+  if (mode === 'stacks') {
+    edges = edges.filter(e => e.relation === 'proxies to' || e.relation === 'joins')
+    for (const [id, n] of Object.entries(nodes)) {
+      if (n.kind === 'proxy') layers.set(id,-1)
+      if (n.kind === 'container') layers.set(id,0)
+      if (n.kind === 'network') layers.set(id,1)
+    }
+  } else {
+    layers.set(root,0)
+    for (let depth = 1; depth <= (mode === 'both' ? 1 : 2); depth++) {
+      for (const {a,b} of edges) {
+        if (mode !== 'out' && layers.get(b) === 1-depth && !layers.has(a)) layers.set(a,-depth)
+        if (mode !== 'in' && layers.get(a) === depth-1 && !layers.has(b)) layers.set(b,depth)
+      }
+    }
+  }
+  const buckets = new Map()
+  for (const [id,level] of layers) {
+    const n = nodes[id]
+    if (!n) continue
+    const label = projects.get(id) || n.kind
+    if (term && (mode === 'stacks' || id !== root) && !(n.name + ' ' + label).toLowerCase().includes(term)) continue
+    const key = 'bucket:' + level + ':' + n.kind + ':' + label
+    if (!buckets.has(key)) buckets.set(key,{key, label, level, members:[]})
+    buckets.get(key).members.push(id)
+  }
+  const columns = new Map()
+  const owners = new Map()
+  const items = []
+  let hidden = 0
+  for (const group of buckets.values()) {
+    const {key, level, members} = group
+    const fold = members.length > (mode === 'stacks' ? (level === 0 ? 1 : 24) : 4)
+    const shown = fold && !expanded.has(key) ? [] : members.slice(0,40)
+    const column = columns.get(level) || []
+    columns.set(level, column)
+    if (fold) {
+      column.push({...group, id:key, open:expanded.has(key)})
+      for (const id of members) owners.set(id,key)
+      if (expanded.has(key)) hidden += members.length - shown.length
+    }
+    for (const id of shown) {
+      column.push({id, level, label:nodes[id].name})
+      owners.set(id,id)
+    }
+  }
+  if (mode === 'stacks') {
+    const order = new Map(columns.get(0)?.map((item,i) => [item.id,i]))
+    const rank = new Map()
+    for (const {a,b} of edges) {
+      if (order.has(owners.get(b))) rank.set(a,order.get(owners.get(b)))
+      if (order.has(owners.get(a))) rank.set(b,order.get(owners.get(a)))
+    }
+    for (const level of [-1,1]) {
+      columns.get(level)?.sort((a,b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity))
+    }
+  }
+  let y = 0
+  for (const level of [...columns.keys()].sort((a,b) => a-b)) {
+    const column = columns.get(level)
+    const across = Math.min(2,column.length)
+    column.forEach((item, i) => {
+      item.x = vertical ? (i % across - (across-1)/2)*240 : level * 380
+      item.y = vertical ? y + Math.floor(i/across)*70 : (i - (column.length-1)/2) * 74
+      items.push(item)
+    })
+    y += Math.ceil(column.length/across)*70 + 80
+  }
+  const links = new Map()
+  for (const edge of edges) {
+    const a = owners.get(edge.a)
+    const b = owners.get(edge.b)
+    if (!a || !b || a === b) continue
+    const key = JSON.stringify([a,b,edge.relation])
+    if (links.has(key)) links.get(key).count++
+    else links.set(key,{a,b,relation:edge.relation, type:evidence(edge), count:1})
+  }
+  return {items, links:[...links.values()], hidden}
+}

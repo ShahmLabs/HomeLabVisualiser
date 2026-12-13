@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.30.1
+# Homelab Visualizer 0.31
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.31 preview
+
+Settings opens by owner. Search goes straight to fields. Needs review lists fields with missing evidence or changes to check. Container settings include RAM alerts and the latest collector reading. Windows environment previews show which scope supplies a new session's value and block edits when the source cannot be verified.
+
+Environment can locate simple Compose inputs by name while keeping values and fallback text masked. The configuration brief counts references for the selected container and links to Compare files. No extra model call is required.
+
+Installation, native window interactions and live collector comparisons remain pending for this preview. Compose deployment is still controlled by the stack owner.
 
 ## 0.30.1 preview
 

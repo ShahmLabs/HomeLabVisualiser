@@ -1,7 +1,10 @@
 import time
 
+from settings import initialize_settings
+
 
 def initialize(db):
+    initialize_settings(db)
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS snapshot(source TEXT PRIMARY KEY, body TEXT);
@@ -17,7 +20,7 @@ def initialize(db):
     """)
 
 
-def record(db, source, current):
+def record(db, source, current, limit):
     now = time.time()
     observations = {}
     if "error" in current:
@@ -31,7 +34,7 @@ def record(db, source, current):
             elif node["kind"] == "monitor" and node["state"] in ("down", "up"):
                 symptom = "Kuma reported DOWN" if node["state"] == "down" else None
             elif node["kind"] == "disk" and node.get("Size") and node.get("FreeSpace") is not None:
-                symptom = "Under 10% free space" if node["FreeSpace"] / node["Size"] < .1 else None
+                symptom = f"Under {limit}% free space" if node["FreeSpace"] / node["Size"] < limit / 100 else None
             else:
                 continue
             observations[uid] = (node["name"], symptom)
@@ -51,7 +54,12 @@ def record(db, source, current):
                 db.execute("""INSERT INTO incidents(source, uid, name, symptom, opened, last_seen)
                               VALUES(?,?,?,?,?,?)""", (source, uid, name, symptom, now, now))
         elif incident:
-            db.execute("UPDATE incidents SET ended=?, outcome='Recovered' WHERE id=?", (now, incident))
+            outcome = "Recovered"
+            if uid.startswith("disk:"):
+                previous = db.execute("SELECT symptom FROM incidents WHERE id=?", (incident,)).fetchone()[0]
+                if previous != f"Under {limit}% free space":
+                    outcome = "Closed after threshold change"
+            db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now, outcome, incident))
     if "error" not in current:
         for uid, incident in active.items():
             if uid not in current["nodes"]:

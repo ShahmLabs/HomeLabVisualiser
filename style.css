@@ -46,3 +46,11 @@ dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
 nav {display:flex;gap:6px;margin-bottom:10px}
 nav button {width:auto;flex:1 0 auto;text-align:center;padding:7px}
 button:disabled {opacity:.55;cursor:default}
+#total {margin-right:auto}
+dialog {color:inherit;background:#141d25;border:1px solid #435261;padding:22px;width:min(490px,95vw);overflow-wrap:anywhere}
+dialog::backdrop {background:#060c12be}
+dialog h2 {margin:0}
+dialog label {display:grid;grid-template-columns:1fr 88px;align-items:center;margin-bottom:18px}
+dialog label small {grid-column:1/-1}
+dialog label input {margin:0}
+#review button {margin-top:16px;text-align:center;background:#20564e}

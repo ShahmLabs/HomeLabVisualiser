@@ -5,7 +5,7 @@ if (location.hash) {
 }
 let snapshot, selected, nodes = {}, edges = [], tracing = false
 const clock = seconds => new Date(seconds * 1000).toLocaleString()
-const stale = source => source.error || Date.now()/1000 - source.observed > 150
+const stale = source => source.error || Date.now()/1000 - source.observed > 2 * (snapshot.effective?.pollSeconds || 60) + 30
 function add(parent, tag, text) {
   const el = document.createElement(tag)
   el.textContent = text
@@ -82,8 +82,8 @@ function render() {
   }
   if (kind === 'monitor' && details.state === 'down' && !stale(source))
     add($('status'),'span',' · Review the failing check in Uptime Kuma before diagnosing the target.').className = 'warn'
-  if (kind === 'disk' && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < .1 && !stale(source))
-    add($('status'),'span',' · Under 10% free. Check disk usage before large writes.').className = 'warn'
+  if (kind === 'disk' && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < snapshot.effective.diskFreePercent / 100 && !stale(source))
+    add($('status'),'span',' · Under ' + snapshot.effective.diskFreePercent + '% free. Check disk usage before large writes.').className = 'warn'
   if (details.health === 'unhealthy' && !stale(source))
     add($('status'),'span',' · Check the failing Docker health probe and application logs.').className = 'warn'
   for (const incoming of [true,false]) {
@@ -112,6 +112,7 @@ async function refresh() {
     const response = await fetch('/api/topology', {headers:{Authorization:'Bearer ' + sessionStorage.token}})
     if (!response.ok) throw Error()
     snapshot = await response.json()
+    if ($('editor').open && registry) showRevision()
     nodes = {}
     edges = []
     const coverage = []
@@ -266,4 +267,89 @@ function showIncidents() {
     add(row, 'small', 'Opened ' + clock(item.opened))
     add(row, 'small', (item.outcome || 'Last observed') + ' ' + clock(item.ended || item.last_seen))
   }
+}
+
+let registry
+async function settingsRequest(path, data) {
+  const response = await fetch('/api/settings' + path, {
+    method: data ? 'POST' : 'GET',
+    headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
+    body: data ? JSON.stringify(data) : undefined,
+  })
+  if (!response.headers.get('Content-Type')?.includes('application/json')) throw Error('Settings unavailable')
+  const result = await response.json()
+  if (!response.ok) throw Error(result.error)
+  return result
+}
+
+function showRevision() {
+  for (const el of document.querySelectorAll('#fields [data-key]')) {
+    el.textContent = snapshot?.effective?.[el.dataset.key] ?? 'pending'
+  }
+  const live = snapshot?.revision
+  $('revision').textContent = 'Saved revision ' + registry.revision + ' / Last scan ' +
+    (live ?? 'pending') + (registry.approved ? ' / Approved ' + clock(registry.approved) : '')
+}
+
+function fields(values) {
+  $('fields').replaceChildren()
+  $('review').replaceChildren()
+  $('message').textContent = ''
+  for (const [key, rule] of Object.entries(registry.schema)) {
+    const label = add($('fields'), 'label', rule.label)
+    const input = add(label, 'input', '')
+    Object.assign(input, {name:key, type:'number', min:rule.min, max:rule.max, value:values[key], required:true})
+    const hint = add(label, 'small', 'Range ' + rule.min + '–' + rule.max + ' · Default ' + rule.default +
+      ' · Saved ' + registry.values[key] + ' · Last scan ')
+    add(hint, 'span', '').dataset.key = key
+  }
+  $('restore').disabled = !registry.previous
+  showRevision()
+}
+
+$('settings').onclick = async () => {
+  $('editor').showModal()
+  $('draft').hidden = true
+  $('message').textContent = 'Loading…'
+  $('review').replaceChildren()
+  $('revision').textContent = ''
+  try {
+    registry = await settingsRequest('')
+    fields(registry.values)
+    $('draft').hidden = false
+  } catch (e) { $('message').textContent = e.message }
+}
+$('close').onclick = () => $('editor').close()
+$('restore').onclick = () => fields(registry.previous)
+$('draft').oninput = () => {
+  $('review').replaceChildren()
+  $('message').textContent = ''
+}
+$('draft').onsubmit = async event => {
+  event.preventDefault()
+  const values = Object.fromEntries([...new FormData(event.target)].map(([k,v]) => [k,Number(v)]))
+  const box = $('review')
+  box.replaceChildren()
+  $('message').textContent = ''
+  try {
+    const draft = await settingsRequest('/preview', {revision:registry.revision, values})
+    if (Object.keys(values).some(k => Number($('draft').elements[k].value) !== values[k])) return
+    const {plan, fingerprint} = draft
+    box.replaceChildren()
+    for (const [key,value] of Object.entries(plan.values)) {
+      if (value !== plan.before[key]) add(box,'p',registry.schema[key].label + ' · ' + plan.before[key] + ' → ' + value)
+    }
+    add(box,'p',plan.target + ' · Applies on the next scan. Restore through another approved preview.')
+    add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
+    const approve = add(box,'button','Approve this plan')
+    approve.onclick = async () => {
+      approve.disabled = true
+      try {
+        const result = await settingsRequest('/apply', draft)
+        registry = {...result, schema:registry.schema}
+        fields(result.values)
+        $('message').textContent = 'Saved revision ' + result.revision + ' · ' + result.fingerprint
+      } catch (e) { $('message').textContent = e.message }
+    }
+  } catch (e) { $('message').textContent = e.message }
 }

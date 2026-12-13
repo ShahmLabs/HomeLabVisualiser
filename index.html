@@ -13,7 +13,7 @@
 <div id="inventory"></div>
 </aside>
 <section>
-<div class="bar"><b id="total"></b><button id="export">Export JSON</button></div>
+<div class="bar"><b id="total"></b><button id="settings">Settings</button><button id="export">Export JSON</button></div>
 <h1 id="title"></h1>
 <div id="status"></div>
 <div id="metrics"></div>
@@ -32,5 +32,15 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="editor" aria-labelledby="settingsTitle">
+<div class="bar"><h2 id="settingsTitle">Visualizer settings</h2><button id="close">Close</button></div>
+<p id="revision"></p>
+<form id="draft">
+<div id="fields"></div>
+<div class="bar"><button type="submit">Preview changes</button><button type="button" id="restore">Load previous values</button></div>
+</form>
+<div id="review"></div>
+<p role="status" id="message"></p>
+</dialog>
 <script src="/app.js"></script>
 </html>

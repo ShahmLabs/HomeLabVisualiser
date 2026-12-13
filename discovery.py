@@ -61,12 +61,31 @@ const db = new DatabaseSync('/app/data/kuma.db', {readOnly:true});
 db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF');
 const rows = db.prepare(`
     SELECT m.id, m.name, m.parent, m.type, m.active, m.interval,
+           CASE m.type WHEN 'port' THEN m.hostname WHEN 'http' THEN m.url END AS target,
+           CASE m.type WHEN 'port' THEN m.port END AS port,
            h.status, unixepoch(h.time) AS heartbeat, h.ping
     FROM monitor m LEFT JOIN heartbeat h ON h.id=(
         SELECT id FROM heartbeat WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1
     ) LIMIT 5001
 `).all();
 db.close();
+const {createHash} = require('node:crypto');
+for (const row of rows) {
+    const {target, port} = row;
+    delete row.target;
+    delete row.port;
+    if (!target) continue;
+    try {
+        const url = row.type === 'http' ? new URL(target) : null;
+        if (url && !['https:', 'http:'].includes(url.protocol)) continue;
+        const host = (url ? url.hostname : target).toLowerCase();
+        const number = Number(url ? url.port || (url.protocol === 'https:' ? 443 : 80) : port);
+        if (!/^[a-z0-9_.-]{1,253}$/.test(host) || !Number.isInteger(number) || number < 1 || number > 65535) continue;
+        row.hostHash = createHash('sha256').update(host).digest('hex');
+        row.port = number;
+        row.protocol = url ? url.protocol.slice(0,-1) : 'tcp';
+    } catch {}
+}
 console.log(JSON.stringify(rows));
 """
 
@@ -253,6 +272,8 @@ def graph(source, rows):
             ids[row["id"]] = node(kind, row["name"], str(row["id"]), state=monitor_state(row, now),
                                   check=row["type"], heartbeat=row["heartbeat"],
                                   intervalSeconds=row["interval"], pingMs=row["ping"])
+            if row.get("hostHash"):
+                nodes[ids[row["id"]]].update(hostHash=row["hostHash"], port=row["port"], protocol=row["protocol"])
         for row in rows:
             if row["parent"] in ids:
                 edge(ids[row["id"]], "grouped under", ids[row["parent"]])

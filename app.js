@@ -133,6 +133,28 @@ function openMedia(id) {
   $('editor').showModal()
   settingsPage('media',id)
 }
+function monitorTargets() {
+  const result = new Map()
+  const routes = new Map(edges.filter(e => e.relation === 'proxies to' && !stale(e.source)).map(e => [e.a,e.b]))
+  for (const e of edges) {
+    if (e.relation !== 'possible monitor target' || stale(e.source) || !nodes[e.b] || stale(nodes[e.b].source)) continue
+    const target = routes.get(e.b) || e.b
+    if (!nodes[target] || stale(nodes[target].source)) continue
+    if (!result.has(target)) result.set(target,[])
+    result.get(target).push(e.a)
+  }
+  return result
+}
+function showMonitors(parent, ids, inspect) {
+  if (!ids?.length) return
+  for (const id of ids) {
+    const n = nodes[id]
+    const row = add(parent,'div','')
+    add(row,'button',n.name).onclick = () => inspect(id)
+    add(row,'small',[state(n),n.mapping,n.protocol.toUpperCase()+' '+n.port,
+      n.heartbeat ? clock(n.heartbeat) : 'No heartbeat'].join(' · '))
+  }
+}
 function serviceTable() {
   const {Docker,Stats,DNS,Proxy} = snapshot.sources
   const current = Docker && !stale(Docker)
@@ -296,12 +318,20 @@ function render() {
   if (kind === 'container') {
     if (mediaApp(name)) add($('status'),'button','Application settings').onclick = () => openMedia(selected)
     add($('status'),'button','Environment').onclick = () => environment(selected)
+    const matches = monitorTargets().get(selected)
+    if (matches?.length) {
+      const panel = add($('status'),'details','')
+      add(panel,'summary',matches.length + ' possible Kuma ' + (matches.length === 1 ? 'check' : 'checks') + ' · Endpoint matches')
+      showMonitors(panel,matches,choose)
+    }
   }
   if (kind === 'certificate')
     add($('status'),'small', 'Configured leaf certificate only. Hostname, trust chain and served certificate are unverified.')
   if (kind === 'listener') add($('status'),'small',details.scope + '. Firewall reachability is unverified.')
   if (kind === 'monitor' && details.state === 'down' && !stale(source))
     add($('status'),'span',' · Review the failing check in Uptime Kuma before diagnosing the target.').className = 'warn'
+  if (kind === 'monitor' && details.mapping)
+    add($('status'),'small',details.mapping + ' · Configured endpoint only. The destination of past checks is unverified.')
   if (kind === 'disk' && snapshot.effective && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < snapshot.effective.diskFreePercent / 100 && !stale(source))
     add($('status'),'span',' · Under ' + snapshot.effective.diskFreePercent + '% free. Check disk usage before large writes.').className = 'warn'
   if (details.health === 'unhealthy' && !stale(source))

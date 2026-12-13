@@ -9,7 +9,7 @@ import time
 from discovery import graph
 import settings
 
-VERSION = 1
+VERSION = 2
 LOCK = threading.Lock()
 
 
@@ -64,7 +64,7 @@ def workload_checks(sources):
                 status = {"up":"Passed","down":"Failed"}.get(node["state"],"Unknown")
                 detail = "Kuma heartbeat · "+node["state"]
                 observed = node.get("heartbeat")
-                identity = {k:node.get(k) for k in ("name","check","intervalSeconds","state")}
+                identity = {k:node.get(k) for k in ("name","check","intervalSeconds","state","hostHash","protocol","port")}
             checks[uid] = dict(name=node["name"],source=source,status=status,detail=detail,
                                observed=observed,fingerprint=digest([uid,identity]))
     return checks

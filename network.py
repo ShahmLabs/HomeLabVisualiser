@@ -147,6 +147,36 @@ def proxies():
     return dict(nodes=nodes, edges=edges, skipped=skipped + len(ids - decoded.keys()), observed=now)
 
 
+def monitor_links(kuma, docker, proxy, memberships, aliases):
+    if not kuma or kuma.get("error") or kuma.get("pending"):
+        return
+    direct = defaultdict(set)
+    routes = defaultdict(set)
+    observers = [uid for uid,item in docker["nodes"].items()
+                 if item.get("kind") == "container" and item["name"] == "local-uptime-kuma"]
+    if len(observers) == 1:
+        for (network,alias), owners in aliases.items():
+            if network in memberships[observers[0]]:
+                direct[hashlib.sha256(alias.encode()).hexdigest()].update(owners)
+    if not proxy.get("error") and not proxy.get("pending"):
+        for uid,route in proxy.get("nodes",{}).items():
+            if route["kind"] == "proxy":
+                for port in route["listeners"]:
+                    host = hashlib.sha256(route["name"].lower().encode()).hexdigest()
+                    routes[host,port].add(uid)
+    for uid,monitor in kuma["nodes"].items():
+        host = monitor.get("hostHash")
+        if not host:
+            continue
+        targets = direct[host] | routes[host,monitor["port"]]
+        if len(targets) == 1:
+            target = targets.pop()
+            monitor["mapping"] = "Shared network alias" if target in direct[host] else "Proxy hostname and port"
+            kuma["edges"].append(dict(a=uid,b=target,relation="possible monitor target"))
+        else:
+            monitor["mapping"] = "Ambiguous target" if targets else "No local match"
+
+
 def correlate(sources):
     docker = sources.get("Docker", {})
     dns = sources.get("DNS", {})
@@ -222,6 +252,8 @@ def correlate(sources):
         owner = next(iter(providers["DNS"]))
         for uid in dns.get("nodes", {}):
             dns["edges"].append(dict(a=uid, relation="configured on", b=owner))
+    if not docker.get("pending"):
+        monitor_links(sources.get("Kuma"),docker,proxy,memberships,aliases)
     if proxy.get("error"):
         return
     owner = next(iter(providers["Proxy"])) if len(providers["Proxy"]) == 1 else None

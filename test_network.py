@@ -18,6 +18,26 @@ location / {
 
 
 class NetworkTests(unittest.TestCase):
+    def test_kuma_endpoint_matches_require_unique_alias_or_exact_proxy_port(self):
+        import hashlib
+        def monitor(host,port):
+            return dict(hostHash=hashlib.sha256(host.encode()).hexdigest(),port=port)
+        kuma = dict(nodes={"direct":monitor("web",80),"route":monitor("api.lab.test",443),
+                           "other":monitor("api.lab.test",8443),"push":{}},edges=[])
+        docker = dict(nodes={"k":dict(kind="container",name="local-uptime-kuma")},edges=[
+            dict(a="k",b="net",relation="joins",aliases=[]),
+            dict(a="api",b="net",relation="joins",aliases=["web"]),
+            dict(a="other",b="external",relation="joins",aliases=["web"])])
+        proxy = dict(nodes=network.proxy_config(CONFIG,"7.conf","digest"),edges=[])
+        sources = dict(Docker=docker,Proxy=proxy,Kuma=kuma)
+        network.correlate(sources)
+        self.assertEqual({e["a"]:e["b"] for e in kuma["edges"]},{"direct":"api","route":next(iter(proxy["nodes"]))})
+        docker["edges"][-1]["b"] = "net"
+        kuma["edges"].clear()
+        proxy["error"] = "TimeoutError"
+        network.correlate(sources)
+        self.assertFalse(kuma["edges"])
+
     def test_shared_network_and_ambiguity(self):
         routes = network.proxy_config(CONFIG, "7.conf", "digest")
         self.assertNotIn("private.pem", str(routes))

@@ -111,6 +111,8 @@ dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
   #total {width:100%}
 }
 #incidents>* {margin-bottom:8px;overflow-wrap:anywhere}
+#status details {margin-top:8px}
+#status details button {margin:6px 0 0;padding:0;background:transparent;border:0;text-decoration:underline}
 #incidents button {background:transparent;border:0;border-bottom:1px solid #35424c;padding:6px 0}
 #incidents button:hover {background:#20443f}
 #changes button {padding:0;border:0;background:transparent;text-decoration:underline;color:#78dfca}

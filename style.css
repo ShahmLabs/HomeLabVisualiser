@@ -149,6 +149,9 @@ dialog label input {margin:0}
 #briefResult p {color:#d6e1e8;margin-bottom:0}
 #registry {width:min(970px,96vw)}
 #registryRows {max-height:48dvh;overflow:auto;margin:12px 0}
+#comparison {max-height:20dvh;overflow:auto;font-size:13px}
+#comparison div {padding:4px 0;border-bottom:1px solid #35424c}
+#keyCount {margin-right:auto}
 #registry table {width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}
 #registry th {position:sticky;top:0;background:#243541}
 #registry th,#registry td {padding:7px;border-bottom:1px solid #35424c;vertical-align:top}

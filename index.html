@@ -64,7 +64,9 @@
 <p id="registryStatus"></p>
 <div class="filters"><input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
 <select id="consumer" aria-label="Environment scope"></select></div>
-<div class="bar"><span id="keyCount"></span><button id="template" disabled>Export blank template</button></div>
+<div class="bar"><span id="keyCount"></span><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
+<input type="file" id="envFile" hidden>
+<div id="comparison" role="status"></div>
 <div id="registryRows"><table><thead><tr><th>Key</th><th>Consumer</th><th>Observed state</th><th>Source</th></tr></thead><tbody id="keys"></tbody></table></div>
 <small>Read only. Docker inspect shows the created container environment. Explicit Compose environment entries override env_file declarations. Project .env files are possible interpolation inputs. External overrides and value equality are unverified.</small>
 </dialog>

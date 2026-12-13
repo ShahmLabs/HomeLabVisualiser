@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {project, simulate, exportGraph} from './topology.mjs'
+import {project, simulate, exportGraph, environmentDraft} from './topology.mjs'
 
 function analyze(edges, root, scenario = 'loss') {
   const nodes = Object.fromEntries(edges.flatMap(e => [e.a,e.b]).map(id =>
@@ -65,4 +65,15 @@ test('scoped exports omit original identifiers and isolate untrusted labels', ()
     assert.doesNotMatch(hidden,/script|secret|PASSWORD/)
     if (format !== 'json') assert.doesNotMatch(exportGraph(nodes,ids,[],format,false),/<script>/)
   }
+})
+
+test('environment drafts stay masked and scoped, rejecting ambiguous references', () => {
+  const rows = environmentDraft("TOKEN=private\nX=${TOKEN}\nEMPTY=\nUNSET",['EMPTY','X'],['EMPTY'])
+  assert.equal(JSON.stringify(rows).includes('private'),false)
+  assert.deepEqual(rows[1].refs,['TOKEN'])
+  assert.equal(rows[2].current,'Empty')
+  assert.equal(rows[3].state,'Unset')
+  assert.throws(() => environmentDraft('A=${B}\nB=${A}',[]), /cycle/)
+  assert.throws(() => environmentDraft('A=${B}', ['B']), /Missing/)
+  assert.throws(() => environmentDraft('TOKEN=x\nTOKEN=y',[]), /Duplicate/)
 })

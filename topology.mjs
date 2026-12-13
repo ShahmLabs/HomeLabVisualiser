@@ -218,3 +218,39 @@ export function exportGraph(nodes, ids, edges, format, anonymous) {
       cols.map(k => '<th>'+k+'</th>').join('')+'</tr>'+
       rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')
 }
+
+export function environmentDraft(text, keys, emptyKeys) {
+  const rows = new Map()
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z_0-9]{0,127})\s*(?:=(.*))?$/.exec(line)
+    if (!match) throw Error('Unsupported declaration on line ' + (index+1))
+    const [,key,rawValue] = match
+    if (rows.has(key)) throw Error('Duplicate declaration on line ' + (index+1))
+    if (rows.size >= 512) throw Error('Limit 512 declarations')
+    const value = rawValue?.trim() || ''
+    if (/^['"]/.test(value) && !/^(['"])[^\r\n]*\1$/.test(value)) throw Error('Unsupported quoting on line ' + (index+1))
+    const literal = value.startsWith("'")
+    const refs = literal ? [] : [...value.matchAll(/\$\{([A-Za-z_][A-Za-z_0-9]{0,127})\}/g)].map(m => m[1])
+    if (!literal && value.replace(/\$\{[A-Za-z_][A-Za-z_0-9]{0,127}\}/g,'').includes('$'))
+      throw Error('Only simple braced references are supported on line ' + (index+1))
+    const state = rawValue === undefined ? 'Unset' : ['', "''", '""'].includes(value) ? 'Empty' : 'Masked'
+    const current = !keys.includes(key) ? 'Absent' : emptyKeys?.includes(key) ? 'Empty' : 'Present'
+    rows.set(key,{key,state,current,refs:[...new Set(refs)]})
+  }
+  const pending = new Set(), done = new Set()
+  function check(key) {
+    if (pending.has(key)) throw Error('Reference cycle involving ' + key)
+    if (done.has(key)) return
+    pending.add(key)
+    for (const ref of rows.get(key).refs) {
+      if (!rows.has(ref) || rows.get(ref).state === 'Unset') throw Error('Missing draft reference for ' + key)
+      check(ref)
+    }
+    pending.delete(key)
+    done.add(key)
+  }
+  for (const key of rows.keys()) check(key)
+  return [...rows.values()]
+}

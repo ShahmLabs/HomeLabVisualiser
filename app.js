@@ -1,4 +1,4 @@
-import {evidence, simulate, project, exportGraph} from './topology.mjs'
+import {evidence, simulate, project, exportGraph, environmentDraft} from './topology.mjs'
 
 const $ = id => document.getElementById(id)
 if (location.hash) {
@@ -909,6 +909,8 @@ $('environment').onclick = () => {
   const rows = []
   const scope = $('consumer')
   const search = $('findKey')
+  const comparison = $('comparison')
+  comparison.replaceChildren()
   scope.replaceChildren(new Option('All scopes',''))
   search.value = ''
   function entry(id,key,state,source,collector) {
@@ -972,7 +974,32 @@ $('environment').onclick = () => {
     }
     page(0)
   }
-  scope.onchange = search.oninput = filter
+  scope.onchange = () => {
+    comparison.replaceChildren()
+    $('compare').disabled = !scope.value.startsWith('container:') || stale(Docker)
+    filter()
+  }
+  $('compare').disabled = true
+  $('compare').onclick = () => $('envFile').click()
+  $('envFile').onchange = async () => {
+    const file = $('envFile').files[0]
+    $('envFile').value = ''
+    if (!file) return
+    const id = scope.value
+    const owner = Docker.nodes[id]
+    comparison.replaceChildren()
+    try {
+      if (file.size > 262144) throw Error('File exceeds 256 KiB')
+      const content = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+      if (scope.value !== id || !$('registry').open) return
+      const draft = environmentDraft(content,owner.environment,owner.emptyKeys)
+      add(comparison,'p',draft.length + ' proposed keys for ' + owner.name +
+        ' · Browser only. Applying would require owner review and container recreation. Values are not compared.')
+      for (const item of draft) add(comparison,'div',item.key + ' · ' + item.current + ' → ' + item.state +
+        (item.refs.length ? ' · References ' + item.refs.join(', ') : ''))
+    } catch (e) { add(comparison,'p',e.message).className = 'warn' }
+  }
+  search.oninput = filter
   filter()
   $('registry').showModal()
 }

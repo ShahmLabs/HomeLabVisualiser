@@ -15,9 +15,55 @@ from environment import ROOTS, OVERRIDES, PREFERENCES, preferences
 from network import read_config
 from settings import sign
 
+MAP = Path("D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json")
+
+
+def deployment_map():
+    try:
+        rows = json.loads(read_config(MAP)[0])
+        if not isinstance(rows,list) or len(rows) > 128:
+            raise ValueError
+        projects = {}
+        for item in rows:
+            project = item["Project"]
+            if project in projects or not isinstance(project,str):
+                raise ValueError
+            projects[project] = item
+        return projects
+    except maintenance.READ_ERRORS:
+        return {}
+
+
+def owner_files(entry,service,paths):
+    if not entry:
+        return dict(state="No verified deployment map")
+    try:
+        services,files = entry["Services"],entry["Files"]
+        directory = Path(entry["Directory"])
+        if (not isinstance(services,list) or len(services) > 128 or services.count(service) != 1
+                or not isinstance(files,list) or not 1 <= len(files) <= 12):
+            raise ValueError
+        mapped = [Path(name) for name in files]
+        if directory != mapped[0].parent or len(set(mapped)) != len(mapped):
+            raise ValueError
+        hashes = []
+        for i,path in enumerate(mapped):
+            roots = ROOTS if i == 0 else ROOTS + OVERRIDES
+            if (not any(path.is_relative_to(root) for root in roots) or ".." in path.parts or
+                    ":" in str(path)[2:] or path.suffix.lower() not in (".json",".yaml",".yml")):
+                raise ValueError
+            hashes.append(read_config(path)[1])
+        state = ("Same files" if paths == mapped else "Map has additional layers"
+                 if mapped[:len(paths)] == paths else "Different file chain")
+        return dict(state=state,files=[str(p) for p in mapped],
+                    digest=hashlib.sha256(json.dumps([entry,hashes],sort_keys=True).encode()).hexdigest())
+    except maintenance.READ_ERRORS:
+        return dict(state="Map inputs unverified")
+
 
 def bindings(rows):
     policy = maintenance.policy()
+    projects = deployment_map()
     targets = {}
     for row in rows:
         project, service = row[6:8]
@@ -50,8 +96,10 @@ def bindings(rows):
             except (OSError, ValueError):
                 break
         else:
-            source = json.dumps([row[0],row[2],row[15],hashes,values,policy["digest"],policy["baseline"]],sort_keys=True)
+            owner = owner_files(projects.get(row[6]),row[7],paths)
+            source = json.dumps([row[0],row[2],row[15],hashes,values,policy["digest"],policy["baseline"],owner],sort_keys=True)
             result[target] = dict(uid="container:"+row[0], observed=values,
+                                  owner=owner,
                                   policy=maintenance.binding(policy,row),baseline=policy["baseline"],
                                   source=hashlib.sha256(source.encode()).hexdigest(),
                                   files=[str(p) for p in paths])
@@ -95,7 +143,7 @@ def registry(db, rows):
     return current
 
 
-def change(draft, services):
+def checked_service(draft, services):
     target, after = draft.get("target"), draft.get("values")
     if not isinstance(target,str) or not isinstance(after,dict):
         raise ValueError("Choose a single Compose service and its desired settings")
@@ -105,12 +153,150 @@ def change(draft, services):
         raise ValueError("Compose identity or configuration changed. Reopen Environment.")
     if any(k not in current["observed"] or v not in PREFERENCES[k] for k,v in after.items()):
         raise ValueError("Only recognized settings for this service may be staged")
+    return target,after,current
+
+
+def project_config(project,paths,overlay=None,hashes=False):
+    args = [DOCKER,"--context","desktop-linux","compose","-p",project,"--project-directory",str(paths[0].parent)]
+    for path in paths:
+        args.extend(("-f",str(path)))
+    if overlay:
+        args.extend(("-f","-"))
+    args.extend(("config","--no-env-resolution"))
+    args.extend(("--hash","*") if hashes else ("--format","json"))
+    env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
+    env["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    result = subprocess.run(args,input=json.dumps(overlay) if overlay else "",encoding="utf8",timeout=8,
+                            env=env,cwd=Path(__file__).parent,capture_output=True,check=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    if len(result.stdout) > 2**20 or result.stderr.strip():
+        raise ValueError
+    if hashes:
+        return dict(line.split() for line in result.stdout.splitlines() if line)
+    return json.loads(result.stdout)
+
+
+def compare_model(row,model,observed,hashes):
+    service = row[7]
+    spec = model["services"][service]
+    env = spec.get("environment",{})
+    ports = set()
+    live = {(name,p["HostIp"],p["HostPort"]) for name,items in row[10].items() for p in items or []}
+    for p in spec.get("ports",[]):
+        name,host = str(p["target"])+"/"+p["protocol"],str(p["published"])
+        ports.add((name,p.get("host_ip") or "0.0.0.0",host))
+        if not p.get("host_ip") and (name,"::",host) in live:
+            ports.add((name,"::",host))
+    def mount(kind,src,dst,ro):
+        return (kind, str(Path(src)).lower() if kind == "bind" else src, dst, ro)
+    mounts = []
+    for v in spec.get("volumes",[]):
+        src = v["source"]
+        if v["type"] == "volume":
+            src = model["volumes"][src]["name"]
+        mounts.append(mount(v["type"],src,v["target"],v.get("read_only",False)))
+    mounted = [mount(v["Type"],v["Name"] if v["Type"] == "volume" else v["Source"],v["Destination"],not v["RW"])
+               for v in row[11]]
+    networks = {model["networks"][n]["name"] for n in spec.get("networks",{})}
+    image_match = None
+    if spec["image"] == row[3] and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.:@/_-]{0,255}",row[3]):
+        image = subprocess.run([DOCKER,"--context","desktop-linux","image","inspect","--format","{{.Id}}",row[3]],
+                               timeout=5,capture_output=True,encoding="utf8",creationflags=subprocess.CREATE_NO_WINDOW)
+        if image.returncode == 0 and maintenance.IMAGE.fullmatch(image.stdout.strip()):
+            image_match = image.stdout.strip() == row[2]
+    checks = {
+        "Container name":spec.get("container_name") == row[1].removeprefix("/"),
+        "Image reference":spec["image"] == row[3],
+        "Local image ID":image_match,
+        "Environment keys":sorted(env) == sorted(k for k in row[12] if k is not None),
+        "Supported values":all(env.get(k) == v for k,v in observed.items()),
+        "Mounts":sorted(mounts) == sorted(mounted),
+        "Published ports":ports == live,
+        "Networks":networks == set(row[9]),
+        "Memory limits":(int(spec.get("mem_limit",0)),int(spec.get("memswap_limit",0))) == tuple(row[20:22]),
+        "Restart policy":spec.get("restart","no") == row[22],
+        "Compose hash":hashes[service] == row[19] if row[19] and service in hashes else None,
+    }
+    return checks
+
+
+def compare_project(row,item,values):
+    project,service = row[6:8]
+    if project not in ("standalone-migration","unowned-services"):
+        return dict(reason="Review with the stack owner. This project is outside the supported JSON stacks.")
+    paths = [Path(name) for name in item["owner"].get("files",[])]
+    if not paths or paths[0] != ROOTS[0]/project/"compose.canonical.json":
+        return dict(reason="The canonical project file is unavailable or unrecognized.")
+    for i,path in enumerate(paths):
+        if path.suffix.lower() != ".json":
+            raise ValueError
+        data = json.loads(read_config(path)[0])
+        if (not data.keys() <= {"name","services","volumes","networks"} or
+                re.search(r"\$[a-zA-Z_{]",json.dumps(data)) or len(data["services"]) > 32):
+            raise ValueError
+        for spec in data["services"].values():
+            if (not isinstance(spec,dict) or {"extends","env_file","label_file","build","provider","develop",
+                    "secrets","configs","credential_spec"} & spec.keys() or
+                    i and not spec.keys() <= {"image","container_name","networks"}):
+                raise ValueError
+    base = project_config(project,paths)
+    if base["name"] != project:
+        raise ValueError
+    checks = compare_model(row,base,item["observed"],project_config(project,paths,hashes=True))
+    env = base["services"][service].get("environment",{})
+    mapped = {k:env[k] if env.get(k) in PREFERENCES[k] else "Masked" if k in env else "Absent"
+              for k in item["observed"]}
+    changed = []
+    if values:
+        merged = project_config(project,paths,document("compose/"+project+"/"+service,values))
+        changed = [k for k,v in values.items() if env.get(k) != v]
+        base["services"][service].setdefault("environment",{}).update(values)
+        if json.dumps(base,sort_keys=True) != json.dumps(merged,sort_keys=True):
+            return dict(reason="The merged project changed outside the selected preferences.",checks=checks)
+    return dict(checks=checks,mapped=mapped,changed=changed,siblings=len(base["services"])-1)
+
+
+def review(db,draft,docker):
+    rows = docker()
+    target,values,item = checked_service(draft,registry(db,rows))
+    row = next(r for r in rows if "container:"+r[0] == item["uid"])
+    try:
+        model = compare_project(row,item,values)
+    except Exception:
+        # Native output and parse errors can contain the complete environment.
+        model = dict(reason="Cannot verify the mapped project. Check its file format and Compose configuration locally.")
+    confirmed = docker()
+    checked_service(draft,registry(db,confirmed))
+    if next(r for r in confirmed if r[0] == row[0]) != row:
+        raise ValueError("Docker state changed during review. Refresh and check again.")
+    report = dict(target=target,uid=item["uid"],checked=time.time(),source=item["source"],version=item.get("version",0),
+                  policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
+                  health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
+                  runtimeLayers=len(item["files"]),model=model,deployable=False,
+                  restrictions=["No verified deployment route for this override. Rollback and disruptive change approval are required."])
+    if model.get("changed"):
+        report["steps"] = [
+            "Reconcile source and runtime differences with the owner. Verify maintenance clearance, current image and a restorable data backup.",
+            f"After separate approval, recreate only {row[6]}/{row[7]} with the reviewed override. Keep dependencies and the local image unchanged.",
+            "Check the replacement image ID, requested values, mounts, ports, health and affected applications.",
+            "On failure, stop and use the owner's verified recovery procedure. Recheck the original image, configuration and service health."]
+    last = maintenance.saved(db)
+    if last and 0 <= time.time()-last["checked"] <= 90:
+        receipt = next((r for r in last["rows"] if r.get("uid") == item["uid"]),{})
+        report["maintenance"] = dict(checked=last["checked"],busy=len(last["tasks"]["busy"]),
+            markers=[k for k,v in last["markers"].items() if v["state"] == "Present"],
+            recovery=receipt.get("recovery"),archive=receipt.get("archive"))
+    return report
+
+
+def change(draft, services):
+    target,after,current = checked_service(draft,services)
     before = current.get("desired",{})
     if after == before and not (after and current.get("sourceChanged")):
         raise ValueError("No staging change to review")
     validate_override(target,after)
     return dict(target=target, scope="compose", uid=current["uid"], source=current["source"],
-                policy=current["policy"],baseline=current["baseline"],
+                policy=current["policy"],baseline=current["baseline"],fileChain=current["owner"]["state"],
                 version=current.get("version",0), observed=current["observed"], before=before,
                 after=after)
 

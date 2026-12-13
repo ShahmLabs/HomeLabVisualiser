@@ -1212,6 +1212,78 @@ async function draftProfiles(project,active,choices,preview) {
   }
   await update()
 }
+function showRecreation(box,report,item,refresh) {
+  const {model,maintenance:check,uid,observed,values} = report
+  const {paths,unknown,blocked} = simulate(nodes,edges,uid,'loss',stale)
+  const impact = {dependents:paths.size,conditional:[...paths.values()].filter(p => p.conditional).length,
+    unresolved:unknown.length,cycleBlocked:blocked.length}
+  box.replaceChildren()
+  add(box,'b','Recreation review · ' + report.target.slice(8))
+  add(box,'small',clock(report.checked) + ' · ' + report.health + ' · No changes made')
+  const facts = add(box,'dl','')
+  facts.className = 'deployFacts'
+  function fact(label,value,warn = false) {
+    add(facts,'dt',label)
+    const cell = add(facts,'dd',value)
+    if (warn) cell.className = 'warn'
+    return cell
+  }
+  fact('Deployment map',report.fileChain + ' · ' + report.runtimeLayers + ' at creation / ' +
+    report.layers + ' mapped',report.fileChain !== 'Same files')
+  if (model.reason) fact('Compose check',model.reason,true)
+  if (model.mapped) {
+    for (const [key,base] of Object.entries(model.mapped)) {
+      fact(key,'Docker ' + observed[key] + ' · Mapped ' + base + ' · Proposed ' + (values[key] ?? base),base !== observed[key])
+    }
+    const unchanged = model.siblings + ' other services unchanged in the merged model'
+    fact('Merged project',!Object.keys(values).length ? 'Current map only · No override selected' :
+      model.changed.length ? 'Only ' + model.changed.join(', ') + ' would change · ' + unchanged : 'No model changes')
+  }
+  if (model.checks) {
+    const checks = Object.entries(model.checks)
+    const differences = checks.filter(([,match]) => match !== true)
+    const detail = fact('Docker comparison',differences.map(([key,match]) => key + (match === false ? ' differs' : ' unknown')).join(' · ') ||
+      'Compared fields match',differences.length)
+    add(detail,'small','Matched · ' + checks.filter(([,ok]) => ok).map(([key]) => key).join(', '))
+    add(detail,'small','A hash difference does not identify the cause. Masked values and application behavior are unverified.')
+  }
+  const risk = fact('Possible impact',impact.dependents + ' dependent components · ' + impact.conditional +
+    ' conditional · ' + impact.unresolved + ' uncertain links excluded')
+  if (paths.size) {
+    const detail = add(risk,'details','')
+    add(detail,'summary','Affected components')
+    for (const [id,path] of paths) add(detail,'small',nodes[id].name + ' · ' + path.via.relation + (path.conditional ? ' · Conditional' : ''))
+  }
+  if (blocked.length) add(risk,'small','A cycle prevents reliable recovery ordering.').className = 'warn'
+  if (check) {
+    fact('Maintenance',clock(check.checked) + ' · Wait matches ' + check.busy + ' · ' +
+      (check.markers.join(', ') || 'No markers observed'),check.busy || check.markers.length)
+    fact('WUD recovery',[check.recovery,check.archive].filter(Boolean).join(' · ') || 'No matching artifacts verified')
+  } else fact('Maintenance','No recent review at comparison time',true)
+  fact('Deployment blocked',report.restrictions.join(' '),true)
+  if (report.steps) {
+    const plan = add(box,'details','')
+    add(plan,'summary','Owner review and recovery steps')
+    add(plan,'small','Original image · ' + report.image)
+    const steps = add(plan,'ol','')
+    for (const step of report.steps) add(steps,'li',step)
+  }
+  const files = add(box,'details','')
+  add(files,'summary','Compare source order')
+  for (const [label,paths] of [['Docker labels',item.files],['Deployment map',item.owner.files || []]]) {
+    add(files,'b',label)
+    paths.forEach((path,i) => add(files,'small',(i+1) + ' · ' + path))
+  }
+  const tools = add(box,'div','')
+  tools.className = 'bar'
+  const run = add(tools,'button','Check maintenance · up to 512 MiB')
+  run.type = 'button'
+  run.onclick = () => refresh(true)
+  const download = add(tools,'button','Download review')
+  download.type = 'button'
+  download.onclick = () => downloadEnv(report.target.slice(8).replace('/','.') + '.review.json',
+    [JSON.stringify({...report,impact},null,2)])
+}
 let draftGeneration = 0
 async function draftEnvironment(id,source,receipt,imported = {}) {
   const generation = ++draftGeneration
@@ -1227,9 +1299,10 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
   const review = $('composeReview')
   const status = $('composeStatus')
   const stage = $('stageEnv')
+  const assess = $('reviewEnv')
   const prior = $('priorEnv')
   const active = () => generation === draftGeneration && !form.hidden && $('registry').open && $('consumer').value === id
-  stage.hidden = prior.hidden = true
+  assess.hidden = stage.hidden = prior.hidden = true
   $('profiles').hidden = true
   $('profiles').open = false
   $('saveEnv').disabled = true
@@ -1269,7 +1342,7 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
         finally { download.disabled = false }
       }
     }
-    stage.hidden = false
+    assess.hidden = stage.hidden = false
     prior.hidden = !item.previous
   }
   for (const [key,before] of Object.entries(values)) {
@@ -1286,7 +1359,7 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
     impact.replaceChildren()
     review.replaceChildren()
     $('saveEnv').disabled = true
-    stage.disabled = true
+    assess.disabled = stage.disabled = true
     if ($('consumer').value !== id || !current || stale(current) || !current.nodes[id] ||
         JSON.stringify(values) !== JSON.stringify(current.preferences?.[id])) {
       add(impact,'div','Source changed or stale. Reopen Environment before drafting.').className = 'warn'
@@ -1303,6 +1376,7 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
       if (!declarations.length) add(impact,'small','No declaration observed. Check the image and stack owner.')
     }
     if (item) {
+      assess.disabled = false
       const previous = item.desired || {}
       const changed = entries.length !== Object.keys(previous).length ||
         Object.entries(previous).some(([k,v]) => !entries.includes(k + '=' + v))
@@ -1326,6 +1400,27 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
     for (const input of choices.querySelectorAll('select')) input.value = item.previous[input.name] ?? ''
     preview()
   }
+  async function assessRecreation(refresh) {
+    const entries = preview()
+    if (!active() || assess.disabled) return
+    assess.disabled = true
+    review.textContent = refresh ? 'Checking maintenance evidence…' : 'Comparing deployment map with Docker…'
+    const check = review.firstChild
+    try {
+      if (refresh) {
+        maintenanceReport = await api('maintenance',{run:true})
+        if (!active() || check !== review.firstChild) return
+      }
+      const request = {target,values:Object.fromEntries(entries.map(line => line.split('='))),
+        source:item.source,version:item.version ?? 0}
+      const report = await api('compose/review',request)
+      if (!active() || check !== review.firstChild) return
+      if (!nodes[id] || stale(nodes[id].source)) throw Error('Inventory changed. Reopen Environment.')
+      showRecreation(review,report,item,assessRecreation)
+    } catch (e) { if (active() && check === review.firstChild) review.textContent = e.message }
+    finally { if (active()) assess.disabled = false }
+  }
+  assess.onclick = () => assessRecreation(false)
   stage.onclick = async () => {
     const entries = preview()
     if (!active() || stage.disabled) return
@@ -1339,10 +1434,15 @@ async function draftEnvironment(id,source,receipt,imported = {}) {
       review.replaceChildren()
       add(review,'b',target + ' · Local registry only')
       add(review,'small','WUD · ' + draft.plan.policy + ' · ' + draft.plan.baseline)
+      add(review,'small','Deployment map · ' + draft.plan.fileChain)
       composeDiff(review,draft.plan.before,draft.plan.after)
       const files = add(review,'details','')
-      add(files,'summary',item.files.length + ' Compose sources')
+      add(files,'summary',item.files.length + ' sources at creation · ' + (item.owner.files?.length ?? 0) + ' mapped')
       for (const path of item.files) add(files,'small',path)
+      if (item.owner.files && item.owner.state !== 'Same files') {
+        add(files,'b','Deployment map')
+        for (const path of item.owner.files) add(files,'small',path)
+      }
       add(review,'small','No source files will change. No container will restart.')
       add(review,'small','Expires ' + clock(draft.plan.expires) + ' · ' + draft.fingerprint)
       const approve = add(review,'button',entries.length ? 'Approve staging' : 'Approve removal')
@@ -2376,6 +2476,7 @@ function bulkCompose(list,data,generation) {
         composeDiff(line,item.before,item.after)
         add(line,'small','Docker · ' + key.value + '=' + item.observed[key.value])
         add(line,'small','WUD · ' + item.policy + ' · ' + item.baseline)
+        add(line,'small','Deployment map · ' + item.fileChain)
       }
       add(content,'small','Expires ' + clock(draft.plan.expires) + ' · ' + draft.fingerprint)
       const actions = add(content,'div','')
@@ -2443,6 +2544,7 @@ async function settingsPage(page, uid) {
         line.className = 'serviceRow'
         const service = add(line,'div',target.slice(8))
         if (row.policy) add(service,'small','WUD · ' + row.policy)
+        if (row.owner) add(service,'small',row.owner.state).className = row.owner.state === 'Same files' ? '' : 'warn'
         const state = add(line,'small',!row.uid ? 'Binding unavailable' : row.sourceChanged ? 'Source changed' :
           !row.override ? 'No override' : row.differences.length ? 'Differs from runtime' : 'Matches runtime')
         if (row.sourceChanged || row.differences?.length) state.className = 'warn'

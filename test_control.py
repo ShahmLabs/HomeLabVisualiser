@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from types import SimpleNamespace
 import unittest
@@ -81,6 +82,46 @@ class ComposeOverrides(unittest.TestCase):
             compose.apply(self.db,request,self.docker)
         self.assertIn("mismatch",compose.bindings(self.docker())[self.target]["policy"])
         self.assertIsNone(control.latest(self.db,self.target))
+
+    def test_owner_review_limits_merge_redacts_output_and_rejects_map_drift(self):
+        project = "unowned-services"
+        directory = compose.ROOTS[0]/project
+        first = str(directory/"compose.canonical.json")
+        second = str(compose.OVERRIDES[0]/"normalization"/"web.json")
+        files = [first,second]
+        self.row[6],self.row[15] = project,first
+        self.row.extend(["label",0,0,"no"])
+        self.policy["targets"]["web"]["project"] = project
+        target = "compose/"+project+"/web"
+        owner = dict(Project=project,Services=["web","other"],Directory=str(directory),Files=files)
+        model = dict(name=project,services=dict(web=dict(container_name="web",image="tag",
+            environment=dict(TZ="UTC",TOKEN="private")),other=dict(image="other")))
+        inputs = {first:(json.dumps(model),"one"),second:('{"services":{"other":{"image":"other"}}}',"two")}
+        self.read.side_effect = lambda p: (json.dumps([owner]),"map") if p == compose.MAP else inputs[str(p)]
+        self.enterContext(patch("maintenance.saved",return_value={}))
+        item = compose.registry(self.db,self.docker())[target]
+        self.assertEqual(item["owner"]["state"],"Map has additional layers")
+        draft = dict(self.draft,target=target,source=item["source"])
+        approval = compose.preview(self.db,draft,self.docker)
+        merged = json.loads(json.dumps(model))
+        merged["services"]["web"]["environment"]["TZ"] = "Asia/Amman"
+        with patch("compose.project_config",side_effect=[model,{"web":"different"},merged]):
+            report = compose.review(self.db,draft,self.docker)
+        self.assertEqual(report["model"]["changed"],["TZ"])
+        self.assertFalse(report["model"]["checks"]["Compose hash"])
+        self.assertFalse(report["deployable"])
+        self.assertNotIn("private",json.dumps(report))
+        with patch("compose.project_config",side_effect=ValueError("private")):
+            error = compose.review(self.db,draft,self.docker)
+        self.assertIn("reason",error["model"])
+        self.assertNotIn("private",json.dumps(error))
+        merged["services"]["other"]["image"] = "replacement"
+        with patch("compose.project_config",side_effect=[json.loads(inputs[first][0]),{},merged]):
+            self.assertIn("outside",compose.review(self.db,draft,self.docker)["model"]["reason"])
+        inputs[second] = (inputs[second][0],"edited")
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,approval,self.docker)
+        self.assertIsNone(control.latest(self.db,target))
 
     def test_unsupported_keys_duplicates_and_replacements(self):
         for values in ({"TOKEN":"private"},{"TZ":"private"},{"LANG":"C"}):

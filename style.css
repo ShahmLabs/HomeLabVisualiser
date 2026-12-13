@@ -344,6 +344,11 @@ dialog label input {margin:0}
 #composeReview {overflow-wrap:anywhere;font-size:13px}
 #composeReview:not(:empty) {border-top:1px solid #35424c;margin-top:12px;padding-top:10px}
 #composeReview button {width:auto;background:#20564e;margin-top:8px}
+#composeReview .deployFacts {grid-template-columns:minmax(88px,20%) 1fr;gap:0 12px;margin:9px 0}
+.deployFacts dt {color:#a4b8c6}
+.deployFacts dd {font:inherit}
+#composeReview li {margin:4px 0}
+#composeReview summary {margin:4px 0;color:#78dfca;font:inherit}
 #composeStatus button {width:auto;margin-left:10px;padding:4px 8px}
 #envDraft .bar {justify-content:flex-start;gap:6px}
 #envDraft .bar button {padding:6px 10px}

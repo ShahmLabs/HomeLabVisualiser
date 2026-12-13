@@ -259,7 +259,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
-                             "/api/compose/preview", "/api/compose/apply", "/api/startup/preview", "/api/maintenance",
+                             "/api/compose/preview", "/api/compose/apply", "/api/compose/review",
+                             "/api/startup/preview", "/api/maintenance",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
@@ -304,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a maintenance review request")
                     result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
+                elif self.path == "/api/compose/review":
+                    result = compose.review(db,request,PROBES["Docker"])
                 elif self.path == "/api/compose/preview":
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":

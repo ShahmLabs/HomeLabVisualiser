@@ -23,6 +23,7 @@ FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{
 
 matches = " ".join(f'(eq . "{key}={value}")' for key, choices in PREFERENCES.items() for value in choices)
 FORMAT += ",[{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}null]"
+FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},{{json .HostConfig.RestartPolicy.Name}}"""
 
 
 def run(*args):

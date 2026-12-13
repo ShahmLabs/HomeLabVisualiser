@@ -17,6 +17,7 @@ param(
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
+    [Parameter(ParameterSetName='ComposeReview',Mandatory)][hashtable]$ComposeReview,
     [Parameter(ParameterSetName='Profiles',Mandatory)][switch]$Profiles,
     [Parameter(ParameterSetName='Verify',Mandatory)][switch]$Verify,
     [Parameter(ParameterSetName='Report',Mandatory)][switch]$Report,
@@ -95,6 +96,7 @@ if ($CreateBackup) { return Invoke-VisualizerApi 'backups' @{action='create'} }
 if ($CheckBackup) { return Invoke-VisualizerApi 'backups' @{action='verify';name=$CheckBackup} }
 if ($SaveProfile) { return Invoke-VisualizerApi 'profiles' $SaveProfile }
 if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
+if ($ComposeReview) { return Invoke-VisualizerApi 'compose/review' $ComposeReview }
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }

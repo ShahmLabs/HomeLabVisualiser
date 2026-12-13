@@ -20,6 +20,10 @@ partial class Dashboard {
         string s=value as string;
         return s=="masked" || s=="empty" || s=="null" || s=="unresolved"?Sentence(s):Val(value);
     }
+    static string WindowsValue(object value) {
+        string s=value as string;
+        return s=="1" || s=="true"?"On":s=="0" || s=="false"?"Off":Val(value);
+    }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
@@ -31,10 +35,7 @@ partial class Dashboard {
             if(n.Str("key")=="pollSeconds") return v+" s";
             if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
         }
-        if(v is string && n.Str("adapter")=="windows" && field!="observed" && field!="declared") {
-            if((string)v=="1" || (string)v=="true") return "On";
-            if((string)v=="0" || (string)v=="false") return "Off";
-        }
+        if(n.Str("adapter")=="windows" && field!="observed" && field!="declared") return WindowsValue(v);
         return Val(v);
     }
     Form Sheet(string caption,int h) {
@@ -406,16 +407,16 @@ partial class Dashboard {
             bool startup=route=="startup";
             if(n.Yes("unavailable")) { Inspect(r); return; }
             if(startup && (!n.Yes("idle") || !extra.Yes("broker") || n.Yes("sourceChanged"))) access="Tracking only";
-            if(!startup && n.Str("scope")=="machine") caption+=" · Machine";
-            if(!startup && n.Str("scope")=="user") caption+=" · User";
+            string variable=n.Str("key",focus);
+            if(!startup) caption=LabelFor(variable)+" · "+Sentence(n.Str("scope"));
             object observed=n.Get(startup?"enabled":n.Str("scope"));
-            values["value"]=observed; labels["value"]=startup?"Start at sign-in":n.Str("scope")+" value";
+            values["value"]=observed; labels["value"]=startup?"Start at sign-in":variable;
             options["value"]=startup?new object[]{true,false}:new object[]{null}.Concat(n.Items("choices")).ToArray();
             draft["target"]=n.Str("target"); draft["version"]=n.Get("version"); draft["observed"]=observed; draft["action"]="set";
             if(startup) draft["binding"]=n.Get("binding");
             if(n.ContainsKey("restore")) previous["value"]=n.Get("restore");
             impact=startup?"Changes the next sign-in only. The Windows broker will ask for confirmation.":
-                n.Str("scope")+" scope. Existing processes keep their environment. User overrides take priority over machine settings.";
+                "Existing processes keep their environment. User overrides take priority over machine settings.";
         } else if(route=="compose") {
             if(n.Get("uid")==null) { Inspect(r); return; }
             omitNull=true;
@@ -478,6 +479,7 @@ partial class Dashboard {
                 if(options.ContainsKey(k)) {
                     var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
                     foreach(var v in options[k]) combo.Items.Add(k=="firstDayOfWeek"?Inv.DateTimeFormat.DayNames[(int)v]:
+                        route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
                         v==null && omitNull?"Inherit":Val(v));
                     combo.SelectedIndex=Array.IndexOf(options[k],p.Value);
                     input=combo;

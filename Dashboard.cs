@@ -655,6 +655,7 @@ partial class Dashboard : Form {
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
             || (page=="Compose" && r.id.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
+            || (page=="Windows" && r.record.Str("key").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Settings" || page=="Environment") {
@@ -864,12 +865,16 @@ partial class Dashboard : Form {
                     SettingValue(n,field),Sentence(field),n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
-            Columns("Preferences","Variable","Scope","Stored","New process","Desired");
-            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,n.Str("key"),n.Str("scope"),Val(n.Get(n.Str("scope"))),Val(n.Get("effective")),n.Str("desired","External"));
+            Columns("Preferences","Preference","Scope","Stored","New process","Desired");
+            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
+                WindowsValue(n.Get(n.Str("scope"))),WindowsValue(n.Get("effective")),n.ContainsKey("desired")?WindowsValue(n.Get("desired")):"Untracked");
         } else if(page=="Startup") {
-            Columns(extra.Yes("broker")?"Broker ready":"Broker offline","Sign-in task","Enabled","Delay","Publisher","State");
-            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,DisplayName(n.Str("title",n.Str("target"))),Val(n.Get("enabled")),n.Str("delay"),n.Str("publisher"),
-                n.Yes("unavailable")?"Unavailable":n.Yes("idle")?"Idle":"Busy");
+            Columns(extra.Yes("broker")?"Admin session active":"Admin session offline","Sign-in task","Enabled","Delay","Publisher","State");
+            foreach(var n in extra.Rows("rows")) {
+                string delay=n.Str("delay","—");
+                Row(n.Str("target"),n,DisplayName(n.Str("title",n.Str("target"))),n.Yes("unavailable")?"—":Val(n.Get("enabled")),
+                    delay=="PT1M"?"1 min":delay=="PT2M"?"2 min":delay,n.Str("publisher","—"),n.Yes("unavailable")?"Unavailable":n.Yes("idle")?"Idle":"Busy");
+            }
         } else if(page=="Compose") {
             Columns("Service drafts","Service / stack","Docker","Staged","Policy");
             grid.Columns[0].FillWeight=162; grid.Columns[1].FillWeight=175; grid.Columns[2].FillWeight=75; grid.Columns[3].FillWeight=106;

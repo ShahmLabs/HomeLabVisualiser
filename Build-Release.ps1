@@ -1,0 +1,25 @@
+[CmdletBinding()]
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.8.zip'))
+$ErrorActionPreference = 'Stop'
+$files = @(
+    'Backup.ps1','Configure.ps1','Install.ps1','Update.ps1','Uninstall.ps1','Export-Diagnostics.ps1',
+    'WindowsInventory.ps1','NetworkInventory.ps1','TaskEvents.ps1','Test-Acceptance.ps1','Build-Release.ps1',
+    'app.js','index.html','style.css','topology.mjs','server.py','discovery.py','environment.py',
+    'local_ai.py','monitoring.py','network.py','settings.py','test_inventory.py','test_local_ai.py',
+    'test_network.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md'
+)
+$destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+if (Test-Path -LiteralPath $destination) { throw 'Choose a new output ZIP.' }
+$archive = [IO.Compression.ZipFile]::Open($destination,'Create')
+try {
+    $checksums = foreach ($file in $files) {
+        $path = Join-Path $PSScriptRoot $file
+        $item = Get-Item -LiteralPath $path
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked input $file" }
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$path,$file) | Out-Null
+        (Get-FileHash -LiteralPath $path).Hash + '  ' + $file
+    }
+    $writer = [IO.StreamWriter]::new($archive.CreateEntry('SHA256SUMS').Open())
+    try { $writer.WriteLine($checksums -join [Environment]::NewLine) } finally { $writer.Dispose() }
+} finally { $archive.Dispose() }
+Get-FileHash -LiteralPath $destination

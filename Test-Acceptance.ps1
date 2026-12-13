@@ -1,0 +1,58 @@
+[CmdletBinding()]
+param([switch]$Live, [switch]$Portable)
+$ErrorActionPreference = 'Stop'
+Push-Location $PSScriptRoot
+try {
+    if (Test-Path -LiteralPath SHA256SUMS) {
+        $files = @{}
+        foreach ($line in Get-Content -LiteralPath SHA256SUMS) {
+            if ($line -notmatch '^([0-9a-f]{64})  ([a-zA-Z0-9._-]+)$') { throw 'Invalid checksum record' }
+            $hash,$file = $Matches[1],$Matches[2]
+            if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
+            $files[$file] = $true
+        }
+        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','Install.ps1','Configure.ps1','README.md','progress.json') {
+            if (!$files.Contains($file)) { throw "Missing checksum for $file" }
+        }
+        "Verified $($files.Count) release checksums"
+    }
+    foreach ($file in Get-ChildItem -File -Filter '*.ps1') {
+        $errors = $null
+        [Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$null,[ref]$errors) | Out-Null
+        if ($errors.Count) { throw "PowerShell parsing failed for $file" }
+    }
+    python.exe -B -m unittest
+    if ($LASTEXITCODE) { throw 'Python tests failed' }
+    node.exe --check app.js
+    if ($LASTEXITCODE) { throw 'Browser module syntax failed' }
+    node.exe --test test_topology.mjs
+    if ($LASTEXITCODE) { throw 'Topology tests failed' }
+    if (!$Live) { return }
+    $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
+    $instance = Get-Content -Raw -LiteralPath (Join-Path $root 'session.json') | ConvertFrom-Json
+    $uri = 'http://127.0.0.1:' + [int]$instance.port + '/api/topology'
+    $denied = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri $uri -SkipHttpErrorCheck
+    if ($denied.StatusCode -ne 401) { throw 'Unauthorized request was not rejected' }
+    $settings = .\Configure.ps1 -Portable:$Portable
+    $inventory = .\Configure.ps1 -Portable:$Portable -Topology
+    if ($null -eq $inventory.scanMs -or $inventory.collectorError -or $inventory.revision -ne $settings.revision -or
+        $inventory.effective.pollSeconds -ne $settings.values.pollSeconds -or
+        $inventory.effective.diskFreePercent -ne $settings.values.diskFreePercent) { throw 'No completed scan with current settings' }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    foreach ($name in 'Windows','Network','Docker','Stats','Kuma','AWAC','Ollama','Backups','Tailscale','WSL','Proxy','DNS','Events') {
+        $source = $inventory.sources.$name
+        $age = $now-$source.observed
+        if ($null -eq $source -or $source.error -or $source.pending -or $age -lt -5 -or $age -gt 2*$settings.values.pollSeconds+30) {
+            throw "Unavailable or stale source $name"
+        }
+    }
+    $observed = @($inventory.sources.Docker.nodes.psobject.Properties.Name | Where-Object { $_ -like 'container:*' })
+    $actual = @(& 'C:\Program Files\Docker\Docker\resources\bin\docker.exe' --context desktop-linux ps -aq --no-trunc |
+        ForEach-Object { 'container:' + $_ })
+    if ($LASTEXITCODE -or (Compare-Object $actual $observed)) { throw 'Docker IDs disagree with live inventory' }
+    $kuma = @($inventory.sources.Kuma.nodes.psobject.Properties.Value | Where-Object kind -eq monitor)
+    $resident = @($inventory.sources.Ollama.nodes.psobject.Properties.Value | Where-Object state -eq resident)
+    [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
+        Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
+        Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode}
+} finally { Pop-Location }

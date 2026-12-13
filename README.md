@@ -1,6 +1,6 @@
-# Homelab Visualizer 0.7
+# Homelab Visualizer 0.8
 
-Read-only Windows companion to AWAC. AWAC retains all model, workload and interlock control.
+Windows companion to AWAC. Discovery is read-only for the homelab. Local writes are limited to the visualizer's own data and deployment. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
 ## Run
 
@@ -8,11 +8,21 @@ Use Windows 11 with Python 3.13 on PATH, PowerShell 7 and Docker Desktop in thei
 
     python.exe server.py
 
-For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. This release runs in the foreground and registers no service or firewall rule. Closing the browser leaves collection running. Stop the console with Ctrl+C before switching releases.
+For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the browser leaves collection running.
 
-Run .\Update.ps1 from the new extracted package. Run .\Update.ps1 -Rollback to switch the shortcut back to the prior verified release. This changes code only. Back up the stopped database separately before upgrading. For versions before 0.5, run the old uninstaller first to remove the untracked app and shortcut. Run .\Uninstall.ps1 to remove unmodified owned files and keep the inventory. All three commands support -WhatIf. Add -Portable consistently to keep installation, data and the shortcut in the package's portable subfolder. Update portable installations by extracting the new package into the same folder.
+Run .\Configure.ps1 -Start to start the installed collector without opening a browser. Use .\Configure.ps1 -Stop before switching releases. A foreground server also accepts Ctrl+C. The new installer checks the instance lock. Stop older consoles manually. Logon startup follows compatible releases and is removed when rolling back to a foreground-only version. Re-enable it with Install.ps1 -StartAtLogon after upgrading again.
 
-Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filename for runtime versions, database size, SQLite quick check, last successful collector times, aggregate counts and settings revision. Use -Portable for portable installations. This report omits names of components, inventory paths and logs.
+Run .\Update.ps1 from the new extracted package. Run .\Update.ps1 -Rollback to switch the shortcut back to the prior verified release. This changes code only. Create an encrypted backup before upgrading. For versions before 0.5, run the old uninstaller first to remove the untracked app and shortcut. Run .\Uninstall.ps1 to remove unmodified owned files and keep the inventory. Install, Update and Uninstall support -WhatIf. Add -Portable consistently to keep installation, data and the shortcut in the package's portable subfolder. Update portable installations by extracting the new package into the same folder.
+
+Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filename for runtime versions, database size, SQLite quick check, last successful collector times, aggregate counts and settings revision. Use -Portable for portable installations. This report also checks the installed file hashes and counts stored events. It omits component names, inventory paths, operator notes and logs.
+
+## Backup and recovery
+
+Run .\Backup.ps1 -Path .\inventory.dpapi from a private directory with space for a new file. Use a full script path if the package is elsewhere. The visualizer may stay running. SQLite copies a consistent snapshot including the settings journal, views and monitoring data. The script checks integrity and encrypts the copy with current-user Windows DPAPI. The database budget is 128 MiB. Keep the corresponding release ZIP. A DPAPI archive depends on the original Windows user profile and its keys.
+
+Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt and validate in a new isolated directory. For actual restoration, stop the collector and preserve the entire current data folder first. Reinstall the corresponding release in a fresh data directory, copy the validated inventory.sqlite there before first launch and start the collector. Never combine restored databases with old WAL or SHM files. Check Settings and collector coverage after restart.
+
+## Navigation
 
 Search by name, address, image, mount or environment key. Select a node to navigate incoming and outgoing links. The diagram previews six neighbors per side, with paged links below. Select an environment key to filter consumers. Trace dependents simulates loss or degradation without live changes. Expand a result to see one shortest recorded path and its evidence. The count includes resources as well as services. Conditional paths include drive letters inferred from file names, mounts, network membership, startup conditions and possible remaining replicas. Drive letters can traverse junctions and volume mount points. The simulation excludes stale links, parent process history, matching port numbers and group membership. The proposed maintenance order follows recorded dependencies and is withheld on cycles. It cannot establish actual outage impact, traffic, failover or readiness. A running task or container does not establish application health.
 
@@ -32,15 +42,21 @@ Host shows Windows CPU and physical memory from CIM. Kuma lists existing monitor
 
 The Stats collector samples Docker CPU, memory, network and block I/O independently of container discovery. CPU can exceed 100% across cores. Memory percentage is relative to the container limit. Network and block counters are cumulative. CPU and memory samples are kept for 24 hours. Charts show the last hour, scaled separately to each peak. Gaps are left blank. Restart counts and start times come from Docker inspect.
 
-The incident list groups repeated unhealthy checks, disk free space below the configured threshold (default 10%), and collector failures. A healthy check, sufficient space or successful collection closes the corresponding incident. Missing checks and failed scans leave the last symptom unresolved. Disappearance after successful discovery closes an incident without claiming recovery. Only the latest five closed records are shown alongside open incidents. JSON includes up to 200 closed records plus open incidents. No automatic remediation or external notifications run.
+The incident list groups repeated unhealthy checks, disk free space below the configured threshold (default 10%), and collector failures. A healthy check, sufficient space or successful collection closes the corresponding incident. Missing checks and failed scans leave the last symptom unresolved. Disappearance after successful discovery closes an incident without claiming recovery. Only the latest five closed records are shown alongside open incidents. JSON includes up to 200 closed records plus open incidents. Acknowledgment records operator review and leaves the symptom open. Desktop alerts are opt-in per tab, group new and recovered incidents by source and suppress repeated notifications during the selected cooldown. Mute suppresses notifications for an hour. Browser permissions, tab suspension and timer throttling can prevent delivery. There is no automated remediation.
+
+Health history shows the fraction of passing Docker and Kuma observations with equal sample weights. Missing checks, stale samples and maintenance are excluded. This is not elapsed-time availability. Seven days of hourly summaries support six-hour linear estimates for memory percentage and disk usage. Estimates need 24 completed hours, a recent last bucket and at least 80% coverage. Excessive residual spread and out-of-range estimates are suppressed. Twice the sample standard deviation of residuals describes variation, not a calibrated prediction interval.
+
+Use Operations for full-screen health, storage, workload and filtered dashboards. The matrix maps up to 60 containers to networks, images and mounts. Ctrl+K searches commands, components, saved filters and operator notes. Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
+
+A separate Docker events client follows lifecycle and health changes. It requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 entries and serves the latest 50. Event-triggered Docker refreshes reuse the other collectors' original observations. The engine's own buffer can lose events. Full scans continue after gaps. The activity panel polls each second while visible.
 
 ## Data and trust boundary
 
-A foreground process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. SQLite writes remain serialized. No remote scans or model requests. Missing sources show errors and retain last known data. The visible browser checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
+The local process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. SQLite writes remain serialized. No remote scans or automatic inference. Missing sources show errors and retain last known data. The visible browser checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
 
-GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Only the two visualizer settings below have write support. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
+GET /api/topology on the ephemeral IPv4 loopback port requires the launch bearer token. Returns sources keyed by collector with Unix observation time, nodes keyed by identity, directed edges from a to b, optional error class, and up to 200 recent lifecycle or state changes across sources. Only the two visualizer settings below support configuration writes. The token moves from the launch URL fragment to session storage. Use a trusted local browser and account. There is no protection against a compromised local account. Docker access uses the current user's privileges.
 
-The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Full exports and the database include internal names, paths, addresses and environment key names. Keep them private. The app does not request environment values in CLI output or collect credential contents.
+The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successful snapshot per source and the bounded change log. Uninstall retains it. With the app stopped, back up the directory before upgrades. Restore the entire saved directory with the corresponding app version. Full exports and the database include internal names, paths, addresses and environment key names. Keep them private. Docker CLI output excludes environment values. Compose and .env parsers read local files in memory and retain recognized key names and value states only. Local SQLite is ACL-protected on new installs. It is not encrypted at rest.
 
 ## Network and proxy evidence
 
@@ -54,14 +70,50 @@ Filter by task and select a task to see its principal, triggers, timing, last sc
 
 Process identities include host, PID and creation time. Parent links require a strictly older process. Service links use the sampled service PID and exclude newer replacement processes. Process churn is omitted from the change log. Snapshot sampling can miss short runs. WSL discovery reads current-user registrations and the running list without starting distributions or entering them. The two PowerShell probes require a local execution policy that permits the scripts.
 
+## Storage and task evidence
+
+Windows CIM supplies drive and partition mappings and logical disk throughput. Device IDs use hashes. A shared reported drive warrants review even if drive letters differ. The PhotoPrism backup collector lists up to 100 matching directory candidates beneath D:/Docker/Backups/PhotoPrism. Source association is inferred from the root name. Directory dates and section names cannot verify contents, integrity or restoration. Tailscale connection modes reflect the local status command. UDP bindings are grouped by address and sampled PID.
+
+Scheduled script discovery permits literal local paths under D:/Docker/Automation, D:/Docker/Maintenance, D:/Docker/Compose, D:/Scripts and the AWAC installation. It skips linked paths and files over 256 KiB, inspects up to 64 direct scripts and 80 total, and follows one level of literal VBScript references. PowerShell AST summaries expose selected operation categories and try-block counts. Scripts are never invoked. Static references and same-hash candidates require review. No deletion is proposed.
+
+## Environment registry
+
+Environment searches machine, user, collector process, Docker runtime and supported Compose declarations. The Docker collector reads labeled files under D:/Docker/Compose, D:/Docker/private-dns and D:/Docker/rustdesk. Supported sources include JSON, simple two-space YAML service blocks, same-directory env_file lists and project .env candidates. Complex quoting, aliases, overrides and alternate paths can be skipped or incomplete. Runtime names come from Docker inspect. A stored key does not prove the effective value or ownership. No value comparison or automatic propagation occurs.
+
+Select a container to export a blank template for the filtered keys or compare a UTF-8 .env file locally in the browser. Comparison is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and simple braced references within that draft. External references, cycles and duplicate keys are rejected. Values stay in the browser. No production environment or container change is available.
+
+## Local assistant
+
+Open Component brief to inspect the selected component, linked evidence, health, incidents, task or script observations and relevant metrics. Expand an evidence ID to see its source and suggested check. Choose a focus, gateway and already resident 4B model for an optional review. The selectable gateways are AWAC loopback and its HTTPS endpoint. The local catalog comes from /api/tags and /api/ps. No model tag is assumed. Missing AI does not prevent monitoring or settings edits.
+
+Inference receives bounded facts from a fixed vocabulary and numeric observations. No names, raw files, logs, user notes or arbitrary prompts are forwarded. The chosen model name is required for routing. The assistant returns validated evidence IDs and optionally an integer polling suggestion. The browser shows the corresponding deterministic checks. Suggestions require a separate preview and approval. The model has no tools for executing commands, managing residency or applying changes. One request runs at a time. A 64-entry cache expires after ten minutes. Rank again bypasses it. Catalog reads use three-second socket timeouts and chat uses 25 seconds. Review is deferred on contention or unavailable admission. Placement changes cause rejection.
+
 ## Local settings
 
 Open Settings to edit seconds between scans (30–600) or the low disk threshold (1–30 percent). Preview the changed fields, target and expiry before approving. The approval stores a new SQLite revision and wakes the collector. Compare Saved with Last scan to verify adoption. A completed scan can include individual source failures, so check Windows freshness for disk warnings. Load previous values, preview and approve to restore the prior revision as a new change. Only the visualizer is affected.
 
 GET /api/settings returns the schema, current saved revision and most recent receipt. POST /api/settings/preview with application/json and a body such as {"revision":0,"values":{"pollSeconds":90,"diskFreePercent":10}}. The server returns a signed plan valid for five minutes in the current process. POST that exact response to /api/settings/apply only after reviewing it. Both routes require the launch bearer token. Stale, invalid and replayed plans are rejected. SQLite serializes approval and records the old and new values together. The receipt verifies saved values. GET /api/topology exposes the revision and effective values used by the last scan. This local journal does not provide tamper resistance against the Windows account.
 
-## Verification and limits
+## CLI and additional API routes
 
-Run python.exe -m unittest for collector and settings tests. Run node --test test_topology.mjs for simulation tests. Live Windows checks on 2026-12-13 observed 36 containers and over 1,500 unique components in one snapshot, including AWAC controller telemetry. Chromium smoke checks covered unauthorized API rejection, search, environment key filtering, graph navigation, dependency tracing and narrow viewport overflow. Two live rounds matched 36 resource samples per round by container ID. The live Kuma count matched the existing dashboard at 81 up with 30 additional groups. Two live host samples rendered alongside the Docker trends. An isolated browser session applied and restored a polling change, with subsequent scans confirming both revisions. A live browser check opened the Kuma inventory task, verified its script link and expanded a correlated scheduler run. Two WSL registrations matched the local inventory. All 18 generated routes matched a wildcard template, 17 resolved to a unique Docker alias and one was a host target. One ten-source scan took 3.28 seconds and compressed from 674,422 to 101,658 bytes. These are spot observations. Restart checks in Chromium confirmed that cached inventory was replaced by a fresh scan. Offline fixtures cover PID reuse, overlapping runs, replay, repeated failures, gaps, recovery, removal and sample expiry.
+Run Configure.ps1 with no switches to read settings or with -Topology for the private snapshot. To preview, inspect and then approve a specific local revision in PowerShell use the following commands individually. Only run the last line after reviewing the exact plan. Use another preview with the prior values for rollback.
 
-This preview lacks comprehensive WSL, network and application discovery, cross-source incident correlation, configurable alert routing, AI enrichment, a settings broker, production changes and verified rollback. Isolated portable checks verified dry run, repeat installation, switching releases, rollback, diagnostic export and inventory retention through uninstall. Default Start menu deployment, long-running performance, crash recovery and reboot acceptance remain unverified. See progress.json.
+    $draft = .\Configure.ps1 -Preview @{pollSeconds=90}
+    $draft | ConvertTo-Json -Depth 5
+    .\Configure.ps1 -Approve $draft
+
+All API calls require the current launch bearer. POST requests require JSON, a loopback Host and a matching Origin when supplied. Configure.ps1 reads the DPAPI-protected session locally. Do not share the launch URL or browser session. Additional routes are listed below.
+
+| Method and path | Data and behavior |
+|---|---|
+| GET /api/activity | Docker stream state, recent events and AI counters |
+| POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |
+| POST /api/explain | Supply id, fingerprint, topic, endpoint, model, digest and optional refresh. Topics are health, resources, dependencies, operations, faster and lighter. Endpoint is loopback or https |
+| GET /api/views | Local bookmarks and operator notes |
+| POST /api/views | Save name, uid, query, kind, health, provider and note as strings. To remove use name and remove set to true |
+| POST /api/acknowledge | Supply id and opened from the incident record |
+| POST /api/stop | Supply stop set to HomelabVisualizer to stop only this instance |
+
+## Verification
+
+Run .\Test-Acceptance.ps1 with PowerShell 7, Python 3.13 and Node.js 26 for offline checks. Add -Live for authenticated comparisons with this homelab after a completed scan. Use -Portable for the portable instance. Run .\Build-Release.ps1 to build a new archive from the explicit allowlist. See RELEASE.md for observed results and outstanding gates.

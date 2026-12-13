@@ -58,6 +58,12 @@ if path.is_file():
                              for name,body in db.execute('SELECT source,body FROM snapshot')
                              if name in ('WUD','Windows','Docker','Stats','Kuma','Events','WSL','AWAC','Ollama','Backups','Tailscale','DNS','Proxy','Network')
                              for data in [json.loads(body)]}
+        row = db.execute("SELECT body FROM snapshot WHERE source='Docker'").fetchone()
+        docker = json.loads(row[0]) if row else {}
+        if 'gaps' in docker:
+            results = [check['result'] for item in docker['environment'] for check in item.get('comparison',{}).values()]
+            report['environmentAtLastScan'] = dict(matches=results.count('Matches'),differences=results.count('Differs'),
+                uncertain=results.count('Unknown') + results.count('Partial coverage'),skipped=docker['skipped'])
         row = db.execute("SELECT body FROM snapshot WHERE source='Events'").fetchone()
         sync = json.loads(row[0]).get('syncLog') if row else None
         if sync:

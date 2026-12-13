@@ -155,6 +155,28 @@ def service_block(text, service):
     return keys, files
 
 
+def compare_settings(entries, nodes, preferences):
+    for item in entries:
+        if item["scope"] == "interpolation candidate":
+            continue
+        uid = item["uid"]
+        node = nodes[uid]
+        for key, value in item["keys"].items():
+            if key not in PREFERENCES or key in item["shadowed"]:
+                continue
+            current = preferences[uid].get(key)
+            if current is None:
+                current = ("Absent" if key not in node["environment"] else
+                           "Empty" if key in node["emptyKeys"] else "Masked")
+            if item["partial"]:
+                result = "Partial coverage"
+            elif value not in PREFERENCES[key] or current == "Masked":
+                result = "Unknown"
+            else:
+                result = "Matches" if current == value else "Differs"
+            item.setdefault("comparison", {})[key] = dict(current=current, result=result)
+
+
 def compose_inventory(rows):
     entries = []
     gaps = {}

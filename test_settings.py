@@ -177,3 +177,16 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual([item.get("shadowed") for item in entries], [["A"], ["A"], None, []])
         self.assertTrue(entries[-1]["partial"])
         self.assertNotIn("hidden", str(entries))
+
+    def test_compare_only_ranked_literals_and_report_uncertainty(self):
+        from environment import compare_settings
+        base = dict(uid="a",keys={"TZ":"UTC","TOKEN":"masked"},scope="environment",shadowed=[],partial=False)
+        entries = [base,dict(base,shadowed=["TZ"]),dict(base,scope="interpolation candidate"),
+                   dict(base,partial=True),dict(base,keys={"TZ":"masked"})]
+        nodes = {"a":dict(environment=["TZ"],emptyKeys=[])}
+        compare_settings(entries,nodes,{"a":{"TZ":"Asia/Amman"}})
+        self.assertEqual([e["comparison"]["TZ"]["result"] for e in entries if "comparison" in e],
+                         ["Differs","Partial coverage","Unknown"])
+        self.assertNotIn("TOKEN",base["comparison"])
+        compare_settings([base],nodes,{"a":{}})
+        self.assertEqual(base["comparison"]["TZ"]["result"],"Unknown")

@@ -1,4 +1,4 @@
-import {evidence, simulate, project, exportGraph, environmentDraft, compareEnvironment} from './topology.mjs'
+import {evidence, simulate, project, exportGraph, environmentDraft} from './topology.mjs'
 
 const $ = id => document.getElementById(id)
 if (location.hash) {
@@ -1030,6 +1030,22 @@ mini.onclick = e => {
 new ResizeObserver(() => { if ($('explorer').open) drawScene('open') }).observe(scene)
 
 let brief
+function briefCheck(box,view,ref) {
+  add(box,'small',view.checks[ref])
+  const mode = view.environment?.[ref]
+  if (mode) {
+    const link = add(box,'button',mode === 'compare' ? 'Compare settings' : 'Review coverage gaps')
+    link.onclick = () => {
+      if (!nodes[view.id]) {
+        link.textContent = 'Container no longer in inventory'
+        link.disabled = true
+        return
+      }
+      $('brief').close()
+      environment(view.id,null,mode)
+    }
+  }
+}
 $('openBrief').onclick = async () => {
   const view = {id:selected,revision:snapshot.revision}
   brief = view
@@ -1047,11 +1063,12 @@ $('openBrief').onclick = async () => {
     const data = await api('brief',{id:view.id})
     if (brief !== view) return
     Object.assign(view,data)
+    $('topic').querySelector('[value="configuration"]').hidden = !Object.keys(data.environment || {}).length
     $('briefSource').textContent = [data.source,clock(data.observed),data.current ? 'Snapshot' : 'Stale'].join(' / ')
     for (const [ref,text] of Object.entries(data.facts)) {
       const item = add($('briefFacts'),'details','')
       add(item,'summary','[' + ref + '] ' + text)
-      add(item,'small',data.checks[ref])
+      briefCheck(item,view,ref)
       const origin = data.provenance[ref]
       add(item,'small',origin.source + ' · ' + clock(origin.observed))
     }
@@ -1098,7 +1115,7 @@ $('rankFacts').onsubmit = async event => {
     add(result,'small',clock(data.created) + (data.cached ? ' / cached' : '') + ' / Ranking is advisory')
     for (const ref of data.answer) {
       add(result,'p','[' + ref + '] ' + view.facts[ref])
-      add(result,'small',view.checks[ref])
+      briefCheck(result,view,ref)
     }
     if (data.proposal) {
       add(result,'button','Preview proposed delay · ' + data.proposal + ' s').onclick = () => {
@@ -1355,8 +1372,7 @@ function environment(uid, key, view = 'all') {
   const comparison = $('comparison')
   const mode = $('envView')
   mode.value = view
-  const compared = compareEnvironment(Docker)
-  if (Docker && stale(Docker)) for (const row of compared) row.result = 'Stale'
+  const compared = []
   const gaps = Object.entries(Docker?.gaps || {}).flatMap(([id,reasons]) =>
     Object.entries(reasons).map(([reason,count]) => ({id,owner:Docker.nodes[id]?.name || id,state:reason,count})))
   comparison.replaceChildren()
@@ -1389,8 +1405,14 @@ function environment(uid, key, view = 'all') {
         !item.shadowed || candidate ? '' : item.partial ? 'Partial coverage' : 'Highest observed'
       const missing = !candidate && !nodes[item.uid]?.environment.includes(key) ? 'Absent from container' : ''
       entry(item.uid,key,[item.scope,value,rank,missing].filter(Boolean).join(' · '),item.path,Docker,!candidate)
+      if (item.comparison && Object.hasOwn(item.comparison,key)) {
+        const {current,result} = item.comparison[key]
+        compared.push({id:item.uid,key,owner:Docker.nodes[item.uid].name,source:item.path,
+          declared:value,current,result:stale(Docker) ? 'Stale' : result})
+      }
     }
   }
+  compared.sort((a,b) => Number(b.result === 'Differs') - Number(a.result === 'Differs') || a.owner.localeCompare(b.owner))
   rows.sort((a,b) => a.key.localeCompare(b.key) || a.owner.localeCompare(b.owner))
   let exactKey = key
   $('registryStatus').textContent = [Windows,Docker].map((s,i) =>

@@ -41,6 +41,18 @@ class BriefTests(unittest.TestCase):
         events["error"] = "TimeoutError"
         self.assertNotIn("overlapped",str(ai.brief(self.snapshot,"execution:id")["facts"]))
 
+    def test_environment_review_shares_only_scoped_counts(self):
+        item = dict(uid="a",path="private",comparison={"secret":dict(result="Differs",current="private")})
+        docker = dict(nodes={"a":dict(kind="container",name="private")},observed=time.time(),edges=[],
+                      gaps={"a":{"secret":1},"b":{"secret":2}},environment=[item,dict(item,uid="b")])
+        self.snapshot["sources"]["Docker"] = docker
+        context = ai.brief(self.snapshot,"a")
+        self.assertIn("Differences: 1.",str(context["facts"]))
+        self.assertIn("Skipped Compose references: 1.",str(context["facts"]))
+        self.assertNotRegex(json.dumps(context),"private|secret")
+        docker["pending"] = True
+        self.assertFalse(ai.brief(self.snapshot,"a")["environment"])
+
     def test_scoped_cache_refresh_and_stale(self):
         with patch.object(ai, "request", side_effect=self.gateway) as gateway:
             self.assertEqual(self.explain()["answer"], ["E1"])

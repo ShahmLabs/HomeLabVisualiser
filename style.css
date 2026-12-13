@@ -247,6 +247,7 @@ dialog label input {margin:0}
 #briefFacts details {border-bottom:1px solid #35424c;padding:6px 0}
 #briefFacts summary {font-size:14px;font-weight:400;margin:0}
 #briefFacts small {padding:5px 0}
+#briefFacts button,#briefResult button {width:auto;padding:5px 8px;margin-top:6px;font-size:13px}
 #rankFacts:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
 #rankFacts label {display:block;min-width:0;margin:0 0 4px}
 #rankFacts select {min-width:0}

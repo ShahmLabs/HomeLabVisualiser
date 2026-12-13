@@ -15,6 +15,7 @@ TOPICS = {
     "health": "Prioritize health status, open incidents and possible gaps.",
     "dependencies": "Prioritize dependency relationships, especially shared resources.",
     "resources": "Prioritize resource measurements, reservations and contention indicators.",
+    "configuration": "Prioritize configuration differences, unknown settings and gaps in Compose coverage.",
     "operations": "Find evidence relevant to operational safety, script side effects and scheduler failures.",
     "faster": "Propose a shorter monitoring delay for faster detection.",
     "lighter": "Propose a longer monitoring delay to reduce collector overhead.",
@@ -156,6 +157,20 @@ def brief(snapshot, uid):
     if kind == "container" and type(node.get("restarts")) is int:
         add(f"Container restart count: {node['restarts']}",
             "Compare the restart count with the container start time and recent incidents.")
+    environment = {}
+    if kind == "container" and key == "Docker" and available:
+        counts = Counter(check["result"] for item in source.get("environment", []) if item["uid"] == uid
+                         for check in item.get("comparison", {}).values())
+        if counts:
+            ref = add(f"Compose preferences vs container at creation. Matches: {counts['Matches']}. "
+                      f"Differences: {counts['Differs']}. Uncertain: {counts['Unknown']+counts['Partial coverage']}.",
+                      "Compare the highest observed declaration with Docker. Check other overrides before staging.")
+            environment[ref] = "compare"
+        missing = sum(source.get("gaps",{}).get(uid,{}).values())
+        if missing:
+            ref = add(f"Skipped Compose references: {missing}. Precedence may be incomplete.",
+                      "Review skipped sources with the stack owner. Do not assume the visible files are authoritative.")
+            environment[ref] = "gaps"
     if kind == "task" and re.fullmatch(r"0x[0-9A-F]{8}", str(node.get("lastResult"))):
         add(f"Last scheduler result: {node['lastResult']}. Application outcome unverified.",
             "Match the scheduler run to an application receipt or log entry.")
@@ -212,7 +227,7 @@ def brief(snapshot, uid):
     fingerprint = hashlib.sha256(json.dumps([uid, facts, node.get("sha256"), snapshot.get("revision")],
                                              sort_keys=True).encode()).hexdigest()
     return dict(facts=facts, checks=checks, provenance=provenance, fingerprint=fingerprint,
-                current=available, source=key, observed=source["observed"], pollRef=poll_ref)
+                current=available, source=key, observed=source["observed"], pollRef=poll_ref, environment=environment)
 
 
 def generate(model, topic, context, endpoint, current):

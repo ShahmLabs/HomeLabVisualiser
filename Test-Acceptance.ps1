@@ -79,6 +79,8 @@ try {
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count
+        ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |
+            ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state
         Receipts=$history.receipts.Count
         SkippedComposeReferences=$inventory.sources.Docker.skipped}

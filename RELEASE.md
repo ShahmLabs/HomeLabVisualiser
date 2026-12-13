@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.19
+# Homelab Visualizer 0.20
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.19 changes and verification
+## 0.20 changes and verification
+
+Overview → Resources compares sampled use and Docker limits, including containers with no explicit cap. The live scan found 22 capped containers and 14 uncapped. One 12 GiB cap exceeded the 9.706 GiB denominator Docker reported. Alerts use the reported percentage and bind to a container ID and configured cap. Diagnostic exports include coverage and policy counts.
+
+One of 11 supported Compose services matched the current project hash. Earlier limits reproduced six labels. Including older names or network aliases reproduced the remaining four. This evidence leaves the current differences visible. No deployment history is inferred.
+
+Desktop and narrow Chromium checks covered sorting, filtering, navigation, alert approval and restoration in an isolated database. The installed alert settings remain unchanged. All 61 Python and six Node checks passed, including cap drift, identity replacement, missing samples and history comparison with private fields excluded.
+
+## Previous 0.19 changes and verification
 
 Compose → Review recreation compares Docker with the mapped project and tests proposed preferences against the full merged model on two supported JSON stacks. Downloadable reviews include a scoped handoff for the owner. The app cannot recreate a running service. Staging approvals now include the deployment map inputs. Review existing staged overrides again.
 

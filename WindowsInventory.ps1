@@ -1,6 +1,52 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
+function Get-ScriptEvidence([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path)
+    if ($full -notmatch '^(D:\\(Docker\\(Automation|Maintenance|Compose)|Scripts)|C:\\Program Files\\AWAC)\\' -or
+        $full.Substring(2).Contains(':')) { return @{analysis='Outside allowed roots'} }
+    $file = [IO.FileInfo]::new($full)
+    if (!$file.Exists -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint) { return @{analysis='Missing or linked path'} }
+    for ($part = $file.Directory; $part; $part = $part.Parent) {
+        if ($part.Attributes -band [IO.FileAttributes]::ReparsePoint) { return @{analysis='Linked directory'} }
+    }
+    if ($file.Length -gt 262144) { return @{analysis='Over size limit'} }
+    $stream = $file.OpenRead()
+    try {
+        if ($stream.Length -gt 262144) { return @{analysis='Over size limit'} }
+        $bytes = [byte[]]::new($stream.Length)
+        $stream.ReadExactly($bytes)
+    } finally { $stream.Dispose() }
+    $result = @{sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)); analysis='Fingerprint only'}
+    $text = [Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff)
+    if ($file.Extension -eq '.vbs') {
+        $result.analysis = 'VBScript literal paths'
+        $result.references = @([regex]::Matches($text, '(?i)(?:D:\\(?:Docker\\(?:Maintenance|Automation|Compose)|Scripts)|C:\\Program Files\\AWAC)\\[\w .()\\-]{1,220}\.ps1(?=["\s]|$)') |
+            ForEach-Object Value | Where-Object { !$_.Contains('..') } | Sort-Object -Unique | Select-Object -First 4)
+        return $result
+    }
+    if ($file.Extension -ne '.ps1') { return $result }
+    if ($text -match '(?im)^\s*using\s+(module|assembly)\b') { return $result }
+    $errors = $null
+    $tree = [Management.Automation.Language.Parser]::ParseInput($text,[ref]$null,[ref]$errors)
+    if ($errors.Count) { $result.analysis='PowerShell parse error'; return $result }
+    $result.analysis = 'PowerShell AST'
+    $commands = $tree.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst]}, $true)
+    $result.commandCount = $commands.Count
+    $result.tryBlocks = $tree.FindAll({param($n) $n -is [Management.Automation.Language.TryStatementAst]}, $true).Count
+    $result.operations = @($commands | ForEach-Object {
+        switch -Regex ($_.GetCommandName()) {
+            '^(Invoke-RestMethod|Invoke-WebRequest|irm|iwr|curl(\.exe)?)$' { 'HTTP request' }
+            '^(Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Export-Csv)$' { 'File write' }
+            '^(Remove-Item|Clear-Content|del|rm|erase)$' { 'Potential deletion' }
+            '^(Start-Process|Invoke-Command|Start-Job)$' { 'Launch or dispatch' }
+            '^(Start|Stop|Restart|Set)-Service$' { 'Service control' }
+            '^docker(\.exe)?$' { 'Docker command' }
+        }
+    } | Sort-Object -Unique)
+    return $result
+}
+
 function Get-TaskInventory {
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
@@ -46,6 +92,18 @@ function Get-TaskInventory {
 }
 
 $os = Get-CimInstance Win32_OperatingSystem
+$tasks = @(Get-TaskInventory)
+$scripts = @{}
+foreach ($action in $tasks.actions) {
+    if (!$action.script -or $scripts.Contains($action.script) -or $scripts.Count -ge 64) { continue }
+    try { $scripts[$action.script] = Get-ScriptEvidence $action.script }
+    catch { $scripts[$action.script] = @{analysis='Analysis unavailable'} }
+}
+foreach ($path in @($scripts.Values.references)) {
+    if (!$path -or $scripts.Contains($path) -or $scripts.Count -ge 80) { continue }
+    try { $scripts[$path] = Get-ScriptEvidence $path }
+    catch { $scripts[$path] = @{analysis='Analysis unavailable'} }
+}
 $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
 @{
     resources = @{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
@@ -55,6 +113,12 @@ $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_
     process = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize |
         Where-Object CreationDate | Select-Object Name,@{n='pid';e={$_.ProcessId}},@{n='parent';e={$_.ParentProcessId}},
             @{n='created';e={$_.CreationDate.ToUniversalTime().ToString('o')}},@{n='workingSet';e={$_.WorkingSetSize}})
-    task = @(Get-TaskInventory)
+    task = $tasks
+    scripts = $scripts
+    environment = @{
+        machine = @([Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment').GetValueNames())
+        user = @(foreach ($key in [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')) { if ($key) { $key.GetValueNames() } })
+        process = @([Environment]::GetEnvironmentVariables().Keys)
+    }
     disk = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object @{n='Name';e={$_.DeviceID}},Size,FreeSpace)
 } | ConvertTo-Json -Depth 6 -Compress

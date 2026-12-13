@@ -1,5 +1,6 @@
 import json
 import ntpath
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -162,7 +163,7 @@ def graph(source, rows):
             if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
                 edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind in ("resources", "process", "serviceObserved"):
+            if kind in ("resources", "process", "serviceObserved", "scripts", "environment"):
                 continue
             for item in items:
                 name = item["Name"]
@@ -182,9 +183,27 @@ def graph(source, rows):
                         if not ntpath.isabs(path):
                             key = uid + ":" + key
                         target = node(role, path, key)
+                        if role == "script":
+                            nodes[target].update(rows.get("scripts", {}).get(path, {"analysis": "Not indexed"}))
                         edge(uid, "configured to launch" if role == "program" else "references script",
                              target, action=index)
-        return dict(nodes=nodes, edges=edges, samples={host: sample}, observed=time.time())
+        for uid, script in list(nodes.items()):
+            for path in script.pop("references", []):
+                target = "script:" + ntpath.normcase(ntpath.normpath(path))
+                if target not in nodes:
+                    nodes[target] = dict(kind="script", name=path, **rows["scripts"].get(path, {"analysis": "Not indexed"}))
+                edge(uid, "mentions script", target)
+        environment = {scope: sorted(k for k in keys if re.fullmatch(r"[\w().-]{1,128}", k))
+                       for scope, keys in rows.get("environment", {}).items()}
+        duplicates = {}
+        for uid, item in nodes.items():
+            if item.get("sha256"):
+                duplicates.setdefault(item["sha256"], []).append(uid)
+        for matches in duplicates.values():
+            if len(matches) > 1:
+                for uid in matches:
+                    nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
+        return dict(nodes=nodes, edges=edges, samples={host: sample}, environment=environment, observed=time.time())
     else:
         for cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started in rows:
             c = node("container", name.lstrip("/"), cid, state=state, health=health, tag=tag,

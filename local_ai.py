@@ -93,7 +93,7 @@ STATES.update({"ready flag set", "within validity dates", "not yet valid", "expi
 RELATIONS = {
     "runs on", "mounts", "joins", "publishes", "depends on", "instantiated by", "uses image",
     "proxies to", "hosted by", "opened by", "configured on", "configured to launch", "references script",
-    "path on", "matches A template", "configured certificate", "managed by", "placed on",
+    "path on", "matches A template", "configured certificate", "managed by", "placed on", "mentions script",
 }
 
 
@@ -146,6 +146,14 @@ def brief(snapshot, uid):
     if kind == "task" and re.fullmatch(r"0x[0-9A-F]{8}", str(node.get("lastResult"))):
         add(f"Last scheduler result: {node['lastResult']}. Application outcome unverified.",
             "Match the scheduler run to an application receipt or log entry.")
+    if kind == "script" and node.get("analysis") == "PowerShell AST":
+        for operation in node["operations"]:
+            if operation in ("File write", "HTTP request", "Potential deletion", "Launch or dispatch",
+                             "Service control", "Docker command"):
+                add(f"PowerShell command category: {operation}. Execution unverified.",
+                    "Check conditional branches and scheduled principals before changing the script.")
+        add(f"Static try blocks: {int(node['tryBlocks'])}.",
+            "Review failure propagation and retries. A try block does not verify recovery.")
     events = sources.get("Events")
     if kind == "task" and events and fresh(snapshot, events):
         runs = events["runs"].get(node["name"], [])

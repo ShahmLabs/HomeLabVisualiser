@@ -68,7 +68,13 @@ partial class Dashboard : Form {
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
-        views = ActionButton("Views");
+        views = ActionButton("Views"), alerts=ActionButton("Alerts off");
+    readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
+    readonly Dictionary<string,double> cooldowns=new Dictionary<string,double>();
+    HashSet<string> openIds;
+    string alertScope="";
+    int quietMinutes=5;
+    double mutedUntil;
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
     readonly Chart[] plots = new Chart[2];
@@ -182,7 +188,16 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,alerts});
+        alerts.Click+=delegate { AlertMenu(); };
+        tray.Icon=Icon;
+        EventHandler showLog=delegate {
+            if(!Enabled) return;
+            if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
+            Activate(); Navigate("Incidents");
+        };
+        tray.BalloonTipClicked+=showLog;
+        tray.DoubleClick+=showLog;
         views.Click+=delegate { ViewPicker(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
@@ -290,8 +305,16 @@ partial class Dashboard : Form {
             SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
             Navigate("Overview"); timer.Start();
         };
-        timer.Tick+=delegate { if(WindowState!=FormWindowState.Minimized) Reload(false); };
-        FormClosed+=delegate { timer.Dispose(); client.Dispose(); };
+        timer.Tick+=delegate {
+            if(mutedUntil>0 && Now>=mutedUntil) { mutedUntil=0; AlertLabel(); }
+            if(WindowState!=FormWindowState.Minimized || tray.Visible) Reload(false);
+        };
+        Resize+=delegate {
+            bool restore=timer.Interval==15000 && WindowState!=FormWindowState.Minimized;
+            timer.Interval=WindowState==FormWindowState.Minimized?15000:5000;
+            if(restore) { tag=null; Reload(false); }
+        };
+        FormClosed+=delegate { tray.Dispose(); timer.Dispose(); client.Dispose(); };
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
@@ -335,7 +358,7 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,review,brief,views}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,review,brief,views,alerts}) if(b.Visible) {
             int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -439,6 +462,62 @@ partial class Dashboard : Form {
             footer.Text=ex is ApiError?ex.Message:"Cannot read "+page+". Check the local collector and refresh.";
         }
     }
+    void AlertLabel() {
+        alerts.Text=alertScope==""?"Alerts off":mutedUntil>Now?"Muted":alertScope=="All"?"Alerts on":alertScope+" alerts";
+        Arrange();
+    }
+    void AlertMenu() {
+        var menu=new ContextMenuStrip {Font=TextFont};
+        menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+        menu.Items.Add("While this window is open").Enabled=false;
+        foreach(string scope in new[]{"","All","Kuma","Docker","Windows","Stats","Events","WUD"}) {
+            var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==alertScope};
+            option.Click+=delegate {
+                alertScope=scope; mutedUntil=0; cooldowns.Clear(); openIds=null;
+                tray.Visible=scope!=""; AlertLabel(); CheckAlerts(snapshot);
+            };
+            menu.Items.Add(option);
+        }
+        menu.Items.Add(new ToolStripSeparator());
+        var cooldown=new ToolStripMenuItem("Cooldown   "+quietMinutes+" min");
+        foreach(int minutes in new[]{1,5,15}) {
+            var option=new ToolStripMenuItem(minutes+" min") { Checked=minutes==quietMinutes };
+            option.Click+=delegate { quietMinutes=minutes; };
+            cooldown.DropDownItems.Add(option);
+        }
+        menu.Items.Add(cooldown);
+        var mute=menu.Items.Add(mutedUntil>Now?"Unmute now":"Mute for 1 hour");
+        mute.Enabled=tray.Visible;
+        mute.Click+=delegate { mutedUntil=mutedUntil>Now?0:Now+3600; AlertLabel(); };
+        var test=menu.Items.Add("Test notification");
+        test.Enabled=tray.Visible && mutedUntil<=Now;
+        test.Click+=delegate { tray.ShowBalloonTip(5000,"Homelab Visualizer","Test notification. Click to open Incidents.",ToolTipIcon.Info); };
+        menu.Show(alerts,0,alerts.Height);
+    }
+    void CheckAlerts(Obj data) {
+        if(!tray.Visible || data.Get("incidents")==null || data.Get("effective")==null) return;
+        var previous=openIds;
+        var items=data.Rows("incidents");
+        openIds=new HashSet<string>(items.Where(i=>i.Get("ended")==null).Select(i=>i.Str("id")+"/"+i.Str("opened")));
+        double now=Now;
+        if(previous==null || mutedUntil>now) return;
+        foreach(var key in cooldowns.Where(p=>now-p.Value>=quietMinutes*60).Select(p=>p.Key).ToArray()) cooldowns.Remove(key);
+        var changes=new List<string>();
+        foreach(var item in items) {
+            string source=item.Str("source");
+            if(alertScope!="All" && source!=alertScope) continue;
+            string id=item.Str("id")+"/"+item.Str("opened");
+            bool recovered=item.Str("outcome")=="Recovered" && previous.Contains(id);
+            if(!recovered && (!openIds.Contains(id) || previous.Contains(id) || item.Get("acknowledged")!=null)) continue;
+            string key=source+"/"+item.Str("uid")+"/"+recovered;
+            if(cooldowns.ContainsKey(key)) continue;
+            cooldowns[key]=now; changes.Add(source+(recovered?" recovered":" opened"));
+        }
+        if(changes.Count>0) {
+            var lines=changes.GroupBy(s=>s).Select(g=>g.Key+" · "+g.Count());
+            tray.ShowBalloonTip(8000,"Homelab incidents",String.Join("   /   ",lines),ToolTipIcon.Info);
+        }
+    }
     string freshness="";
     async void Reload(bool force) {
         if(force && Board=="Maintenance review") { ReadOperation("maintenance"); return; }
@@ -449,6 +528,8 @@ partial class Dashboard : Form {
             var data=await Api("topology",null,force);
             if(IsDisposed) return;
             if(data!=null) {
+                CheckAlerts(data);
+                if(WindowState==FormWindowState.Minimized) return;
                 snapshot=data; nodes=new Obj(); owners=new Obj();
                 foreach(var source in Sources) foreach(var item in (source.Value as Obj).Map("nodes")) {
                     if(item.Key.StartsWith("host:") && source.Key!="Windows" && owners.Str(item.Key)=="Windows") continue;
@@ -814,6 +895,7 @@ partial class Dashboard : Form {
     }
     void Actions() {
         var r=Selected;
+        alerts.Visible=page=="Incidents";
         views.Visible=page=="Inventory";
         brief.Visible=page=="Overview" || page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");

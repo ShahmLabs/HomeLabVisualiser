@@ -1037,7 +1037,14 @@ function downloadEnv(filename,lines) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href),1000)
 }
-function draftEnvironment(id,source) {
+function composeDiff(parent,before,after) {
+  for (const key of new Set([...Object.keys(before),...Object.keys(after)])) {
+    if (before[key] !== after[key]) add(parent,'div',key + ' · ' + (before[key] ?? 'Inherit') + ' → ' + (after[key] ?? 'Inherit'))
+  }
+}
+let draftGeneration = 0
+async function draftEnvironment(id,source,receipt) {
+  const generation = ++draftGeneration
   const owner = source.nodes[id]
   const values = source.preferences[id]
   const form = $('envDraft')
@@ -1046,25 +1053,74 @@ function draftEnvironment(id,source) {
   $('comparison').replaceChildren()
   form.hidden = false
   choices.replaceChildren()
+  impact.replaceChildren()
+  const review = $('composeReview')
+  const status = $('composeStatus')
+  const stage = $('stageEnv')
+  const prior = $('priorEnv')
+  const active = () => generation === draftGeneration && !form.hidden && $('registry').open && $('consumer').value === id
+  stage.hidden = prior.hidden = true
+  $('saveEnv').disabled = true
+  review.replaceChildren()
+  status.textContent = 'Checking Compose sources…'
+  let target, item
+  try {
+    const configs = await api('compose')
+    if (!active()) return
+    const match = Object.entries(configs).find(([,row]) => row.uid === id)
+    if (match) [target,item] = match
+    status.textContent = item ? target + ' · ' + (item.version ? 'Revision ' + item.version : 'No staged override') :
+      'Download only · No unique supported Compose binding.'
+  } catch {
+    if (!active()) return
+    status.textContent = 'Download only · Compose registry unavailable.'
+  }
+  if (receipt) add(status,'small',receipt.outcome + ' · Receipt ' + receipt.id)
+  if (item) {
+    if (item.sourceChanged) add(status,'small','Source changed. Review staged values again before export.').className = 'warn'
+    if (item.desired && Object.keys(item.desired).length) {
+      add(status,'small','Staged · ' + Object.entries(item.desired).map(([k,v]) => k + '=' + v).join(', ') +
+        (item.differences.length ? ' · Differs from runtime' : ' · Matches runtime'))
+    }
+    if (item.override) {
+      const download = add(status,'button','Download staged JSON')
+      download.type = 'button'
+      download.onclick = async () => {
+        download.disabled = true
+        try {
+          const live = (await api('compose'))[target]
+          if (!active()) return
+          if (!live?.override || live.version !== item.version) throw Error('Source or staging changed. Reopen Environment.')
+          downloadEnv(target.split('/').slice(1).join('.') + '.override.json',[JSON.stringify(live.override,null,2)])
+        } catch (e) { if (active()) review.textContent = e.message }
+        finally { download.disabled = false }
+      }
+    }
+    stage.hidden = false
+    prior.hidden = !item.previous
+  }
   for (const [key,before] of Object.entries(values)) {
-    const label = add(choices,'label',key)
+    const label = add(choices,'label',key + ' · Docker ' + before)
     const input = add(label,'select','')
     input.name = key
+    input.add(new Option('Inherit',''))
     for (const value of source.choices[key]) input.add(new Option(value,value))
-    input.value = before
+    input.value = item?.desired?.[key] ?? ''
   }
   function preview() {
     const current = snapshot.sources.Docker
     const entries = []
     impact.replaceChildren()
+    review.replaceChildren()
     $('saveEnv').disabled = true
+    stage.disabled = true
     if ($('consumer').value !== id || !current || stale(current) || !current.nodes[id] ||
         JSON.stringify(values) !== JSON.stringify(current.preferences?.[id])) {
       add(impact,'div','Source changed or stale. Reopen Environment before drafting.').className = 'warn'
       return entries
     }
     for (const [key,value] of new FormData(form)) {
-      if (value === values[key] || !source.choices[key]?.includes(value)) continue
+      if (!source.choices[key]?.includes(value)) continue
       entries.push(key + '=' + value)
       add(impact,'div',key + ' · ' + values[key] + ' → ' + value)
       const declarations = current.environment.filter(r => r.uid === id && Object.hasOwn(r.keys,key))
@@ -1073,7 +1129,14 @@ function draftEnvironment(id,source) {
         add(impact,'small','Explicit Compose entries take priority over an env_file.').className = 'warn'
       if (!declarations.length) add(impact,'small','No declaration observed. Check the image and stack owner.')
     }
-    if (!entries.length) add(impact,'div','Select a different value to preview a change for ' + owner.name + '.')
+    if (item) {
+      const previous = item.desired || {}
+      const changed = entries.length !== Object.keys(previous).length ||
+        Object.entries(previous).some(([k,v]) => !entries.includes(k + '=' + v))
+      stage.disabled = !changed && !(entries.length && item.sourceChanged)
+      stage.textContent = entries.length || !Object.keys(previous).length ? 'Preview staging' : 'Preview removal'
+    }
+    if (!entries.length) add(impact,'div','Inherit leaves each value under the current service owner’s control.')
     else {
       const {paths,unknown} = simulate(nodes,edges,id,'loss',stale)
       add(impact,'small','Recreating ' + owner.name + ' may interrupt ' + paths.size + ' dependent components. ' +
@@ -1084,6 +1147,40 @@ function draftEnvironment(id,source) {
     return entries
   }
   form.onchange = preview
+  prior.onclick = () => {
+    for (const input of choices.querySelectorAll('select')) input.value = item.previous[input.name] ?? ''
+    preview()
+  }
+  stage.onclick = async () => {
+    const entries = preview()
+    if (!active() || stage.disabled) return
+    stage.disabled = true
+    review.textContent = 'Verifying source files and Compose syntax…'
+    const check = review.firstChild
+    try {
+      const draft = await api('compose/preview',{target,values:Object.fromEntries(entries.map(line => line.split('='))),
+        source:item.source,version:item.version ?? 0})
+      if (!active() || check !== review.firstChild) return
+      review.replaceChildren()
+      add(review,'b',target + ' · Local registry only')
+      composeDiff(review,draft.plan.before,draft.plan.after)
+      const files = add(review,'details','')
+      add(files,'summary',item.files.length + ' Compose sources')
+      for (const path of item.files) add(files,'small',path)
+      add(review,'small','No source files will change. No container will restart.')
+      add(review,'small','Expires ' + clock(draft.plan.expires) + ' · ' + draft.fingerprint)
+      const approve = add(review,'button',entries.length ? 'Approve staging' : 'Approve removal')
+      approve.type = 'button'
+      approve.onclick = async () => {
+        approve.disabled = true
+        try {
+          const result = await api('compose/apply',draft)
+          if (active()) draftEnvironment(id,source,result)
+        } catch (e) { if (active()) review.textContent = e.message }
+      }
+    } catch (e) { if (active() && check === review.firstChild) review.textContent = e.message }
+    finally { if (active() && review.firstChild) stage.disabled = false }
+  }
   form.onsubmit = event => {
     event.preventDefault()
     const entries = preview()
@@ -1439,6 +1536,23 @@ async function settingsPage(page, uid) {
     if (generation !== settingsGeneration) return
     $('message').textContent = ''
     if (page === 'media') return mediaList(data.apps,uid)
+    if (page === 'compose') {
+      add(list,'p','Overrides are staged locally. Deployment stays with the stack owner.')
+      for (const [target,row] of Object.entries(data).sort()) {
+        const line = add(list,'div','')
+        line.className = 'serviceRow'
+        add(line,'div',target.slice(8))
+        const state = add(line,'small',!row.uid ? 'Binding unavailable' : row.sourceChanged ? 'Source changed' :
+          !row.override ? 'No override' : row.differences.length ? 'Differs from runtime' : 'Matches runtime')
+        if (row.sourceChanged || row.differences?.length) state.className = 'warn'
+        if (nodes[row.uid] && !stale(nodes[row.uid].source)) add(line,'button','Review').onclick = () => {
+          $('editor').close()
+          environment(row.uid)
+          $('makeDraft').click()
+        }
+      }
+      return
+    }
     if (page === 'receipts') {
       if (!data.receipts.length) add(list,'p','No settings changes recorded.')
       for (const receipt of data.receipts) {
@@ -1451,7 +1565,8 @@ async function settingsPage(page, uid) {
             if (receipt.before[key] !== receipt.after[key])
               add(item,'small',key + ' · ' + receipt.before[key] + ' → ' + receipt.after[key])
           }
-        } else if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
+        } else if (receipt.target.startsWith('compose/')) composeDiff(item,receipt.before,receipt.after)
+        else if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
         else add(item,'small',preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))
         add(item,'small','Receipt ' + receipt.id + ' · ' + receipt.actor + ' · ' + (receipt.finished ? clock(receipt.finished) : 'Unfinished'))
         add(item,'small',receipt.fingerprint)

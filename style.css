@@ -229,7 +229,14 @@ dialog label input {margin:0}
 #envChoices {display:flex;gap:14px;flex-wrap:wrap}
 #envChoices label {display:block;margin-bottom:0;min-width:135px;flex:1}
 #envChoices select {margin:5px 0}
-#envImpact {font-size:13px;margin:8px 0;overflow:auto;max-height:18dvh}
+#composeStatus {font-size:13px;margin-bottom:10px}
+#composeReview {overflow-wrap:anywhere;font-size:13px}
+#composeReview:not(:empty) {border-top:1px solid #35424c;margin-top:12px;padding-top:10px}
+#composeReview button {width:auto;background:#20564e;margin-top:8px}
+#composeStatus button {width:auto;margin-left:10px;padding:4px 8px}
+#envDraft .bar {justify-content:flex-start;gap:6px}
+#envDraft .bar button {padding:6px 10px}
+#envImpact {font-size:13px;margin:8px 0}
 #envImpact small {font-size:12px;margin:4px 0}
 #saveEnv:enabled {background:#20564e}
 #registry table {width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}

@@ -16,6 +16,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import compose
 import control
 import local_ai
 import media
@@ -245,6 +246,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views",
+                             "/api/compose/preview", "/api/compose/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
@@ -278,7 +280,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path == "/api/media/preview":
+                if self.path == "/api/compose/preview":
+                    result = compose.preview(db, request, PROBES["Docker"])
+                elif self.path == "/api/compose/apply":
+                    result = compose.apply(db, request, PROBES["Docker"])
+                elif self.path == "/api/media/preview":
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":
                     result = media.apply(db, request, PROBES["Docker"])
@@ -298,14 +304,14 @@ class Handler(BaseHTTPRequestHandler):
                     reload_settings.set()
         except (ValueError, RecursionError) as exc:
             return self.respond(json.dumps({"error": str(exc)}).encode(), status=400)
-        except (sqlite3.Error, OSError):
+        except (sqlite3.Error, OSError, subprocess.SubprocessError):
             return self.send_error(503)
         self.respond(json.dumps(result).encode())
 
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/media", "/api/history"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/media", "/api/history", "/api/compose"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -323,6 +329,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                    if self.path == "/api/compose":
+                        return self.respond(json.dumps(compose.registry(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/media":
                         return self.respond(json.dumps(media.registry(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/windows":

@@ -90,9 +90,11 @@
 <select id="consumer" aria-label="Environment scope"></select></div>
 <div class="bar"><span id="keyCount"></span><button id="makeDraft" disabled>Draft changes</button><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
 <form id="envDraft" hidden>
+<div id="composeStatus" role="status"></div>
 <div id="envChoices"></div>
 <div id="envImpact"></div>
-<div class="bar"><button id="saveEnv" disabled>Download changes</button><button id="discardEnv" type="button">Discard draft</button></div>
+<div class="bar"><button id="saveEnv" disabled>Download changes</button><button id="stageEnv" type="button" hidden>Preview staging</button><button id="priorEnv" type="button" hidden>Load previous</button><button id="discardEnv" type="button">Close draft</button></div>
+<div id="composeReview"></div>
 </form>
 <input type="file" id="envFile" hidden>
 <div id="comparison" role="status"></div>
@@ -169,7 +171,7 @@
 <dialog id="editor" aria-labelledby="settingsTitle">
 <div class="bar"><h2 id="settingsTitle">Settings</h2><button id="close">Close</button></div>
 <nav id="settingsNav" aria-label="Settings sections">
-<button data-page="monitoring">Monitoring</button><button data-page="windows">Windows</button><button data-page="media">Media apps</button><button data-page="receipts">History</button>
+<button data-page="monitoring">Monitoring</button><button data-page="windows">Windows</button><button data-page="compose">Compose</button><button data-page="media">Media apps</button><button data-page="receipts">History</button>
 </nav>
 <div id="monitoring">
 <p id="revision"></p>

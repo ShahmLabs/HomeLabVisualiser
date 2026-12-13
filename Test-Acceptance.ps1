@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','media.py','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','index.html','local_ai.py','environment.py','control.py','compose.py','media.py','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -36,6 +36,9 @@ try {
     $settings = .\Configure.ps1 -Portable:$Portable
     $windows = .\Configure.ps1 -Portable:$Portable -Windows
     $media = .\Configure.ps1 -Portable:$Portable -Media
+    $compose = .\Configure.ps1 -Portable:$Portable -Compose
+    $eligible = @($compose.psobject.Properties | Where-Object { $_.Value.uid })
+    if (!$eligible.Count) { Write-Warning 'No uniquely bound Compose preferences.' }
     $history = .\Configure.ps1 -Portable:$Portable -History
     if ($windows.rows.Count -ne 8 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
     $supported = @($media.apps | Where-Object supported)
@@ -64,6 +67,7 @@ try {
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
         Monitors=$kuma.Count; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
         WudReportEntries=$wud.nodes.psobject.Properties.Name.Count
+        ComposeTargets=$eligible.Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; Receipts=$history.receipts.Count
         SkippedComposeReferences=$inventory.sources.Docker.skipped}
 } finally { Pop-Location }

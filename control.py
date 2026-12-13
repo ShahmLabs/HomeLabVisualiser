@@ -110,8 +110,8 @@ def receipts(db):
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired
                             FROM settings ORDER BY approved DESC LIMIT 50""")
     return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
-                 before=json.loads(old) if t == "Monitoring" or t.startswith("media/") else old,
-                 after=json.loads(new) if t == "Monitoring" or t.startswith("media/") else new)
+                 before=json.loads(old) if t == "Monitoring" or t.startswith(("media/","compose/")) else old,
+                 after=json.loads(new) if t == "Monitoring" or t.startswith(("media/","compose/")) else new)
             for i,t,a,f,h,u,o,old,new in changes]
 
 

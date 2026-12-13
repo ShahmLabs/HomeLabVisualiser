@@ -7,6 +7,8 @@ param(
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
+    [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
+    [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
@@ -50,6 +52,9 @@ if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Media) { return Invoke-VisualizerApi 'media' }
 if ($History) { return Invoke-VisualizerApi 'history' }
+if ($Compose) { return Invoke-VisualizerApi 'compose' }
+if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
+if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }

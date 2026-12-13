@@ -3,7 +3,55 @@ import unittest
 from unittest.mock import patch
 
 import control
+import compose
 import settings
+
+
+class ComposeOverrides(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        control.initialize(self.db)
+        settings.initialize_settings(self.db)
+        self.row = ["id","/web","image","tag","running",None,"stack","web",None,{}, {},[],
+                    ["TZ","TOKEN",None],0,None,"D:/Docker/Compose/stack/compose.yaml",[],False,["TZ=UTC",None]]
+        self.docker = lambda: [self.row]
+        self.read = self.enterContext(patch.object(compose,"read_config",return_value=("private","hash")))
+        self.run = self.enterContext(patch.object(compose.subprocess,"run"))
+        self.run.return_value.stdout = '{"services":{"web":{"environment":{"TZ":"Asia/Amman"}}}}'
+        self.target = "compose/stack/web"
+        source = compose.bindings(self.docker())[self.target]["source"]
+        self.draft = dict(target=self.target,source=source,version=0,values={"TZ":"Asia/Amman"})
+
+    def test_stage_clear_and_detect_drift(self):
+        request = compose.preview(self.db,self.draft,self.docker)
+        result = compose.apply(self.db,request,self.docker)
+        current = compose.registry(self.db,self.docker())[self.target]
+        self.assertEqual(current["override"], {"services":{"web":{"environment":self.draft["values"]}}})
+        self.assertEqual(current["differences"], ["TZ"])
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,request,self.docker)
+        self.read.return_value = ("private","modified")
+        current = compose.registry(self.db,self.docker())[self.target]
+        self.assertTrue(current["sourceChanged"])
+        self.assertNotIn("override",current)
+        clear = dict(self.draft,source=current["source"],version=result["id"],values=current["previous"])
+        compose.apply(self.db,compose.preview(self.db,clear,self.docker),self.docker)
+        receipts = control.receipts(self.db)
+        self.assertEqual([r["outcome"] for r in receipts],["Cleared","Staged"])
+        self.assertNotIn("private",str(receipts))
+
+    def test_unsupported_keys_duplicates_and_replacements(self):
+        for values in ({"TOKEN":"private"},{"TZ":"private"},{"LANG":"C"}):
+            with self.assertRaises(ValueError):
+                compose.preview(self.db,dict(self.draft,values=values),self.docker)
+        self.assertFalse(compose.bindings([self.row,self.row]))
+        self.run.assert_not_called()
+        request = compose.preview(self.db,self.draft,self.docker)
+        self.row[0] = "new"
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,request,self.docker)
+        self.assertIsNone(control.latest(self.db,self.target))
 
 
 class WindowsPreferences(unittest.TestCase):

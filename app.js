@@ -55,6 +55,7 @@ function render() {
   }
   for (const id of ['map','facts','impact','title','status']) $(id).replaceChildren()
   document.getElementById("diagram").replaceChildren()
+  showMetrics(selected)
   if (!selected) return
   diagram()
   const {source, name, kind, ...details} = nodes[selected]
@@ -77,7 +78,7 @@ function render() {
       add($('facts'),'dd',(value / 2**30).toFixed(1) + ' GiB')
     } else add($('facts'),'dd',value ?? 'Not monitored')
   }
-  if (kind === 'disk' && details.Size && details.FreeSpace / details.Size < .1 && !stale(source))
+  if (kind === 'disk' && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < .1 && !stale(source))
     add($('status'),'span',' · Under 10% free. Check disk usage before large writes.').className = 'warn'
   if (details.health === 'unhealthy' && !stale(source))
     add($('status'),'span',' · Check the failing Docker health probe and application logs.').className = 'warn'
@@ -122,12 +123,13 @@ async function refresh() {
     for (const kind of [...new Set(Object.values(nodes).map(n => n.kind))].sort()) $('kind').add(new Option(kind,kind))
     $('kind').value = filter
     if ($('kind').selectedIndex < 0) $('kind').selectedIndex = 0
+    showIncidents()
     $('changes').replaceChildren()
     for (const [at,name,event] of snapshot.changes) {
       add(add($('changes'),'p',name + ' · ' + event),'small',clock(at))
     }
     if (!snapshot.changes.length) add($('changes'),'p','No recorded changes')
-    const revision = JSON.stringify(coverage)
+    const revision = JSON.stringify([coverage, snapshot.incidents, Object.values(snapshot.sources).map(s => s.observed)])
     if (refresh.revision !== revision) render()
     refresh.revision = revision
   } catch {
@@ -192,4 +194,57 @@ function choose(id) {
   tracing = false
   render()
   document.querySelector('section').scrollTop = 0
+}
+function showMetrics(id) {
+  const box = $('metrics')
+  box.replaceChildren()
+  if (nodes[id]?.kind !== 'container') return
+  const source = snapshot.sources.Stats
+  const sample = source?.samples?.[id]
+  if (!sample) {
+    add(box, 'small', 'No Docker resource sample available')
+    return
+  }
+  const rows = snapshot.trends[id] || []
+  const label = (stale(source) ? 'Stale · ' : '') + 'Docker stats · ' + clock(source.observed)
+  add(box, 'small', label).className = stale(source) ? 'warn' : ''
+  for (const [index, title, value] of [[1, 'CPU', sample.cpu], [2, 'Memory', sample.memory]]) {
+    const line = add(box, 'div', '')
+    add(line, 'b', title + ' ' + value + '%')
+    if (rows.length < 2) continue
+    const canvas = add(line, 'canvas', '')
+    canvas.width = 600
+    canvas.height = 60
+    const ctx = canvas.getContext('2d')
+    const peak = Math.max(...rows.map(row => row[index]))
+    const scale = Math.max(peak, 1)
+    canvas.setAttribute('aria-label', title + ' over the last hour, peak ' + peak + '%')
+    ctx.fillStyle = index === 1 ? '#67dbc4' : '#8baedd'
+    for (const row of rows) {
+      const x = 590 - (source.observed - row[0]) / 3600 * 590
+      const h = Math.max(2, row[index] / scale * 58)
+      ctx.fillRect(x, 60-h, 8, h)
+    }
+    add(line, 'small', 'Peak ' + peak + '%')
+  }
+  add(box, 'small', 'RAM ' + sample.usage + ' · Network RX/TX ' + sample.network + ' · Block read/write ' + sample.io)
+  add(box, 'small', rows.length + ' samples in the past hour · CPU can exceed 100% across cores')
+}
+
+function showIncidents() {
+  const box = $('incidents')
+  box.replaceChildren()
+  const items = snapshot.incidents || []
+  const open = items.filter(item => !item.ended)
+  $('incidentCount').textContent = 'Incidents · ' + open.length + ' open'
+  if (!items.length) add(box, 'small', 'No incidents recorded')
+  for (const item of items.slice(0, open.length + 5)) {
+    const target = nodes[item.uid]
+    const row = add(box, target ? 'button' : 'div', item.name)
+    if (target) row.onclick = () => choose(item.uid)
+    if (!item.ended) row.className = 'warn'
+    add(row, 'small', item.symptom + ' · ' + item.source)
+    add(row, 'small', 'Opened ' + clock(item.opened))
+    add(row, 'small', (item.outcome || 'Last observed') + ' ' + clock(item.ended || item.last_seen))
+  }
 }

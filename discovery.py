@@ -17,7 +17,7 @@ $ErrorActionPreference='Stop'
 } | ConvertTo-Json -Compress
 """
 # Only request selected fields. Environment values and command lines stay in Docker.
-FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null]"""
+FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null],{{json .RestartCount}},{{json .State.StartedAt}}"""
 
 
 def run(*args):
@@ -34,7 +34,25 @@ def docker():
     return [json.loads("[" + line + "]") for line in rows.splitlines()]
 
 
+def docker_stats():
+    output = run(DOCKER, "--context", "desktop-linux", "stats", "--no-stream",
+                 "--no-trunc", "--format", "{{json .}}")
+    samples = {}
+    for line in output.splitlines():
+        item = json.loads(line)
+        if item["CPUPerc"] == "--" or item["MemPerc"] == "--":
+            continue
+        samples["container:" + item["ID"]] = {
+            "cpu": float(item["CPUPerc"].removesuffix("%")),
+            "memory": float(item["MemPerc"].removesuffix("%")),
+            "usage": item["MemUsage"], "network": item["NetIO"], "io": item["BlockIO"],
+        }
+    return samples
+
+
 def graph(source, rows):
+    if source == "Stats":
+        return dict(nodes={}, edges=[], samples=rows, observed=time.time())
     nodes, edges = {}, []
 
     def node(kind, name, key=None, **details):
@@ -55,9 +73,9 @@ def graph(source, rows):
                 details = {k: v for k, v in item.items() if k != "Name"}
                 edge(node(kind, name, **details), "runs on" if kind != "disk" else "attached to", host)
     else:
-        for cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys in rows:
+        for cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started in rows:
             c = node("container", name.lstrip("/"), cid, state=state, health=health, tag=tag,
-                     environment=sorted({key for key in keys if key}))
+                     restarts=restarts, started=started, environment=sorted({key for key in keys if key}))
             edge(c, "runs on", host)
             edge(c, "uses image", node("image", image))
             if project and service:
@@ -101,6 +119,7 @@ print(json.dumps({'state': data['Controller health'], 'transition': data.get('Tr
 
 PROBES = {
     "Docker": docker,
+    "Stats": docker_stats,
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Windows": lambda: json.loads(run(PS, "-NoProfile", "-Command", WINDOWS)),
 }

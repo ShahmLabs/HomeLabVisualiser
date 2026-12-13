@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\app'
-foreach ($file in 'server.py','discovery.py','index.html','app.js','style.css') {
+foreach ($file in 'server.py','discovery.py','monitoring.py','index.html','app.js','style.css') {
     $path = Join-Path $target $file
     if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
 }

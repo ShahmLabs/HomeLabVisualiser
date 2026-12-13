@@ -9,6 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from discovery import PROBES, graph
+from monitoring import history, initialize, record
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -25,8 +26,11 @@ def scan(db, probes=PROBES):
             current = graph(source, probe())
         except Exception as exc:
             sources[source] = dict(old, error=type(exc).__name__)
+            with db:
+                record(db, source, sources[source])
             continue
         with db:
+            record(db, source, current)
             if previous:
                 for uid in old["nodes"].keys() | current["nodes"].keys():
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
@@ -37,7 +41,7 @@ def scan(db, probes=PROBES):
             db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
-    return json.dumps(dict(sources=sources, changes=db.execute(
+    return json.dumps(dict(sources=sources, **history(db), changes=db.execute(
         "SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall())).encode()
 
 
@@ -45,11 +49,7 @@ def collect():
     global latest
     DATA.mkdir(exist_ok=True)
     with sqlite3.connect(DATA / "inventory.sqlite") as db:
-        db.executescript("""
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS snapshot(source TEXT PRIMARY KEY, body TEXT);
-            CREATE TABLE IF NOT EXISTS changes(observed REAL, name TEXT, change TEXT);
-        """)
+        initialize(db)
         while True:
             latest = scan(db)
             time.sleep(60)

@@ -35,3 +35,11 @@ svg g {cursor:pointer}
 svg g:hover rect {stroke:#65d8c0}
 @media(max-width:640px){svg{display:none}}
 dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
+#metrics:not(:empty) {margin-top:16px;padding:10px 0;border-block:1px solid #35424c}
+#metrics div {display:flex;align-items:center;gap:12px;margin:6px 0;font-variant-numeric:tabular-nums}
+#metrics b {min-width:120px;font-weight:500}
+#metrics canvas {min-width:0;flex:1;height:30px;background:#18222c}
+#incidents>* {margin-bottom:8px;overflow-wrap:anywhere}
+#incidents button {background:transparent;border:0;border-bottom:1px solid #35424c;padding:6px 0}
+#incidents button:hover {background:#20443f}
+@media(max-width:1100px){main{height:auto}header{gap:6px}#coverage{margin-left:0}}

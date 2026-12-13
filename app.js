@@ -501,7 +501,7 @@ setInterval(showActivity, 1000)
 let registry
 async function api(path, data) {
   const response = await fetch('/api/' + path, {
-    signal:AbortSignal.timeout(45000),
+    signal:AbortSignal.timeout(path === 'windows/apply' ? 110000 : 45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
@@ -540,6 +540,7 @@ function fields(values) {
 $('settings').onclick = () => editSettings()
 async function editSettings(proposal, revision) {
   $('editor').showModal()
+  settingsPage('monitoring')
   $('draft').hidden = true
   $('message').textContent = 'Loading…'
   $('review').replaceChildren()
@@ -1193,4 +1194,141 @@ function notifyChanges(items) {
     try { new Notification('Homelab incidents',{body}) }
     catch { $('notify').value = ''; $('alertStatus').textContent = 'Alerts unavailable on this browser.' }
   }
+}
+
+let preference, settingsGeneration = 0
+const preferenceText = value => value === null ? 'Unset' : value
+$('windowsSettings').onclick = () => {
+  $('registry').close()
+  $('editor').showModal()
+  settingsPage('windows')
+}
+$('settingsNav').onclick = e => {
+  const page = e.target.dataset.page
+  if (page === 'monitoring') editSettings()
+  else if (page) settingsPage(page)
+}
+$('returnPreferences').onclick = () => settingsPage('windows')
+async function settingsPage(page) {
+  const generation = ++settingsGeneration
+  preference = null
+  for (const button of $('settingsNav').children) {
+    button.classList.toggle('active',button.dataset.page === page)
+    button.setAttribute('aria-pressed',button.dataset.page === page)
+  }
+  $('message').textContent = ''
+  $('monitoring').hidden = page !== 'monitoring'
+  $('preferences').hidden = page === 'monitoring'
+  $('preferenceForm').hidden = true
+  const list = $('preferenceList')
+  list.hidden = false
+  list.replaceChildren()
+  if (page === 'monitoring') return
+  try {
+    const data = await api('windows')
+    if (generation !== settingsGeneration) return
+    if (page === 'receipts') {
+      if (!data.receipts.length) add(list,'p','No Windows preferences changed.')
+      for (const receipt of data.receipts) {
+        const item = add(list,'details','')
+        const summary = add(item,'summary',receipt.target + ' · ' + receipt.outcome)
+        if (['Pending','Recovery required'].includes(receipt.outcome)) summary.className = 'warn'
+        add(summary,'small',clock(receipt.approved) + ' · ' + preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))
+        add(item,'small','Receipt ' + receipt.id + ' · ' + receipt.actor + ' · ' + (receipt.finished ? clock(receipt.finished) : 'Unfinished'))
+        add(item,'small',receipt.fingerprint)
+      }
+      return
+    }
+    add(list,'p','Windows builds a fresh environment from stored values. A user preference overrides the machine value.')
+    const table = add(list,'table','')
+    const head = add(add(table,'thead',''),'tr','')
+    for (const heading of ['Preference','Scope','Stored','Fresh session','Desired']) add(head,'th',heading)
+    const body = add(table,'tbody','')
+    for (const row of data.rows) {
+      const tr = add(body,'tr','')
+      const cell = add(tr,'td','')
+      const edit = add(cell,'button',row.label)
+      edit.onclick = () => inspectPreference(row)
+      add(cell,'small',row.key)
+      add(tr,'td',row.scope)
+      add(tr,'td',preferenceText(row[row.scope])).dataset.label = 'Stored'
+      add(tr,'td',preferenceText(row.effective)).dataset.label = 'Fresh session'
+      const desired = add(tr,'td','desired' in row ? preferenceText(row.desired) : 'External')
+      desired.dataset.label = 'Desired'
+      if (row.drift) add(desired,'small','Drift').className = 'warn'
+      if (['Pending','Recovery required'].includes(row.outcome)) add(desired,'small',row.outcome).className = 'warn'
+    }
+    add(list,'small','Read from the registry · ' + clock(data.observed))
+  } catch (e) { if (generation === settingsGeneration) $('message').textContent = e.message }
+}
+function inspectPreference(row) {
+  preference = row
+  $('preferenceList').hidden = true
+  $('preferenceForm').hidden = false
+  $('preferenceReview').replaceChildren()
+  $('preferenceName').textContent = row.label + ' · ' + row.scope
+  const facts = $('preferenceFacts')
+  facts.replaceChildren()
+  for (const [name,value] of Object.entries({'Key':row.key,'Machine':row.machine,'User':row.user,
+    'Fresh session':row.effective,'Collector process':row.process,'Desired':'desired' in row ? row.desired : 'External'})) {
+    add(facts,'dt',name)
+    add(facts,'dd',preferenceText(value))
+  }
+  const input = $('preferenceValue')
+  input.replaceChildren(new Option('Unset',''))
+  for (const v of row.choices) input.add(new Option(v,v))
+  input.value = (row.drift ? row.desired : row[row.scope]) ?? ''
+  $('undoPreference').disabled = !('restore' in row)
+  $('preferenceImpact').textContent = (row.scope === 'machine' ?
+    'All users · Requires the Windows broker and a separate local approval. ' : 'Current Windows user only. ') +
+    'Existing processes keep their environment. Sign in again to refresh inherited values.'
+  const actions = $('driftActions')
+  actions.replaceChildren()
+  for (const [label,action] of [['Adopt observed','adopt'],['Mark externally managed','external']]) {
+    const button = add(actions,'button',label)
+    button.type = 'button'
+    button.onclick = () => previewPreference(action)
+  }
+}
+$('preferenceValue').onchange = () => { $('preferenceReview').replaceChildren(); $('message').textContent = '' }
+$('undoPreference').onclick = () => {
+  $('preferenceValue').value = preference.restore ?? ''
+  $('preferenceValue').onchange()
+}
+$('preferenceForm').onsubmit = e => { e.preventDefault(); previewPreference('set') }
+async function previewPreference(action) {
+  const row = preference
+  const value = $('preferenceValue').value || null
+  const box = $('preferenceReview')
+  const generation = ++settingsGeneration
+  box.replaceChildren()
+  $('message').textContent = ''
+  try {
+    const draft = await api('windows/preview',{action,target:row.target,observed:row[row.scope],version:row.version,value})
+    if (preference !== row || generation !== settingsGeneration || ($('preferenceValue').value || null) !== value) return
+    const {plan,fingerprint} = draft
+    if (action === 'set') {
+      add(box,'b',plan.key + ' · ' + preferenceText(plan.before) + ' → ' + preferenceText(plan.after))
+      add(box,'p',plan.path + ' · Fresh session after change · ' + preferenceText(plan.effective))
+      if (plan.scope === 'machine' && plan.source.user !== null)
+        add(box,'small','This account has a user override. Other users can still be affected.').className = 'warn'
+      add(box,'small','Rollback restores ' + preferenceText(plan.before) + ' through a new approved change.')
+    } else {
+      add(box,'b',action === 'adopt' ? 'Track the observed value as desired' : 'Stop tracking drift for this preference')
+      add(box,'p','Only the local registry journal changes. Windows keeps ' + preferenceText(plan.before) + '.')
+    }
+    add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
+    const approve = add(box,'button',action === 'set' && row.scope === 'machine' ? 'Request machine approval' : 'Approve this plan')
+    approve.type = 'button'
+    approve.onclick = async () => {
+      approve.disabled = true
+      $('message').textContent = row.scope === 'machine' && action === 'set' ? 'Waiting for local Windows approval…' : 'Verifying…'
+      try {
+        const result = await api('windows/apply',draft)
+        if (preference !== row) return
+        await settingsPage('windows')
+        $('message').textContent = row.key + ' · ' + result.outcome + ' · Receipt ' + result.id
+      } catch (e) { if (preference === row) $('message').textContent = e.message }
+    }
+  } catch (e) { if (generation === settingsGeneration) $('message').textContent = e.message }
 }

@@ -1,9 +1,10 @@
 [CmdletBinding()]
-param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.8.zip'))
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.9.zip'))
 $ErrorActionPreference = 'Stop'
 $files = @(
     'Backup.ps1','Configure.ps1','Install.ps1','Update.ps1','Uninstall.ps1','Export-Diagnostics.ps1',
-    'WindowsInventory.ps1','NetworkInventory.ps1','TaskEvents.ps1','Test-Acceptance.ps1','Build-Release.ps1',
+    'WindowsInventory.ps1','WindowsBroker.ps1','NetworkInventory.ps1','TaskEvents.ps1','Test-Acceptance.ps1','Build-Release.ps1',
+    'control.py','test_control.py',
     'app.js','index.html','style.css','topology.mjs','server.py','discovery.py','environment.py',
     'local_ai.py','monitoring.py','network.py','settings.py','test_inventory.py','test_local_ai.py',
     'test_network.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md'

@@ -83,6 +83,36 @@ dialog label {display:grid;grid-template-columns:1fr 88px;align-items:center;mar
 dialog label small {grid-column:1/-1}
 dialog label input {margin:0}
 #review button {margin-top:16px;text-align:center;background:#20564e}
+#editor {width:min(690px,96vw)}
+#settingsNav {margin:16px 0;flex-wrap:wrap}
+#settingsNav button {flex:1 1 auto;min-width:80px}
+#preferenceList {max-height:60dvh;overflow:auto}
+#preferenceList table {border-collapse:collapse;width:100%;font-size:13px;text-align:left}
+#preferenceList th {position:sticky;top:0;background:#243541}
+#preferenceList th,#preferenceList td {padding:9px 6px;border-bottom:1px solid #35424c}
+#preferenceList td:first-child {min-width:150px;max-width:265px;overflow-wrap:anywhere}
+#preferenceList td button,#driftActions button {padding:0;background:transparent;border:0;color:#78dfca;text-decoration:underline}
+#preferenceList summary {margin:6px 0}
+#preferenceList details {padding:8px 0;border-bottom:1px solid #35424c}
+#preferenceForm label {grid-template-columns:1fr minmax(140px,40%);margin-bottom:0}
+#preferenceForm dl {grid-template-columns:135px 1fr}
+#preferenceReview:not(:empty) {margin-top:16px;padding-top:14px;border-top:1px solid #435261}
+#preferenceReview button {margin-top:12px;text-align:center;background:#20564e}
+#preferenceImpact {margin:4px 0 16px}
+#driftActions {display:flex;gap:12px;margin-top:10px}
+#driftActions button {width:auto}
+@media(max-width:550px){
+  #editor{padding:12px}
+  #preferenceForm dl{grid-template-columns:104px 1fr}
+  #settingsNav button{font-size:12px;padding:6px 4px;min-width:0}
+  #preferenceList table,#preferenceList tbody{display:block}
+  #preferenceList thead{display:none}
+  #preferenceList tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid #435261;padding:8px 0}
+  #preferenceList td{border:0;padding:3px}
+  #preferenceList td:first-child{grid-column:span 2}
+  #preferenceList td:nth-child(2){text-align:right}
+  #preferenceList td[data-label]::before {display:block;content:attr(data-label);color:#a4b8c6;font-size:11px}
+}
 #runs details {padding:7px 0;border-bottom:1px solid #35424c;overflow-wrap:anywhere}
 #runs summary {margin:0;font-size:14px;font-weight:500}
 #runs details div {font-size:13px;padding:4px 0}

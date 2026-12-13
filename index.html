@@ -72,7 +72,7 @@
 <p id="opsStatus"></p><div id="tiles"></div>
 </dialog>
 <dialog id="registry" aria-labelledby="registryTitle">
-<div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="closeRegistry">Close</button></div>
+<div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="windowsSettings">Edit Windows preferences</button><button id="closeRegistry">Close</button></div>
 <p id="registryStatus"></p>
 <div class="filters"><input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
 <select id="consumer" aria-label="Environment scope"></select></div>
@@ -80,7 +80,7 @@
 <input type="file" id="envFile" hidden>
 <div id="comparison" role="status"></div>
 <div id="registryRows"><table><thead><tr><th>Key</th><th>Consumer</th><th>Observed state</th><th>Source</th></tr></thead><tbody id="keys"></tbody></table></div>
-<small>Read only. Docker inspect shows the created container environment. Explicit Compose environment entries override env_file declarations. Project .env files are possible interpolation inputs. External overrides and value equality are unverified.</small>
+<small>Docker inspect shows the created container environment. Explicit Compose entries override env_file declarations. Project .env files are possible interpolation inputs. External overrides and value equality are unverified.</small>
 </dialog>
 <dialog id="brief" aria-labelledby="briefTitle">
 <div class="bar"><h2 id="briefTitle">Component brief</h2><button id="closeBrief">Close</button></div>
@@ -150,13 +150,30 @@
 <div id="states"></div>
 </dialog>
 <dialog id="editor" aria-labelledby="settingsTitle">
-<div class="bar"><h2 id="settingsTitle">Visualizer settings</h2><button id="close">Close</button></div>
+<div class="bar"><h2 id="settingsTitle">Settings</h2><button id="close">Close</button></div>
+<nav id="settingsNav" aria-label="Settings sections">
+<button data-page="monitoring">Monitoring</button><button data-page="windows">Windows environment</button><button data-page="receipts">History</button>
+</nav>
+<div id="monitoring">
 <p id="revision"></p>
 <form id="draft">
 <div id="fields"></div>
 <div class="bar"><button type="submit">Preview changes</button><button type="button" id="restore">Load previous values</button></div>
 </form>
 <div id="review"></div>
+</div>
+<div id="preferences" hidden>
+<div id="preferenceList"></div>
+<form id="preferenceForm" hidden>
+<div class="bar"><h2 id="preferenceName"></h2><button id="returnPreferences" type="button">Back</button></div>
+<dl id="preferenceFacts"></dl>
+<label>Desired value<select id="preferenceValue"></select></label>
+<small id="preferenceImpact"></small>
+<div class="bar"><button type="submit">Preview change</button><button type="button" id="undoPreference">Load previous</button></div>
+<div id="driftActions"></div>
+<div id="preferenceReview"></div>
+</form>
+</div>
 <p role="status" id="message"></p>
 </dialog>
 <script type="module" src="/app.js"></script>

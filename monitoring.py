@@ -3,11 +3,13 @@ import re
 from collections import defaultdict
 from statistics import linear_regression, stdev
 
+import control
 from settings import initialize_settings
 
 
 def initialize(db):
     initialize_settings(db)
+    control.initialize(db)
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS snapshot(source TEXT PRIMARY KEY, body TEXT);

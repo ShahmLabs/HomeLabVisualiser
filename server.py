@@ -16,6 +16,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import control
 import local_ai
 import network
 import settings
@@ -238,7 +239,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
-                             "/api/acknowledge", "/api/stop", "/api/views"):
+                             "/api/acknowledge", "/api/stop", "/api/views",
+                             "/api/windows/preview", "/api/windows/apply"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -267,7 +269,12 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path == "/api/views":
+                if self.path == "/api/windows/preview":
+                    result = control.preview(db, request)
+                elif self.path == "/api/windows/apply":
+                    result = control.apply(db, request)
+                    reload_settings.set()
+                elif self.path == "/api/views":
                     result = save_view(db, request)
                 elif self.path == "/api/acknowledge":
                     result = acknowledge(db, request)
@@ -278,14 +285,14 @@ class Handler(BaseHTTPRequestHandler):
                     reload_settings.set()
         except (ValueError, RecursionError) as exc:
             return self.respond(json.dumps({"error": str(exc)}).encode(), status=400)
-        except sqlite3.Error:
+        except (sqlite3.Error, OSError):
             return self.send_error(503)
         self.respond(json.dumps(result).encode())
 
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -303,11 +310,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                    if self.path == "/api/windows":
+                        return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/views":
                         rows = db.execute("SELECT name,body FROM views ORDER BY name COLLATE NOCASE")
                         return self.respond(json.dumps([dict(name=k, **json.loads(v)) for k,v in rows]).encode())
                     return self.respond(json.dumps(dict(schema=settings.SCHEMA, **settings.read(db))).encode())
-            except sqlite3.Error:
+            except (sqlite3.Error, OSError):
                 return self.send_error(503)
         elif self.path in ("/", "/app.js", "/topology.mjs", "/style.css"):
             file, mime = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),

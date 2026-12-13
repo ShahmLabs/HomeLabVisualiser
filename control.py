@@ -1,0 +1,230 @@
+"""Approved changes to typed, non-secret Windows preferences."""
+import ctypes
+from ctypes import wintypes
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import threading
+import time
+import winreg
+
+from settings import sign
+
+KEYS = {
+    "DOCKER_CLI_HINTS": ("Docker CLI hints", ("false", "true")),
+    "POWERSHELL_TELEMETRY_OPTOUT": ("PowerShell telemetry opt-out", ("0", "1")),
+    "DOTNET_CLI_TELEMETRY_OPTOUT": (".NET CLI telemetry opt-out", ("0", "1")),
+    "PYTHONUTF8": ("Python UTF-8 mode", ("0", "1")),
+    "PYTHONUNBUFFERED": ("Python unbuffered output", ("0", "1")),
+}
+MACHINE = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+SCOPES = {"user": (winreg.HKEY_CURRENT_USER, "Environment"), "machine": (winreg.HKEY_LOCAL_MACHINE, MACHINE)}
+LOCK = threading.Lock()
+UNKNOWN = "Unsupported value"
+
+
+def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS control_changes(
+        id INTEGER PRIMARY KEY, target TEXT, approved REAL, finished REAL,
+        fingerprint TEXT UNIQUE, plan TEXT, actor TEXT, outcome TEXT)""")
+    db.execute("CREATE INDEX IF NOT EXISTS control_target ON control_changes(target,id)")
+
+
+def safe_value(key, value):
+    return value if value is None or value in KEYS[key][1] else UNKNOWN
+
+
+def stored(scope, key):
+    try:
+        with winreg.OpenKey(*SCOPES[scope]) as handle:
+            value, kind = winreg.QueryValueEx(handle, key)
+            return safe_value(key, value) if kind == winreg.REG_SZ else UNKNOWN
+    except FileNotFoundError:
+        return None
+
+
+def fresh_environment():
+    # Ask Windows to compose the current user's new process environment without
+    # inheriting stale values from this already-running collector.
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    token, block = wintypes.HANDLE(), ctypes.c_void_p()
+    if not advapi.OpenProcessToken(wintypes.HANDLE(-1), 0x000A, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    result = {}
+    try:
+        if not userenv.CreateEnvironmentBlock(ctypes.byref(block), token, False):
+            raise ctypes.WinError(ctypes.get_last_error())
+        ptr = block.value
+        while line := ctypes.wstring_at(ptr):
+            name, _, value = line.partition("=")
+            key = name.upper()
+            if key in KEYS:
+                result[key] = safe_value(key, value)
+            ptr += len(line.encode("utf-16-le", errors="surrogatepass")) + 2
+    finally:
+        if block.value:
+            userenv.DestroyEnvironmentBlock(block)
+        kernel.CloseHandle(token)
+    return result
+
+
+def observe(key, effective):
+    return dict(user=stored("user", key), machine=stored("machine", key),
+                effective=effective.get(key), process=safe_value(key, os.getenv(key)))
+
+
+def latest(db, target):
+    return db.execute("""SELECT id,plan,outcome FROM control_changes
+                         WHERE target=? ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
+
+
+def registry(db):
+    effective = fresh_environment()
+    rows = []
+    for key, (label, choices) in KEYS.items():
+        state = observe(key, effective)
+        for scope in SCOPES:
+            if scope == "machine" and key.startswith("PYTHON"):
+                continue
+            target = scope + "/" + key
+            previous = latest(db, target)
+            desired = db.execute("""SELECT plan FROM control_changes WHERE target=?
+                AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
+            managed = json.loads(desired[0]) if desired else None
+            row = dict(target=target, key=key, label=label, choices=choices, scope=scope,
+                       version=previous[0] if previous else 0, **state)
+            if managed and managed["action"] != "external":
+                row.update(desired=managed["after"], drift=managed["after"] != state[scope])
+            if previous:
+                row["outcome"] = previous[2]
+                if previous[2] == "Verified":
+                    row["restore"] = json.loads(previous[1])["before"]
+            rows.append(row)
+    receipts = [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
+                     before=json.loads(p)["before"], after=json.loads(p)["after"])
+                for i,t,a,f,h,p,u,o in db.execute("SELECT * FROM control_changes ORDER BY id DESC LIMIT 50")]
+    return dict(rows=rows, receipts=receipts, observed=time.time())
+
+
+def preview(db, draft):
+    target = draft.get("target")
+    row = next((r for r in registry(db)["rows"] if r["target"] == target), None)
+    if not row or type(draft.get("version")) is not int or draft["version"] != row["version"]:
+        raise ValueError("Unknown or outdated preference. Refresh settings.")
+    key, scope = row["key"], row["scope"]
+    action = draft.get("action")
+    if action not in ("set", "adopt", "external"):
+        raise ValueError("Select a supported action")
+    if row.get("outcome") in ("Pending", "Recovery required") and action != "adopt":
+        raise ValueError("Check the interrupted operation and adopt the verified state first.")
+    before = row[scope]
+    if UNKNOWN in (row["user"], row["machine"], row["effective"]):
+        raise ValueError("Unsupported registry value. This preference is read-only.")
+    if draft.get("observed") != before or "observed" not in draft:
+        raise ValueError("Preference changed. Refresh before previewing.")
+    after = before
+    if action == "set":
+        if "value" not in draft or safe_value(key, draft["value"]) == UNKNOWN:
+            raise ValueError("Unsupported value")
+        after = draft["value"]
+        if before == after:
+            raise ValueError("No change to preview")
+    values = {s: row[s] for s in SCOPES}
+    expected = {**values, scope: after}
+    effective = expected["user"] if expected["user"] is not None else expected["machine"]
+    if row["effective"] != (values["user"] if values["user"] is not None else values["machine"]):
+        raise ValueError("Windows reports another override. Reconcile it outside the app first.")
+    plan = dict(target=target, scope=scope, key=key, action=action, version=row["version"],
+                before=before, after=after, source=values, effective=effective,
+                path=("HKCU" if scope == "user" else "HKLM") + "\\" + SCOPES[scope][1],
+                expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    return dict(plan=plan, fingerprint=sign({"windows": plan}))
+
+
+def write_user(key, value):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as handle:
+        if value is None:
+            winreg.DeleteValue(handle, key)
+        else:
+            winreg.SetValueEx(handle, key, 0, winreg.REG_SZ, value)
+
+
+def write_machine(plan, fingerprint):
+    payload = {k: plan[k] for k in ("key", "before", "after", "expires")}
+    payload["fingerprint"] = fingerprint
+    try:
+        result = subprocess.run([r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoProfile", "-NonInteractive",
+                                 "-File", str(Path(__file__).with_name("WindowsBroker.ps1")), "-Client"],
+                                input=json.dumps(payload), text=True, timeout=100, capture_output=True,
+                                creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("Windows broker unavailable or timed out. Check the receipt and refresh.") from None
+    if result.stdout.strip() != "Verified":
+        raise ValueError("Machine change declined or not verified. Check the local broker.")
+
+
+def verify(plan, value):
+    key, scope = plan["key"], plan["scope"]
+    expected = {**plan["source"], scope: value}
+    state = observe(key, fresh_environment())
+    effective = expected["user"] if expected["user"] is not None else expected["machine"]
+    return all(state[s] == expected[s] for s in SCOPES) and state["effective"] == effective
+
+
+def finish(db, change_id, outcome):
+    with db:
+        db.execute("UPDATE control_changes SET outcome=?,finished=? WHERE id=?", (outcome,time.time(),change_id))
+
+
+def apply(db, request):
+    plan, fingerprint = request.get("plan"), request.get("fingerprint")
+    if not isinstance(plan, dict) or not isinstance(fingerprint, str) or fingerprint != sign({"windows": plan}):
+        raise ValueError("Invalid change approval")
+    if not LOCK.acquire(blocking=False):
+        raise ValueError("Another Windows preference is being verified")
+    try:
+        key, scope = plan["key"], plan["scope"]
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            last = latest(db, plan["target"])
+            if (last[0] if last else 0) != plan["version"] or plan["expires"] <= time.time():
+                raise ValueError("Stale or expired approval")
+            if not verify(plan, plan["before"]):
+                raise ValueError("Source or effective value changed since preview")
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""", (plan["target"], time.time(), fingerprint, json.dumps(plan),
+                os.getlogin())).lastrowid
+        outcome = {"adopt":"Adopted", "external":"External"}.get(plan["action"])
+        if not outcome:
+            outcome = "Recovery required"
+            wrote = False
+            try:
+                if not verify(plan, plan["before"]):
+                    raise ValueError("Source changed before write")
+                if scope == "user":
+                    write_user(key, plan["after"])
+                else:
+                    write_machine(plan, fingerprint)
+                wrote = True
+                if not verify(plan, plan["after"]):
+                    raise ValueError("Windows did not verify the new environment")
+                outcome = "Verified"
+            except (ValueError, OSError) as exc:
+                try:
+                    if wrote and scope == "user" and stored(scope, key) == plan["after"]:
+                        write_user(key, plan["before"])
+                    if verify(plan, plan["before"]):
+                        outcome = "Rolled back" if wrote else "Unchanged"
+                except OSError:
+                    pass
+                finish(db, change, outcome)
+                reason = str(exc) if isinstance(exc, ValueError) else "Windows registry operation failed"
+                raise ValueError(f"{reason}. Receipt {change} · {outcome}") from None
+        finish(db, change, outcome)
+        return dict(outcome=outcome, id=change, fingerprint=fingerprint)
+    finally:
+        LOCK.release()

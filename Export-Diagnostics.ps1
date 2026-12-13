@@ -37,6 +37,8 @@ if path.is_file():
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     report['counts'] = {name:db.execute('SELECT count(*) FROM '+name).fetchone()[0]
                         for name in ('samples','settings','incidents','changes','events','hourly','acknowledgments','views','docker_events') if name in tables}
+    if 'control_changes' in tables:
+        report['windowsChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
     if 'snapshot' in tables:
         report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
                                        links=len(data['edges']))

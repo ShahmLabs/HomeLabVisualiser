@@ -173,7 +173,10 @@ dialog h2 {margin:0}
 dialog label {display:grid;grid-template-columns:1fr 88px;align-items:center;margin-bottom:18px}
 dialog label small {grid-column:1/-1}
 dialog label input {margin:0}
-#review button {margin-top:16px;text-align:center;background:#20564e}
+#review button,#ramReview button {margin-top:16px;text-align:center;background:#20564e}
+#ramTitle {margin-right:auto}
+#ramReview:not(:empty) {margin-top:12px}
+#tiles.resources td:nth-child(2) button {width:auto}
 #editor {width:min(690px,96vw)}
 #fields h2 {border-top:1px solid #35424c;padding-top:12px}
 #fields h2 + small {margin:4px 0 12px}

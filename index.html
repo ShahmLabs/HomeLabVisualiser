@@ -98,6 +98,16 @@
 </select><input type="search" id="findTile" aria-label="Filter dashboard" placeholder="Filter components"></div>
 <p id="opsStatus"></p><div id="tiles"></div>
 </dialog>
+<dialog id="ramEditor" aria-labelledby="ramTitle">
+<div class="bar"><h2 id="ramTitle">RAM alert</h2><button id="closeRam">Close</button></div>
+<p id="ramScope"></p>
+<form id="ramDraft">
+<label>Docker RAM at or above (%)<input type="number" name="percent" min="0" max="100" required><small>Uses the limit reported by Docker stats. Set 0 to disable.</small></label>
+<label>Consecutive samples<input type="number" name="required" min="1" max="10" required></label>
+<div class="bar"><button type="submit">Preview change</button><button type="button" id="restoreRam">Load previous</button></div>
+</form>
+<div id="ramReview" role="status"></div>
+</dialog>
 <dialog id="registry" aria-labelledby="registryTitle">
 <div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="windowsSettings">Windows</button><button id="closeRegistry">Close</button></div>
 <p id="registryStatus"></p>

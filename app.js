@@ -1889,7 +1889,7 @@ function resourceLimits(limits) {
   if (!limits) return ['Limits unknown']
   const size = bytes => +(bytes / 2**20).toFixed(2) + ' MiB'
   const {memory,swapTotal,reservation,nanoCpus,quota,period,cpus,pids} = limits
-  const lines = [memory ? 'RAM ' + size(memory) : 'No RAM cap']
+  const lines = [memory ? 'RAM cap ' + size(memory) : 'No RAM cap']
   if (swapTotal) lines.push('RAM + swap ' + (swapTotal === -1 ? 'unlimited' : size(swapTotal)))
   else if (memory) lines.push('Swap default')
   if (reservation) lines.push('Reserved ' + size(reservation))
@@ -1898,6 +1898,60 @@ function resourceLimits(limits) {
   if (cpus) lines.push('CPU set ' + cpus)
   if (pids > 0) lines.push('PID cap ' + pids)
   return lines
+}
+function ramDescription(rule) {
+  return rule ? rule.threshold + '% for ' + rule.required + (rule.required === 1 ? ' sample' : ' samples') +
+    ' · ' + resourceLimits({memory:rule.limit})[0] : 'Off'
+}
+function editRam(uid,node,policy) {
+  const dialog = $('ramEditor'), form = $('ramDraft'), box = $('ramReview')
+  const limit = node.limits.memory
+  const {percent,required} = form.elements
+  function load(rule) {
+    percent.value = rule?.threshold ?? 0
+    required.value = rule?.required ?? 3
+    box.replaceChildren()
+  }
+  function show() {
+    const stats = snapshot.sources.Stats
+    const usage = stats && !stale(stats) && stats.samples?.[uid]?.usage
+    $('ramScope').textContent = node.name + ' · ' + uid.slice(10,22) + ' · ' + resourceLimits(node.limits)[0]
+    add($('ramScope'),'small','Docker used / limit · ' + (usage || 'Unavailable'))
+    add($('ramScope'),'small','Saved alert · ' + ramDescription(policy?.after))
+    $('restoreRam').disabled = !policy?.version || Boolean(policy.before && policy.before.limit !== limit)
+    load(policy?.after)
+  }
+  show()
+  dialog.showModal()
+  $('closeRam').onclick = () => dialog.close()
+  $('restoreRam').onclick = () => load(policy.before)
+  form.oninput = () => box.replaceChildren()
+  form.onsubmit = async event => {
+    event.preventDefault()
+    box.replaceChildren()
+    const status = add(box,'small','Checking Docker…')
+    try {
+      const approval = await api('ram/preview',{uid,limit,version:policy?.version || 0,
+        percent:percent.valueAsNumber,required:required.valueAsNumber})
+      if (!status.isConnected || !dialog.open) return
+      const {plan,fingerprint} = approval
+      status.textContent = 'Visualizer only · ' + plan.name + ' · ' + plan.uid.slice(10,22)
+      add(box,'p',ramDescription(plan.before) + ' → ' + ramDescription(plan.after))
+      if (plan.after) add(box,'small','Clears below ' + Math.max(1,plan.after.threshold-5) +
+        '%. Replacing this container or changing its cap suspends the alert.')
+      add(box,'small','Expires ' + clock(plan.expires) + ' · ' + fingerprint)
+      const approve = add(box,'button','Approve this alert change')
+      approve.onclick = async () => {
+        approve.disabled = true
+        try {
+          policy = await api('ram/apply',approval)
+          if (!approve.isConnected) return
+          show()
+          add(box,'small','Saved · Receipt ' + policy.version + ' · Applies on the next scan.')
+        } catch (e) { if (approve.isConnected) box.textContent = e.message }
+      }
+    } catch (e) { status.textContent = e.message }
+  }
 }
 function containerResources(grid,term,inspect) {
   grid.className = 'verification resources'
@@ -1939,7 +1993,17 @@ function containerResources(grid,term,inspect) {
     add(name,'button',node.name).onclick = () => inspect(id)
     add(name,'small',current ? node.state + ' · ' + node.restarts + ' restarts' : 'Stale')
     if (current && node.oomKilled) add(name,'small','Out of memory kill').className = 'warn'
-    cell(sample?.usage || '—',sample ? sample.memory + '%' : '')
+    const usage = cell(sample?.usage || '—',sample ? sample.memory + '%' : '')
+    const policy = Stats?.pressure?.[id]
+    if (limits && (node.state === 'running' || policy?.after)) {
+      const rule = policy?.after, state = policy?.state
+      const label = !rule ? 'Set alert' : rule.limit !== limits.memory ? 'Alert paused' :
+        !sample || state?.threshold == null ? 'Alert · pending' : state.alert ? 'Alert active' :
+        '≥ ' + rule.threshold + '% · ' + state.count + '/' + rule.required
+      const edit = add(usage,'button',label)
+      edit.title = 'Edit RAM alert · ' + node.name
+      edit.onclick = () => editRam(id,node,policy)
+    }
     cell(sample ? sample.cpu + '%' : '—',sample?.pids == null ? '' : sample.pids + ' PIDs')
     const history = cell(peak == null ? '—' : peak + '% · ' + Math.max(...rows.map(row => row[1])) + '%',
       rows.length + (rows.length === 1 ? ' sample' : ' samples'))
@@ -2652,6 +2716,7 @@ async function settingsPage(page, uid) {
               add(item,'small',(registry?.schema?.[key]?.label ?? key) + ' · ' + receipt.before[key] + ' → ' + receipt.after[key])
           }
         } else if (receipt.target.startsWith('startup/')) add(item,'small',startupState(receipt.before) + ' → ' + startupState(receipt.after))
+        else if (receipt.target.startsWith('ram/')) add(item,'small',ramDescription(receipt.before) + ' → ' + ramDescription(receipt.after))
         else if (receipt.target.startsWith('compose/')) composeDiff(item,receipt.before,receipt.after)
         else if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
         else add(item,'small',preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))

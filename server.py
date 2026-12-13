@@ -64,7 +64,9 @@ def scan(db, probes=PROBES, prior=None):
             sources[name] = json.loads(row[0]) if row else dict(nodes={}, edges=[])
             if previous.get("error"):
                 sources[name]["error"] = previous["error"]
-    for source, future in pending.items():
+    # Join resource samples to the same scan's Docker identity and limits.
+    for source in sorted(pending,key=lambda name: name == "Stats"):
+        future = pending[source]
         previous = db.execute("SELECT body FROM snapshot WHERE source=?", (source,)).fetchone()
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
         try:
@@ -79,7 +81,7 @@ def scan(db, probes=PROBES, prior=None):
                 record(db, source, sources[source], config["values"], old)
             continue
         with db:
-            record(db, source, current, config["values"], old)
+            record(db, source, current, config["values"], old, sources.get("Docker"))
             if previous:
                 for uid in old["nodes"].keys() | current["nodes"].keys():
                     if uid.startswith("process:"):
@@ -262,6 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review",
+                             "/api/ram/preview", "/api/ram/apply",
                              "/api/startup/preview", "/api/maintenance",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
@@ -307,6 +310,11 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a maintenance review request")
                     result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
+                elif self.path == "/api/ram/preview":
+                    result = control.ram_preview(db,request,PROBES["Docker"])
+                elif self.path == "/api/ram/apply":
+                    result = control.ram_apply(db,request,PROBES["Docker"])
+                    reload_settings.set()
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                 elif self.path == "/api/compose/preview":

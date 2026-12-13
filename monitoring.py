@@ -75,6 +75,14 @@ def recent_activity(db):
             for seq,nanos,uid,action,received in db.execute("SELECT * FROM docker_events ORDER BY sequence DESC LIMIT 50")]
 
 
+def pressure_state(value,threshold,required,prior,contiguous):
+    count = prior.get("count",0) if contiguous else 0
+    count = min(required,count+1) if value >= threshold else 0
+    clear = max(1,threshold-5)
+    alert = count == required or bool(prior.get("alert") and value >= clear)
+    return dict(threshold=threshold, required=required, count=count, clear=clear, alert=alert)
+
+
 def host_alerts(db, current, old, settings, observations):
     uid, sample = next(iter(current["samples"].items()))
     now = current["observed"]
@@ -94,21 +102,56 @@ def host_alerts(db, current, old, settings, observations):
             changed = True
         if not threshold:
             continue
-        count = prior["count"] if contiguous and same else 0
-        count = min(required,count+1) if sample[metric] >= threshold else 0
-        clear = max(1,threshold-5)
-        held = uid in old["nodes"] and same and prior["alert"] and sample[metric] >= clear
-        alert = count == required or held
-        pressure[metric] = dict(threshold=threshold, required=required, count=count, clear=clear, alert=alert)
-        if alert:
-            active.append(f"{label} {sample[metric]}% (clears below {clear}%)")
+        state = pressure_state(sample[metric],threshold,required,prior if same and uid in old["nodes"] else {},contiguous)
+        pressure[metric] = state
+        if state["alert"]:
+            active.append(f"{label} {sample[metric]}% (clears below {state['clear']}%)")
     if changed:
         db.execute("""UPDATE incidents SET ended=?, outcome='Closed after threshold change'
                       WHERE source='Windows' AND uid=? AND ended IS NULL""",(now,uid))
     observations[uid] = (current["nodes"][uid]["name"], " · ".join(active) or None)
 
 
-def record(db, source, current, settings, old):
+def ram_alerts(db,current,old,settings,observations,docker):
+    now = current["observed"]
+    previous = old.get("pressure",{})
+    policies = current["pressure"] = {}
+    if not docker or docker.get("error") or docker.get("pending"):
+        current["pressure"] = {uid:dict(item,state=dict(item.get("state") or {},count=0)) for uid,item in previous.items()}
+        return
+    contiguous = (0 < now-old.get("observed",0) <= settings["pollSeconds"]*2+30
+                  and not db.execute("""SELECT 1 FROM incidents WHERE source='Stats'
+                      AND uid='collector:Stats' AND ended IS NULL""").fetchone())
+    for uid,node in docker["nodes"].items():
+        if node["kind"] != "container":
+            continue
+        policy = control.ram_policy(db,uid)
+        if not policy["version"]:
+            continue
+        policies[uid] = policy
+        rule = policy["after"]
+        last = previous.get(uid,{})
+        changed = last.get("version") != policy["version"]
+        applicable = rule and rule["limit"] == node.get("limits",{}).get("memory")
+        if not applicable or changed:
+            reason = "Closed after threshold change" if changed or not rule else "RAM limit changed"
+            db.execute("""UPDATE incidents SET ended=?,outcome=? WHERE source='Stats'
+                          AND uid=? AND ended IS NULL""",(now,reason,uid))
+            if not applicable:
+                continue
+        prior = {} if changed else last.get("state") or {}
+        sample = current["samples"].get(uid)
+        if not sample or node["state"] != "running":
+            policy["state"] = dict(prior,count=0)
+            continue
+        value = sample["memory"]
+        state = pressure_state(value,rule["threshold"],rule["required"],prior,contiguous)
+        policy["state"] = state
+        symptom = f"RAM {value}% (clears below {state['clear']}%)" if state["alert"] else None
+        observations[uid] = (node["name"],symptom)
+
+
+def record(db, source, current, settings, old, docker=None):
     limit = settings["diskFreePercent"]
     now = time.time()
     observations = {}
@@ -120,6 +163,8 @@ def record(db, source, current, settings, old):
         readings = []
         if source == "Windows":
             host_alerts(db,current,old,settings,observations)
+        if source == "Stats":
+            ram_alerts(db,current,old,settings,observations,docker)
         if source == "Docker":
             service_readings(db,current,old,settings,readings)
         for uid, node in current["nodes"].items():
@@ -180,6 +225,8 @@ def record(db, source, current, settings, old):
             db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now, outcome, incident))
     if "error" not in current:
         for uid, incident in active.items():
+            if source == "Stats" and (not docker or docker.get("error") or docker.get("pending") or uid in docker["nodes"]):
+                continue
             if uid not in current["nodes"]:
                 outcome = "Evidence expired" if uid.startswith(("execution:","coordinator:")) else "No longer observed"
                 db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now,outcome,incident))

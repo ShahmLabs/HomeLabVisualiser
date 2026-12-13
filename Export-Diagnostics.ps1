@@ -70,6 +70,14 @@ if path.is_file():
                              for data in [json.loads(body)]}
         row = db.execute("SELECT body FROM snapshot WHERE source='Docker'").fetchone()
         docker = json.loads(row[0]) if row else {}
+        row = db.execute("SELECT body FROM snapshot WHERE source='Stats'").fetchone()
+        if row:
+            stats = json.loads(row[0])
+            containers = [n for n in docker.get('nodes',{}).values() if n['kind']=='container']
+            report['resourcesAtLastScan'] = dict(containers=len(containers), samples=len(stats['samples']),
+                capped=sum(n.get('limits',{}).get('memory',0)>0 for n in containers),
+                uncapped=sum(n.get('limits',{}).get('memory')==0 for n in containers),
+                configuredAlerts=sum(bool(p.get('after')) for p in stats.get('pressure',{}).values()))
         if 'gaps' in docker:
             results = [check['result'] for item in docker['environment'] for check in item.get('comparison',{}).values()]
             report['environmentAtLastScan'] = dict(matches=results.count('Matches'),differences=results.count('Differs'),

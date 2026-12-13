@@ -113,16 +113,69 @@ def check_recovery(last, action):
             raise ValueError("Wait until the interrupted approval expires before adopting.")
 
 
+def ram_policy(db, uid):
+    last = latest(db,"ram/"+uid)
+    if not last:
+        return dict(version=0,after=None,before=None)
+    plan = json.loads(last[1])
+    return dict(version=last[0],after=plan["after"],before=plan["before"])
+
+
+def ram_preview(db, draft, docker):
+    uid = draft.get("uid")
+    row = next((r for r in docker() if "container:"+r[0] == uid),None)
+    if not row or row[20] != draft.get("limit"):
+        raise ValueError("Container or RAM limit changed. Refresh resources.")
+    current = ram_policy(db,uid)
+    if current["version"] != draft.get("version"):
+        raise ValueError("RAM alert changed. Wait for the next scan.")
+    threshold, required = draft.get("percent"), draft.get("required")
+    if (type(threshold) is not int or not 0 <= threshold <= 100 or
+            type(required) is not int or not 1 <= required <= 10):
+        raise ValueError("Choose 0–100 percent and 1–10 consecutive samples.")
+    if threshold and row[4] != "running":
+        raise ValueError("Alerts require a running container.")
+    after = dict(threshold=threshold,required=required,limit=row[20]) if threshold else None
+    if current["after"] == after:
+        raise ValueError("No changes to preview")
+    plan = dict(target="ram/"+uid,uid=uid,name=row[1].lstrip("/"),limit=row[20],version=current["version"],
+                before=current["after"],after=after,expires=int(time.time())+300)
+    return dict(plan=plan,fingerprint=sign({"ram":plan}))
+
+
+def ram_apply(db, approval, docker):
+    plan, fingerprint = approval.get("plan"), approval.get("fingerprint")
+    if not isinstance(plan,dict) or fingerprint != sign({"ram":plan}) or plan["expires"] <= time.time():
+        raise ValueError("Invalid or expired RAM alert approval")
+    row = next((r for r in docker() if "container:"+r[0] == plan["uid"]),None)
+    if (not row or row[1].lstrip("/") != plan["name"] or row[20] != plan["limit"]
+            or plan["after"] and row[4] != "running"):
+        raise ValueError("Docker state changed. Review the RAM alert again.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        if ram_policy(db,plan["uid"])["version"] != plan["version"] or plan["expires"] <= now:
+            raise ValueError("Stale or expired RAM alert plan")
+        outcome = "Saved" if plan["after"] else "Disabled"
+        key = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+            VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fingerprint,json.dumps(plan),os.getlogin(),outcome)).lastrowid
+        saved = ram_policy(db,plan["uid"])
+        if saved["version"] != key or saved["after"] != plan["after"]:
+            raise ValueError("RAM alert verification failed. Transaction rolled back.")
+    return saved
+
+
 def receipts(db):
-    changes = db.execute("""SELECT id,target,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
+    changes = db.execute("""SELECT id,CASE WHEN target LIKE 'ram/%' THEN 'ram/'||json_extract(plan,'$.name')||'/'||substr(target,15,12)
+                            ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after')
                             FROM control_changes
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired
                             FROM monitoring_history ORDER BY approved DESC LIMIT 50""")
     return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
-                 before=json.loads(old) if t == "Monitoring" or t.startswith(("media/","compose/")) else old,
-                 after=json.loads(new) if t == "Monitoring" or t.startswith(("media/","compose/")) else new)
+                 before=json.loads(old) if old and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else old,
+                 after=json.loads(new) if new and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else new)
             for i,t,a,f,h,u,o,old,new in changes]
 
 

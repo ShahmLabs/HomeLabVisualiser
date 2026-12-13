@@ -72,6 +72,47 @@ class SettingsTests(unittest.TestCase):
         settings.apply(self.db,change["rollback"])
         self.assertFalse(poll())
 
+    def test_container_ram_alert_is_bound_to_cap_and_identity(self):
+        import control
+        row = ["id","/web","img","tag","running",None,None,None,None,{}, {},[],[],0,"start",
+               None,[],False,[],None,1024,2048,"no",0,0,0,0,"",False,None]
+        uid = "container:id"
+        def docker():
+            return [row]
+        def poll(value):
+            samples = {} if value is None else {"container:"+row[0]:dict(cpu=0,memory=value)}
+            result = json.loads(scan(self.db,{"Stats":lambda:samples,"Docker":docker}))
+            return [i for i in result["incidents"] if not i["ended"]]
+        draft = dict(version=0,uid=uid,limit=1024,percent=85,required=2)
+        approval = control.ram_preview(self.db,draft,docker)
+        row[20] = 512
+        with self.assertRaises(ValueError):
+            control.ram_apply(self.db,approval,docker)
+        row[20] = 1024
+        saved = control.ram_apply(self.db,approval,docker)
+        with self.assertRaises(ValueError):
+            control.ram_apply(self.db,approval,docker)
+        self.assertFalse(poll(87))
+        self.assertFalse(poll(None))
+        self.assertFalse(poll(86))
+        incident = poll(88)[0]["id"]
+        self.assertEqual(poll(None)[0]["id"],incident)
+        self.assertEqual(poll(80)[0]["id"],incident)
+        self.assertFalse(poll(79))
+        poll(88)
+        next_id = poll(89)[0]["id"]
+        row[20] = 512
+        self.assertFalse(poll(99))
+        self.assertFalse(poll(99))
+        self.assertEqual(self.db.execute("SELECT outcome FROM incidents WHERE id=?",(next_id,)).fetchone()[0],"RAM limit changed")
+        row[20],row[0] = 1024,"replacement"
+        self.assertFalse(poll(95))
+        self.assertFalse(poll(95))
+        row[0] = "id"
+        undo = control.ram_preview(self.db,dict(draft,version=saved["version"],percent=0),docker)
+        self.assertIsNone(control.ram_apply(self.db,undo,docker)["after"])
+        self.assertEqual(control.receipts(self.db)[0]["before"],saved["after"])
+
     def test_old_revisions_and_legacy_clients_preserve_thresholds(self):
         import control
         body = json.dumps(dict(pollSeconds=90,diskFreePercent=12))

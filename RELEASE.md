@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.31
+# Homelab Visualizer 0.32
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.32 preview
+
+Open a container in Environment and choose Files. Compare a local .env file with Docker, filter the results by key or reference, or save blank assignments for the filtered keys. Read-only containers support comparison. Loading approved choices into a Compose draft still requires one identified target and a separate review before saving.
+
+Backups shows integrity, last check time and settings differences separately. Enter opens the per-section comparison and evidence. Archive checks compare monitoring and alert revisions, change receipts, profiles, views and connection versions. An older encrypted workspace archive passed in-memory verification. This check did not restore the application or change the running installation.
+
+Native interaction checks and live acceptance remain pending for this preview.
 
 ## 0.31 preview
 

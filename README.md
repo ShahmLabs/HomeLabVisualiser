@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.12.1
+# Homelab Visualizer 0.13
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -58,7 +58,9 @@ The incident list groups repeated unhealthy checks, disk free space below the co
 
 Health history shows the fraction of passing Docker and Kuma observations with equal sample weights. Missing checks, stale samples and maintenance are excluded. This is not elapsed-time availability. Seven days of hourly summaries support six-hour linear estimates for memory percentage and disk usage. Estimates need 24 completed hours, a recent last bucket and at least 80% coverage. Excessive residual spread and out-of-range estimates are suppressed. Twice the sample standard deviation of residuals describes variation, not a calibrated prediction interval.
 
-Use Operations for full-screen health, storage, workload and filtered dashboards. The matrix maps up to 60 containers to networks, images and mounts. Ctrl+K searches commands, components, saved filters and operator notes. Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
+Use Operations for full-screen health, storage, workload and filtered dashboards. The matrix maps up to 60 containers to networks, images and mounts.
+
+Press Ctrl+K to find settings, dashboards, components, saved filters, notes and environment key names. Try `backup`, `seerr settings`, `env radarr` or `key PUID`. Use the arrow keys and Enter to open a result. Key results show consumers across scopes. Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
 
 A separate Docker events client follows lifecycle and health changes. It requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 entries and serves the latest 50. Event-triggered Docker refreshes reuse the other collectors' original observations. The engine's own buffer can lose events. Full scans continue after gaps. The activity panel polls each second while visible.
 

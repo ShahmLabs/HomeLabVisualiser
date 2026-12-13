@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.12.1
+# Homelab Visualizer 0.13
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preference writes use a separate time-limited administrator process. Each machine change also requires a matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.12.1 changes and verification
+## 0.13 changes and verification
+
+Ctrl+K opens individual settings sections, operations dashboards, application preferences, container environments and key consumers. Chromium checks covered keyboard selection and a 390 px viewport.
+
+Media apps reads Seerr discovery preferences on the verified loopback service. An operator can connect an existing API key with a time limit and Windows account protection. The live 3.5.2 service returned public preferences. Authenticated edits, connection expiry and rollback were tested in isolation. The live instance remains disconnected.
+
+Settings → Recovery creates protected visualizer backups and checks SQLite integrity in memory. A portable upgrade from 0.12.1 passed all 47 Python and six Node tests and live acceptance with 14 current collectors. The encrypted copy restored into a separate directory. A damaged copy and an out-of-folder request were rejected. Rolling the portable app back to 0.12.1 and forward again retained verification history. This check covers the visualizer database only.
+
+## Previous 0.12.1 changes and verification
 
 Task verification shows redacted sync holds alongside matching WhisperSubs scheduler runs. Diagnostics include a count and latest timestamp. Local briefs include scoped scheduler and maintenance report counts. No AWAC code or state was modified by the visualizer.
 

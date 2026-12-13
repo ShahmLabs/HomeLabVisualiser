@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 from environment import PREFERENCES, compare_settings, compose_inventory, preferences
@@ -27,9 +28,19 @@ FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
 
 
+_powershell = threading.Lock()
+
+
 def run(*args):
+    if args[0] == PS:
+        with _powershell:
+            return _capture(args)
+    return _capture(args)
+
+
+def _capture(args):
     return subprocess.run(args, capture_output=True, check=True, timeout=20,
-                          encoding="utf8", creationflags=subprocess.CREATE_NO_WINDOW).stdout
+                          encoding="utf8", creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).stdout
 
 
 def docker():

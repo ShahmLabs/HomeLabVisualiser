@@ -1,0 +1,62 @@
+import unittest
+
+import network
+
+
+CONFIG = """
+set $forward_scheme http;
+set $server "api";
+set $port 8080;
+listen 443 ssl;
+server_name api.lab.test;
+ssl_certificate /data/custom_ssl/npm-5/fullchain.pem;
+ssl_certificate_key /data/custom_ssl/npm-5/private.pem;
+location / {
+    include conf.d/include/proxy.conf;
+}
+"""
+
+
+class NetworkTests(unittest.TestCase):
+    def test_shared_network_and_ambiguity(self):
+        routes = network.proxy_config(CONFIG, "7.conf", "digest")
+        self.assertNotIn("private.pem", str(routes))
+        docker = dict(nodes={"mount": dict(name=str(network.PROXY_DATA))}, edges=[
+            dict(a="proxy", b="mount", relation="mounts", destination="/data"),
+            dict(a="proxy", b="net", relation="joins", aliases=[]),
+            dict(a="api1", b="net", relation="joins", aliases=["api"]),
+            dict(a="api2", b="other", relation="joins", aliases=["api"]),
+        ])
+        proxy = dict(nodes=routes, edges=[])
+        network.correlate(dict(Docker=docker, Proxy=proxy))
+        self.assertEqual([e["b"] for e in proxy["edges"] if e["relation"] == "proxies to"], ["api1"])
+        docker["edges"][-1]["b"] = "net"
+        proxy["edges"].clear()
+        network.correlate(dict(Docker=docker, Proxy=proxy))
+        self.assertFalse(any(e["relation"] == "proxies to" for e in proxy["edges"]))
+        self.assertEqual(next(iter(routes.values()))["mapping"], "Ambiguous alias")
+        with self.assertRaises(ValueError):
+            network.proxy_config(CONFIG + 'set $server "another";', "7.conf", "digest")
+
+    def test_dns_templates_must_match_one_label(self):
+        template = '''template IN A lab.test {
+            match "^[^.]+[.]lab[.]test[.]$"
+            answer "{{ .Name }} 60 IN A 192.0.2.3"
+        }'''
+        source = network.dns_templates(template, "hash")
+        self.assertEqual(source["nodes"]["dns:*.lab.test"]["address"], "192.0.2.3")
+        with self.assertRaises(ValueError):
+            network.dns_templates(template.replace("[^.]+", ".*"), "hash")
+
+    def test_counter_reset_and_process_reuse(self):
+        old = dict(observed=1, nodes={"i": dict(received=100, sent=10)})
+        local = dict(observed=3, edges=[], nodes={
+            "i": dict(kind="interface", received=0, sent=250010),
+            "l": dict(kind="listener", name="[::]:80/tcp", pid=2, created="2026-01-01"),
+        })
+        network.rates(local, old)
+        self.assertNotIn("receivedMbps", local["nodes"]["i"])
+        self.assertEqual(local["nodes"]["i"]["sentMbps"], 1)
+        windows = dict(nodes={"p": dict(kind="process", pid=2, created="2026-01-02")})
+        network.correlate(dict(Network=local, Windows=windows))
+        self.assertFalse(local["edges"])

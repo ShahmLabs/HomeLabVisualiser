@@ -33,6 +33,8 @@ def record(db, source, current, limit):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
             elif node["kind"] == "monitor" and node["state"] in ("down", "up"):
                 symptom = "Kuma reported DOWN" if node["state"] == "down" else None
+            elif node["kind"] == "certificate" and node["state"] != "unknown":
+                symptom = None if node["state"] == "within validity dates" else "TLS certificate " + node["state"]
             elif node["kind"] == "disk" and node.get("Size") and node.get("FreeSpace") is not None:
                 symptom = f"Under {limit}% free space" if node["FreeSpace"] / node["Size"] < limit / 100 else None
             else:

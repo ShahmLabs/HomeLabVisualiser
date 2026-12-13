@@ -26,7 +26,7 @@ if path.is_file():
         report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
                                        links=len(data['edges']))
                              for name,body in db.execute('SELECT source,body FROM snapshot')
-                             if name in ('Windows','Docker','Stats','Kuma','Events','WSL','AWAC')
+                             if name in ('Windows','Docker','Stats','Kuma','Events','WSL','AWAC','DNS','Proxy','Network')
                              for data in [json.loads(body)]}
     if 'settings' in tables:
         report['revision'] = db.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]

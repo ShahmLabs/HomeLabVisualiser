@@ -6,6 +6,8 @@ import subprocess
 import sys
 import time
 
+import network
+
 HOST = socket.gethostname()
 PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
 DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
@@ -97,6 +99,10 @@ def wsl():
 
 
 def graph(source, rows):
+    if source in ("DNS", "Proxy"):
+        return rows
+    if source == "Network":
+        return network.local_graph(rows)
     if source == "Events":
         return dict(nodes={}, edges=[], events=rows, observed=time.time())
     if source == "Stats":
@@ -186,9 +192,9 @@ def graph(source, rows):
                         if "compose:" + target not in nodes:
                             node("compose", target, declared=True)
                         edge(s, "depends on", "compose:" + target, condition=dep)
-            for network, config in (nets or {}).items():
-                edge(c, "joins", node("network", network, config.get("NetworkID")),
-                     address=config.get("IPAddress"), aliases=config.get("Aliases"))
+            for network_name, config in (nets or {}).items():
+                edge(c, "joins", node("network", network_name, config.get("NetworkID")),
+                     address=config.get("IPAddress"), aliases=sorted(set(config.get("Aliases") or []) | set(config.get("DNSNames") or [])))
             for port, bindings in (ports or {}).items():
                 for binding in bindings or []:
                     endpoint = f"[{binding['HostIp']}]:{binding['HostPort']}/{port.split('/')[-1]}"
@@ -224,4 +230,7 @@ PROBES = {
     "Windows": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1")),
     "Events": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
     "WSL": wsl,
+    "DNS": lambda: network.dns_templates(*network.read_config(network.COREFILE)),
+    "Proxy": network.proxies,
+    "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
 }

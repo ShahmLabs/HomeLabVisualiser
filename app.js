@@ -48,7 +48,7 @@ function trace() {
   const seen = new Set([selected])
   for (const id of seen) {
     for (const e of edges) {
-      if (e.b !== id || seen.has(e.a) || ['publishes','attached to','grouped under','started by'].includes(e.relation)) continue
+      if (e.b !== id || seen.has(e.a) || ['publishes','attached to','grouped under','started by','same binding','matching publication'].includes(e.relation)) continue
       seen.add(e.a)
       link(box, e.a, e.relation + ' ' + nodes[id].name)
     }
@@ -73,11 +73,13 @@ function render() {
   $('status').textContent = [kind, details.state, details.health, stale(source) ? 'Stale' : clock(source.observed)].filter(Boolean).join(' · ')
   for (const [key,value] of Object.entries({identity:selected, method:source.method, ...details})) {
     add($('facts'),'dt',key)
-    if (key === 'heartbeat') {
+    if (['heartbeat','expires','validFrom'].includes(key)) {
       add($('facts'),'dd',value ? clock(value) : 'None observed')
     } else if (Array.isArray(value) && key !== 'environment') {
       const cell = add($('facts'),'dd',value.length ? '' : 'None observed')
       for (const entry of value) add(cell,'div',entry)
+    } else if (key === 'received' || key === 'sent') {
+      add($('facts'),'dd',value == null ? 'Unavailable' : (value / 2**20).toFixed(2) + ' MiB')
     } else if (key === 'workingSet') {
       add($('facts'),'dd',(value / 2**20).toFixed(1) + ' MiB')
     } else if (key === 'environment') {
@@ -95,6 +97,14 @@ function render() {
       add($('facts'),'dd',(value / 2**30).toFixed(1) + ' GiB')
     } else add($('facts'),'dd',value ?? 'Not monitored')
   }
+  if (kind === 'proxy') {
+    add($('status'),'div',details.scheme + '://' + details.upstream + ':' + details.port)
+    add($('status'),'small',details.mapping || 'Docker mapping unavailable')
+    add($('status'),'small','Configuration only. Traffic and external reachability are unverified.')
+  }
+  if (kind === 'certificate')
+    add($('status'),'small', 'Configured leaf certificate only. Hostname, trust chain and served certificate are unverified.')
+  if (kind === 'listener') add($('status'),'small',details.scope + '. Firewall reachability is unverified.')
   if (kind === 'monitor' && details.state === 'down' && !stale(source))
     add($('status'),'span',' · Review the failing check in Uptime Kuma before diagnosing the target.').className = 'warn'
   if (kind === 'disk' && details.Size && details.FreeSpace != null && details.FreeSpace / details.Size < snapshot.effective.diskFreePercent / 100 && !stale(source))
@@ -132,12 +142,12 @@ async function refresh() {
     edges = []
     const coverage = []
     for (const [key,source] of Object.entries(snapshot.sources)) {
-      source.method = ({Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
+      source.method = ({Proxy:'Nginx Proxy Manager generated configuration', DNS:'CoreDNS A template', Network:'Windows NetTCPIP / NetAdapter', Docker:'Docker inspect', Windows:'PowerShell / CIM / Task Scheduler', WSL:'Lxss registry and WSL running list', AWAC:'AWAC-Telemetry', Kuma:'Uptime Kuma · latest stored heartbeat'})[key]
       coverage.push(key + ' ' + (stale(source) ? 'stale · ' + (source.error || 'overdue') : new Date(source.observed * 1000).toLocaleTimeString()))
       for (const [id,n] of Object.entries(source.nodes)) if (n.kind !== 'host' || !nodes[id] || key === 'Windows') nodes[id] = {...n,source}
       edges.push(...source.edges)
     }
-    $('coverage').textContent = coverage.join('   /   ') || 'Discovering infrastructure…'
+    showSources()
     const filter = $('kind').value
     $('kind').replaceChildren(new Option('All types',''))
     for (const kind of [...new Set(Object.values(nodes).map(n => n.kind))].sort()) $('kind').add(new Option(kind,kind))
@@ -150,9 +160,10 @@ async function refresh() {
     const current = monitors.filter(n => n.state === 'up' && !stale(n.source)).length
     $('monitors').disabled = !monitors.length
     $('monitors').textContent = 'Kuma · ' + current + '/' + monitors.length + ' up'
-    $('monitors').onclick = () => {
+    $('routes').disabled = !Object.keys(snapshot.sources.Proxy?.nodes || {}).length
+    for (const [button,kind] of [['monitors','monitor'],['routes','proxy']]) $(button).onclick = () => {
       $('query').value = ''
-      $('kind').value = 'monitor'
+      $('kind').value = kind
       inventory()
       $('inventory').querySelector('button')?.click()
       document.querySelector('aside').scrollTop = 0
@@ -394,4 +405,22 @@ function showRuns(id) {
       add(row,'div',clock(event.at / 1000) + ' · ' + event.label + result + ' · #' + event.record)
     }
   }
+}
+
+$('coverage').onclick = () => $('sources').showModal()
+$('dismiss').onclick = () => $('sources').close()
+function showSources() {
+  const entries = Object.entries(snapshot.sources)
+  const fresh = entries.filter(([,s]) => !stale(s) && !s.skipped).length
+  $('coverage').textContent = entries.length ? fresh + '/' + entries.length + ' collectors current' : 'Discovering infrastructure…'
+  $('coverage').className = fresh === entries.length ? '' : 'warn'
+  $('samples').replaceChildren()
+  for (const [name,s] of entries) {
+    add($('samples'),'dt',name)
+    const time = s.observed ? clock(s.observed) : 'No successful scan'
+    const status = s.error || (stale(s) ? 'Overdue' : s.skipped ? s.skipped + ' unsupported files' : '')
+    add($('samples'),'dd',[status,time].filter(Boolean).join(' · ')).className = status ? 'warn' : ''
+  }
+  const tcp = snapshot.sources.Network?.tcp
+  $('states').textContent = tcp ? Object.entries(tcp).map(([key,value]) => key + ' ' + value).join(' · ') : 'Unavailable'
 }

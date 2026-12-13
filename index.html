@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Homelab · Topology</title>
 <link rel="stylesheet" href="/style.css">
-<header><strong>Homelab</strong> / Topology <span id="coverage" role="status">Discovering infrastructure…</span></header>
+<header><strong>Homelab</strong> / Topology <button id="coverage">Discovering infrastructure…</button></header>
 <main>
 <aside>
 <nav><button id="host" disabled>Host</button><button id="monitors" disabled>Kuma</button></nav>
@@ -13,7 +13,7 @@
 <div id="inventory"></div>
 </aside>
 <section>
-<div class="bar"><b id="total"></b><button id="settings">Settings</button><button id="export">Export JSON</button></div>
+<div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="settings">Settings</button><button id="export">Export JSON</button></div>
 <h1 id="title"></h1>
 <div id="status"></div>
 <div id="metrics"></div>
@@ -33,6 +33,12 @@
 <div id="changes"></div>
 </article>
 </main>
+<dialog id="sources" aria-labelledby="sourceTitle">
+<div class="bar"><h2 id="sourceTitle">Collector status</h2><button id="dismiss">Close</button></div>
+<dl id="samples"></dl>
+<h2>Windows TCP states</h2>
+<div id="states"></div>
+</dialog>
 <dialog id="editor" aria-labelledby="settingsTitle">
 <div class="bar"><h2 id="settingsTitle">Visualizer settings</h2><button id="close">Close</button></div>
 <p id="revision"></p>

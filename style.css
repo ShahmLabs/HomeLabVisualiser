@@ -58,3 +58,6 @@ dialog label input {margin:0}
 #runs summary {margin:0;font-size:14px;font-weight:500}
 #runs details div {font-size:13px;padding:4px 0}
 #runs small {overflow-wrap:anywhere}
+#coverage {width:auto;padding:5px 10px}
+#states {font-variant-numeric:tabular-nums;color:#a4b8c6}
+@media(max-width:800px){.bar{gap:6px}.bar button{padding:6px 8px}}

@@ -1,0 +1,266 @@
+"""Bounded reads of the local CoreDNS and Nginx Proxy Manager configuration."""
+from collections import defaultdict
+import hashlib
+import ipaddress
+import json
+import ntpath
+from pathlib import Path
+import re
+import subprocess
+import time
+
+COREFILE = Path("D:/Docker/private-dns/Corefile")
+PROXY_DATA = Path("D:/Docker/Volumes/nginx-proxy-manager/data")
+HOSTNAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
+
+
+def read_config(path):
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError("Unexpected configuration path")
+    with path.open("rb") as stream:
+        data = stream.read(256 * 1024 + 1)
+    if len(data) > 256 * 1024:
+        raise ValueError("Configuration exceeds size limit")
+    return data.decode("utf-8-sig"), hashlib.sha256(data).hexdigest()
+
+
+def dns_templates(text, digest):
+    nodes = {}
+    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    for i, line in enumerate(lines):
+        match = re.fullmatch(r"template\s+IN\s+A\s+(" + HOSTNAME + r")\s*\{", line)
+        if not match or i + 3 >= len(lines):
+            continue
+        zone = match[1]
+        pattern = 'match "^[^.]+[.]' + zone.replace(".", "[.]") + '[.]$"'
+        answer = re.fullmatch(r'answer "\{\{ \.Name \}\} (\d+) IN A ([\d.]+)"', lines[i+2])
+        if lines[i+1] != pattern or not answer or lines[i+3] != "}":
+            continue
+        name = "*." + zone.lower()
+        if "dns:" + name in nodes:
+            raise ValueError("Conflicting address templates")
+        nodes["dns:" + name] = dict(name=name, kind="dns", address=str(ipaddress.IPv4Address(answer[2])),
+                                    ttl=int(answer[1]), state="configured", file="Corefile", sha256=digest)
+    if not nodes:
+        raise ValueError("No supported CoreDNS A templates")
+    return dict(nodes=nodes, edges=[], observed=time.time())
+
+
+def proxy_config(text, filename, digest):
+    # Only accept the generated root location. Never evaluate variables or includes.
+    def single(pattern):
+        matches = re.findall(r"^[ \t]*" + pattern + r"[ \t]*;[ \t]*$", text, re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError("Unsupported or conflicting proxy directive")
+        return matches[0]
+
+    text = text.replace("\r\n", "\n")
+    names = single(r"server_name[ \t]+([\w ._-]+)").lower().split()
+    scheme = single(r"set[ \t]+\$forward_scheme[ \t]+(https?)")
+    target = single(r'set[ \t]+\$server[ \t]+"(' + HOSTNAME + ')"').lower()
+    port = int(single(r"set[ \t]+\$port[ \t]+(\d{1,5})"))
+    if not 0 < port < 65536 or not names or not all(re.fullmatch(HOSTNAME, n) for n in names):
+        raise ValueError("Invalid proxy target")
+    if not re.search(r"(?m)^\s*location\s+/\s*\{[^{}]*?include\s+conf\.d/include/proxy\.conf;", text):
+        raise ValueError("Unrecognized proxy location")
+    listeners = re.findall(r"(?m)^[ \t]*listen[ \t]+(80|443)(?:[ \t]+ssl)?;", text)
+    tls = bool(re.search(r"(?m)^\s*listen\s+443\s+ssl\s*;", text))
+    cert = re.findall(r"(?m)^\s*ssl_certificate\s+/data/custom_ssl/(npm-\d+)/fullchain\.pem;", text)
+    return {f"proxy:{filename}:{name}": dict(kind="proxy", name=name, upstream=target,
+            listeners=list(map(int, listeners)), certificate=cert[0] if tls and len(cert) == 1 else None,
+            scheme=scheme, port=port, tls=tls, file=filename, sha256=digest, state="configured")
+            for name in names}
+
+
+DECODE_CERTS = """
+$ErrorActionPreference = 'Stop'
+$certs = [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable
+$result = @{}
+foreach ($name in $certs.Keys) {
+    try {
+        $leaf = [Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($certs[$name])
+        $result[$name] = @{
+            validFrom = ([DateTimeOffset]$leaf.NotBefore).ToUnixTimeSeconds()
+            expires = ([DateTimeOffset]$leaf.NotAfter).ToUnixTimeSeconds()
+            sha256 = $leaf.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
+        }
+        $leaf.Dispose()
+    } catch { continue }
+}
+ConvertTo-Json -InputObject $result -Compress
+"""
+
+
+def certificates(names):
+    leaves = {}
+    for name in names:
+        try:
+            text, _ = read_config(PROXY_DATA / "custom_ssl" / name / "fullchain.pem")
+        except (OSError, ValueError):
+            continue
+        match = re.search(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----", text)
+        if match:
+            leaves[name] = match[0]
+    if not leaves:
+        return {}
+    try:
+        result = subprocess.run([r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoProfile", "-Command",
+                                 DECODE_CERTS], input=json.dumps(leaves), check=True, encoding="utf8",
+                                timeout=10, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+
+
+def proxies():
+    folder = PROXY_DATA / "nginx/proxy_host"
+    if folder.resolve(strict=True) != folder:
+        raise ValueError("Unexpected proxy directory")
+    nodes, skipped = {}, 0
+    for index, path in enumerate(folder.iterdir()):
+        if index >= 512:
+            raise ValueError("Proxy directory exceeds scan limit")
+        if not re.fullmatch(r"\d+\.conf", path.name):
+            continue
+        text, digest = read_config(path)
+        try:
+            nodes.update(proxy_config(text, path.name, digest))
+        except ValueError:
+            skipped += 1
+    ids = {route["certificate"] for route in nodes.values() if route["certificate"]}
+    decoded = certificates(ids)
+    edges = [dict(a=uid, relation="configured certificate", b="certificate:" + route["certificate"])
+             for uid, route in nodes.items() if route["certificate"]]
+    now = time.time()
+    for name in ids:
+        metadata = decoded.get(name, {})
+        state = "unknown"
+        if metadata:
+            remaining = metadata["expires"] - now
+            if now < metadata["validFrom"]:
+                state = "not yet valid"
+            elif remaining <= 0:
+                state = "expired"
+            else:
+                state = "expires within 30 days" if remaining < 30 * 86400 else "within validity dates"
+        nodes["certificate:" + name] = dict(kind="certificate", name=name, state=state, **metadata)
+    return dict(nodes=nodes, edges=edges, skipped=skipped + len(ids - decoded.keys()), observed=now)
+
+
+def correlate(sources):
+    docker = sources.get("Docker", {})
+    dns = sources.get("DNS", {})
+    proxy = sources.get("Proxy", {})
+    local = sources.get("Network", {})
+    windows = sources.get("Windows", {})
+    if local and not local.get("error"):
+        processes = {p["pid"]: uid for uid, p in windows.get("nodes", {}).items()
+                     if p["kind"] == "process" and not windows.get("error")}
+        for uid, node in local["nodes"].items():
+            if node["kind"] != "listener":
+                continue
+            owner = processes.get(node["pid"])
+            if owner and node["created"] and windows["nodes"][owner]["created"] <= node["created"]:
+                local["edges"].append(dict(a=uid, relation="opened by", b=owner))
+            port = "port:" + node["name"]
+            if port in docker.get("nodes", {}) and not docker.get("error"):
+                local["edges"].append(dict(a=uid, relation="same binding", b=port))
+    if docker.get("error") or not docker:
+        return
+    providers = defaultdict(set)
+    memberships = defaultdict(set)
+    aliases = defaultdict(set)
+    publications = {}
+    for e in docker["edges"]:
+        uid = e["a"]
+        if e["relation"] == "mounts":
+            path = ntpath.normcase(docker["nodes"][e["b"]]["name"])
+            if path == ntpath.normcase(COREFILE) and e["destination"] == "/Corefile":
+                providers["DNS"].add(uid)
+            if path == ntpath.normcase(PROXY_DATA) and e["destination"] == "/data":
+                providers["Proxy"].add(uid)
+        elif e["relation"] == "joins":
+            memberships[uid].add(e["b"])
+            for alias in e.get("aliases") or []:
+                aliases[e["b"], alias.lower()].add(uid)
+        elif e["relation"] == "publishes":
+            publications[uid, e["b"]] = e["internal"]
+
+    if dns.get("error"):
+        dns = {}
+    if len(providers["DNS"]) == 1:
+        owner = next(iter(providers["DNS"]))
+        for uid in dns.get("nodes", {}):
+            dns["edges"].append(dict(a=uid, relation="configured on", b=owner))
+    if proxy.get("error"):
+        return
+    owner = next(iter(providers["Proxy"])) if len(providers["Proxy"]) == 1 else None
+    for uid, route in proxy.get("nodes", {}).items():
+        if route["kind"] != "proxy":
+            continue
+        if not owner:
+            route["mapping"] = "Proxy mount unverified"
+            continue
+        proxy["edges"].append(dict(a=uid, relation="configured on", b=owner))
+        dns_id = "dns:*." + route["name"].partition(".")[2]
+        template = dns.get("nodes", {}).get(dns_id)
+        if template:
+            proxy["edges"].append(dict(a=uid, relation="matches A template", b=dns_id))
+            route["address"] = template["address"]
+            for port in route["listeners"]:
+                binding = f"port:[{template['address']}]:{port}/tcp"
+                if publications.get((owner, binding)) == f"{port}/tcp":
+                    proxy["edges"].append(dict(a=uid, relation="matching publication", b=binding))
+        targets = set()
+        for network in memberships[owner]:
+            targets.update(aliases[network, route["upstream"]])
+        if len(targets) == 1:
+            route["mapping"] = "Unique alias on shared Docker network"
+            proxy["edges"].append(dict(a=uid, relation="proxies to", b=targets.pop(),
+                                       internal=f"{route['scheme']} port {route['port']}"))
+        elif route["upstream"] == "host.docker.internal" and not targets:
+            route["mapping"] = "Docker host target, process unverified"
+        else:
+            route["mapping"] = "Ambiguous alias" if targets else "No shared Docker alias"
+
+
+def local_graph(rows):
+    nodes, edges, interfaces = {}, [], {}
+    for item in rows["interfaces"]:
+        uid = "interface:" + item["id"]
+        interfaces[item["index"]] = uid
+        nodes[uid] = dict(kind="interface", **item)
+    for route in rows["routes"]:
+        index = route["InterfaceIndex"]
+        prefix, hop = route["DestinationPrefix"], route["NextHop"]
+        uid = f"route:{index}:{prefix}:{hop}"
+        nodes[uid] = dict(kind="route", name=f"{prefix} via {hop}", **route)
+        if index in interfaces:
+            edges.append(dict(a=uid, relation="uses interface", b=interfaces[index]))
+    for sock in rows["listeners"]:
+        addr, port, pid = sock["LocalAddress"], sock["LocalPort"], sock["OwningProcess"]
+        ip = ipaddress.ip_address(addr)
+        name = f"[{addr}]:{port}/tcp"
+        uid = f"listener:{name}:{pid}"
+        scope = "All local addresses" if ip.is_unspecified else "Loopback" if ip.is_loopback else "Specific address"
+        nodes[uid] = dict(kind="listener", name=name, state="Listen", pid=pid,
+                          scope=scope, created=sock.get("created"))
+        for item in rows["interfaces"]:
+            if addr in item["addresses"]:
+                edges.append(dict(a=uid, relation="bound on", b=interfaces[item["index"]]))
+    return dict(nodes=nodes, edges=edges, observed=time.time(),
+                tcp={item["Name"]: item["Count"] for item in rows["states"]})
+
+
+def rates(current, old):
+    elapsed = current["observed"] - old["observed"]
+    if elapsed <= 0:
+        return
+    for uid, item in current["nodes"].items():
+        previous = old["nodes"].get(uid)
+        if item["kind"] != "interface" or not previous:
+            continue
+        for field in ("received", "sent"):
+            a, b = previous.get(field), item.get(field)
+            if a is not None and b is not None and b >= a:
+                item[field + "Mbps"] = round((b-a) * 8 / elapsed / 1_000_000, 4)

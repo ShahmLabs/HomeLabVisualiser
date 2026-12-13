@@ -8,6 +8,7 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import network
 import settings
 from discovery import PROBES, graph
 from monitoring import history, initialize, record, task_runs
@@ -30,6 +31,8 @@ def scan(db, probes=PROBES):
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
         try:
             current = graph(source, probe())
+            if source == "Network" and previous:
+                network.rates(current, old)
             if source == "Events":
                 task_runs(current, old)
         except Exception as exc:
@@ -44,13 +47,20 @@ def scan(db, probes=PROBES):
                     if uid.startswith("process:"):
                         continue
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
-                    if not before or not after or any(before.get(k) != after.get(k) for k in ("state", "health")):
-                        change = "added" if not before else "removed" if not after else "state changed"
-                        db.execute("INSERT INTO changes VALUES(?,?,?)",
-                                   (current["observed"], (after or before)["name"], change))
+                    if not before or not after:
+                        change = "added" if not before else "removed"
+                    elif before.get("sha256") != after.get("sha256"):
+                        change = "configuration changed"
+                    elif any(before.get(k) != after.get(k) for k in ("state", "health")):
+                        change = "state changed"
+                    else:
+                        continue
+                    db.execute("INSERT INTO changes VALUES(?,?,?)",
+                               (current["observed"], (after or before)["name"], change))
             db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
+    network.correlate(sources)
     if "Events" in sources:
         sources["Events"].pop("records", None)
     return json.dumps(dict(sources=sources, effective=config["values"], revision=config["revision"], **history(db), changes=db.execute(

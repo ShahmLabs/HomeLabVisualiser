@@ -1,0 +1,269 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using Obj = System.Collections.Generic.Dictionary<string,object>;
+
+partial class Dashboard {
+    Form Details(string caption,string name,string context,string state) {
+        var form=Sheet(caption,516);
+        form.ClientSize=new Size(D(726),D(516));
+        var heading=Caption(name,title.Font,Ink);
+        heading.SetBounds(D(22),D(11),D(487),D(40));
+        var source=Caption(context,TextFont,Hint);
+        source.Name="Context";
+        source.SetBounds(D(24),D(51),D(677),D(26));
+        var status=Caption(state,Section,Ink);
+        status.Name="State";
+        status.TextAlign=ContentAlignment.MiddleRight;
+        status.SetBounds(D(512),D(12),D(190),D(40));
+        if(new[]{"Running","Healthy","Up","Passed","Recovered","Current","Verified","Matches"}.Contains(state)) status.ForeColor=Sea;
+        if(new[]{"Open","Unhealthy","Down","Failed","Stale","Unavailable","Pending","Partial","Drift","Blocked","Unverified","Action needs review"}.Contains(state))
+            status.ForeColor=Amber;
+        var divider=new Panel { BackColor=Line };
+        divider.SetBounds(D(22),D(117),D(682),D(1));
+        var foot=new Panel { BackColor=Paper };
+        foot.SetBounds(0,D(446),D(726),D(70));
+        form.Controls.AddRange(new Control[]{heading,source,status,divider,foot});
+        var close=Command(form,"Close",595,463,109); close.DialogResult=DialogResult.Cancel;
+        form.CancelButton=close; close.BringToFront();
+        form.KeyPreview=true;
+        form.KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(!e.Control || e.KeyCode!=Keys.Tab) return;
+            var tabs=form.Controls.OfType<Button>().Where(b=>b.Tag is Table).OrderBy(b=>b.Left).ToArray();
+            if(tabs.Length==0) return;
+            int current=Array.FindIndex(tabs,b=>((Table)b.Tag).Visible);
+            tabs[(current+(e.Shift?-1:1)+tabs.Length)%tabs.Length].PerformClick();
+            e.SuppressKeyPress=true;
+        };
+        return form;
+    }
+
+    Table DetailPage(Form f,string label,params string[] columns) {
+        var table=ReviewTable(label);
+        table.SetBounds(D(22),D(127),D(682),D(310));
+        table.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+        table.DefaultCellStyle.Padding=new Padding(D(9),D(8),D(8),D(8));
+        table.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells;
+        table.ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableWithoutHeaderText;
+        table.SelectionMode=DataGridViewSelectionMode.CellSelect;
+        if(columns.Length==0) {
+            table.ColumnHeadersVisible=false;
+            table.Columns.Add("Field","Field"); table.Columns.Add("Value","Value");
+            table.Columns[0].FillWeight=42;
+            table.Columns[0].DefaultCellStyle.ForeColor=Hint;
+            table.Columns[1].DefaultCellStyle.Font=Strong;
+            table.CellBorderStyle=DataGridViewCellBorderStyle.None;
+            table.DefaultCellStyle.SelectionBackColor=Paper;
+        } else {
+            foreach(var column in columns) table.Columns.Add(column,column);
+            table.Columns[0].FillWeight=144;
+        }
+        var previous=f.Controls.OfType<Button>().Where(b=>b.Tag is Table).ToArray();
+        table.Visible=previous.Length==0;
+        var tab=ActionButton(label);
+        tab.Tag=table; tab.FlatAppearance.BorderSize=0;
+        tab.FlatAppearance.MouseOverBackColor=Paper;
+        int x=previous.Length==0?D(22):previous.Max(b=>b.Right)+D(4);
+        tab.SetBounds(x,D(82),TextRenderer.MeasureText(label,Strong).Width+D(28),D(37));
+        tab.Paint+=delegate(object s,PaintEventArgs e) {
+            if(table.Visible) using(var pen=new Pen(Sea,D(3))) e.Graphics.DrawLine(pen,0,tab.Height-D(2),tab.Width,tab.Height-D(2));
+        };
+        tab.ForeColor=previous.Length==0?Sea:Hint;
+        tab.Click+=delegate {
+            foreach(var button in f.Controls.OfType<Button>().Where(b=>b.Tag is Table)) {
+                ((Table)button.Tag).Visible=button==tab;
+                button.ForeColor=button==tab?Sea:Hint;
+                button.Invalidate();
+            }
+        };
+        f.Controls.AddRange(new Control[]{tab,table}); tab.BringToFront();
+        f.Shown+=delegate { table.ClearSelection(); };
+        return table;
+    }
+
+    static void Fact(Table table,string field,string value) {
+        if(String.IsNullOrWhiteSpace(value) || value=="—") return;
+        table.Rows.Add(field,value);
+    }
+
+    void Inspect(Entry row) {
+        var n=row.record;
+        bool incident=page=="Incidents" || page=="Overview";
+        string id=incident?n.Str("uid"):row.id;
+        bool component=nodes.ContainsKey(id);
+        var node=nodes.Map(id);
+        string kind=node.Str("kind"),source=owners.Str(id);
+        string name=row.cells[0],context=Board==""?page:Board,state="";
+        if(incident) { context=n.Str("source")+"    ·    Last seen "+When(n.Get("last_seen")); state=row.cells[2]; }
+        else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
+        else if(page=="Settings") { context=row.cells[1]+"    ·    "+n.Str("access"); state=n.Str("status"); }
+        else if(component) {
+            context=Sentence(kind)+"    ·    "+source+"    ·    "+When(Sources.Map(source).Get("observed"));
+            state=Sentence(State(id));
+        }
+        using(var f=Details(incident?"Incident":component?"Component details":page,name,context,state=="—"?"":state)) {
+            var summary=DetailPage(f,"Summary");
+            Action<string,string> show=(key,value)=>Fact(summary,key,value);
+            int left=22;
+            Action<string,int,Action> action=delegate(string label,int width,Action click) {
+                var button=Command(f,label,left,463,width);
+                button.BringToFront();
+                if(left==22) Accent(button);
+                button.Click+=delegate { f.Close(); click(); };
+                left+=width+10;
+            };
+            if(incident) {
+                show("Issue",n.Str("symptom"));
+                show("Opened",When(n.Get("opened")));
+                if(n.Get("acknowledged")!=null) show("Acknowledged",When(n.Get("acknowledged")));
+                if(n.Get("ended")!=null) show("Closed",When(n.Get("ended")));
+                if(n.Get("ended")==null && n.Get("acknowledged")==null)
+                    action("Acknowledge",142,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
+                if(kind=="execution") {
+                    var last=Sources.Map("Events").Map("runs").Rows(node.Str("name")).OrderByDescending(r=>r.Num("end")+r.Num("start")).FirstOrDefault();
+                    if(last!=null) {
+                        show("Latest run",When(last.Num("start")/1000));
+                        var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
+                        show("Hold reason",String.Join(", ",reasons));
+                        if(last.Get("durationMs")!=null) show("Duration",(last.Num("durationMs")/1000).ToString("0.##")+" s");
+                        if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
+                    }
+                }
+                if(kind=="coordinator" && node.Get("waitingFor")!=null) show("Waiting for",Val(node.Get("waitingFor")));
+            } else if(page=="Settings" || page=="Environment") {
+                bool env=page=="Environment";
+                if(env) {
+                    show("Observed",SettingValue(n,"observed"));
+                    show("Declared",SettingValue(n,"declared"));
+                    if(n.ContainsKey("desired")) show("Desired",SettingValue(n,"desired"));
+                    if(n.Str("status")=="Masked") show("Comparison","Both values must be readable to compare them.");
+                    else if(n.ContainsKey("uid")) {
+                        show("Observed at","Container creation");
+                        if(n.Map("gaps").Count>0) show("Missing evidence",Val(n.Get("gaps")));
+                        if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
+                        if(n.Str("access")=="Draft") show("To apply","The stack owner must recreate the service.");
+                    } else if(n.ContainsKey("path")) {
+                        show("Precedence",n.Str("precedence"));
+                        if(n.Str("source")=="Machine" && !extra.Yes("broker")) show("Administrator broker","Offline");
+                    } else show("Coverage","Only the key name was collected.");
+                } else {
+                    show("Effective",n.ContainsKey("effective")?SettingValue(n,"effective"):"Unknown");
+                    if(n.ContainsKey("stored") && !Object.Equals(n.Get("effective"),n.Get("stored"))) show("Stored",SettingValue(n,"stored"));
+                    if(n.ContainsKey("desired") && !Object.Equals(n.Get("effective"),n.Get("desired"))) show("Desired",SettingValue(n,"desired"));
+                    show("Effect",n.Str("impact"));
+                    if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max"));
+                    if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
+                    if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
+                }
+                if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
+                    action(n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
+                if(env) {
+                    action("Same key",116,()=>FilterVariables("="+n.Str("key")));
+                    action("Same owner",133,()=>FilterVariables("@"+n.Str("owner")));
+                } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose")
+                    action("Find consumers",161,()=>Navigate("Environment","="+n.Str("key")));
+                if(n.Items("declarations").Length>0) {
+                    var files=DetailPage(f,"Declarations","File","Priority","Value");
+                    files.Columns[0].FillWeight=210;
+                    foreach(var d in n.Rows("declarations"))
+                        files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+d.Str("scope"),Declaration(d.Get("value")));
+                }
+                var origin=DetailPage(f,"Source");
+                Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));
+                Fact(origin,"Target",n.Str("target")); Fact(origin,"Read",When(n.Get("observedAt")));
+                if(!env) foreach(string key in new[]{"stored","effective","desired","default"})
+                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),Val(n.Get(key)));
+                if(n.Get("source")!=null) Fact(origin,"Source",Val(n.Get("source")));
+                Fact(origin,"Runtime",n.Str("runtimeSource")); Fact(origin,"Registry",n.Str("path"));
+                if(n.Str("adapter")=="windows") Fact(origin,"Purpose",n.Str("label"));
+                foreach(string key in new[]{"machine","user","process","precedence"})
+                    if(n.ContainsKey(key)) Fact(origin,key=="process"?"Collector process":Sentence(key),Val(n.Get(key)));
+                if(n.ContainsKey("lastApplied")) Fact(origin,"Last applied",SettingValue(n,"lastApplied")+"    ·    "+When(n.Get("appliedAt")));
+                if(n.ContainsKey("uid") && env) Fact(origin,"File priority","Compose environment overrides env files. Later entries within a source win. A project .env may supply interpolation values.");
+            } else {
+                if(kind=="container" && Board=="") {
+                    bool current=Fresh("Docker");
+                    show("Health check",current?Sentence(n.Str("health","No probe")):"Stale");
+                    var sample=Stats.Map("samples").Map(id);
+                    if(current && Fresh("Stats") && sample.Count>0) {
+                        show("CPU",Percent(sample,"cpu"));
+                        show("Memory",Units(sample.Str("usage"))+"    ("+Percent(sample,"memory")+")");
+                        show("Processes",sample.Str("pids"));
+                    }
+                    show("Restarts",n.Str("restarts"));
+                    show("Restart policy",Sentence(n.Str("restartPolicy").Replace('-',' ')));
+                    if(n.Yes("oomKilled")) show("Last stop","Out of memory");
+                } else {
+                    for(int i=1;i<row.cells.Length;i++) {
+                        string key=grid.Columns[i].Name;
+                        if(component && (key=="Kind" || key=="Observed" || key=="Source" || (key=="State" && row.cells[i]==state))) continue;
+                        if(row.cells[i]!="Focus") show(key,row.cells[i]);
+                    }
+                    if(component && Board=="") foreach(string key in new[]{"description","address","port","mapping","publisher"})
+                        if(n.Get(key)!=null) show(LabelFor(key),Val(n.Get(key)));
+                }
+                if(page=="Media apps") {
+                    foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values")) show(LabelFor(p.Key),Val(p.Value));
+                    if(n.Yes("unverified")) show("Connection","API identity or connection unverified.");
+                }
+                if(page=="History") {
+                    var diff=DetailPage(f,"Changes","Setting","Before","After");
+                    var before=n.Map("before"); var after=n.Map("after");
+                    foreach(string key in before.Keys.Union(after.Keys))
+                        diff.Rows.Add(LabelFor(key),Val(before.Get(key)),Val(after.Get(key)));
+                    if(diff.Rows.Count==0) diff.Rows.Add("Value",Val(n.Get("before")),Val(n.Get("after")));
+                    Fact(DetailPage(f,"Approval"),"Fingerprint",n.Str("fingerprint"));
+                }
+            }
+            if(component) {
+                var links=(from s in Sources from e in ((Obj)s.Value).Rows("edges")
+                           where e.Str("a")==id || e.Str("b")==id
+                           let other=e.Str("a")==id?e.Str("b"):e.Str("a")
+                           where nodes.ContainsKey(other)
+                           orderby e.Str("relation"),nodes.Map(other).Str("name")
+                           select new {other,relation=(e.Str("a")==id?"→  ":"←  ")+Sentence(e.Str("relation")),source=s.Key}).ToArray();
+                if(links.Length>0) {
+                    var connections=DetailPage(f,"Connections ("+links.Length+")","Component","Relationship","Source");
+                    connections.Columns[0].FillWeight=194; connections.Columns[2].FillWeight=68;
+                    foreach(var link in links) {
+                        string label=ComponentName(nodes.Map(link.other));
+                        int i=connections.Rows.Add(label,link.relation,link.source);
+                        connections.Rows[i].Tag=link.other;
+                    }
+                    connections.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
+                        if(e.RowIndex<0) return;
+                        string target=(string)connections.Rows[e.RowIndex].Tag;
+                        f.Close(); FocusMap(target);
+                    };
+                    if(summary.RowCount<3) {
+                        foreach(var group in links.GroupBy(l=>l.relation).OrderByDescending(g=>g.Count()).Take(3))
+                            show(group.Key,group.Count()==1?ComponentName(nodes.Map(group.First().other)):group.Count()+" components");
+                    }
+                }
+                if(kind=="container") action("Environment",142,()=>Navigate("Environment","@"+node.Str("name")));
+                action("Topology",116,()=>FocusMap(id));
+                action("AI brief",105,()=>ComponentBrief(id));
+            }
+            if(component || page=="Operations") {
+                var evidence=DetailPage(f,"Evidence");
+                var data=component?node:n;
+                Action<string,string> add=(key,value)=>Fact(evidence,key,value);
+                add("Exact name",data.Str("name"));
+                if(component) add("Observed",When(Sources.Map(source).Get("observed")));
+                foreach(string key in new[]{"image","address","port","protocol","mapping","restartPolicy","oomKilled","privileged","path","publisher","description"})
+                    if(data.Get(key)!=null) add(LabelFor(key),Val(data.Get(key)));
+                if(kind=="container" && Fresh("Stats")) {
+                    var sample=Stats.Map("samples").Map(id);
+                    add("Processes",sample.Str("pids"));
+                    add("Network RX / TX",Units(sample.Str("network")));
+                    add("Block read / write",Units(sample.Str("io")));
+                }
+                if(page=="Operations" || incident || kind=="execution" || kind=="task") OperationDetail(f,add,data);
+                if(evidence.RowCount==0) add("Source",Board);
+            }
+            if(summary.RowCount==0) show("Details","No additional fields were reported.");
+            f.ShowDialog(this);
+        }
+    }
+}

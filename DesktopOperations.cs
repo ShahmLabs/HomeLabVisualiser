@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
@@ -131,28 +130,31 @@ partial class Dashboard {
             }
         }
     }
-    void OperationDetail(StringBuilder text,Obj n) {
+    void OperationDetail(Form f,Action<string,string> add,Obj n) {
         if(Board=="Maintenance review") {
             var tasks=extra.Map("tasks");
-            text.AppendLine("Windows scan    "+When(tasks.Get("windows"))).AppendLine("Broker scan    "+When(tasks.Get("broker")))
-                .AppendLine("Runner    "+tasks.Str("runner","—"));
-            text.AppendLine("A file or marker alone does not establish an active lock or permission to deploy.");
+            add("Windows scan",When(tasks.Get("windows"))); add("Broker scan",When(tasks.Get("broker")));
+            add("Runner",tasks.Str("runner"));
+            add("Lock status","A marker alone does not establish an active lock or permission to deploy.");
         }
         foreach(string key in new[]{"principal","runLevel","logonType","timeout","overlap","missed","retryCount","triggers",
             "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","device","context",
             "transition","workloads","availability","training","availableForBrief","residency","gates","reportsChecked","waitTimeouts",
             "waitingFor","policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
-            if(n.Get(key)!=null) text.AppendLine(LabelFor(key)+"    "+Val(n.Get(key)));
-        if(n.Get("allocatedVRAM")!=null) text.AppendLine("Allocated VRAM    "+Capacity(n.Get("allocatedVRAM")));
+            if(n.Get(key)!=null) add(LabelFor(key),Val(n.Get(key)));
+        if(n.Get("allocatedVRAM")!=null) add("Allocated VRAM",Capacity(n.Get("allocatedVRAM")));
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var runs=Sources.Map("Events").Map("runs").Rows(n.Str("name")).ToArray();
-        if(runs.Length==0) { text.AppendLine("No retained events for this task."); return; }
-        text.AppendLine().AppendLine("Scheduler events do not confirm application success.");
+        add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
+        if(runs.Length==0) return;
+        var events=DetailPage(f,"Timeline","Time","Event","Result");
+        events.Columns[0].FillWeight=94; events.Columns[1].FillWeight=159;
         foreach(var run in runs.OrderByDescending(r=>r.Num("end")+r.Num("start"))) {
-            text.AppendLine().AppendLine(When(run.Num("start")/1000)+"    "+run.Str("outcome"))
-                .AppendLine(run.Str("trigger")+"    "+(run.Get("durationMs")==null?"—":(run.Num("durationMs")/1000).ToString("0.##")+" s"));
-            foreach(var hold in run.Rows("holds")) text.AppendLine(When(hold.Num("at")/1000)+"    "+hold.Str("category"));
-            foreach(var e in run.Rows("events")) text.AppendLine(When(e.Num("at")/1000)+"    "+e.Str("label")+"  "+e.Str("result")+"  #"+e.Str("record"));
+            int i=events.Rows.Add(When(run.Num("start")/1000),run.Str("outcome"),run.Get("durationMs")==null?"—":(run.Num("durationMs")/1000).ToString("0.##")+" s");
+            events.Rows[i].DefaultCellStyle.Font=Strong; events.Rows[i].DefaultCellStyle.BackColor=Paper;
+            if(run.Str("trigger")!="") events.Rows.Add("Trigger",run.Str("trigger"),"");
+            foreach(var hold in run.Rows("holds")) events.Rows.Add(When(hold.Num("at")/1000),hold.Str("category"),"Hold");
+            foreach(var e in run.Rows("events")) events.Rows.Add(When(e.Num("at")/1000),e.Str("label")+"  #"+e.Str("record"),e.Str("result"));
         }
     }
 }

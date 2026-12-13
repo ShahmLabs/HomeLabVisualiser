@@ -699,7 +699,8 @@ partial class Dashboard : Form {
         updatingRows=false;
         grid.Invalidate(); Actions();
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
-            (total==0?"No matches":total+" of "+rows.Count)+"    ·    Ctrl+F to filter    ·    Ctrl+K settings    ·    Enter to open    ·    F5 to refresh";
+            total==0?"No matches":total==rows.Count?total+(total==1?" result":" results"):total+" of "+rows.Count;
+        if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
         if(page=="Settings" || page=="Environment") {
             var missing=extra.Items("missing");
             footer.ForeColor=missing.Length>0?Amber:Hint;
@@ -739,6 +740,8 @@ partial class Dashboard : Form {
     };
     static string ComponentName(Obj node) {
         string name=node.Str("name");
+        if(name.StartsWith("sha256:") && name.Length==71) return "Image "+name.Substring(7,12);
+        if(node.Str("kind")=="compose" && name.Split('/').Length==2) return ComposeName("compose/"+name);
         if(node.Str("kind")!="container") return DisplayName(name);
         return ServiceName(name);
     }
@@ -751,7 +754,7 @@ partial class Dashboard : Form {
         return ServiceName(parts[2])+"   ·   "+ServiceName(parts[1]);
     }
     static string Units(string raw) {
-        return Regex.Replace(raw,@"(\d+(?:\.\d+)?)([KMGT]?i?B)\b",m=>
+        return Regex.Replace(raw,@"(\d+(?:\.\d+)?)([kKMGT]?i?B)\b",m=>
             Double.Parse(m.Groups[1].Value,Inv).ToString("0.##",Inv)+" "+m.Groups[2].Value);
     }
     static string DisplayName(string name) {
@@ -779,6 +782,8 @@ partial class Dashboard : Form {
                 var host=Sources.Map("Windows").Map("nodes").FirstOrDefault(p=>(p.Value as Obj).Str("kind")=="host");
                 Plot(host.Key??"");
             }
+        }
+        if(page=="Containers") {
             Columns("Containers","Container","Address","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
             grid.Columns[0].FillWeight=190; grid.Columns[7].FillWeight=190;
             grid.Columns[0].MinimumWidth=D(148); grid.Columns[7].MinimumWidth=D(155);
@@ -800,11 +805,13 @@ partial class Dashboard : Form {
                 var n=(Obj)p.Value;
                 Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
             }
-        } else if(page=="Incidents") {
-            Columns("Incident log","Component","Status","Source","Details","Last seen");
-            grid.Columns[4].FillWeight=125;
-            foreach(var i in snapshot.Rows("incidents")) Row(i.Str("id"),i,DisplayName(i.Str("name")),i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),
-                i.Str("source"),i.Str("symptom"),When(i.Get("last_seen")));
+        } else if(page=="Incidents" || page=="Overview") {
+            Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last seen");
+            grid.Columns[0].FillWeight=235; grid.Columns[1].FillWeight=179;
+            grid.Columns[2].FillWeight=113; grid.Columns[3].FillWeight=112;
+            foreach(var i in page=="Overview"?open:snapshot.Rows("incidents"))
+                Row(i.Str("id"),i,DisplayName(i.Str("name")).Replace("Custom - ",""),i.Str("symptom"),
+                    i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),When(i.Get("last_seen")));
         } else if(page=="Inventory") {
             bool health=viewFilter.Str("health")!="";
             Columns(viewFilter==null?"All components":viewFilter.Str("name","Filtered inventory"),"Component","Kind","Source",health?"Health":"State","Observed");
@@ -843,17 +850,17 @@ partial class Dashboard : Form {
             }
         } else if(page=="Settings") {
             var entries=extra.Rows("rows").ToArray();
-            Columns("All settings","Setting","Owner / scope","Stored","Effective","Desired","Status","Access");
-            grid.Columns[0].FillWeight=193; grid.Columns[1].FillWeight=151;
-            grid.Columns[0].MinimumWidth=D(176); grid.Columns[1].MinimumWidth=D(127);
-            grid.Columns[5].MinimumWidth=D(92); grid.Columns[6].MinimumWidth=D(99);
+            Columns("All settings","Setting","Owner / scope","Effective","Status","Access");
+            grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
+            grid.Columns[2].FillWeight=101; grid.Columns[3].FillWeight=95;
+            grid.Columns[4].MinimumWidth=D(109);
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
                 string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
                 if(adapter=="windows") owner+=" · "+n.Str("scope");
-                if(adapter=="compose") owner=owner.Split('/').Last()+" · Compose";
+                if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
                 if(adapter=="media") owner=AppName(owner);
                 Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
-                    SettingValue(n,"stored"),SettingValue(n,"effective"),SettingValue(n,"desired"),n.Str("status"),n.Str("access"));
+                    SettingValue(n,"effective"),n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
             Columns("Preferences","Variable","Scope","Stored","New process","Desired");
@@ -897,11 +904,11 @@ partial class Dashboard : Form {
         var r=Selected;
         alerts.Visible=page=="Incidents";
         views.Visible=page=="Inventory";
-        brief.Visible=page=="Overview" || page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
+        brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":"Environment";
-        environment.Visible=page=="Overview" || page=="Containers" || page=="Environment" || page=="Compose";
+        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose";
         environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
         if(page=="Containers") {
             title.Text=r==null?"Containers":r.cells[0];
@@ -913,9 +920,9 @@ partial class Dashboard : Form {
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
-            page=="Overview" || page=="Containers"?"RAM alert":"";
+            page=="Overview"?"Incident history":page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
-        secondary.Enabled=r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        secondary.Enabled=page=="Overview" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="Operations") {
             secondary.Text=Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
                 Board=="Container resources"?"RAM alert":"Topology";

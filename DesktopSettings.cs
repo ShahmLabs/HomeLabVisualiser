@@ -26,6 +26,14 @@ partial class Dashboard {
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(v);
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
+        if(v is int && n.Str("adapter")=="settings") {
+            if(n.Str("key")=="pollSeconds") return v+" s";
+            if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
+        }
+        if(v is string && n.Str("adapter")=="windows" && field!="observed" && field!="declared") {
+            if((string)v=="1" || (string)v=="true") return "On";
+            if((string)v=="0" || (string)v=="false") return "Off";
+        }
         return Val(v);
     }
     Form Sheet(string caption,int h) {
@@ -38,99 +46,6 @@ partial class Dashboard {
         button.SetBounds(D(x),D(y),D(width),D(35));
         f.Controls.Add(button);
         return button;
-    }
-    void Inspect(Entry row) {
-        using(var f=Sheet(row.cells[0],484)) {
-            var info=new RichTextBox { ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,
-                BackColor=Color.White,ForeColor=Ink,BorderStyle=BorderStyle.None };
-            info.SetBounds(D(22),D(19),D(550),D(380));
-            var text=new StringBuilder();
-            for(int i=0;i<row.cells.Length;i++) if(grid.Columns[i].Name!="Address")
-                text.AppendLine(grid.Columns[i].HeaderText+"\t"+row.cells[i]);
-            text.AppendLine();
-            var n=row.record;
-            string original=n.Str("name");
-            if(original!="" && ComponentName(n)!=original && !original.StartsWith(@"\")) text.AppendLine("Exact name    "+original).AppendLine();
-            bool component=nodes.ContainsKey(row.id);
-            if(page=="Settings") {
-                text.AppendLine("Key    "+n.Str("key")).AppendLine("Target    "+n.Str("target")).AppendLine("Source    "+Val(n.Get("source")));
-                if(n.ContainsKey("runtimeSource")) text.AppendLine("Runtime    "+n.Str("runtimeSource"));
-                if(n.ContainsKey("label") && n.Str("adapter")=="windows") text.AppendLine("Purpose    "+n.Str("label"));
-                if(n.ContainsKey("process")) text.AppendLine("Collector process    "+Val(n.Get("process")));
-                if(n.ContainsKey("precedence")) text.AppendLine("Precedence    "+n.Str("precedence"));
-                if(n.ContainsKey("default")) text.AppendLine("Default    "+Val(n.Get("default")));
-                if(n.ContainsKey("min")) text.AppendLine("Range    "+n.Str("min")+" – "+n.Str("max"));
-                if(n.ContainsKey("choices")) text.AppendLine("Choices    "+Val(n.Get("choices")));
-                text.AppendLine("Effect    "+n.Str("impact")).AppendLine("Read    "+When(n.Get("observedAt")));
-                if(n.ContainsKey("lastApplied")) text.AppendLine("Last applied    "+SettingValue(n,"lastApplied")+"   ·   "+When(n.Get("appliedAt")));
-                if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose") {
-                    Command(f,"Find consumers",22,424,158).Click+=delegate { f.Close(); Navigate("Environment","="+n.Str("key")); };
-                }
-            } else if(page=="Media apps") {
-                text.AppendLine(n.Get("stored")!=null?"Stored configuration":"Preferences");
-                foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values"))
-                    text.AppendLine(LabelFor(p.Key)+"    "+Val(p.Value));
-                if(n.Yes("unverified")) text.AppendLine("API identity or connection unverified.");
-            } else if(page=="History") {
-                text.AppendLine("Before    "+Val(n.Get("before"))).AppendLine("After    "+Val(n.Get("after")))
-                    .AppendLine().AppendLine("Approval").AppendLine(n.Str("fingerprint"));
-            } else if(page=="Environment") {
-                if(EnvironmentOwner(n)!=n.Str("owner")) text.AppendLine("Exact owner    "+n.Str("owner"));
-                text.AppendLine("Read    "+When(n.Get("observedAt"))).AppendLine("Access    "+n.Str("access","Read only"));
-                if(n.ContainsKey("desired")) text.AppendLine("Desired    "+Val(n.Get("desired")));
-                if(n.ContainsKey("uid")) {
-                    text.AppendLine("Evidence    Docker environment at container creation");
-                    if(n.Map("gaps").Count>0) text.AppendLine("Coverage gaps    "+Val(n.Get("gaps")));
-                    if(n.Items("declarations").Length==0) text.AppendLine("No declaration found in the files inspected.");
-                    else {
-                        text.AppendLine().AppendLine("Observed declarations");
-                        foreach(var d in n.Rows("declarations")) {
-                            text.AppendLine(d.Str("rank")+"   ·   "+d.Str("scope")+"   ·   "+d.Str("value"));
-                            text.AppendLine(d.Str("path")).AppendLine();
-                        }
-                        text.AppendLine("Compose environment takes priority over env files. Later entries win within a source type. A project .env is only an interpolation candidate.");
-                    }
-                    if(n.Str("access")=="Draft") text.AppendLine("The stack owner must recreate the service to apply a draft.");
-                } else if(n.ContainsKey("path")) {
-                    text.AppendLine("Registry    "+n.Str("path")).AppendLine("Machine    "+Val(n.Get("machine")))
-                        .AppendLine("User    "+Val(n.Get("user"))).AppendLine("Collector    "+Val(n.Get("process")))
-                        .AppendLine("New process    "+Val(n.Get("observed"))).AppendLine(n.Str("precedence"));
-                    if(n.Str("source")=="Machine" && !extra.Yes("broker")) text.AppendLine("Administrator broker offline.");
-                } else text.AppendLine("Only the key name was collected. Its value and precedence are unknown.");
-                if(n.Str("status")=="Masked") text.AppendLine("Masked values cannot be compared.");
-                Command(f,"Same key",22,424,125).Click+=delegate { f.Close(); FilterVariables("="+n.Str("key")); };
-                Command(f,"Same owner",155,424,135).Click+=delegate { f.Close(); FilterVariables("@"+n.Str("owner")); };
-            } else if(component) {
-                text.AppendLine("Observed    "+When(Sources.Map(owners.Str(row.id)).Get("observed")));
-                foreach(string key in new[]{"image","address","port","protocol","mapping","restartPolicy","oomKilled","privileged","path","publisher","description"})
-                    if(n.Get(key)!=null) text.AppendLine(LabelFor(key)+"    "+Val(n.Get(key)));
-                if(n.Str("kind")=="container" && Fresh("Stats")) {
-                    var sample=Stats.Map("samples").Map(row.id);
-                    text.AppendLine("Processes    "+sample.Str("pids","—")).AppendLine("Network RX / TX    "+Units(sample.Str("network","—")))
-                        .AppendLine("Block read / write    "+Units(sample.Str("io","—")));
-                }
-            }
-            if(page=="Operations") OperationDetail(text,n);
-            if(component) {
-                text.AppendLine().AppendLine("Relationships");
-                foreach(var src in Sources.Values.OfType<Obj>()) foreach(var edge in src.Rows("edges")) {
-                    if(edge.Str("a")==row.id) text.AppendLine("→  "+edge.Str("relation")+"   "+ComponentName(nodes.Map(edge.Str("b"))));
-                    else if(edge.Str("b")==row.id) text.AppendLine("←  "+ComponentName(nodes.Map(edge.Str("a")))+"   "+edge.Str("relation"));
-                }
-                Command(f,"Topology",20,424,112).Click+=delegate { f.Close(); FocusMap(row.id); };
-                Command(f,"AI brief",141,424,108).Click+=delegate { f.Close(); ComponentBrief(row.id); };
-                if(n.Str("kind")=="container") {
-                    Command(f,"Environment",258,424,125).Click+=delegate {
-                        f.Close(); Navigate("Environment","@"+n.Str("name"));
-                    };
-                }
-            }
-            info.Text=text.ToString().Replace("    ","\t");
-            info.SelectAll(); info.SelectionTabs=new[]{D(177)};
-            info.Select(0,0); f.Controls.Add(info);
-            var close=Command(f,"Close",460,424,110); close.DialogResult=DialogResult.Cancel;
-            f.CancelButton=close; f.ShowDialog(this);
-        }
     }
     async void Run(string path, object request) {
         int id=generation;
@@ -150,6 +65,7 @@ partial class Dashboard {
     }
     void More() {
         var r=Selected;
+        if(page=="Overview") { Navigate("Incidents"); return; }
         if(Board=="Maintenance review") { ReadOperation("maintenance",true); return; }
         if(Board=="Scheduled tasks") { ReadOperation("schedules"); return; }
         if(page=="Environment") {
@@ -173,29 +89,25 @@ partial class Dashboard {
         }
     }
     void Schedule(Entry row) {
-        using(var form=Sheet(AppName(row.id)+" · Jobs and backups",495)) {
-            var tasks=row.record.Map("tasks");
-            var copies=row.record.Rows("backups").ToArray();
-            var info=new RichTextBox { ReadOnly=true,DetectUrls=false,BackColor=Color.White,ForeColor=Ink,
-                BorderStyle=BorderStyle.None,ScrollBars=RichTextBoxScrollBars.Vertical,WordWrap=false };
-            var body=new StringBuilder("Job\tMinutes\tLast run\tNext run").AppendLine().AppendLine();
+        var tasks=row.record.Map("tasks");
+        var copies=row.record.Rows("backups").ToArray();
+        string status=tasks.Count==0?"Schedule unavailable":tasks.Count+" scheduled jobs";
+        using(var form=Details("Jobs and backups",AppName(row.id),status,"")) {
+            var jobs=DetailPage(form,"Jobs","Job","Interval","Last run","Next run");
+            jobs.Columns[0].FillWeight=181; jobs.Columns[1].FillWeight=77;
             foreach(var p in tasks.OrderBy(t=>(t.Value as Obj).Num("next"))) {
                 var job=(Obj)p.Value;
-                body.AppendLine(p.Key+"\t"+job.Str("interval")+"\t"+When(job.Get("last"))+"\t"+When(job.Get("next")));
+                jobs.Rows.Add(Words(p.Key).Replace("Rss ","RSS "),job.Get("interval")==null?"—":job.Str("interval")+" min",When(job.Get("last")),When(job.Get("next")));
             }
-            if(tasks.Count==0) body.AppendLine("Schedule unavailable");
-            body.AppendLine().AppendLine("Scheduled backups").AppendLine();
-            foreach(var copy in copies) body.AppendLine(When(copy.Get("time"))+"\t"+(copy.Num("size")/1048576).ToString("0.0")+" MiB");
-            if(copies.Length==0) body.AppendLine(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable");
-            info.SetBounds(D(22),D(18),D(548),D(389));
-            info.Text=body.ToString(); info.SelectAll(); info.SelectionTabs=new[]{D(205),D(280),D(409)};
-            info.Select(0,0); form.Controls.Add(info);
+            var backups=DetailPage(form,"Backups ("+copies.Length+")","Scheduled backup","Size");
+            foreach(var copy in copies) backups.Rows.Add(When(copy.Get("time")),Capacity(copy.Get("size")));
+            if(copies.Length==0) backups.Rows.Add(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable","—");
             var rss=row.record.Map("rss");
-            if(rss.Yes("supported")) Command(form,"RSS schedule",22,437,145).Click+=delegate {
-                form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media");
-            };
-            var close=Command(form,"Close",455,437,112); close.DialogResult=DialogResult.Cancel;
-            form.CancelButton=close; form.ShowDialog(this);
+            if(rss.Yes("supported")) {
+                var edit=Command(form,"RSS schedule",22,463,145); edit.BringToFront(); Accent(edit);
+                edit.Click+=delegate { form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media"); };
+            }
+            form.ShowDialog(this);
         }
     }
     void Connection(Obj item) {
@@ -250,8 +162,8 @@ partial class Dashboard {
             form.ShowDialog(this);
         }
     }
-    void OpenRow() {
-        var row=Selected;
+    void OpenRow() { OpenEntry(Selected); }
+    void OpenEntry(Entry row) {
         if(row==null) return;
         switch(page) {
             case "Topology map": FocusMap(row.id); break;
@@ -261,7 +173,7 @@ partial class Dashboard {
                 string target=field.Str("target"),route=field.Str("adapter");
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
-                string title=route=="windows"?field.Str("key"):field.Str("owner");
+                string title=route=="windows"?field.Str("key"):route=="compose"?ComposeName(target):DisplayName(field.Str("owner"));
                 if(route=="media") title=AppName(title)+(field.Str("scope")=="RSS"?" · RSS":"");
                 Edit(new Entry{id=target,record=editor,cells=new[]{title}},route,field.Str("key"),field.Str("access"));
                 break;
@@ -608,77 +520,87 @@ partial class Dashboard {
         }
     }
     void ComposeReview(Form parent,Obj draft) {
-        using(var sheet=Sheet("Compose impact · "+ComposeName(draft.Str("target")),520)) {
-            var headline=Caption("Comparing Docker and the deployment map…",Section,Ink);
-            headline.SetBounds(D(20),D(12),D(550),D(35)); sheet.Controls.Add(headline);
-            var info=new RichTextBox { ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,
-                BackColor=Color.White,ForeColor=Ink,BorderStyle=BorderStyle.None };
-            info.SetBounds(D(22),D(58),D(550),D(385)); sheet.Controls.Add(info);
-            var copy=Command(sheet,"Copy review",22,464,121); copy.Enabled=false;
-            var template=Command(sheet,"Docker template",152,464,150); template.Enabled=false;
-            var save=Command(sheet,"Export draft",311,464,123); save.Visible=false;
-            copy.Click+=delegate {
-                try { Clipboard.SetText(info.Text); copy.Text="Copied"; }
-                catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
-            };
-            var close=Command(sheet,"Back",451,464,116); close.DialogResult=DialogResult.Cancel; sheet.CancelButton=close;
+        using(var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","")) {
+            var summary=DetailPage(sheet,"Summary");
+            var copy=Command(sheet,"Copy review",22,463,123); copy.Enabled=false; copy.BringToFront();
+            var template=Command(sheet,"Docker template",155,463,154); template.Enabled=false; template.BringToFront();
+            var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
             sheet.Shown+=async delegate {
                 try {
                     var report=await Api("compose/review",draft);
                     if(sheet.IsDisposed || !sheet.Visible) return;
                     var model=report.Map("model");
                     var checks=model.Map("checks");
-                    int differs=checks.Count(p=>false.Equals(p.Value)),unknown=checks.Count(p=>p.Value==null);
-                    headline.ForeColor=Amber;
-                    headline.Text="Deployment blocked    ·    "+(checks.Count==0?"Comparison unavailable":
-                        differs+(differs==1?" difference":" differences")+"    ·    "+unknown+" unknown");
-                    var text=new StringBuilder(report.Str("target")).Append("    ·    ").AppendLine(When(report.Get("checked")));
-                    text.AppendLine(Val(report.Get("restrictions"))).AppendLine()
-                        .AppendLine("File order\t"+report.Str("fileChain")+"   ·   "+report.Str("runtimeLayers")+" at creation, "+report.Str("layers")+" mapped")
-                        .AppendLine("Container health\t"+Sentence(report.Str("health")))
-                        .AppendLine("Update policy\t"+Words(report.Str("policy"))+"   ·   "+report.Str("baseline"));
-                    if(model.ContainsKey("reason")) text.AppendLine().AppendLine(model.Str("reason"));
-                    text.AppendLine().AppendLine("Preference\tDocker\tMapped\tProposed");
+                    var history=model.Map("historical");
+                    var last=report.Map("maintenance");
+                    sheet.Controls["Context"].Text="Docker    ·    "+Sentence(report.Str("health"))+"    ·    Checked "+When(report.Get("checked"));
+                    sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
+                    Action<string,string> show=(label,value)=>Fact(summary,label,value);
+                    if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
+                    if(model.Get("changed")!=null) {
+                        string names=Val(model.Get("changed"));
+                        show("Draft",names==""?"No changes to mapped preferences":"Changes "+names+" for this service only");
+                    }
+                    if(checks.Count>0) {
+                        var failed=checks.Where(p=>false.Equals(p.Value)).Select(p=>p.Key);
+                        show("Differences",failed.Any()?String.Join(", ",failed):"None in verified checks");
+                        show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
+                    }
+                    if(history.Count>0) show("Earlier hash match",EarlierFields(history));
+                    show("File order",report.Str("fileChain"));
+                    show("Next step","Review with the stack owner. No verified deployment or rollback route is available.");
+                    var prefs=DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
                     foreach(var p in report.Map("observed")) {
                         string mapped=model.Map("mapped").Str(p.Key,"Unknown");
-                        text.AppendLine(p.Key+"\t"+p.Value+"\t"+mapped+"\t"+report.Map("values").Str(p.Key,mapped));
+                        int i=prefs.Rows.Add(p.Key,p.Value,mapped,report.Map("values").Str(p.Key,mapped));
+                        if(model.Items("changed").Contains(p.Key)) prefs.Rows[i].Cells[3].Style.ForeColor=Amber;
                     }
-                    if(model.ContainsKey("changed")) {
-                        var changes=model.Items("changed");
-                        text.AppendLine(changes.Length==0?"No changes to the mapped configuration.":
-                            "Only "+Val(changes)+" would change. "+model.Str("siblings")+" other services unchanged.");
+                    if(checks.Count>0) {
+                        var results=DetailPage(sheet,"Checks","Field","Result");
+                        foreach(var p in checks.OrderBy(p=>true.Equals(p.Value))) {
+                            int i=results.Rows.Add(p.Key,p.Value==null?"Unknown":true.Equals(p.Value)?"Matches":"Differs");
+                            if(!true.Equals(p.Value)) results.Rows[i].Cells[1].Style.ForeColor=Amber;
+                        }
                     }
-                    var history=model.Map("historical");
-                    if(history.Count!=0) text.AppendLine().AppendLine("Historical hash match    "+history.Str("snapshot"))
-                        .AppendLine("Fields    "+EarlierFields(history));
-                    text.AppendLine();
-                    foreach(var p in checks.OrderBy(p=>true.Equals(p.Value)))
-                        text.AppendLine(p.Key+"\t"+(p.Value==null?"Unknown":true.Equals(p.Value)?"Matches":"Differs"));
-                    var last=report.Map("maintenance");
-                    text.AppendLine().AppendLine(last.Count==0?"No recent maintenance review.":
-                        "Maintenance    "+When(last.Get("checked"))+"   ·   "+last.Str("busy")+" busy tasks   ·   "+last.Items("markers").Length+" markers");
-                    foreach(string step in report.Items("steps")) text.AppendLine(step);
-                    text.AppendLine().AppendLine("Docker source order");
-                    foreach(string file in report.Items("files")) text.AppendLine(file);
-                    text.AppendLine().AppendLine("Deployment map order");
-                    if(report.Items("mappedFiles").Length==0) text.AppendLine("No verified map files.");
-                    foreach(string file in report.Items("mappedFiles")) text.AppendLine(file);
-                    info.Text=text.ToString(); info.SelectAll(); info.SelectionTabs=new[]{D(174),D(284),D(396)};
-                    info.Select(0,0); info.ScrollToCaret(); copy.Enabled=true;
+                    var files=DetailPage(sheet,"Files","Order","Docker","Deployment map");
+                    files.Columns[0].FillWeight=24;
+                    var live=report.Items("files"); var mappedFiles=report.Items("mappedFiles");
+                    for(int i=0;i<Math.Max(live.Length,mappedFiles.Length);i++)
+                        files.Rows.Add(i+1,live.ElementAtOrDefault(i)??"—",mappedFiles.ElementAtOrDefault(i)??"—");
+                    var owner=DetailPage(sheet,"Deployment");
+                    Fact(owner,"Target",report.Str("target"));
+                    Fact(owner,"Policy",Words(report.Str("policy"))+"    ·    "+report.Str("baseline"));
+                    Fact(owner,"Earlier snapshot",history.Str("snapshot"));
+                    Fact(owner,"Maintenance",last.Count==0?"No recent review":When(last.Get("checked"))+"    ·    "+last.Str("busy")+" busy tasks    ·    "+last.Items("markers").Length+" markers");
+                    Fact(owner,"Restriction",Val(report.Get("restrictions")));
+                    int step=0;
+                    foreach(string instruction in report.Items("steps")) Fact(owner,"Step "+(++step),instruction);
+                    foreach(var table in sheet.Controls.OfType<Table>()) table.ClearSelection();
+                    copy.Enabled=true;
+                    copy.Click+=delegate {
+                        var text=new StringBuilder(report.Str("target")).Append("    ").AppendLine(When(report.Get("checked")));
+                        foreach(var table in sheet.Controls.OfType<Table>().OrderBy(t=>t.TabIndex)) {
+                            text.AppendLine().AppendLine(table.AccessibleName);
+                            if(table.ColumnHeadersVisible) text.AppendLine(String.Join("\t",table.Columns.Cast<DataGridViewColumn>().Select(c=>c.HeaderText)));
+                            foreach(DataGridViewRow row in table.Rows)
+                                text.AppendLine(String.Join("\t",row.Cells.Cast<DataGridViewCell>().Select(c=>Convert.ToString(c.Value))));
+                        }
+                        try { Clipboard.SetText(text.ToString()); copy.Text="Copied"; }
+                        catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
+                    };
                     template.Enabled=report.Get("template")!=null;
                     template.Click+=delegate { SaveReview(sheet,template,report,true); };
                     save.Visible=report.Get("override")!=null;
                     save.Click+=delegate { SaveReview(sheet,save,report,false); };
                 } catch(Exception ex) {
                     if(sheet.IsDisposed || !sheet.Visible) return;
-                    headline.Text="Comparison unavailable"; headline.ForeColor=Amber;
-                    info.Text=ex is ApiError?ex.Message:"Refresh the service and retry the check.";
+                    sheet.Controls["Context"].Text="Comparison unavailable";
+                    Fact(summary,"Next step",ex is ApiError?ex.Message:"Refresh the service and retry the check.");
                 }
             };
             sheet.ShowDialog(parent);
         }
     }
-
     async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
         var plan=approval.Map("plan");
         object before=plan.Get("before"), after=plan.Get("after")??plan.Get("values");

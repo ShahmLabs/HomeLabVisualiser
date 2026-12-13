@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.24
+# Homelab Visualizer 0.25
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.25 changes and verification
+
+Windows now supports impact traces, scoped graph exports, saved inventory views, local notes, Compose profiles and selective environment imports. Optional local analysis reuses the topology module through Node.js on demand. No browser is launched.
+
+The live private model network had two direct and three indirect candidates, all conditional. A two-hop path showed both source timestamps. A native anonymous JSON export contained three components and two links without the original names or paths. The helper exited after the request. In an isolated installation, a saved health filter reopened the matching Radarr row, Escape reset inventory and a derived project profile loaded both an inherited and an explicit override into an unsaved draft. The example file passed the local parser with only the supported time zone eligible for that service. No live overrides were staged.
 
 ## 0.24 changes and verification
 

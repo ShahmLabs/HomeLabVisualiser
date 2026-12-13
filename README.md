@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.24
+# Homelab Visualizer 0.25
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -34,15 +34,23 @@ Review the target, values and fingerprint before approving any change. Load prev
 
 ## Native tools
 
+Press Ctrl+Shift+F or open Inventory → Views to load a saved selection and note. Apply filters searches by kind, source, health and text without saving. Esc clears the active view. Health uses a reported probe when available and otherwise falls back to state. Saved views remain in the local database and backups. Keep secrets out of queries and notes.
+
 Select a container, monitor or inventory entry and click Topology map. The center opens its details. A neighbor changes focus. Click a direction heading to cycle through additional links. The table contains all direct links. Type to search the full inventory, then press Enter to focus a result. Alt+Left goes back. A possible monitor target is an inference.
 
 Operations provides a selector for schedules, event verification, maintenance evidence, workloads, WUD observations, container resources, reliability, declared dependencies, storage, scripts, recent changes and collector freshness. Read broker requests the supported administrator schedules if available. Check maintenance refreshes the saved observation. File presence alone cannot establish a lock.
 
 In Environment, Compare files lists observed declarations for the current filter. Select Variables to return. Inspect shows source paths and priority. An absent declaration, an unreadable layer and a masked value have different meanings. Compose → Bulk editor previews one supported key for two to eight services. Confirmation and restoration each require review.
 
+Trace impact shows possible dependents of the center component. Choose loss or degradation, then select a row for its path and evidence. Excluded links have stale or missing evidence. Recovery steps assume the center is restored first and are withheld for cycles. Export saves JSON, GraphML, Markdown or Mermaid locally. The default scope includes the center and direct neighbors. The anonymous option omits names and paths. The graph structure remains visible. Choose a new filename.
+
+Compose → Edit draft → Import .env checks a UTF-8 file up to 256 KiB in memory. Only exact supported values for that service can be selected. Profiles reads local shared and project-specific overrides. Choose a base before saving a derived profile. Load into draft changes only the matching editor fields. Preview and approve separately to stage.
+
+Trace, export and .env import use the existing topology module through a short-lived Node.js process at `C:\Program Files\nodejs\node.exe`. Input travels over a local pipe. The selected file is parsed locally, outside the collector. These actions need Node.js. Dashboard startup and monitoring do not.
+
 ## Retained local client
 
-The following graph and export instructions describe the earlier local client retained in source. The Windows dashboard never opens it. Trace simulation, graph exports, saved views, profile import and browser notifications are still specific to that client.
+The following graph and export instructions describe the earlier local client retained in source. The Windows dashboard never opens it. The earlier diagram layout, full snapshot download and browser notifications remain specific to that client.
 
 Overview opens on host utilization, free disk space and containers. Select a disk or service for evidence and dependencies. Sort by status, CPU or memory. Env filters the registry to that container. Copy URL is available when the proxy, Docker and local DNS evidence agree. A configured route does not establish availability. Host is the initial focus for impact, map, brief and selection exports.
 

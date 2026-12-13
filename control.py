@@ -307,8 +307,8 @@ def startup_registry(db, state=None):
     return state
 
 
-def startup_preview(db, draft):
-    row = next((r for r in startup_registry(db)["rows"] if r["target"] == draft.get("target")), None)
+def startup_preview(db, draft, state=None):
+    row = next((r for r in startup_registry(db,state)["rows"] if r["target"] == draft.get("target")), None)
     if (not row or row.get("unavailable") or row["binding"] != draft.get("binding")
             or type(draft.get("version")) is not int or row["version"] != draft["version"]
             or draft.get("observed") is not row["enabled"]):

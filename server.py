@@ -281,8 +281,12 @@ def restore_preview(db,request,docker):
         return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],
             revision=version,action="set",values=plan["before"]),docker)
     draft = dict(target=plan["target"],version=version,action="set",observed=plan["after"],value=plan["before"])
-    if route=="startup":
-        return control.startup_preview(db,dict(draft,binding=plan["binding"]))
+    if route=="startup" or plan["scope"]=="machine":
+        state = control.startup_state()
+        if not state["broker"]:
+            raise ValueError("Open Windows → Admin session before restoring this setting.")
+        if route=="startup":
+            return control.startup_preview(db,dict(draft,binding=plan["binding"]),state)
     review = control.preview(db,draft)
     if review["plan"]["source"] != {**plan["source"],plan["scope"]:plan["after"]}:
         raise ValueError("Windows override changed. Review both scopes before restoring.")

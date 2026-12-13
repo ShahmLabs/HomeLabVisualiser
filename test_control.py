@@ -301,7 +301,10 @@ class WindowsPreferences(unittest.TestCase):
         self.machine.side_effect = lambda p,h: task.update(enabled=p["after"])
         self.assertEqual(control.apply(self.db,request)["outcome"],"Verified")
         self.assertIs(control.startup_registry(self.db)["rows"][0]["restore"], False)
-        rollback = restore_preview(self.db,dict(id=1,fingerprint=request["fingerprint"]),None)
+        receipt = dict(id=1,fingerprint=request["fingerprint"])
+        with patch.dict(state,broker=False), self.assertRaisesRegex(ValueError,"Admin session"):
+            restore_preview(self.db,receipt,None)
+        rollback = restore_preview(self.db,receipt,None)
         control.apply(self.db,rollback)
         self.assertFalse(task["enabled"])
         with self.assertRaisesRegex(ValueError,"Stale"):

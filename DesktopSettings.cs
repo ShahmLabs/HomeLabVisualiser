@@ -66,6 +66,7 @@ partial class Dashboard {
     }
     void More() {
         var r=Selected;
+        if(page=="Windows" || page=="Startup") { AdminSession(); return; }
         if(page=="Overview") { Navigate("Incidents"); return; }
         if(Board=="Maintenance review") { ReadOperation("maintenance",true); return; }
         if(Board=="Scheduled tasks") { ReadOperation("schedules"); return; }
@@ -88,6 +89,65 @@ partial class Dashboard {
                 break;
             case "Backups": Run("backups",new {action="verify",name=r.id}); break;
             default: Edit(r,"ram"); break;
+        }
+    }
+    const string BrokerPath=@"C:\Program Files\HomelabVisualizer\WindowsBroker-FC910411.ps1";
+    const string PowerShellPath=@"C:\Program Files\PowerShell\7\pwsh.exe";
+    static bool ReviewedBroker() {
+        foreach(var path in new[]{BrokerPath,PowerShellPath}) {
+            if(!File.Exists(path)) return false;
+            for(string part=path;part!=null;part=Path.GetDirectoryName(part))
+                if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return false;
+        }
+        using(var file=File.OpenRead(BrokerPath))
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")==
+                "FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
+    }
+    void AdminSession() {
+        using(var f=Sheet("Windows administrator session",222)) {
+            var status=Caption("Checking session…",Section,Ink);
+            status.SetBounds(D(22),D(14),D(545),D(32));
+            var note=Caption("Windows will ask for administrator permission. Each machine preference or sign-in change still needs your confirmation.",TextFont,Hint);
+            note.SetBounds(D(22),D(49),D(545),D(54));
+            var detail=Caption("",Small,Hint);
+            detail.SetBounds(D(22),D(103),D(545),D(51));
+            f.Controls.AddRange(new Control[]{status,note,detail});
+            var close=Command(f,"Close",464,164,102); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
+            var start=Command(f,"Start 60 min session",22,164,196); start.Enabled=false;
+            Func<Task> check=async delegate {
+                try {
+                    var state=await Api("startup",null,true);
+                    if(f.IsDisposed || !f.Visible) return;
+                    bool online=state.Yes("broker");
+                    status.Text=online?"Admin session active":"Admin session offline";
+                    start.Enabled=!online && ReviewedBroker();
+                    detail.Text=online?"You can read protected schedules and review supported Windows changes.":
+                        start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
+                        "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
+                } catch(Exception) {
+                    if(!f.IsDisposed) status.Text="Session unavailable. Check the collector and broker.";
+                }
+            };
+            f.Shown+=async delegate { await check(); };
+            start.Click+=async delegate {
+                start.Enabled=false;
+                try {
+                    if(!ReviewedBroker()) { detail.Text="The installed files changed. Check the administrator installation."; return; }
+                    using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                        FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(BrokerPath),
+                        UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
+                        Arguments="-NoLogo -NoProfile -File \""+BrokerPath+"\" -Minutes 60"
+                    })) {}
+                    status.Text="Waiting for the broker…"; detail.Text="";
+                    await Task.Delay(1500);
+                    if(!f.IsDisposed && f.Visible) await check();
+                } catch(System.ComponentModel.Win32Exception ex) {
+                    detail.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not start the broker.";
+                } catch(Exception) { detail.Text="Check the installed broker and PowerShell permissions."; }
+            };
+            f.ShowDialog(this);
+            if(page=="Startup" && !IsDisposed) LoadSection();
         }
     }
     async void PreviewRestore(Obj receipt) {

@@ -41,6 +41,16 @@ partial class Dashboard {
             }
         });
     }
+    Table ReviewTable(string name) {
+        var table=new Table { ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
+            MultiSelect=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,
+            AccessibleName=name,BorderStyle=BorderStyle.None,BackgroundColor=Color.White,GridColor=Line,
+            CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None,
+            EnableHeadersVisualStyles=false,ColumnHeadersHeight=D(31),DefaultCellStyle=grid.DefaultCellStyle.Clone(),
+            ColumnHeadersDefaultCellStyle=grid.ColumnHeadersDefaultCellStyle.Clone(),AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill };
+        table.RowTemplate.Height=D(29);
+        return table;
+    }
     void Impact(string id) {
         using(var f=Sheet("Dependency impact · "+ComponentName(nodes.Map(id)),548)) {
             f.ClientSize=new Size(D(808),D(548));
@@ -49,13 +59,7 @@ partial class Dashboard {
             mode.SetBounds(D(18),D(20),D(181),D(30));
             var summary=Caption("",Strong,Ink);
             summary.SetBounds(D(213),D(10),D(572),D(45));
-            var paths=new Table { ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
-                MultiSelect=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,
-                AccessibleName="Potential dependents",BorderStyle=BorderStyle.None,BackgroundColor=Color.White,GridColor=Line,
-                CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None,
-                EnableHeadersVisualStyles=false,ColumnHeadersHeight=D(31),DefaultCellStyle=grid.DefaultCellStyle.Clone(),
-                ColumnHeadersDefaultCellStyle=grid.ColumnHeadersDefaultCellStyle.Clone(),AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill };
-            paths.RowTemplate.Height=D(29);
+            var paths=ReviewTable("Potential dependents");
             paths.SetBounds(D(18),D(62),D(772),D(229));
             foreach(string label in new[]{"Component","Kind","Hops","Impact","Restore step"}) paths.Columns.Add(label,label);
             paths.Columns[0].FillWeight=234; paths.Columns[2].FillWeight=63; paths.Columns[3].FillWeight=123;

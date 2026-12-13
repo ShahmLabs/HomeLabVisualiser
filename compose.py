@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import threading
 import time
 
 import control
@@ -283,13 +284,7 @@ def compare_model(row,model,observed,hashes):
     return checks
 
 
-def compare_project(row,item,values):
-    project,service = row[6:8]
-    if project not in ("standalone-migration","unowned-services"):
-        return dict(reason="Review with the stack owner. This project is outside the supported JSON stacks.")
-    paths = [Path(name) for name in item["owner"].get("files",[])]
-    if not paths or paths[0] != ROOTS[0]/project/"compose.canonical.json":
-        return dict(reason="The canonical project file is unavailable or unrecognized.")
+def read_project(project,paths):
     for i,path in enumerate(paths):
         if path.suffix.lower() != ".json":
             raise ValueError
@@ -305,7 +300,23 @@ def compare_project(row,item,values):
     base = project_config(project,paths)
     if base["name"] != project:
         raise ValueError
-    checks = compare_model(row,base,item["observed"],project_config(project,paths,hashes=True))
+    return base,project_config(project,paths,hashes=True)
+
+
+def compare_project(row,item,values,cache=None):
+    project,service = row[6:8]
+    if project not in ("standalone-migration","unowned-services"):
+        return dict(reason="Review with the stack owner. This project is outside the supported JSON stacks.")
+    paths = tuple(Path(name) for name in item["owner"].get("files",[]))
+    if not paths or paths[0] != ROOTS[0]/project/"compose.canonical.json":
+        return dict(reason="The canonical project file is unavailable or unrecognized.")
+    if cache is None:
+        base,hashes = read_project(project,paths)
+    else:
+        if paths not in cache:
+            cache[paths] = read_project(project,paths)
+        base,hashes = cache[paths]
+    checks = compare_model(row,base,item["observed"],hashes)
     env = base["services"][service].get("environment",{})
     mapped = {k:env[k] if env.get(k) in PREFERENCES[k] else "Masked" if k in env else "Absent"
               for k in item["observed"]}
@@ -313,8 +324,9 @@ def compare_project(row,item,values):
     if values:
         merged = project_config(project,paths,document("compose/"+project+"/"+service,values))
         changed = [k for k,v in values.items() if env.get(k) != v]
-        base["services"][service].setdefault("environment",{}).update(values)
-        if json.dumps(base,sort_keys=True) != json.dumps(merged,sort_keys=True):
+        spec = dict(base["services"][service],environment={**env,**values})
+        expected = dict(base,services={**base["services"],service:spec})
+        if json.dumps(expected,sort_keys=True) != json.dumps(merged,sort_keys=True):
             return dict(reason="The merged project changed outside the selected preferences.",checks=checks)
     result = dict(checks=checks,mapped=mapped,changed=changed,siblings=len(base["services"])-1)
     if checks["Compose hash"] is False:
@@ -322,15 +334,59 @@ def compare_project(row,item,values):
     return result
 
 
+def safe_comparison(row,item,values,cache=None):
+    try:
+        return compare_project(row,item,values,cache)
+    except Exception:
+        # Native output and parse errors can contain the complete environment.
+        return dict(reason="Cannot verify the mapped project. Check its file format and Compose configuration locally.")
+
+
+survey_lock = threading.Lock()
+
+
+def survey(db,docker):
+    if not survey_lock.acquire(blocking=False):
+        raise ValueError("A Compose review is already running.")
+    try:
+        rows = docker()
+        live = {"container:"+row[0]:row for row in rows}
+        services = registry(db,rows)
+        cache,results = {},[]
+        until = time.monotonic()+70
+        for target,item in sorted(services.items()):
+            if not item.get("uid"):
+                continue
+            model = (safe_comparison(live[item["uid"]],item,{},cache) if time.monotonic()<until
+                     else dict(reason="Review time limit reached. Check this service separately."))
+            results.append(dict(target=target,model=model,fileChain=item["owner"]["state"]))
+        cache.clear()
+        confirmed = docker()
+        current = registry(db,confirmed)
+        for result in results:
+            target = result["target"]
+            item = services[target]
+            if current.get(target) != item or live[item["uid"]] not in confirmed:
+                result.update(model=dict(reason="Service changed during review. Refresh and retry."),fileChain="Unknown")
+                continue
+            result["draft"] = dict(target=target,version=item.get("version",0),source=item["source"],
+                                   values={} if item.get("sourceChanged") else item.get("desired",{}))
+            result["staged"] = ("Stale" if item.get("sourceChanged") else "Inherit" if not item.get("desired")
+                                else "Differs" if item.get("differences") else "Matches")
+        return dict(checked=time.time(),rows=results)
+    finally:
+        survey_lock.release()
+
+
 def review(db,draft,docker):
     rows = docker()
     target,values,item = checked_service(draft,registry(db,rows))
     row = next(r for r in rows if "container:"+r[0] == item["uid"])
-    try:
-        model = compare_project(row,item,values)
-    except Exception:
-        # Native output and parse errors can contain the complete environment.
-        model = dict(reason="Cannot verify the mapped project. Check its file format and Compose configuration locally.")
+    model = safe_comparison(row,item,values)
+    export = None
+    if values and model.get("changed"):
+        validate_override(target,values)
+        export = json.dumps(document(target,values),indent=2,sort_keys=True)+"\n"
     confirmed = docker()
     checked_service(draft,registry(db,confirmed))
     if next(r for r in confirmed if r[0] == row[0]) != row:
@@ -339,7 +395,7 @@ def review(db,draft,docker):
                   policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
-                  model=model,deployable=False,
+                  model=model,deployable=False,override=export,
                   restrictions=["No verified deployment route for this override. Rollback and disruptive change approval are required."])
     if model.get("changed"):
         report["steps"] = [

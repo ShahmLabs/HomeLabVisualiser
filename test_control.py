@@ -130,14 +130,25 @@ class ComposeOverrides(unittest.TestCase):
         self.assertEqual(report["model"]["changed"],["TZ"])
         self.assertFalse(report["model"]["checks"]["Compose hash"])
         self.assertFalse(report["deployable"])
+        self.assertEqual(json.loads(report["override"]),compose.document(target,draft["values"]))
         self.assertNotIn("private",json.dumps(report))
+        with patch("compose.project_config",side_effect=[model,{"web":"different"}]):
+            fleet = compose.survey(self.db,self.docker)
+        self.assertEqual(fleet["rows"][0]["model"]["checks"],report["model"]["checks"])
+        self.assertNotIn("private",json.dumps(fleet))
+        with patch("compose.project_config",side_effect=[model,{"web":"different"}]):
+            stale = compose.survey(self.db,iter([self.docker(),[]]).__next__)["rows"][0]
+        self.assertNotIn("draft",stale)
+        self.assertNotIn("checks",stale["model"])
         with patch("compose.project_config",side_effect=ValueError("private")):
             error = compose.review(self.db,draft,self.docker)
         self.assertIn("reason",error["model"])
         self.assertNotIn("private",json.dumps(error))
         merged["services"]["other"]["image"] = "replacement"
         with patch("compose.project_config",side_effect=[json.loads(inputs[first][0]),{},merged]):
-            self.assertIn("outside",compose.review(self.db,draft,self.docker)["model"]["reason"])
+            unsafe = compose.review(self.db,draft,self.docker)
+        self.assertIn("outside",unsafe["model"]["reason"])
+        self.assertIsNone(unsafe["override"])
         inputs[second] = (inputs[second][0],"edited")
         with self.assertRaisesRegex(ValueError,"Stale"):
             compose.apply(self.db,approval,self.docker)

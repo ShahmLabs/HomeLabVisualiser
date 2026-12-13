@@ -262,7 +262,7 @@ partial class Dashboard : Form {
             else if(page=="Compose" && row!=null) {
                 var n=row.record;
                 ComposeReview(this,new Obj{{"target",row.id},{"source",n.Str("source")},
-                    {"version",n.Get("version")??0},{"values",n.Map("desired")}});
+                    {"version",n.Get("version")??0},{"values",n.Yes("sourceChanged")?new Obj():n.Map("desired")}});
             }
             else if(row!=null) Navigate("Environment","@"+row.record.Str("name"));
         };
@@ -274,6 +274,7 @@ partial class Dashboard : Form {
         };
         secondary.Click+=delegate { More(); };
         review.Click+=delegate {
+            if(page=="Compose") { ComposeSurvey(); return; }
             reviewOnly=!reviewOnly;
             offset=0;
             review.Text=reviewOnly?"Show all":page=="Environment"?"Review":"Needs review";
@@ -403,7 +404,8 @@ partial class Dashboard : Form {
         restoreSelection=view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
-        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment"; review.Text=key=="Environment"?"Review":"Needs review";
+        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose";
+        review.Text=key=="Compose"?"Review all":key=="Environment"?"Review":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -571,6 +573,7 @@ partial class Dashboard : Form {
                 return tokens.All(t=>text.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
+            || (page=="Compose" && r.id.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Settings" || page=="Environment") {
@@ -656,8 +659,15 @@ partial class Dashboard : Form {
     static string ComponentName(Obj node) {
         string name=node.Str("name");
         if(node.Str("kind")!="container") return DisplayName(name);
+        return ServiceName(name);
+    }
+    static string ServiceName(string name) {
         return String.Join(" ",name.Split(new[]{'-','_'},StringSplitOptions.RemoveEmptyEntries)
             .Select(word=>Brands.ContainsKey(word)?Brands[word]:Sentence(word)));
+    }
+    static string ComposeName(string target) {
+        var parts=target.Split('/');
+        return ServiceName(parts[2])+"   ·   "+ServiceName(parts[1]);
     }
     static string Units(string raw) {
         return Regex.Replace(raw,@"(\d+(?:\.\d+)?)([KMGT]?i?B)\b",m=>
@@ -772,11 +782,11 @@ partial class Dashboard : Form {
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,DisplayName(n.Str("title",n.Str("target"))),Val(n.Get("enabled")),n.Str("delay"),n.Str("publisher"),
                 n.Yes("unavailable")?"Unavailable":n.Yes("idle")?"Idle":"Busy");
         } else if(page=="Compose") {
-            Columns("Service drafts","Stack / service","Docker","Staged","Policy");
+            Columns("Service drafts","Service / stack","Docker","Staged","Policy");
             grid.Columns[0].FillWeight=162; grid.Columns[1].FillWeight=175; grid.Columns[2].FillWeight=75; grid.Columns[3].FillWeight=106;
             foreach(var p in extra.OrderBy(v=>v.Key)) {
                 var n=p.Value as Obj;
-                Row(p.Key,n,p.Key.Substring(8),Val(n.Get("observed")),n.Yes("sourceChanged")?"Review required":n.Map("desired").Count==0?"Inherit":Val(n.Get("desired")),Words(n.Str("policy")));
+                Row(p.Key,n,ComposeName(p.Key),Val(n.Get("observed")),n.Yes("sourceChanged")?"Review required":n.Map("desired").Count==0?"Inherit":Val(n.Get("desired")),Words(n.Str("policy")));
             }
         } else if(page=="Media apps") {
             Columns("Applications","Application","Version","Access","Queue","Jobs","RSS interval");

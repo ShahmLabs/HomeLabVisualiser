@@ -265,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
-                             "/api/compose/preview", "/api/compose/apply", "/api/compose/review",
+                             "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/startup/preview", "/api/maintenance",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
@@ -318,6 +318,10 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/ram/apply":
                     result = control.ram_apply(db,request,PROBES["Docker"])
                     reload_settings.set()
+                elif self.path == "/api/compose/survey":
+                    if request != {"run":True}:
+                        raise ValueError("Expected a Compose review request")
+                    result = compose.survey(db,PROBES["Docker"])
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                 elif self.path == "/api/compose/preview":

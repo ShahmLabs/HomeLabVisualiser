@@ -23,6 +23,7 @@ param(
     [Parameter(ParameterSetName='DisconnectTransfer',Mandatory)][switch]$DisconnectQbittorrent,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
+    [Parameter(ParameterSetName='Compose')][switch]$ReviewAll,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
     [Parameter(ParameterSetName='ComposeReview',Mandatory)][hashtable]$ComposeReview,
     [Parameter(ParameterSetName='Profiles',Mandatory)][switch]$Profiles,
@@ -105,6 +106,7 @@ if ($Approve -and $Approve.plan.scope -eq 'connection') {
     return Invoke-VisualizerApi $route $Approve
 }
 if ($History) { return Invoke-VisualizerApi 'history' }
+if ($ReviewAll) { return Invoke-VisualizerApi 'compose/survey' @{run=$true} }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
 if ($Profiles) { return Invoke-VisualizerApi 'profiles' }
 if ($Verify) { return Invoke-VisualizerApi 'verification' @{run=$true} }

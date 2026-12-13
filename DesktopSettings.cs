@@ -41,7 +41,7 @@ partial class Dashboard {
             text.AppendLine();
             var n=row.record;
             string original=n.Str("name");
-            if(DisplayName(original)!=original) text.AppendLine("Exact name    "+original).AppendLine();
+            if(original!="" && ComponentName(n)!=original) text.AppendLine("Exact name    "+original).AppendLine();
             bool component=nodes.ContainsKey(row.id);
             if(page=="Settings") {
                 text.AppendLine("Key    "+n.Str("key")).AppendLine("Target    "+n.Str("target")).AppendLine("Source    "+Val(n.Get("source")));
@@ -96,17 +96,17 @@ partial class Dashboard {
                     if(n.Get(key)!=null) text.AppendLine(LabelFor(key)+"    "+Val(n.Get(key)));
                 if(n.Str("kind")=="container" && Fresh("Stats")) {
                     var sample=Stats.Map("samples").Map(row.id);
-                    text.AppendLine("Processes    "+sample.Str("pids","—")).AppendLine("Network RX / TX    "+sample.Str("network","—"))
-                        .AppendLine("Block read / write    "+sample.Str("io","—"));
+                    text.AppendLine("Processes    "+sample.Str("pids","—")).AppendLine("Network RX / TX    "+Units(sample.Str("network","—")))
+                        .AppendLine("Block read / write    "+Units(sample.Str("io","—")));
                 }
             }
             if(component) {
                 text.AppendLine().AppendLine("Relationships");
                 foreach(var src in Sources.Values.OfType<Obj>()) foreach(var edge in src.Rows("edges")) {
-                    if(edge.Str("a")==row.id) text.AppendLine("→  "+edge.Str("relation")+"   "+DisplayName(nodes.Map(edge.Str("b")).Str("name")));
-                    else if(edge.Str("b")==row.id) text.AppendLine("←  "+DisplayName(nodes.Map(edge.Str("a")).Str("name"))+"   "+edge.Str("relation"));
+                    if(edge.Str("a")==row.id) text.AppendLine("→  "+edge.Str("relation")+"   "+ComponentName(nodes.Map(edge.Str("b"))));
+                    else if(edge.Str("b")==row.id) text.AppendLine("←  "+ComponentName(nodes.Map(edge.Str("a")))+"   "+edge.Str("relation"));
                 }
-                Command(f,"Topology",20,424,112).Click+=delegate { f.Close(); LocalTool("map",row.id); };
+                Command(f,"Topology",20,424,112).Click+=delegate { f.Close(); FocusMap(row.id); };
                 Command(f,"AI brief",141,424,108).Click+=delegate { f.Close(); ComponentBrief(row.id); };
                 if(n.Str("kind")=="container") {
                     Command(f,"Environment",258,424,125).Click+=delegate {
@@ -144,7 +144,8 @@ partial class Dashboard {
         switch(page) {
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
-            case "Inventory": LocalTool("map",r.id); break;
+            case "Inventory": FocusMap(r.id); break;
+            case "Topology map": Inspect(r); break;
             case "Compose": LocalTool("compose"); break;
             case "Media apps":
                 if(r.record.ContainsKey("connection")) Connection(r.record);
@@ -236,6 +237,7 @@ partial class Dashboard {
         var row=Selected;
         if(row==null) return;
         switch(page) {
+            case "Topology map": FocusMap(row.id); break;
             case "Environment":
             case "Settings":
                 var field=row.record;

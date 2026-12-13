@@ -43,6 +43,6 @@ try {
             }
         } finally { $archive.Dispose() }
     }
-    & "$framework\csc.exe" /nologo /target:winexe /win32icon:Homelab.ico /platform:x64 /optimize+ /codepage:65001 /out:HomelabVisualizer.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /reference:System.Security.dll /reference:Microsoft.Web.WebView2.Core.dll /reference:Microsoft.Web.WebView2.WinForms.dll "/reference:$charts" Dashboard.cs DesktopSettings.cs DesktopBrief.cs LocalTools.cs
+    & "$framework\csc.exe" /nologo /target:winexe /win32icon:Homelab.ico /platform:x64 /optimize+ /codepage:65001 /out:HomelabVisualizer.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /reference:System.Security.dll /reference:Microsoft.Web.WebView2.Core.dll /reference:Microsoft.Web.WebView2.WinForms.dll "/reference:$charts" Dashboard.cs DesktopSettings.cs DesktopBrief.cs DesktopMap.cs LocalTools.cs
     if ($LASTEXITCODE) { throw 'Desktop compilation failed.' }
 } finally { Pop-Location }

@@ -7,7 +7,7 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 partial class Dashboard {
     void ComponentBrief(string uid) {
         var node=nodes.Map(uid);
-        string name=DisplayName(node.Str("name"));
+        string name=ComponentName(node);
         bool container=node.Str("kind")=="container";
         using(var f=Sheet("AI brief · "+name,550)) {
             f.ClientSize=new Size(D(820),D(550));
@@ -79,7 +79,8 @@ partial class Dashboard {
                 facts.Rows.Clear();
                 foreach(string id in ranked.Concat(data.Map("facts").Keys.Except(ranked))) {
                     var origin=data.Map("provenance").Map(id);
-                    int i=facts.Rows.Add(id,data.Map("facts").Str(id),origin.Str("source"),When(origin.Get("observed")));
+                    var fact=Sentence(data.Map("facts").Str(id).Replace(" -> "," → ").Replace(" / "," · "));
+                    int i=facts.Rows.Add(id,fact,origin.Str("source"),When(origin.Get("observed")));
                     if(i<ranked.Length) {
                         facts.Rows[i].Cells[0].Style.Font=Strong;
                         facts.Rows[i].Cells[0].Style.ForeColor=Sea;

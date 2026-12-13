@@ -11,6 +11,7 @@ using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -167,7 +168,7 @@ partial class Dashboard : Form {
             b.SetBounds(D(9),D(y),D(170),D(32));
             b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Color.FromArgb(43,63,83);
             b.Click+=delegate {
-                if(key=="Topology map") LocalTool("map");
+                if(key=="Topology map" && Selected!=null && nodes.ContainsKey(Selected.id) && page!="Topology map") FocusMap(Selected.id);
                 else if(key=="Operations") LocalTool("operations");
                 else Navigate(key);
             };
@@ -175,6 +176,7 @@ partial class Dashboard : Form {
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
         content.Controls.AddRange(new Control[]{title,status,refresh,metrics,toolbar,grid,footer,priorPage,nextPage});
+        CreateMap();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief});
@@ -257,7 +259,7 @@ partial class Dashboard : Form {
                 ComposeReview(this,new Obj{{"target",row.id},{"source",n.Str("source")},
                     {"version",n.Get("version")??0},{"values",n.Map("desired")}});
             }
-            else if(row!=null) Navigate("Environment","@"+row.cells[0]);
+            else if(row!=null) Navigate("Environment","@"+row.record.Str("name"));
         };
         primary.Click+=delegate {
             if(page=="Verification") Run("verification",new {run=true});
@@ -273,7 +275,11 @@ partial class Dashboard : Form {
             Filter(); Arrange();
         };
         refresh.Click+=delegate { Reload(true); };
-        search.TextChanged+=delegate { offset=0; Filter(); };
+        search.TextChanged+=delegate {
+            offset=0;
+            if(!updatingRows && page=="Topology map" && finding!=(search.Text.Trim().Length!=0)) Populate();
+            else Filter();
+        };
         Shown+=delegate {
             SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
             Navigate("Overview"); timer.Start();
@@ -284,6 +290,7 @@ partial class Dashboard : Form {
             if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
+            else if(e.Alt && e.KeyCode==Keys.Left && map.Visible) mapBack.PerformClick();
             else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
             else if(e.Control && e.KeyCode==Keys.PageUp && priorPage.Enabled) Filter(-1);
             else if(e.KeyCode==Keys.F5) Reload(true);
@@ -317,6 +324,7 @@ partial class Dashboard : Form {
             }
             top+=mh+D(13);
         }
+        if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
         foreach(var b in new[]{primary,secondary,environment,review,brief}) if(b.Visible) {
@@ -388,6 +396,8 @@ partial class Dashboard : Form {
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
         }
         title.Text=key; metrics.Visible=page=="Overview" || page=="Containers";
+        map.Visible=page=="Topology map";
+        SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":"Filter  ·  Ctrl+F");
         updatingRows=true;
         rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Text=filter;
         updatingRows=false;
@@ -429,9 +439,10 @@ partial class Dashboard : Form {
             }
             disconnected=false;
             if(Sources.Count==0) { status.Text="Waiting for first scan…"; return; }
-            var next=String.Join(",",Sources.Keys.Where(k=>!Fresh(k)));
+            var next=String.Join(", ",Sources.Keys.Where(k=>!Fresh(k)));
             status.Text=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="host")
-                .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(Stats.Get("observed")):"Check  "+next);
+                .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(Stats.Get("observed")):
+                    next.Length>26?Sources.Keys.Count(Fresh)+" of "+Sources.Count+" collectors current":"Check  "+next);
             status.ForeColor=next==""?Hint:Amber;
             if(data!=null || next!=freshness) {
                 if(page=="Environment" && subtitle.Text!="Reading…") LoadSection();
@@ -600,11 +611,30 @@ partial class Dashboard : Form {
         if(v is object[]) return String.Join(", ",((object[])v).Select(Val));
         return Convert.ToString(v,Inv);
     }
+    static string Sentence(string value) {
+        return String.IsNullOrEmpty(value)?"—":Char.ToUpperInvariant(value[0])+value.Substring(1);
+    }
+    static readonly Dictionary<string,string> Brands=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
+        {"cpu","CPU"},{"gpu","GPU"},{"aio","AIO"},{"awac","AWAC"},{"wud","WUD"},{"webui","WebUI"},
+        {"photoprism","PhotoPrism"},{"mariadb","MariaDB"},{"whispersubs","WhisperSubs"},{"coredns","CoreDNS"},
+        {"rustdesk","RustDesk"},{"qbittorrent","qBittorrent"},{"nginx","NGINX"},{"flaresolverr","FlareSolverr"}
+    };
+    static string ComponentName(Obj node) {
+        string name=node.Str("name");
+        if(node.Str("kind")!="container") return DisplayName(name);
+        return String.Join(" ",name.Split(new[]{'-','_'},StringSplitOptions.RemoveEmptyEntries)
+            .Select(word=>Brands.ContainsKey(word)?Brands[word]:Sentence(word)));
+    }
+    static string Units(string raw) {
+        return Regex.Replace(raw,@"(\d+(?:\.\d+)?)([KMGT]?i?B)\b",m=>
+            Double.Parse(m.Groups[1].Value,Inv).ToString("0.##",Inv)+" "+m.Groups[2].Value);
+    }
     static string DisplayName(string name) {
-        bool path=name.StartsWith("/") || (name.Length>=3 && name[1]==':' && (name[2]=='/' || name[2]=='\\'));
+        if(String.IsNullOrWhiteSpace(name)) return "—";
+        bool path=name.StartsWith("/") || name.StartsWith(@"\\") || (name.Length>=3 && name[1]==':' && (name[2]=='/' || name[2]=='\\'));
         if(!path && !name.Contains("\\")) return name;
         var parts=name.Split(new[]{'\\','/'},StringSplitOptions.RemoveEmptyEntries);
-        if(parts.Length==0) return name;
+        if(parts.Length==0) return "Root";
         if(path && parts.Length>1)
             return parts.Last()+"   ·   "+parts[parts.Length-2];
         return String.Join("  ›  ",parts);
@@ -631,15 +661,17 @@ partial class Dashboard : Form {
             foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var s=Fresh("Stats") && Fresh("Docker") ? Stats.Map("samples").Map(p.Key):null;
-                Row(p.Key,n,n.Str("name"),Service(p.Key)!=null?"Copy":"",State(p.Key),Fresh("Docker")?n.Str("health","No probe"):"—",
-                    Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),s.Str("usage","—"));
+                Row(p.Key,n,ComponentName(n),Service(p.Key)!=null?"Copy":"",Sentence(State(p.Key)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"—",
+                    Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),Units(s.Str("usage","—")));
             }
+        } else if(page=="Topology map") {
+            ShowMap();
         } else if(page=="Monitors") {
             Columns("Uptime Kuma","Monitor","State","Check","Latency","Last heartbeat");
             grid.Columns[4].FillWeight=139;
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,DisplayName(n.Str("name")),State(p.Key),n.Str("check"),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
+                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
             }
         } else if(page=="Incidents") {
             Columns("Incident log","Component","Status","Source","Details","Last seen");
@@ -653,7 +685,7 @@ partial class Dashboard : Form {
             grid.Columns[4].FillWeight=120;
             foreach(var p in nodes.OrderBy(p=>(p.Value as Obj).Str("kind")).ThenBy(p=>(p.Value as Obj).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,DisplayName(n.Str("name")),n.Str("kind"),owners.Str(p.Key),State(p.Key),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
+                Row(p.Key,n,ComponentName(n),Sentence(n.Str("kind")),owners.Str(p.Key),Sentence(State(p.Key)),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
             }
         } else if(page=="Environment") {
             var entries=extra.Rows("rows").ToArray();
@@ -703,7 +735,7 @@ partial class Dashboard : Form {
         } else if(page=="History") {
             Columns("Change receipts","Target","Result","Approved","Actor","Revision");
             grid.Columns[2].FillWeight=130;
-            foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,n.Str("target"),n.Str("outcome"),When(n.Get("approved")),n.Str("actor"),n.Str("id"));
+            foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,DisplayName(n.Str("target")),n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));
         } else if(page=="Verification") {
             Columns("Check results","Component","Status","Evidence");
             foreach(var p in extra.Map("checks").OrderBy(p=>(p.Value as Obj).Str("status")=="Passed")) {
@@ -720,7 +752,7 @@ partial class Dashboard : Form {
     }
     void Actions() {
         var r=Selected;
-        brief.Visible=page=="Overview" || page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents";
+        brief.Visible=page=="Overview" || page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map";
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":"Environment";
         environment.Visible=page=="Overview" || page=="Containers" || page=="Environment" || page=="Compose";
@@ -729,10 +761,10 @@ partial class Dashboard : Form {
             title.Text=r==null?"Containers":r.cells[0];
             Plot(r==null?"":r.id);
         }
-        primary.Text=page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
+        primary.Text=page=="Topology map"?"Focus":page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=r!=null || page=="Verification" || page=="Backups";
-        secondary.Text=page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
+        secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?"Details":page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
             page=="Overview" || page=="Containers"?"RAM alert":"";

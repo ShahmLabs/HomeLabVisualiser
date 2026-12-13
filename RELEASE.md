@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.29
+# Homelab Visualizer 0.30
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.30 preview
+
+Overview and Containers share four chart ranges and a synchronized time cursor. Monitors shows observed Kuma latency and failed checks for the selected monitor. History starts at upgrade for heartbeats. OxyPlot 2.2.0 runs inside the Windows Forms dashboard. Its two .NET Framework libraries and license are bundled. No browser or additional service is required.
+
+The component summary prioritizes open issues and measurements for the selected component type. Activity keeps the sequence of changes, incidents and acknowledgments separate from raw fields. AI briefs initially show up to five observations for the chosen topic. Full evidence remains available. A current and unambiguous route can connect a Kuma check with a possible Docker probe. Nearby configuration changes are evidence to investigate.
+
+The desktop compiled. Offscreen chart rendering used saved host samples and separate isolated latency cases. Inventory and AI checks covered lookup scope, duplicate heartbeats, missing readings, ambiguous targets and time bounds. Interactive window checks, deployment, live history collection and resource measurements for this version are pending. Prior measurements below refer to earlier builds.
 
 ## 0.29 changes and verification
 

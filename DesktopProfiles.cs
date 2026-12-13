@@ -7,7 +7,7 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
     void ImportEnvironment(Form parent,Obj service,Action<Obj> load) {
-        using(var picker=new OpenFileDialog {Filter="Environment files|.env;*.env;.env.*|All files|*.*",
+        using(var picker=new OpenFileDialog {Filter="Environment files|.env;*.env;.env.*;*.env.example|All files|*.*",
             RestoreDirectory=true,Title="Compare a local environment file"}) {
             if(picker.ShowDialog(parent)!=DialogResult.OK) return;
             using(var f=Sheet("Compare environment file",475)) {

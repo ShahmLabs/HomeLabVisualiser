@@ -391,11 +391,13 @@ def review(db,draft,docker):
     checked_service(draft,registry(db,confirmed))
     if next(r for r in confirmed if r[0] == row[0]) != row:
         raise ValueError("Docker state changed during review. Refresh and check again.")
+    template = f"# {target[8:]}\n# Current Docker preferences only. Partial template for review.\n"
+    template += "".join(f"{key}={value}\n" for key,value in sorted(item["observed"].items()))
     report = dict(target=target,uid=item["uid"],checked=time.time(),source=item["source"],version=item.get("version",0),
                   policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
-                  model=model,deployable=False,override=export,
+                  model=model,deployable=False,override=export,template=template,
                   restrictions=["No verified deployment route for this override. Rollback and disruptive change approval are required."])
     if model.get("changed"):
         report["steps"] = [

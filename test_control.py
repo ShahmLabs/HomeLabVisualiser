@@ -131,6 +131,7 @@ class ComposeOverrides(unittest.TestCase):
         self.assertFalse(report["model"]["checks"]["Compose hash"])
         self.assertFalse(report["deployable"])
         self.assertEqual(json.loads(report["override"]),compose.document(target,draft["values"]))
+        self.assertEqual([s for s in report["template"].splitlines() if not s.startswith("#")],["TZ=UTC"])
         self.assertNotIn("private",json.dumps(report))
         with patch("compose.project_config",side_effect=[model,{"web":"different"}]):
             fleet = compose.survey(self.db,self.docker)

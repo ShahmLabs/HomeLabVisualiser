@@ -589,6 +589,24 @@ partial class Dashboard {
             sheet.ShowDialog(this);
         }
     }
+    void SaveReview(Form sheet,Button save,Obj report,bool template) {
+        string name=report.Str("target").Substring(8).Replace('/','.')+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        string ext=template?".env.example":".review.json";
+        string caption=template?"Current Docker preferences":"Compose draft for owner review";
+        using(var dialog=new SaveFileDialog {FileName=name+ext,AddExtension=false,
+            Title="Save a new file · "+caption,Filter=caption+"|*"+Path.GetExtension(ext),RestoreDirectory=true}) {
+            if(dialog.ShowDialog(sheet)!=DialogResult.OK) return;
+            try {
+                string path=dialog.FileName;
+                if(!path.EndsWith(ext,StringComparison.OrdinalIgnoreCase)) path+=ext;
+                using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
+                using(var writer=new StreamWriter(file,new UTF8Encoding(false))) writer.Write(report.Str(template?"template":"override"));
+                save.Text="Saved"; save.Enabled=false;
+            } catch(Exception) {
+                MessageBox.Show(sheet,"Choose a new filename in a writable folder.","Could not save file");
+            }
+        }
+    }
     void ComposeReview(Form parent,Obj draft) {
         using(var sheet=Sheet("Compose impact · "+ComposeName(draft.Str("target")),520)) {
             var headline=Caption("Comparing Docker and the deployment map…",Section,Ink);
@@ -596,8 +614,9 @@ partial class Dashboard {
             var info=new RichTextBox { ReadOnly=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,
                 BackColor=Color.White,ForeColor=Ink,BorderStyle=BorderStyle.None };
             info.SetBounds(D(22),D(58),D(550),D(385)); sheet.Controls.Add(info);
-            var copy=Command(sheet,"Copy review",22,464,140); copy.Enabled=false;
-            var save=Command(sheet,"Export draft",173,464,147); save.Visible=false;
+            var copy=Command(sheet,"Copy review",22,464,121); copy.Enabled=false;
+            var template=Command(sheet,"Docker template",152,464,150); template.Enabled=false;
+            var save=Command(sheet,"Export draft",311,464,123); save.Visible=false;
             copy.Click+=delegate {
                 try { Clipboard.SetText(info.Text); copy.Text="Copied"; }
                 catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
@@ -646,25 +665,10 @@ partial class Dashboard {
                     foreach(string file in report.Items("mappedFiles")) text.AppendLine(file);
                     info.Text=text.ToString(); info.SelectAll(); info.SelectionTabs=new[]{D(174),D(284),D(396)};
                     info.Select(0,0); info.ScrollToCaret(); copy.Enabled=true;
-                    if(report.Get("override")!=null) {
-                        save.Visible=true;
-                        save.Click+=delegate {
-                            string name=report.Str("target").Substring(8).Replace('/','.')+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss");
-                            using(var dialog=new SaveFileDialog {FileName=name+".review.json",DefaultExt="review.json",
-                                Title="Save a new Compose override for owner review",Filter="Review draft|*.review.json",RestoreDirectory=true}) {
-                                if(dialog.ShowDialog(sheet)!=DialogResult.OK) return;
-                                try {
-                                    string path=dialog.FileName;
-                                    if(!path.EndsWith(".review.json",StringComparison.OrdinalIgnoreCase)) path+=".review.json";
-                                    using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write))
-                                    using(var writer=new StreamWriter(file,new UTF8Encoding(false))) writer.Write(report.Str("override"));
-                                    save.Text="Draft saved"; save.Enabled=false;
-                                } catch(Exception) {
-                                    MessageBox.Show(sheet,"Choose a new filename in a writable folder.","Could not save draft");
-                                }
-                            }
-                        };
-                    }
+                    template.Enabled=report.Get("template")!=null;
+                    template.Click+=delegate { SaveReview(sheet,template,report,true); };
+                    save.Visible=report.Get("override")!=null;
+                    save.Click+=delegate { SaveReview(sheet,save,report,false); };
                 } catch(Exception ex) {
                     if(sheet.IsDisposed || !sheet.Visible) return;
                     headline.Text="Comparison unavailable"; headline.ForeColor=Amber;

@@ -407,10 +407,10 @@ partial class Dashboard : Form {
         {"Environment","environment"},{"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
-    void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="") {
+    void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="",bool files=false) {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
-        page=key; generation++; sortField=null; reverse=false; compareFiles=false; extra=new Obj();
+        page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
         variableOwner=ownerId; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         viewFilter=view;
         restoreSelection=selectId!=""?selectId:view.Str("uid");

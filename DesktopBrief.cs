@@ -55,8 +55,11 @@ partial class Dashboard {
             var statusLine=Caption("",TextFont,Hint);
             statusLine.SetBounds(D(234),D(420),D(566),D(50)); f.Controls.Add(statusLine);
             var reload=Command(f,"Reload evidence",20,490,150);
-            if(container) Command(f,"Environment",181,490,134).Click+=delegate {
-                f.Close(); Navigate("Environment",ownerId:uid);
+            bool compare=false;
+            var environment=container?Command(f,"Environment",181,490,134):null;
+            if(container) environment.Click+=delegate {
+                bool files=compare;
+                f.Close(); Navigate("Environment",ownerId:uid,files:files);
             };
             var more=Command(f,"All evidence",326,490,137);
             var edit=Command(f,"Edit suggestion",473,490,202);
@@ -76,6 +79,10 @@ partial class Dashboard {
             facts.CurrentCellChanged+=delegate {
                 var row=facts.CurrentRow;
                 string id=row==null?"":Convert.ToString(row.Cells[0].Value);
+                if(container) {
+                    compare=data.Map("environment").Str(id)=="compare";
+                    environment.Text=compare?"Compare files":"Environment";
+                }
                 check.Text=data.Map("checks").Str(id);
                 observed.Text=id==""?"":"Observed  "+When(data.Map("provenance").Map(id).Get("observed"));
             };

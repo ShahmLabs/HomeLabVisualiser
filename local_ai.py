@@ -182,12 +182,20 @@ def brief(snapshot, uid):
             "Compare the restart count with the container start time and recent incidents.")
     environment = {}
     if kind == "container" and key == "Docker" and available:
-        counts = Counter(check["result"] for item in source.get("environment", []) if item["uid"] == uid
+        declarations = [item for item in source.get("environment", []) if item["uid"] == uid]
+        counts = Counter(check["result"] for item in declarations
                          for check in item.get("comparison", {}).values())
         if counts:
             ref = add(f"Compose preferences vs container at creation. Matches: {counts['Matches']}. "
                       f"Differences: {counts['Differs']}. Uncertain: {counts['Unknown']+counts['Partial coverage']}.",
                       "Compare the highest observed declaration with Docker. Check other overrides before staging.", area="configuration")
+            environment[ref] = "compare"
+        inputs = sum(len(item.get("references", {}).keys() - set(item.get("shadowed", [])))
+                     for item in declarations if item.get("scope") in ("environment", "env_file"))
+        if inputs:
+            ref = add(f"Highest observed declarations with variable references: {inputs}. Input sources unverified.",
+                      "Compare files for this container. Confirm interpolation inputs with the stack owner.",
+                      area="configuration")
             environment[ref] = "compare"
         missing = sum(source.get("gaps",{}).get(uid,{}).values())
         if missing:

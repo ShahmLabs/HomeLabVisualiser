@@ -188,9 +188,9 @@ Store up to 50 named sets of supported choices in Reusable profiles. A profile i
 
 New RAM alert requires a current running container, an explicit memory cap, no existing active rule and at least six Docker samples in the last hour. The peak must be at most 90%. The lower bound is five percentage points above the rounded-up peak or 60%, whichever is higher. The upper bound is ten points above that minimum, capped at 95%. The result must cite the observed peak. Changes affect only the visualizer alert. Use `Configure.ps1 -Brief <component-id>` for evidence. Add `-Explain` with a hashtable of topic, endpoint, model, digest and evidence fingerprint to request a review.
 
-For containers with supported settings or skipped inputs, choose Compose settings and coverage. The evidence includes counts specific to that container. Follow Compare settings or Review coverage gaps to inspect sources locally. Environment names, values and paths stay out of model requests. Diagnostics include counts across the last Docker snapshot.
-
 Click AI brief or press Ctrl+I. The selected topic shows up to five observations. Choose All evidence to see the rest. Select an evidence ID for its timestamp and suggested check. These work with no model loaded. A model review shows its top one to three citations first. Choose a gateway and an already resident 4B model for an optional review. The selectable gateways are AWAC loopback and its HTTPS endpoint. The local catalog comes from /api/tags and /api/ps. No model tag is assumed.
+
+For containers, choose Configuration. Select a Compose comparison or reference count and choose **Compare files**. For coverage gaps choose **Environment**. Only counts enter the brief. Environment names, values and paths stay out of model requests. Diagnostics include counts across the last Docker snapshot.
 
 For a current Kuma monitor with a unique possible target, Health compares its check with the available Docker probe, including a single resolved proxy upstream. The link is an inference. The two checks can cover different paths. Configuration identifies a retained change on the same component up to 15 minutes before or at the latest open incident. It cannot establish causality. Inspect → Activity shows retained changes and incident times for the selected identity. Scheduled tasks and executions use their scheduler timeline.
 

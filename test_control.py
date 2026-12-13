@@ -69,6 +69,24 @@ class WindowsPreferences(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "interrupted"):
             control.preview(self.db, dict(self.draft,target="machine/"+self.key,version=1))
 
+    def test_interrupted_approval_requires_fresh_adoption(self):
+        settings.initialize_settings(self.db)
+        request = control.preview(self.db,self.draft)
+        with patch.object(control,"finish",side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            control.apply(self.db,request)
+        adopt = dict(self.draft,observed="true",action="adopt",version=1)
+        with self.assertRaisesRegex(ValueError,"progress"):
+            control.preview(self.db,adopt)
+        control.reconcile(self.db)
+        with self.assertRaisesRegex(ValueError,"expires"):
+            control.preview(self.db,adopt)
+        with patch("control.time.time",return_value=request["plan"]["expires"]+1):
+            control.apply(self.db,control.preview(self.db,adopt))
+        receipts = control.receipts(self.db)
+        self.assertEqual([r["outcome"] for r in receipts],["Adopted","Recovery required"])
+        self.assertEqual(receipts[1]["after"],"true")
+        self.write.assert_called_once()
+
 
 class MediaSettings(unittest.TestCase):
     def setUp(self):
@@ -110,7 +128,8 @@ class MediaSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.media.apply(self.db,request,self.docker)
         self.assertEqual(len(self.writes),1)
-        self.assertNotIn("calendarWeekColumnHeader",str(control.registry(self.db)["receipts"]))
+        settings.initialize_settings(self.db)
+        self.assertNotIn("calendarWeekColumnHeader",str(control.receipts(self.db)))
 
     def test_reject_version_host_binding_and_external_edits(self):
         request = self.media.preview(self.db,self.draft,self.docker)

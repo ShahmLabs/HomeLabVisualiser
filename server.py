@@ -255,10 +255,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/stop":
                 if request != {"stop": "HomelabVisualizer"}:
                     raise ValueError("Expected explicit stop")
-                self.respond(b'{"stopping":true}')
+                if not control.LOCK.acquire(blocking=False):
+                    raise ValueError("Change in progress. Wait for the receipt before stopping.")
                 stopping.set()
                 reload_settings.set()
-                self.server.shutdown()
+                try:
+                    self.respond(b'{"stopping":true}')
+                finally:
+                    self.server.shutdown()
                 return
             if self.path in ("/api/brief", "/api/explain"):
                 if not isinstance(request.get("id"), str):
@@ -297,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/media"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/media", "/api/history"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -319,6 +323,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(media.registry(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/windows":
                         return self.respond(json.dumps(control.registry(db)).encode())
+                    if self.path == "/api/history":
+                        return self.respond(json.dumps(dict(receipts=control.receipts(db))).encode())
                     if self.path == "/api/views":
                         rows = db.execute("SELECT name,body FROM views ORDER BY name COLLATE NOCASE")
                         return self.respond(json.dumps([dict(name=k, **json.loads(v)) for k,v in rows]).encode())
@@ -386,6 +392,7 @@ def serve(session, background):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
             initialize(db)
+            control.reconcile(db)
         watcher = threading.Thread(target=watch_docker, daemon=True)
         watcher.start()
         worker = threading.Thread(target=collect, daemon=True)

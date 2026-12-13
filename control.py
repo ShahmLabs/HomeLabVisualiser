@@ -82,6 +82,39 @@ def latest(db, target):
                          WHERE target=? ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
 
 
+def reconcile(db):
+    # A broker or HTTP request may still complete after the app restarts.
+    # Keep the target blocked until the operator reviews a fresh observation.
+    with db:
+        db.execute("UPDATE control_changes SET outcome='Recovery required',finished=? WHERE outcome='Pending'",
+                   (time.time(),))
+
+
+def check_recovery(last, action):
+    if not last:
+        return
+    if last[2] == "Pending":
+        raise ValueError("Change in progress. Refresh after it completes.")
+    if last[2] == "Recovery required":
+        if action != "adopt":
+            raise ValueError("Review the interrupted change in History and adopt the observed state first.")
+        if time.time() <= json.loads(last[1])["expires"]:
+            raise ValueError("Wait until the interrupted approval expires before adopting.")
+
+
+def receipts(db):
+    changes = db.execute("""SELECT id,target,approved,finished,fingerprint,actor,outcome,
+                                   json_extract(plan,'$.before'),json_extract(plan,'$.after')
+                            FROM control_changes
+                            UNION ALL
+                            SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired
+                            FROM settings ORDER BY approved DESC LIMIT 50""")
+    return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
+                 before=json.loads(old) if t == "Monitoring" or t.startswith("media/") else old,
+                 after=json.loads(new) if t == "Monitoring" or t.startswith("media/") else new)
+            for i,t,a,f,h,u,o,old,new in changes]
+
+
 def registry(db):
     effective = fresh_environment()
     rows = []
@@ -104,10 +137,7 @@ def registry(db):
                 if previous[2] == "Verified":
                     row["restore"] = json.loads(previous[1])["before"]
             rows.append(row)
-    receipts = [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
-                     before=json.loads(p)["before"], after=json.loads(p)["after"])
-                for i,t,a,f,h,p,u,o in db.execute("SELECT * FROM control_changes ORDER BY id DESC LIMIT 50")]
-    return dict(rows=rows, receipts=receipts, observed=time.time())
+    return dict(rows=rows, observed=time.time())
 
 
 def preview(db, draft):
@@ -119,8 +149,7 @@ def preview(db, draft):
     action = draft.get("action")
     if action not in ("set", "adopt", "external"):
         raise ValueError("Select a supported action")
-    if row.get("outcome") in ("Pending", "Recovery required") and action != "adopt":
-        raise ValueError("Check the interrupted operation and adopt the verified state first.")
+    check_recovery(latest(db,target), action)
     before = row[scope]
     if UNKNOWN in (row["user"], row["machine"], row["effective"]):
         raise ValueError("Unsupported registry value. This preference is read-only.")

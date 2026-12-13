@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
+    [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
@@ -48,6 +49,7 @@ if ($Stop) {
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Media) { return Invoke-VisualizerApi 'media' }
+if ($History) { return Invoke-VisualizerApi 'history' }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }

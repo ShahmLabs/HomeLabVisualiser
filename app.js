@@ -1337,18 +1337,23 @@ async function settingsPage(page, uid) {
   if (page === 'monitoring') return
   try {
     $('message').textContent = page === 'media' ? 'Reading application identities and preferences…' : ''
-    const data = await api(page === 'media' ? 'media' : 'windows')
+    const data = await api(page === 'receipts' ? 'history' : page)
     if (generation !== settingsGeneration) return
     $('message').textContent = ''
     if (page === 'media') return mediaList(data.apps,uid)
     if (page === 'receipts') {
-      if (!data.receipts.length) add(list,'p','No Windows or media changes recorded.')
+      if (!data.receipts.length) add(list,'p','No settings changes recorded.')
       for (const receipt of data.receipts) {
         const item = add(list,'details','')
         const summary = add(item,'summary',receipt.target + ' · ' + receipt.outcome)
         if (['Pending','Recovery required'].includes(receipt.outcome)) summary.className = 'warn'
         add(summary,'small',clock(receipt.approved))
-        if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
+        if (receipt.target === 'Monitoring') {
+          for (const key of Object.keys(receipt.after)) {
+            if (receipt.before[key] !== receipt.after[key])
+              add(item,'small',key + ' · ' + receipt.before[key] + ' → ' + receipt.after[key])
+          }
+        } else if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)
         else add(item,'small',preferenceText(receipt.before) + ' → ' + preferenceText(receipt.after))
         add(item,'small','Receipt ' + receipt.id + ' · ' + receipt.actor + ' · ' + (receipt.finished ? clock(receipt.finished) : 'Unfinished'))
         add(item,'small',receipt.fingerprint)
@@ -1476,6 +1481,7 @@ function mediaList(apps,uid) {
       continue
     }
     add(name,'small','v' + item.version + (item.drift ? ' · Drift' : ''))
+    if (['Pending','Recovery required'].includes(item.outcome)) add(name,'small',item.outcome).className = 'warn'
     const health = add(row,'div',item.reports == null ? 'Health unavailable' : item.reports + ' health reports')
     if (item.reports || item.queueWarning) health.className = 'warn'
     if (item.queued != null) add(health,'small',item.queued + ' queued' + (item.queueWarning ? ' · Check queue' : ''))

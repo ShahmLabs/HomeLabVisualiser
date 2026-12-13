@@ -171,8 +171,7 @@ def preview(db, draft, docker):
     revision = last[0] if last else 0
     if current["source"] != draft.get("source") or revision != draft.get("revision"):
         raise ValueError("Application or settings changed. Refresh and review again.")
-    if last and last[2] in ("Pending","Recovery required") and action != "adopt":
-        raise ValueError("Check the interrupted change and adopt the observed settings first.")
+    control.check_recovery(last, action)
     before = current["values"]
     after = validate(draft.get("values")) if action == "set" else before
     if action == "set" and before == after:

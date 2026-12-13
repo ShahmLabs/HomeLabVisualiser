@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -165,8 +164,8 @@ partial class Dashboard : Form {
             b.SetBounds(D(9),D(y),D(170),D(32));
             b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Color.FromArgb(43,63,83);
             b.Click+=delegate {
-                if(key=="Topology map") Web("map");
-                else if(key=="Operations") Web("operations");
+                if(key=="Topology map") LocalTool("map");
+                else if(key=="Operations") LocalTool("operations");
                 else Navigate(key);
             };
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
@@ -231,14 +230,14 @@ partial class Dashboard : Form {
             Filter();
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
-            if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Service") return;
+            if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Address") return;
             var url=Service(visible[e.RowIndex].id);
             if(url==null) { footer.Text="No current HTTPS route. Refresh to check again."; return; }
-            try { Process.Start(new ProcessStartInfo(url){ UseShellExecute=true }); }
-            catch { footer.Text="Unable to open "+url; }
+            try { Clipboard.SetText(url); footer.Text="Copied "+url; }
+            catch(ExternalException) { footer.Text="Clipboard busy. Try again."; }
         };
         grid.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) {
-            if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Service") OpenRow();
+            if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Address") OpenRow();
         };
         grid.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
         search.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
@@ -353,18 +352,6 @@ partial class Dashboard : Form {
             }
         }
     }
-    void Web(string view,string id="") {
-        try {
-            var state=Json.Parse(File.ReadAllText(Path.Combine(DataFolder,"installation.json")));
-            var path=Path.Combine(DataFolder,state.Str("active"),"server.py");
-            if(!System.Text.RegularExpressions.Regex.IsMatch(state.Str("active"),"^release-[A-F0-9]{16}$") ||
-                !File.Exists(path)) throw new InvalidDataException();
-            string encoded=Convert.ToBase64String(Encoding.UTF8.GetBytes(id));
-            Process.Start(new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(state.Str("python")),"pythonw.exe"),
-                "-B \""+path+"\" --web "+view+" "+encoded) { UseShellExecute=false,CreateNoWindow=true });
-        } catch { footer.Text="Cannot open the web view. Verify the installation."; }
-    }
-
     static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
         {"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
@@ -497,8 +484,8 @@ partial class Dashboard : Form {
         if(grid.Columns.Count==names.Length && grid.Columns[0].Name==names[0]) return;
         grid.RowCount=0; grid.Columns.Clear();
         for(int i=0;i<names.Length;i++) {
-            int index=names[i]=="Service"?grid.Columns.Add(new DataGridViewLinkColumn {
-                Name="Service",HeaderText="Service",LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
+            int index=names[i]=="Address"?grid.Columns.Add(new DataGridViewLinkColumn {
+                Name="Address",HeaderText="Address",LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
                 LinkBehavior=LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
             var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;
             c.FillWeight=(i==0?205:80);
@@ -523,7 +510,8 @@ partial class Dashboard : Form {
                 string text=String.Join(" ",r.cells)+" "+r.id+" "+r.record.Str("label")+" "+r.record.Str("scope")+" "+r.record.Str("adapter");
                 return tokens.All(t=>text.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
             });
-        } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0));
+        } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
+            || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         var col=sortField!=null?grid.Columns[sortField]:null;
         foreach(DataGridViewColumn c in grid.Columns) c.HeaderCell.SortGlyphDirection=SortOrder.None;
         if(col!=null) {
@@ -569,6 +557,14 @@ partial class Dashboard : Form {
         if(v is object[]) return String.Join(", ",((object[])v).Select(Val));
         return Convert.ToString(v,Inv);
     }
+    static string DisplayName(string name) {
+        if(!name.Contains("\\")) return name;
+        var parts=name.Split(new[]{'\\'},StringSplitOptions.RemoveEmptyEntries);
+        if(parts.Length==0) return name;
+        if(parts[0].EndsWith(":") && parts.Length>1)
+            return parts.Last()+"   ·   "+parts[parts.Length-2];
+        return String.Join("  ›  ",parts);
+    }
     void Populate() {
         rows.Clear();
         var docker=Sources.Map("Docker");
@@ -584,14 +580,14 @@ partial class Dashboard : Form {
                 var host=Sources.Map("Windows").Map("nodes").FirstOrDefault(p=>(p.Value as Obj).Str("kind")=="host");
                 Plot(host.Key??"");
             }
-            Columns("Containers","Container","Service","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
+            Columns("Containers","Container","Address","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
             grid.Columns[0].FillWeight=190; grid.Columns[7].FillWeight=190;
             grid.Columns[0].MinimumWidth=D(148); grid.Columns[7].MinimumWidth=D(155);
             grid.Columns[3].MinimumWidth=D(88); grid.Columns[6].MinimumWidth=D(79);
             foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var s=Fresh("Stats") && Fresh("Docker") ? Stats.Map("samples").Map(p.Key):null;
-                Row(p.Key,n,n.Str("name"),Service(p.Key)!=null?"Open":"",State(p.Key),Fresh("Docker")?n.Str("health","No probe"):"—",
+                Row(p.Key,n,n.Str("name"),Service(p.Key)!=null?"Copy":"",State(p.Key),Fresh("Docker")?n.Str("health","No probe"):"—",
                     Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),s.Str("usage","—"));
             }
         } else if(page=="Monitors") {
@@ -599,19 +595,19 @@ partial class Dashboard : Form {
             grid.Columns[4].FillWeight=139;
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,n.Str("name"),State(p.Key),n.Str("check"),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
+                Row(p.Key,n,DisplayName(n.Str("name")),State(p.Key),n.Str("check"),n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
             }
         } else if(page=="Incidents") {
             Columns("Incident log","Component","Status","Source","Details","Last seen");
             grid.Columns[4].FillWeight=125;
-            foreach(var i in snapshot.Rows("incidents")) Row(i.Str("id"),i,i.Str("name"),i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),
+            foreach(var i in snapshot.Rows("incidents")) Row(i.Str("id"),i,DisplayName(i.Str("name")),i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),
                 i.Str("source"),i.Str("symptom"),When(i.Get("last_seen")));
         } else if(page=="Inventory") {
             Columns("All components","Component","Kind","Source","State","Observed");
             grid.Columns[4].FillWeight=120;
             foreach(var p in nodes.OrderBy(p=>(p.Value as Obj).Str("kind")).ThenBy(p=>(p.Value as Obj).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,n.Str("name"),n.Str("kind"),owners.Str(p.Key),State(p.Key),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
+                Row(p.Key,n,DisplayName(n.Str("name")),n.Str("kind"),owners.Str(p.Key),State(p.Key),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
             }
         } else if(page=="Environment") {
             Columns("Registry","Variable","Owner","Source","Observed value");
@@ -639,7 +635,7 @@ partial class Dashboard : Form {
                 if(adapter=="windows") owner+=" · "+n.Str("scope");
                 if(adapter=="compose") owner=owner.Split('/').Last()+" · Compose";
                 if(adapter=="media") owner=AppName(owner);
-                Row(n.Str("target")+"/"+key,n,LabelFor(key),owner,
+                Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
                     SettingValue(n,"stored"),SettingValue(n,"effective"),SettingValue(n,"desired"),n.Str("status"),n.Str("access"));
             }
         } else if(page=="Windows") {
@@ -647,7 +643,7 @@ partial class Dashboard : Form {
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,n.Str("key"),n.Str("scope"),Val(n.Get(n.Str("scope"))),Val(n.Get("effective")),n.Str("desired","External"));
         } else if(page=="Startup") {
             Columns(extra.Yes("broker")?"Broker ready":"Broker offline","Sign-in task","Enabled","Delay","Publisher","State");
-            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,n.Str("title",n.Str("target")),Val(n.Get("enabled")),n.Str("delay"),n.Str("publisher"),
+            foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,DisplayName(n.Str("title",n.Str("target"))),Val(n.Get("enabled")),n.Str("delay"),n.Str("publisher"),
                 n.Yes("unavailable")?"Unavailable":n.Yes("idle")?"Idle":"Busy");
         } else if(page=="Compose") {
             Columns("Service drafts","Stack / service","Docker","Staged","Policy");
@@ -670,7 +666,7 @@ partial class Dashboard : Form {
             Columns("Check results","Component","Status","Evidence");
             foreach(var p in extra.Map("checks").OrderBy(p=>(p.Value as Obj).Str("status")=="Passed")) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,n.Str("name"),n.Str("invalid",n.Str("status")),n.Str("detail"));
+                Row(p.Key,n,DisplayName(n.Str("name")),n.Str("invalid",n.Str("status")),n.Str("detail"));
             }
         } else if(page=="Backups") {
             Columns("Local recovery","Archive","Size","Modified","Integrity");

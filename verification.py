@@ -29,12 +29,12 @@ def installed(root):
         manifest = json.loads((root.parent/"installation.json").read_text(encoding="utf-8-sig"))
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
-                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","Backup.ps1","app.js","index.html","style.css"} <= files.keys()):
+                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","WebView2-LICENSE.txt","Backup.ps1","app.js","index.html","style.css"} <= files.keys()):
             raise ValueError
         actual = {}
         for name in files:
             path = root/name
-            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|HomelabVisualizer\.exe",name)
+            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|HomelabVisualizer\.exe|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll|WebView2Loader\.dll|WebView2-LICENSE\.txt",name)
                     or path.resolve(strict=True) != path or path.stat().st_size > 2**20):
                 raise ValueError
             actual[name] = hashlib.sha256(path.read_bytes()).hexdigest().upper()

@@ -32,10 +32,11 @@ partial class Dashboard {
                 BackColor=Color.White,ForeColor=Ink,BorderStyle=BorderStyle.None };
             info.SetBounds(D(22),D(19),D(550),D(380));
             var text=new StringBuilder();
-            for(int i=0;i<row.cells.Length;i++) if(grid.Columns[i].Name!="Service")
+            for(int i=0;i<row.cells.Length;i++) if(grid.Columns[i].Name!="Address")
                 text.AppendLine(grid.Columns[i].HeaderText+"\t"+row.cells[i]);
             text.AppendLine();
             var n=row.record;
+            if(n.Str("name").Contains("\\")) text.AppendLine("Exact name    "+n.Str("name")).AppendLine();
             bool component=nodes.ContainsKey(row.id);
             if(page=="Settings") {
                 text.AppendLine("Key    "+n.Str("key")).AppendLine("Target    "+n.Str("target")).AppendLine("Source    "+Val(n.Get("source")));
@@ -75,11 +76,11 @@ partial class Dashboard {
             if(component) {
                 text.AppendLine().AppendLine("Relationships");
                 foreach(var src in Sources.Values.OfType<Obj>()) foreach(var edge in src.Rows("edges")) {
-                    if(edge.Str("a")==row.id) text.AppendLine("→  "+edge.Str("relation")+"   "+nodes.Map(edge.Str("b")).Str("name"));
-                    else if(edge.Str("b")==row.id) text.AppendLine("←  "+nodes.Map(edge.Str("a")).Str("name")+"   "+edge.Str("relation"));
+                    if(edge.Str("a")==row.id) text.AppendLine("→  "+edge.Str("relation")+"   "+DisplayName(nodes.Map(edge.Str("b")).Str("name")));
+                    else if(edge.Str("b")==row.id) text.AppendLine("←  "+DisplayName(nodes.Map(edge.Str("a")).Str("name"))+"   "+edge.Str("relation"));
                 }
-                Command(f,"Topology",20,424,112).Click+=delegate { Web("map",row.id); };
-                Command(f,"AI brief",141,424,108).Click+=delegate { Web("brief",row.id); };
+                Command(f,"Topology",20,424,112).Click+=delegate { f.Close(); LocalTool("map",row.id); };
+                Command(f,"AI brief",141,424,108).Click+=delegate { f.Close(); LocalTool("brief",row.id); };
                 if(n.Str("kind")=="container") {
                     Command(f,"Environment",258,424,125).Click+=delegate {
                         f.Close(); Navigate("Environment",n.Str("name"));
@@ -115,9 +116,9 @@ partial class Dashboard {
         switch(page) {
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
-            case "Inventory": Web("map",r.id); break;
-            case "Environment": Web("environment"); break;
-            case "Compose": Web("compose"); break;
+            case "Inventory": LocalTool("map",r.id); break;
+            case "Environment": LocalTool("environment"); break;
+            case "Compose": LocalTool("compose"); break;
             case "Media apps":
                 if(r.record.ContainsKey("connection")) Connection(r.record);
                 else Schedule(r);

@@ -13,7 +13,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import compose
@@ -438,21 +437,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def open_window(port,token=None,protected=None):
+def open_window():
     desktop = ROOT/"HomelabVisualizer.exe"
-    if "--web" not in sys.argv and desktop.is_file():
-        if DATA == ROOT.parent and verification.installed(ROOT)[0] != "Passed":
-            raise RuntimeError("Unable to verify installed application files")
-        subprocess.Popen([desktop],cwd=ROOT,close_fds=True)
-        return
-    view = ""
-    if len(sys.argv)>=3 and sys.argv[1]=="--web" and sys.argv[2] in ("map","operations","brief","compose","media","jobs","environment"):
-        view = "|"+sys.argv[2]
-        if len(sys.argv)==4 and len(sys.argv[3])<=2048 and all(c.isalnum() or c in "/+=" for c in sys.argv[3]):
-            view += "|"+sys.argv[3]
-    token = token or control.protect_token(protected,decrypt=True)
-    if len(token)==43 and token.isascii():
-        webbrowser.open(f"http://127.0.0.1:{port}/#{token}{view}")
+    if not desktop.is_file():
+        raise RuntimeError("Run Build-Desktop.ps1 first or use --background for collection only")
+    if DATA == ROOT.parent and verification.installed(ROOT)[0] != "Passed":
+        raise RuntimeError("Unable to verify installed application files")
+    subprocess.Popen([desktop],cwd=ROOT,close_fds=True)
 
 
 def launch():
@@ -465,12 +456,7 @@ def launch():
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             if not background:
-                for _ in range(40):
-                    if session.is_file():
-                        break
-                    time.sleep(0.1)
-                current = json.loads(session.read_text())
-                open_window(int(current["port"]),protected=current["protected"])
+                open_window()
             return
         session.unlink(missing_ok=True)
         serve(session, background)
@@ -490,7 +476,7 @@ def serve(session, background):
             draft.write_text(json.dumps(dict(port=server.server_port, protected=control.protect_token(TOKEN), pid=os.getpid())))
             draft.replace(session)
             if not background:
-                open_window(server.server_port,token=TOKEN)
+                open_window()
             server.serve_forever()
         except KeyboardInterrupt:
             pass

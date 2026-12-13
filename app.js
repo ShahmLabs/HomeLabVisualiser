@@ -4,9 +4,21 @@ const $ = id => document.getElementById(id)
 let startView, startNode
 if (location.hash) {
   const [token,view,encoded] = location.hash.slice(1).split('|')
-  sessionStorage.token = token
+  if (token) sessionStorage.token = token
   history.replaceState(null, '', '/')
   startView = view
+  const exit = {map:'leave',brief:'closeBrief',operations:'closeOps',environment:'closeRegistry',compose:'close'}[view]
+  if (!token && exit) {
+    const button = $(exit)
+    const dialog = button.closest('dialog')
+    function returnToDashboard(event) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      location.replace('/return')
+    }
+    button.addEventListener('click',returnToDashboard,true)
+    dialog.addEventListener('cancel',returnToDashboard)
+  }
   if (encoded) {
     try { startNode = new TextDecoder().decode(Uint8Array.from(atob(encoded),c => c.charCodeAt(0))) }
     catch { startNode = null }
@@ -23,13 +35,18 @@ function add(parent, tag, text) {
   parent.append(el)
   return el
 }
+function displayName(name) {
+  if (!name?.includes('\\')) return name
+  const parts = name.split('\\').filter(Boolean)
+  return parts[0]?.endsWith(':') && parts.length > 1 ? parts.at(-1) + ' · ' + parts.at(-2) : parts.join(' › ') || name
+}
 function shortName(id) {
   const node = nodes[id]
-  return ['program','script','bind'].includes(node.kind) ? node.name.split(/[\\/]/).pop() || node.name : node.name
+  return ['program','script','bind'].includes(node.kind) ? node.name.split(/[\\/]/).pop() || node.name : displayName(node.name)
 }
 function link(parent, id, caption) {
   const n = nodes[id]
-  const button = add(parent, 'button', n.name)
+  const button = add(parent, 'button', displayName(n.name))
   const info = add(button, 'small', [caption, n.kind, stale(n.source) ? 'stale' : n.health || n.state].filter(Boolean).join(' · '))
   if (stale(n.source) || n.health === 'unhealthy' || ['down','stale'].includes(n.state)) info.className = 'warn'
   if (selected === id) button.className = 'active'
@@ -100,14 +117,14 @@ function trace() {
   function more() {
     for (const [id, path] of rows.slice(offset, offset + 20)) {
       const detail = add(box,'details','')
-      add(detail,'summary',shortName(id)).title = nodes[id].name
+      add(detail,'summary',shortName(id)).title = displayName(nodes[id].name)
       const scope = path.depth === 1 ? 'Direct' : 'Indirect'
       add(detail.querySelector('summary'),'small',scope + (path.conditional ? ' / conditional' : ' / dependent'))
       detail.ontoggle = () => {
         if (!detail.open || detail.childElementCount > 1) return
         for (let step = path; step; step = paths.get(step.via.b)) {
           const {a,b,relation,condition,source} = step.via
-          add(detail,'div',nodes[a].name + ' ' + relation + ' ' + nodes[b].name)
+          add(detail,'div',displayName(nodes[a].name) + ' ' + relation + ' ' + displayName(nodes[b].name))
           add(detail,'small',[source.method,evidence(step.via),clock(source.observed),condition,step.reason].filter(Boolean).join(' / '))
           for (const alt of step.alternatives) link(detail,alt,'Candidate alternative')
         }
@@ -163,7 +180,7 @@ function showMonitors(parent, ids, inspect) {
   for (const id of ids) {
     const n = nodes[id]
     const row = add(parent,'div','')
-    add(row,'button',n.name).onclick = () => inspect(id)
+    add(row,'button',displayName(n.name)).onclick = () => inspect(id)
     add(row,'small',[state(n),n.mapping,n.protocol.toUpperCase()+' '+n.port,
       n.heartbeat ? clock(n.heartbeat) : 'No heartbeat'].join(' · '))
   }
@@ -210,11 +227,12 @@ function serviceTable() {
     add(actions,'button','Env').onclick = () => environment(id)
     if (mediaApp(name)) add(actions,'button','Settings').onclick = () => openMedia(id)
     if (routes.has(id)) {
-      const open = add(actions,'a','Open ↗')
-      open.title = routes.get(id)
-      open.href = 'https://' + open.title + '/'
-      open.target = '_blank'
-      open.rel = 'noopener noreferrer'
+      const copy = add(actions,'button','Copy URL')
+      copy.title = 'https://' + routes.get(id) + '/'
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(copy.title); copy.textContent = 'Copied' }
+        catch { copy.textContent = copy.title }
+      }
     }
   }
   if (!ids.length) add(add(rows,'tr',''),'td',term ? 'No matching services' : 'No containers observed').colSpan = 5
@@ -249,7 +267,7 @@ function render() {
   showMetrics(selected)
   if (overview) {
     $('updates').textContent = updateSummary() + ' · Review'
-    $('title').textContent = nodes[selected]?.name || 'Overview'
+    $('title').textContent = displayName(nodes[selected]?.name) || 'Overview'
     $('status').textContent = selected && !stale(nodes[selected].source) ? 'Windows host' : 'Host unavailable or stale'
     if (selected) add($('status'),'button','Inspect host').onclick = () => choose(selected)
     $('space').replaceChildren()
@@ -267,7 +285,7 @@ function render() {
   if (!selected) return
   diagram()
   const {source, name, kind, ...details} = nodes[selected]
-  $('title').textContent = name
+  $('title').textContent = displayName(name)
   $('status').textContent = [kind, details.state, details.health, stale(source) ? 'Stale' : clock(source.observed)].filter(Boolean).join(' · ')
   const summary = snapshot.summaries?.[selected]
   if (summary?.checks) add($('status'),'small',
@@ -437,8 +455,8 @@ async function refresh() {
       const item = snapshot.events?.[index]
       const entry = add($('changes'),'p','')
       if (item && item.observed === at && item.name === name && nodes[item.uid])
-        add(entry,'button',name).onclick = () => choose(item.uid)
-      else entry.textContent = name
+        add(entry,'button',displayName(name)).onclick = () => choose(item.uid)
+      else entry.textContent = displayName(name)
       add(entry,'small',event + ' · ' + clock(at))
     }
     if (!snapshot.changes.length) add($('changes'),'p','No recorded changes')
@@ -542,7 +560,7 @@ function diagram() {
   function box(x,y,id) {
     const group = shape('g',{transform:'translate('+x+' '+y+')'})
     const name = shortName(id)
-    shape('title',{},group).textContent = nodes[id].name
+    shape('title',{},group).textContent = displayName(nodes[id].name)
     shape('rect',{width:196,height:36,y:-18,rx:4,fill:id===selected?'#236257':'#243541'},group)
     shape('text',{x:98,y:5,'text-anchor':'middle',fill:'#e0ebef'},group).textContent =
       name.length > 24 ? name.slice(0,21)+'…' : name
@@ -632,7 +650,7 @@ function showIncidents() {
   if (!items.length) add(box, 'small', 'No incidents recorded')
   for (const item of items.slice(0, open.length + 5)) {
     const target = nodes[item.uid]
-    const row = add(box, target ? 'button' : 'div', item.name)
+    const row = add(box, target ? 'button' : 'div', displayName(item.name))
     if (target) row.onclick = () => choose(item.uid)
     if (!item.ended) row.className = 'warn'
     add(row, 'small', item.symptom + ' · ' + item.source)
@@ -946,7 +964,7 @@ function drawScene(fit = false) {
     const subtitle = members ? members.length + ' components' : [n.kind,stale(n.source) ? 'stale' : n.health || n.state].filter(Boolean).join(' / ')
     const group = svgElement(scene,'g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,
       'aria-label':name + ' ' + subtitle,'data-id':id})
-    svgElement(group,'title',{},item.label + ' / ' + subtitle)
+    svgElement(group,'title',{},displayName(item.label) + ' / ' + subtitle)
     const fill = id === focusId ? '#1f594e' : members ? '#263e56' : '#1b2b37'
     svgElement(group,'rect',{x:-112,y:-27,width:224,height:54,rx:4,fill,stroke:id === focusId ? '#67dbc4' : '#3e5667'})
     svgElement(group,'text',{x:-99,y:-4,fill:'#e0ebef','font-size':15},name.length > 25 ? name.slice(0,23)+'…' : name)
@@ -1296,7 +1314,7 @@ function showRecreation(box,report,item,refresh) {
   if (paths.size) {
     const detail = add(risk,'details','')
     add(detail,'summary','Affected components')
-    for (const [id,path] of paths) add(detail,'small',nodes[id].name + ' · ' + path.via.relation + (path.conditional ? ' · Conditional' : ''))
+    for (const [id,path] of paths) add(detail,'small',displayName(nodes[id].name) + ' · ' + path.via.relation + (path.conditional ? ' · Conditional' : ''))
   }
   if (blocked.length) add(risk,'small','A cycle prevents reliable recovery ordering.').className = 'warn'
   if (check) {
@@ -1757,7 +1775,7 @@ function commands() {
     const row = add(box,'div','')
     row.className = 'bar'
     const run = add(row,'button',view.name)
-    add(run,'small',[nodes[view.uid]?.name || 'Selection unavailable',view.note].filter(Boolean).join(' · '))
+    add(run,'small',[displayName(nodes[view.uid]?.name) || 'Selection unavailable',view.note].filter(Boolean).join(' · '))
     run.onclick = () => {
       for (const key of viewFields) {
         $(key).value = view[key]
@@ -1779,7 +1797,7 @@ function commands() {
   }
   if (!term) return
   for (const id of Object.keys(nodes).filter(id => matches(nodes[id].name)).slice(0,20)) {
-    const hit = add(box,'button',nodes[id].name)
+    const hit = add(box,'button',displayName(nodes[id].name))
     add(hit,'small',nodes[id].kind + ' · ' + state(nodes[id]))
     hit.onclick = () => { $('viewPicker').close(); if (nodes[id]) choose(id) }
   }
@@ -1901,9 +1919,9 @@ function checkResults() {
     if (![row.name,row.source,row.label,row.detail,row.invalid].join(' ').toLowerCase().includes(term)) continue
     const tr = add(body,'tr','')
     const name = add(tr,'td','')
-    if (nodes[row.id]) add(name,'button',row.name).onclick = () => { $('operations').close(); choose(row.id) }
-    else if (nodes[row.container]) add(name,'button',row.name).onclick = () => { $('operations').close(); openMedia({jobs:row.container}) }
-    else name.textContent = row.name
+    if (nodes[row.id]) add(name,'button',displayName(row.name)).onclick = () => { $('operations').close(); choose(row.id) }
+    else if (nodes[row.container]) add(name,'button',displayName(row.name)).onclick = () => { $('operations').close(); openMedia({jobs:row.container}) }
+    else name.textContent = displayName(row.name)
     add(name,'small',row.source)
     add(tr,'td',row.label).className = row.label === 'Passed' ? 'good' : row.label === 'Unknown' ? '' : 'warn'
     const detail = add(tr,'td',row.invalid || row.detail)
@@ -2161,8 +2179,8 @@ function scheduledTasks(grid,term,inspect) {
   for (const {id,name,task,run,runId,broker} of visible) {
     const row = add(body,'tr','')
     const title = add(row,'td','')
-    if (id || runId) add(title,'button',name).onclick = () => inspect(id || runId)
-    else title.textContent = name
+    if (id || runId) add(title,'button',displayName(name)).onclick = () => inspect(id || runId)
+    else title.textContent = displayName(name)
     if (broker) add(title,'small','Broker · Schedule only')
     else if (task) add(title,'small',[task.principal,task.runLevel].filter(Boolean).join(' · '))
     const state = add(row,'td',task?.state || 'Event log only')
@@ -2244,8 +2262,8 @@ function showMaintenance(grid,term,inspect) {
   for (const {name,state} of tasks.busy) {
     const id = ['task:' + name,'execution:' + name.toLowerCase()].find(uid => nodes[uid])
     const row = add(waiting,'div','')
-    if (id) add(row,'button',name).onclick = () => inspect(id)
-    else row.textContent = name
+    if (id) add(row,'button',displayName(name)).onclick = () => inspect(id)
+    else row.textContent = displayName(name)
     row.append(' · ' + state)
   }
   add(waiting,'small','Coordinator · ' + tasks.runner + ' / Windows · ' + (tasks.windows ? clock(tasks.windows) : 'Unavailable') +
@@ -2275,8 +2293,8 @@ function showMaintenance(grid,term,inspect) {
   for (const item of visible) {
     const tr = add(body,'tr','')
     const title = add(tr,'td','')
-    if (nodes[item.uid]) add(title,'button',item.name).onclick = () => inspect(item.uid)
-    else title.textContent = item.name
+    if (nodes[item.uid]) add(title,'button',displayName(item.name)).onclick = () => inspect(item.uid)
+    else title.textContent = displayName(item.name)
     add(title,'small',[item.state,item.health].filter(Boolean).join(' · '))
     add(tr,'td',item.policy)
     const receipt = add(tr,'td',item.receipt || (report.attempts == null ? 'Journal unavailable' : 'No journal entry'))
@@ -2344,15 +2362,15 @@ function dashboard() {
     const table = add(grid,'table','')
     const head = add(table,'tr','')
     add(head,'th','Container')
-    for (const id of columns) add(head,'th',shortName(id)).title = nodes[id].name
+    for (const id of columns) add(head,'th',shortName(id)).title = displayName(nodes[id].name)
     for (const id of visible) {
       const row = add(table,'tr','')
-      add(add(row,'td',''),'button',nodes[id].name).onclick = () => inspect(id)
+      add(add(row,'td',''),'button',displayName(nodes[id].name)).onclick = () => inspect(id)
       const matches = new Map(links.filter(e => e.a === id).map(e => [e.b,e.relation]))
       for (const col of columns) {
         const label = matches.get(col)
         const cell = add(row,'td',({mounts:'M',joins:'N','uses image':'I'})[label] || '')
-        if (label) { cell.className = 'linked'; cell.title = nodes[id].name + ' · ' + label + ' · ' + nodes[col].name }
+        if (label) { cell.className = 'linked'; cell.title = displayName(nodes[id].name) + ' · ' + label + ' · ' + displayName(nodes[col].name) }
       }
     }
     return
@@ -2457,7 +2475,7 @@ function showStartup(list,data,generation) {
   for (const row of data.rows) {
     const line = add(list,'div','')
     line.className = 'serviceRow'
-    const name = add(line,'div',row.title)
+    const name = add(line,'div',displayName(row.title))
     if (row.unavailable) {
       add(line,'small','Task or application could not be verified').className = 'warn'
       continue
@@ -2489,7 +2507,7 @@ function showStartup(list,data,generation) {
       if (generation !== settingsGeneration || check !== review.firstChild) return
       const {plan,fingerprint} = draft
       review.replaceChildren()
-      add(review,'b',plan.name)
+      add(review,'b',displayName(plan.name))
       add(review,'small',plan.path)
       if (action === 'set') {
         add(review,'p',startupState(plan.before) + ' → ' + startupState(plan.after) + ' at sign-in for this account.')
@@ -2510,7 +2528,7 @@ function showStartup(list,data,generation) {
           const result = await api('windows/apply',draft)
           if (generation !== settingsGeneration) return
           await settingsPage('startup')
-          if (generation+1 === settingsGeneration) $('message').textContent = row.title + ' · ' + result.outcome + ' · Receipt ' + result.id
+          if (generation+1 === settingsGeneration) $('message').textContent = displayName(row.title) + ' · ' + result.outcome + ' · Receipt ' + result.id
         } catch (e) {
           if (generation !== settingsGeneration) return
           top.querySelector('button').disabled = false

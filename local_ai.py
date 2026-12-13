@@ -176,6 +176,10 @@ def brief(snapshot, uid):
                 add(f"Latest {field} sample: {value:.1f}%",
                     "Compare the latest sample with the hour trend before inferring sustained pressure.",
                     "Stats" if kind == "container" else key)
+    history = snapshot.get("summaries", {}).get(uid, {})
+    if history.get("checks"):
+        add(f"Passing health samples: {int(history['passing'])} of {int(history['checks'])}.",
+            "Review gaps and the underlying checks. Sample share is not time-based uptime.")
     config = snapshot.get("effective")
     if config:
         add(f"Monitoring delay: {int(config['pollSeconds'])} seconds between scans.",

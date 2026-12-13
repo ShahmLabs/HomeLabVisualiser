@@ -17,7 +17,7 @@ import local_ai
 import network
 import settings
 from discovery import PROBES, admission, graph
-from monitoring import history, initialize, record, task_runs
+from monitoring import acknowledge, history, initialize, record, task_runs
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -65,7 +65,7 @@ def scan(db, probes=PROBES):
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
                     if not before or not after:
                         change = "added" if not before else "removed"
-                    elif before.get("sha256") != after.get("sha256"):
+                    elif any(before.get(k) != after.get(k) for k in ("sha256", "environment", "emptyKeys", "digest")):
                         change = "configuration changed"
                     elif any(before.get(k) != after.get(k) for k in ("state", "health")):
                         change = "state changed"
@@ -73,6 +73,9 @@ def scan(db, probes=PROBES):
                         continue
                     db.execute("INSERT INTO changes VALUES(?,?,?)",
                                (current["observed"], (after or before)["name"], change))
+                    db.execute("INSERT INTO events(observed,source,uid,name,change) VALUES(?,?,?,?,?)",
+                               (current["observed"], source, uid, (after or before)["name"], change))
+            db.execute("DELETE FROM events WHERE sequence <= (SELECT max(sequence)-500 FROM events)")
             db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
@@ -91,8 +94,10 @@ def encode_snapshot(db, sources, config, duration=None):
     if "Events" in sources:
         sources["Events"].pop("records", None)
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
+    events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
+              for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
     return json.dumps(dict(sources=sources, effective=config["values"], revision=config["revision"],
-                           scanMs=duration, changes=changes, **history(db)), separators=(",", ":")).encode()
+                           scanMs=duration, changes=changes, events=events, **history(db)), separators=(",", ":")).encode()
 
 
 def cached_snapshot(db):
@@ -149,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if not self.authorized():
             return self.send_error(401)
-        if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain"):
+        if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain", "/api/acknowledge"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -170,7 +175,9 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                if self.path.endswith("/preview"):
+                if self.path == "/api/acknowledge":
+                    result = acknowledge(db, request)
+                elif self.path.endswith("/preview"):
                     result = settings.preview(db, request)
                 else:
                     result = settings.apply(db, request)

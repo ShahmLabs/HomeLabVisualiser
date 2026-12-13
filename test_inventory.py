@@ -148,3 +148,32 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("gap", replay)
         gap = collect([event(i, str(i), 100) for i in range(10, 510)])
         self.assertIn("gap", gap)
+
+    def test_acknowledgement_is_bound_to_one_incident_and_health_samples_exclude_gaps(self):
+        import time
+        from monitoring import acknowledge
+        monitor = dict(id=4, name="Web", type="http", active=1, parent=None, status=0,
+                       interval=60, heartbeat=int(time.time()), ping=12)
+        probes = {"Kuma": lambda: [monitor]}
+        current = json.loads(scan(self.db, probes))
+        incident = current["incidents"][0]
+        acknowledge(self.db, incident)
+        with self.assertRaises(ValueError):
+            acknowledge(self.db, incident)
+        monitor["status"] = 3
+        self.assertTrue(json.loads(scan(self.db, probes))["incidents"][0]["acknowledged"])
+        monitor["status"] = 1
+        recovered = json.loads(scan(self.db, probes))
+        self.assertEqual(recovered["summaries"]["monitor:4"]["checks"], 2)
+        self.assertEqual(recovered["summaries"]["monitor:4"]["passing"], 1)
+        self.assertEqual(recovered["events"][0]["uid"], "monitor:4")
+        monitor["status"] = 0
+        self.assertIsNone(json.loads(scan(self.db, probes))["incidents"][0]["acknowledged"])
+
+    def test_capacity_requires_coverage_and_bounded_residuals(self):
+        from monitoring import forecast
+        rows = [(h, 50+h) for h in range(24)]
+        self.assertIsNone(forecast(rows[:23]))
+        self.assertIsNone(forecast(rows+[(60,80)]))
+        self.assertIsNone(forecast([(h, h%2*80) for h in range(24)]))
+        self.assertEqual(forecast(rows)["estimate"], 79)

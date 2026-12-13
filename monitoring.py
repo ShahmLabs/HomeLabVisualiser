@@ -1,4 +1,6 @@
 import time
+from collections import defaultdict
+from statistics import linear_regression, stdev
 
 from settings import initialize_settings
 
@@ -17,6 +19,16 @@ def initialize(db):
             symptom TEXT, opened REAL, last_seen REAL, ended REAL, outcome TEXT
         );
         CREATE UNIQUE INDEX IF NOT EXISTS active ON incidents(source, uid) WHERE ended IS NULL;
+        CREATE TABLE IF NOT EXISTS hourly(
+            hour INTEGER, uid TEXT, metric TEXT, total REAL, count INTEGER, PRIMARY KEY(hour,uid,metric)
+        );
+        CREATE TABLE IF NOT EXISTS acknowledgments(
+            incident INTEGER PRIMARY KEY, opened REAL, acknowledged REAL
+        );
+        CREATE TABLE IF NOT EXISTS events(
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT, observed REAL, source TEXT, uid TEXT,
+            name TEXT, change TEXT
+        );
     """)
 
 
@@ -28,6 +40,7 @@ def record(db, source, current, limit):
     else:
         now = current["observed"]
         observations["collector:" + source] = (source, None)
+        readings = []
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
@@ -40,6 +53,14 @@ def record(db, source, current, limit):
             else:
                 continue
             observations[uid] = (node["name"], symptom)
+            if node["kind"] in ("container", "monitor"):
+                readings.append((uid, "health", int(symptom is None)))
+            if node["kind"] == "disk":
+                readings.append((uid, "used", 100 * (1 - node["FreeSpace"] / node["Size"])))
+        readings.extend((uid, "memory", sample["memory"]) for uid, sample in current.get("samples", {}).items())
+        db.executemany("""INSERT INTO hourly VALUES(?,?,?,?,1)
+            ON CONFLICT(hour,uid,metric) DO UPDATE SET total=total+excluded.total, count=count+1""",
+            ((int(now//3600), uid, metric, value) for uid, metric, value in readings))
         db.executemany("INSERT OR REPLACE INTO samples VALUES(?,?,?,?)", (
             (now, uid, sample["cpu"], sample["memory"])
             for uid, sample in current.get("samples", {}).items()
@@ -69,22 +90,77 @@ def record(db, source, current, limit):
                            (now, incident))
 
 
+def acknowledge(db, request):
+    incident, opened = request.get("id"), request.get("opened")
+    if type(incident) is not int or type(opened) not in (int, float) or not 0 < incident < 2**63:
+        raise ValueError("Choose an open incident")
+    now = time.time()
+    with db:
+        result = db.execute("""INSERT OR IGNORE INTO acknowledgments
+            SELECT id, opened, ? FROM incidents WHERE id=? AND opened=? AND ended IS NULL""",
+            (now, incident, opened))
+        if result.rowcount != 1:
+            raise ValueError("Incident closed, changed or already acknowledged")
+    return dict(acknowledged=now)
+
+
+def forecast(rows):
+    # Fit completed hourly averages only. Avoid extrapolating sparse or bursty series.
+    hours, values = zip(*rows)
+    span = hours[-1]-hours[0]+1
+    if len(rows) < 24 or len(rows) < 0.8*span:
+        return None
+    x = [h-hours[0] for h in hours]
+    slope, intercept = linear_regression(x, values)
+    errors = [y - slope*t - intercept for t,y in zip(x, values)]
+    spread = 2 * stdev(errors)
+    estimate = intercept + slope * (x[-1]+6)
+    if spread > 10 or not 0 <= estimate <= 100:
+        return None
+    return dict(start=hours[0]*3600, end=(hours[-1]+1)*3600, hours=len(rows),
+                estimate=round(estimate, 2), spread=round(spread, 2))
+
+
+def summaries(db, now):
+    series = defaultdict(list)
+    result = {}
+    hour = int(now//3600)
+    for uid, metric, bucket, total, count in db.execute(
+            "SELECT uid,metric,hour,total,count FROM hourly WHERE hour<=? ORDER BY hour", (hour,)):
+        entry = result.setdefault(uid, {})
+        if metric == "health":
+            entry["passing"] = entry.get("passing", 0) + int(total)
+            entry["checks"] = entry.get("checks", 0) + count
+            entry.setdefault("since", bucket*3600)
+        elif bucket < hour:
+            series[uid, metric].append((bucket, total/count))
+    for (uid, metric), rows in series.items():
+        if rows[-1][0] == hour-1:
+            prediction = forecast(rows)
+            if prediction:
+                result[uid][metric] = prediction
+    return {uid: entry for uid, entry in result.items() if entry}
+
+
 def history(db):
     now = time.time()
     with db:
         db.execute("DELETE FROM samples WHERE observed < ?", (now - 86400,))
+        db.execute("DELETE FROM hourly WHERE hour < ?", (int(now//3600)-168,))
         db.execute("""DELETE FROM incidents WHERE id IN (
             SELECT id FROM incidents WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT -1 OFFSET 200
         )""")
+        db.execute("DELETE FROM acknowledgments WHERE incident NOT IN (SELECT id FROM incidents)")
     trends = {}
     for uid, observed, cpu, memory in db.execute(
             "SELECT uid, observed, cpu, memory FROM samples WHERE observed >= ? ORDER BY observed",
             (now - 3600,)):
         trends.setdefault(uid, []).append([observed, cpu, memory])
-    rows = db.execute("""SELECT * FROM incidents
+    rows = db.execute("""SELECT incidents.*, acknowledged FROM incidents LEFT JOIN acknowledgments a
+                         ON incidents.id=a.incident AND incidents.opened=a.opened
                          ORDER BY ended IS NULL DESC, coalesce(ended, last_seen) DESC""")
     keys = [c[0] for c in rows.description]
-    return dict(trends=trends, incidents=[dict(zip(keys, row)) for row in rows])
+    return dict(trends=trends, summaries=summaries(db, now), incidents=[dict(zip(keys, row)) for row in rows])
 
 
 TASK_EVENTS = {

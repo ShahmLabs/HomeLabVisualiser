@@ -135,6 +135,17 @@ function render() {
   const {source, name, kind, ...details} = nodes[selected]
   $('title').textContent = name
   $('status').textContent = [kind, details.state, details.health, stale(source) ? 'Stale' : clock(source.observed)].filter(Boolean).join(' · ')
+  const summary = snapshot.summaries?.[selected]
+  if (summary?.checks) add($('status'),'small',
+    'Health checks · ' + (100*summary.passing/summary.checks).toFixed(1) + '% passing · ' +
+    summary.passing + '/' + summary.checks + ' equally weighted observations since the hour of ' +
+    clock(summary.since) + ' · Gaps excluded')
+  const forecast = summary?.used || summary?.memory
+  if (forecast && !stale(source) && (kind !== 'container' || !stale(snapshot.sources.Stats))) {
+    add($('status'),'small','6-hour ' + (summary.used ? 'disk usage' : 'memory') + ' estimate · ' +
+      forecast.estimate + '% ± ' + forecast.spread + ' pp · Linear fit, twice the residual standard deviation · ' +
+      forecast.hours + ' hourly averages from ' + clock(forecast.start) + ' to ' + clock(forecast.end))
+  }
   for (const [key,value] of Object.entries({identity:selected, method:source.method, ...details})) {
     add($('facts'),'dt',key)
     if (['heartbeat','expires','validFrom','modified'].includes(key)) {
@@ -264,8 +275,13 @@ async function refresh() {
     }
     showIncidents()
     $('changes').replaceChildren()
-    for (const [at,name,event] of snapshot.changes) {
-      add(add($('changes'),'p',name + ' · ' + event),'small',clock(at))
+    for (const [index,[at,name,event]] of snapshot.changes.entries()) {
+      const item = snapshot.events?.[index]
+      const entry = add($('changes'),'p','')
+      if (item && item.observed === at && item.name === name && nodes[item.uid])
+        add(entry,'button',name).onclick = () => choose(item.uid)
+      else entry.textContent = name
+      add(entry,'small',event + ' · ' + clock(at))
     }
     if (!snapshot.changes.length) add($('changes'),'p','No recorded changes')
     render()
@@ -409,7 +425,8 @@ function showMetrics(id) {
     add(line, 'small', 'Peak ' + peak + '%')
   }
   add(box, 'small', 'RAM ' + sample.usage + (host ? '' : ' · Network RX/TX ' + sample.network + ' · Block read/write ' + sample.io))
-  add(box, 'small', rows.length + ' samples in the past hour' + (host ? '' : ' · CPU can exceed 100% across cores'))
+  add(box, 'small', rows.length + (rows.length === 1 ? ' sample' : ' samples') + ' in the past hour' +
+    (host ? '' : ' · CPU can exceed 100% across cores'))
 }
 
 function showIncidents() {
@@ -427,6 +444,24 @@ function showIncidents() {
     add(row, 'small', item.symptom + ' · ' + item.source)
     add(row, 'small', 'Opened ' + clock(item.opened))
     add(row, 'small', (item.outcome || 'Last observed') + ' ' + clock(item.ended || item.last_seen))
+    if (item.acknowledged) add(row,'small','Acknowledged ' + clock(item.acknowledged))
+    else if (!item.ended) {
+      const ack = add(box,'button','Acknowledge ' + item.name)
+      ack.onclick = async () => {
+        ack.disabled = true
+        try {
+          const result = await api('acknowledge',{id:item.id,opened:item.opened})
+          item.acknowledged = result.acknowledged
+          showIncidents()
+        } catch (e) { ack.textContent = e.message }
+      }
+    }
+    if (!item.ended && target && !stale(target.source)) {
+      const related = open.filter(other => other !== item && Math.abs(other.opened-item.opened) <= 600 &&
+        nodes[other.uid] && !stale(nodes[other.uid].source) && edges.some(e => !stale(e.source) &&
+          e.a === item.uid && e.b === other.uid && ['depends on','mounts','proxies to','located on','runs on'].includes(e.relation)))
+      for (const other of related) link(box,other.uid,'Nearby dependency incident · causality unknown')
+    }
   }
 }
 

@@ -42,6 +42,9 @@ dd button {width:auto;font-size:12px;padding:3px 6px;margin:2px}
 #incidents>* {margin-bottom:8px;overflow-wrap:anywhere}
 #incidents button {background:transparent;border:0;border-bottom:1px solid #35424c;padding:6px 0}
 #incidents button:hover {background:#20443f}
+#changes button {padding:0;border:0;background:transparent;text-decoration:underline;color:#78dfca}
+#brief .bar {position:sticky;top:-22px;background:#141d25;padding:6px 0}
+#briefFacts+h2 {margin-top:16px}
 @media(max-width:1100px){main{height:auto}header{gap:6px}#coverage{margin-left:0}}
 nav {display:flex;gap:6px;margin-bottom:10px}
 nav button {width:auto;flex:1 0 auto;text-align:center;padding:7px}

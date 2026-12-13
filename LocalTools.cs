@@ -57,7 +57,7 @@ partial class Dashboard {
                         }
                     };
                     core.NavigationCompleted+=delegate(object s,CoreWebView2NavigationCompletedEventArgs e) {
-                        if(e.IsSuccess) panel.BringToFront();
+                        if(e.IsSuccess) { panel.BringToFront(); panel.Focus(); }
                         else message.Text="Local view unavailable. Close this window and refresh the dashboard.";
                     };
                     core.Navigate(origin+"#|"+view+"|"+Convert.ToBase64String(Encoding.UTF8.GetBytes(id)));

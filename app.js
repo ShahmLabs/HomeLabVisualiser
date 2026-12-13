@@ -36,9 +36,11 @@ function add(parent, tag, text) {
   return el
 }
 function displayName(name) {
-  if (!name?.includes('\\')) return name
-  const parts = name.split('\\').filter(Boolean)
-  return parts[0]?.endsWith(':') && parts.length > 1 ? parts.at(-1) + ' · ' + parts.at(-2) : parts.join(' › ') || name
+  if (!name) return name
+  const path = /^(\/|[A-Za-z]:[\\/])/.test(name)
+  if (!path && !name.includes('\\')) return name
+  const parts = name.split(/[\\/]/).filter(Boolean)
+  return path && parts.length > 1 ? parts.at(-1) + ' · ' + parts.at(-2) : parts.join(' › ') || name
 }
 function shortName(id) {
   const node = nodes[id]
@@ -1015,6 +1017,7 @@ $('explore').onclick = () => {
   trail.length = 0
   $('mode').value = 'both'
   $('explorer').showModal()
+  $('findNode').focus()
   resetView()
 }
 $('leave').onclick = () => $('explorer').close()

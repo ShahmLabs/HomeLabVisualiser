@@ -435,7 +435,8 @@ partial class Dashboard : Form {
         var samples=snapshot.Map("trends").Items(uid).OfType<object[]>().Where(r=>r.Length>=3).ToArray();
         var src=nodes.Map(uid).Str("kind")=="host"?"Windows":"Stats";
         var reading=Sources.Map(src).Map("samples").Map(uid);
-        double end=Sources.Map(src).Num("observed"), gap=2*snapshot.Map("effective").Num("pollSeconds")+30;
+        double end=Sources.Map(src).Num("observed");
+        double gap=2*Convert.ToDouble(snapshot.Map("effective").Get("pollSeconds")??60)+30;
         for(int i=0;i<2;i++) {
             Chart plot=plots[i]; plot.Series.Clear();
             string key=i==0?"cpu":"memory";
@@ -558,10 +559,11 @@ partial class Dashboard : Form {
         return Convert.ToString(v,Inv);
     }
     static string DisplayName(string name) {
-        if(!name.Contains("\\")) return name;
-        var parts=name.Split(new[]{'\\'},StringSplitOptions.RemoveEmptyEntries);
+        bool path=name.StartsWith("/") || (name.Length>=3 && name[1]==':' && (name[2]=='/' || name[2]=='\\'));
+        if(!path && !name.Contains("\\")) return name;
+        var parts=name.Split(new[]{'\\','/'},StringSplitOptions.RemoveEmptyEntries);
         if(parts.Length==0) return name;
-        if(parts[0].EndsWith(":") && parts.Length>1)
+        if(path && parts.Length>1)
             return parts.Last()+"   ·   "+parts[parts.Length-2];
         return String.Join("  ›  ",parts);
     }
@@ -604,6 +606,8 @@ partial class Dashboard : Form {
                 i.Str("source"),i.Str("symptom"),When(i.Get("last_seen")));
         } else if(page=="Inventory") {
             Columns("All components","Component","Kind","Source","State","Observed");
+            grid.Columns[0].FillWeight=268;
+            grid.Columns[3].FillWeight=120;
             grid.Columns[4].FillWeight=120;
             foreach(var p in nodes.OrderBy(p=>(p.Value as Obj).Str("kind")).ThenBy(p=>(p.Value as Obj).Str("name"))) {
                 var n=(Obj)p.Value;

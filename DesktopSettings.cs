@@ -36,7 +36,8 @@ partial class Dashboard {
                 text.AppendLine(grid.Columns[i].HeaderText+"\t"+row.cells[i]);
             text.AppendLine();
             var n=row.record;
-            if(n.Str("name").Contains("\\")) text.AppendLine("Exact name    "+n.Str("name")).AppendLine();
+            string original=n.Str("name");
+            if(DisplayName(original)!=original) text.AppendLine("Exact name    "+original).AppendLine();
             bool component=nodes.ContainsKey(row.id);
             if(page=="Settings") {
                 text.AppendLine("Key    "+n.Str("key")).AppendLine("Target    "+n.Str("target")).AppendLine("Source    "+Val(n.Get("source")));

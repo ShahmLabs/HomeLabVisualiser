@@ -67,7 +67,8 @@ partial class Dashboard : Form {
     readonly Label title = Caption("",new Font("Segoe UI Semibold",17),Ink), status = Caption("",Small,Hint),
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
-        environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief");
+        environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
+        views = ActionButton("Views");
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
     readonly Chart[] plots = new Chart[2];
@@ -181,7 +182,8 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views});
+        views.Click+=delegate { ViewPicker(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
         for(int i=0;i<4;i++) {
@@ -290,13 +292,15 @@ partial class Dashboard : Form {
         timer.Tick+=delegate { if(WindowState!=FormWindowState.Minimized) Reload(false); };
         FormClosed+=delegate { timer.Dispose(); client.Dispose(); };
         KeyDown+=delegate(object s,KeyEventArgs e) {
-            if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
+            if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
+            else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
             else if(e.Alt && e.KeyCode==Keys.Left && map.Visible) mapBack.PerformClick();
             else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
             else if(e.Control && e.KeyCode==Keys.PageUp && priorPage.Enabled) Filter(-1);
             else if(e.KeyCode==Keys.F5) Reload(true);
+            else if(e.KeyCode==Keys.Escape && viewFilter!=null) Navigate("Inventory");
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
             else if(e.Control && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D5) Navigate(nav.Keys.ElementAt(e.KeyCode-Keys.D1));
             else return;
@@ -330,7 +334,7 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,review,brief}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,review,brief,views}) if(b.Visible) {
             int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -377,7 +381,10 @@ partial class Dashboard : Form {
                 if(response.StatusCode==HttpStatusCode.NotModified) return null;
                 if(response.StatusCode==HttpStatusCode.Unauthorized) authorization=null;
                 if(response.Content.Headers.ContentLength>16777216) throw new InvalidDataException();
-                var data=Json.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                string payload=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                if(route=="views" && body==null && response.IsSuccessStatusCode)
+                    return new Obj{{"views",new JavaScriptSerializer().DeserializeObject(payload)}};
+                var data=Json.Parse(payload);
                 if(!response.IsSuccessStatusCode) throw new ApiError(data.Str("error","Request refused"));
                 if(route=="topology") tag=Convert.ToString(response.Headers.ETag);
                 return data;
@@ -388,10 +395,12 @@ partial class Dashboard : Form {
         {"Environment","environment"},{"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
-    void Navigate(string key,string filter="") {
+    void Navigate(string key,string filter="",Obj view=null) {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         page=key; generation++; sortField=null; reverse=false; compareFiles=false; extra=new Obj();
+        viewFilter=view;
+        restoreSelection=view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=false; review.Visible=key=="Settings" || key=="Environment"; review.Text=key=="Environment"?"Review":"Needs review";
@@ -518,7 +527,7 @@ partial class Dashboard : Form {
     }
 
     class Entry {
-        public string id; public Obj record; public string[] cells;
+        public string id,searchable; public Obj record; public string[] cells;
     }
     Entry Selected { get {
         int n=grid.CurrentCell==null?-1:grid.CurrentCell.RowIndex;
@@ -548,7 +557,9 @@ partial class Dashboard : Form {
         string last=Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=rows;
-        if(page=="Environment" && term.StartsWith("=")) {
+        if(page=="Inventory") {
+            query=query.Where(r=>MatchesView(r,term));
+        } else if(page=="Environment" && term.StartsWith("=")) {
             query=query.Where(r=>String.Equals(r.cells[0],term.Substring(1),r.record.ContainsKey("uid")?StringComparison.Ordinal:StringComparison.OrdinalIgnoreCase));
         } else if(page=="Environment" && term.StartsWith("@")) {
             query=query.Where(r=>String.Equals(r.record.Str("owner"),term.Substring(1),StringComparison.OrdinalIgnoreCase) ||
@@ -586,6 +597,11 @@ partial class Dashboard : Form {
         var matches=query.ToList();
         if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
         int total=matches.Count;
+        if(page=="Inventory" && restoreSelection!="") {
+            int target=matches.FindIndex(r=>r.id==restoreSelection);
+            if(target>=0) { last=restoreSelection; offset=target/PageSize*PageSize; }
+            restoreSelection="";
+        }
         offset=Math.Max(0,Math.Min(offset+step*PageSize,((total-1)/PageSize)*PageSize));
         visible=total>PageSize?matches.GetRange(offset,Math.Min(PageSize,total-offset)):matches;
         priorPage.Visible=nextPage.Visible=total>PageSize;
@@ -605,6 +621,7 @@ partial class Dashboard : Form {
             footer.ForeColor=missing.Length>0?Amber:Hint;
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
         } else footer.ForeColor=Hint;
+        if(viewFilter!=null) footer.Text=total+(total==1?" match":" matches")+"    ·    Esc clears the view    ·    Ctrl+Shift+F opens saved views";
         if(Board=="Maintenance review") {
             bool old=Now-extra.Num("checked")>90;
             footer.ForeColor=old?Amber:Hint;
@@ -698,13 +715,14 @@ partial class Dashboard : Form {
             foreach(var i in snapshot.Rows("incidents")) Row(i.Str("id"),i,DisplayName(i.Str("name")),i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),
                 i.Str("source"),i.Str("symptom"),When(i.Get("last_seen")));
         } else if(page=="Inventory") {
-            Columns("All components","Component","Kind","Source","State","Observed");
+            bool health=viewFilter.Str("health")!="";
+            Columns(viewFilter==null?"All components":viewFilter.Str("name","Filtered inventory"),"Component","Kind","Source",health?"Health":"State","Observed");
             grid.Columns[0].FillWeight=268;
             grid.Columns[3].FillWeight=120;
             grid.Columns[4].FillWeight=120;
             foreach(var p in nodes.OrderBy(p=>(p.Value as Obj).Str("kind")).ThenBy(p=>(p.Value as Obj).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,ComponentName(n),Sentence(n.Str("kind")),owners.Str(p.Key),Sentence(State(p.Key)),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
+                Row(p.Key,n,ComponentName(n),Sentence(n.Str("kind")),owners.Str(p.Key),Sentence(health?ViewState(p.Key):State(p.Key)),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
             }
         } else if(page=="Environment" && compareFiles) {
             Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");
@@ -786,6 +804,7 @@ partial class Dashboard : Form {
     }
     void Actions() {
         var r=Selected;
+        views.Visible=page=="Inventory";
         brief.Visible=page=="Overview" || page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);

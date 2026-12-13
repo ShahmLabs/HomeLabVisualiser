@@ -29,6 +29,18 @@
 <article>
 <h2 id="incidentCount">Incidents</h2>
 <div id="incidents"></div>
+<details id="alerts"><summary>Desktop alerts</summary>
+<select id="notify" aria-label="Notify about">
+<option value="">Off</option><option value="all">All incidents</option>
+<option value="Kuma">Kuma only</option><option value="Docker">Docker only</option><option value="Windows">Windows only</option>
+</select>
+<select id="quiet" aria-label="Alert cooldown">
+<option value="60">1 minute cooldown</option><option value="300" selected>5 minute cooldown</option>
+<option value="900">15 minute cooldown</option>
+</select>
+<button id="snooze">Mute for 1 hour</button>
+<small id="alertStatus">This tab only. New incidents and recovery while monitoring.</small>
+</details>
 <h2>Simulate impact</h2>
 <select id="scenario" aria-label="Failure scenario"><option value="loss">Loss of component</option><option value="degradation">Degraded performance</option></select>
 <button id="simulate">Trace dependents</button>
@@ -133,6 +145,7 @@
 <dialog id="sources" aria-labelledby="sourceTitle">
 <div class="bar"><h2 id="sourceTitle">Collector status</h2><button id="dismiss">Close</button></div>
 <dl id="samples"></dl>
+<h2>Local AI since launch</h2><p id="aiUsage"></p>
 <h2>Windows TCP states</h2>
 <div id="states"></div>
 </dialog>

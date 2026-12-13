@@ -349,7 +349,7 @@ $('saveGraph').onclick = () => {
   $('download').close()
 }
 refresh()
-setInterval(() => { if (!document.hidden) refresh() }, 2000)
+setInterval(() => { if (!document.hidden || $('notify').value) refresh() }, 2000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
 function diagram() {
   const svg = $('diagram')
@@ -439,6 +439,7 @@ function showIncidents() {
   const box = $('incidents')
   box.replaceChildren()
   const items = snapshot.incidents || []
+  notifyChanges(items)
   const open = items.filter(item => !item.ended)
   $('incidentCount').textContent = 'Incidents · ' + open.length + ' open'
   if (!items.length) add(box, 'small', 'No incidents recorded')
@@ -476,7 +477,9 @@ async function showActivity() {
   showActivity.busy = true
   const box = $('activity')
   try {
-    const {status,events} = await api('activity')
+    const {status,events,ai,busy} = await api('activity')
+    $('aiUsage').textContent = [(busy ? 'Running' : 'Idle'), (ai.verified || 0) + ' verified',
+      (ai.cacheHits || 0) + ' cached', (ai.deferred || 0) + ' deferred', (ai.failed || 0) + ' failed'].join(' · ')
     const tag = status + (events[0]?.sequence || 0)
     if (tag === showActivity.last) return
     showActivity.last = tag
@@ -1090,7 +1093,9 @@ function dashboard() {
   const term = $('findTile').value.toLowerCase()
   const kinds = {storage:['disk','drive','backup'],maintenance:['controller','device','model'],matrix:['container']}
   const list = (mode === 'filtered' ? matchingIds() : Object.keys(nodes).filter(id =>
-    (kinds[mode] || [mode]).includes(nodes[id].kind))).filter(id => nodes[id].name.toLowerCase().includes(term))
+    (kinds[mode] || [mode]).includes(nodes[id].kind) ||
+    (mode === 'maintenance' && nodes[id].kind === 'monitor' && /^(WUD\b|.*\| .*?(Backup|Maintenance) Task)/i.test(nodes[id].name))
+  )).filter(id => nodes[id].name.toLowerCase().includes(term))
   const inspect = id => { $('operations').close(); choose(id) }
   const status = $('opsStatus')
   const warnings = id => ['unhealthy','down','stale','expired','dead','restarting','exited'].includes(state(nodes[id])) ||
@@ -1098,6 +1103,7 @@ function dashboard() {
       nodes[id].FreeSpace/nodes[id].Size < snapshot.effective?.diskFreePercent/100)
   list.sort((a,b) => Number(!!warnings(b))-Number(!!warnings(a)) || nodes[a].name.localeCompare(nodes[b].name))
   status.textContent = list.length + ' components · ' + list.filter(warnings).length + ' to review · ' + $('coverage').textContent
+  if (mode === 'maintenance') status.textContent += ' · Kuma checks only for WUD. Pending updates and safe drain status unknown.'
   if (mode === 'matrix') {
     const visible = list.slice(0,60)
     const links = edges.filter(e => visible.includes(e.a) && !stale(e.source) && nodes[e.b] &&
@@ -1133,5 +1139,58 @@ function dashboard() {
       n.kind === 'controller' ? n.transition : n.device || (n.pingMs != null ? n.pingMs + ' ms' : '')
     add(button,'small',[current,detail].filter(Boolean).join(' · '))
     for (const item of n.workloads || []) add(button,'small',item)
+    if (n.kind === 'controller') add(button,'small',[n.maintenance,n.training && 'Training · ' + n.training].filter(Boolean).join(' / '))
+  }
+}
+
+let previousIncidents, muteUntil = 0
+const cooldowns = new Map()
+$('notify').onchange = async () => {
+  previousIncidents = undefined
+  if (!$('notify').value) {
+    $('alertStatus').textContent = 'Alerts off.'
+    return
+  }
+  if (!('Notification' in window) || await Notification.requestPermission() !== 'granted') {
+    $('notify').value = ''
+    $('alertStatus').textContent = 'Desktop notifications unavailable.'
+    return
+  }
+  $('alertStatus').textContent = 'Enabled for new incidents and recovery in this tab.'
+  notifyChanges(snapshot?.incidents || [])
+}
+$('snooze').onclick = () => {
+  muteUntil = Date.now() < muteUntil ? 0 : Date.now()+3600000
+  $('snooze').textContent = muteUntil ? 'Unmute now' : 'Mute for 1 hour'
+  $('alertStatus').textContent = muteUntil ? 'Muted until ' + clock(muteUntil/1000) : 'Mute cleared.'
+}
+function notifyChanges(items) {
+  const scope = $('notify').value
+  if (!scope || !('Notification' in window) || Notification.permission !== 'granted') return
+  const before = previousIncidents
+  previousIncidents = new Map(items.map(i => [i.id,i.ended]))
+  const now = Date.now()
+  if (!before || now < muteUntil || !snapshot.effective) return
+  if (muteUntil) {
+    muteUntil = 0
+    $('snooze').textContent = 'Mute for 1 hour'
+    $('alertStatus').textContent = 'Mute ended.'
+  }
+  const groups = new Map()
+  for (const [key,until] of cooldowns) if (until <= now) cooldowns.delete(key)
+  for (const item of items) {
+    if (scope !== 'all' && scope !== item.source) continue
+    const recovered = item.outcome === 'Recovered' && before.get(item.id) === null
+    if (!recovered && (item.ended || item.acknowledged || before.has(item.id))) continue
+    const key = item.uid + '/' + recovered
+    if (cooldowns.has(key)) continue
+    cooldowns.set(key,now + Number($('quiet').value)*1000)
+    const group = item.source + (recovered ? ' recovered' : ' opened')
+    groups.set(group,(groups.get(group) || 0)+1)
+  }
+  if (groups.size) {
+    const body = [...groups].map(([group,n]) => group + ' · ' + n).join(' / ')
+    try { new Notification('Homelab incidents',{body}) }
+    catch { $('notify').value = ''; $('alertStatus').textContent = 'Alerts unavailable on this browser.' }
   }
 }

@@ -289,7 +289,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
-                return self.respond(json.dumps(dict(status=stream_status, events=activity)).encode())
+                return self.respond(json.dumps(dict(status=stream_status, events=activity,
+                                                   ai=dict(local_ai.USAGE), busy=local_ai.LOCK.locked())).encode())
             if self.path == "/api/topology":
                 body = latest
                 tag = etag(body)

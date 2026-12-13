@@ -21,6 +21,7 @@ TOPICS = {
 }
 LOCK = threading.Lock()
 CACHE = OrderedDict()
+USAGE = Counter()
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -257,6 +258,7 @@ def explain(snapshot, query, telemetry):
     if topic in ("faster", "lighter") and (not poll or poll == SCHEMA["pollSeconds"]["min" if topic == "faster" else "max"]):
         raise ValueError("No further change in that direction is supported.")
     if not LOCK.acquire(blocking=False):
+        USAGE["deferred"] += 1
         raise ValueError("Another local explanation is in progress")
     try:
         try:
@@ -267,10 +269,12 @@ def explain(snapshot, query, telemetry):
             key = (context["fingerprint"], topic, model, selected["digest"], endpoint)
             cached = CACHE.get(key)
             if cached and time.monotonic()-cached[0] < 600 and query.get("refresh") is not True:
+                USAGE["cacheHits"] += 1
                 return dict(**cached[1], cached=True, created=cached[2])
             if telemetry().get("availableForBrief") is not True:
                 raise ValueError("Busy")
         except Exception:
+            USAGE["deferred"] += 1
             raise ValueError("Deferred. AWAC must be idle and the selected 4B model already resident.") from None
         try:
             answer = generate(model, topic, context, endpoint, poll)
@@ -278,7 +282,9 @@ def explain(snapshot, query, telemetry):
                     m for m in catalog(endpoint) if m["state"] == "resident"]:
                 raise ValueError("Placement changed")
         except Exception:
+            USAGE["failed"] += 1
             raise ValueError("No verified response. Check gateway availability, placement and citations.") from None
+        USAGE["verified"] += 1
         created = time.time()
         CACHE[key] = (time.monotonic(), answer, created)
         CACHE.move_to_end(key)

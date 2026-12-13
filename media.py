@@ -204,7 +204,8 @@ def read(app, rows, details=False):
         except Exception:
             pass
         try:
-            row["backups"] = [{"time":b["time"],"size":b["size"]} for b in scheduled_backups(app,binding)]
+            row["backups"] = [dict(time=b["time"],size=b["size"],id=digest([binding,version,b]))
+                              for b in scheduled_backups(app,binding)]
         except Exception:
             pass
         try:

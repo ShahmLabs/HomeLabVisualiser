@@ -3,18 +3,21 @@ import hashlib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
+import xml.etree.ElementTree as XML
 import zipfile
 import zlib
+from contextlib import closing
 
 import control
 from discovery import graph, PS
 import media
 import settings
 
-VERSION = 3
+VERSION = 4
 LOCK = threading.Lock()
 
 
@@ -149,6 +152,48 @@ def workload_checks(sources):
     return checks
 
 
+def check_contents(app,archive):
+    name = app+".db"
+    if archive.getinfo(name).file_size > 48*1024**2 or archive.getinfo("config.xml").file_size > 65536:
+        return "Unknown","Database or configuration exceeds the in-memory check budget"
+    try:
+        config = archive.read("config.xml").decode("utf-8-sig")
+        if "<!" in config or "\0" in config:
+            return "Unknown","Unsupported configuration XML"
+        root = XML.fromstring(config)
+        if root.tag!="Config" or not len(root):
+            return "Failed","Missing application configuration"
+    except (XML.ParseError,UnicodeError):
+        return "Failed","Unreadable configuration XML"
+    image = archive.read(name)
+    if len(image)<100 or not image.startswith(b"SQLite format 3\x00"):
+        return "Failed","Invalid SQLite header"
+    if image[18:20]!=b"\x01\x01" or any(f.filename.lower().startswith(name+"-") for f in archive.infolist()):
+        return "Unknown","Database requires a separate journal check"
+    # Never open an archived path or issue SQL supplied by the archive.
+    try:
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE,True)
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA temp_store=MEMORY")
+            db.execute("PRAGMA query_only=ON")
+            db.deserialize(image)
+            deadline = time.monotonic()+2
+            db.set_progress_handler(lambda: time.monotonic()>=deadline,10000)
+            required = {"sonarr":"Series","radarr":"Movies","lidarr":"Artists","prowlarr":"Applications"}[app]
+            count = db.execute("""SELECT count(*) FROM sqlite_schema WHERE type='table'
+                                  AND name IN ('Config','VersionInfo','ScheduledTasks',?)""",(required,)).fetchone()[0]
+            if count!=4:
+                return "Review","Expected application tables not found"
+            if db.execute("PRAGMA quick_check(1)").fetchone()!=("ok",):
+                return "Failed","Database failed SQLite quick check"
+    except sqlite3.Error as exc:
+        if getattr(exc,"sqlite_errorname","") in ("SQLITE_CORRUPT","SQLITE_NOTADB"):
+            return "Failed","Unreadable SQLite database"
+        return "Unknown","Database check interrupted or unsupported"
+    return "Passed","ZIP, XML and SQLite quick check passed · Restore untested"
+
+
 def check_zip(app,record):
     name = record["name"]
     if not re.fullmatch(app+r"_backup_v[0-9.]{3,32}_\d{4}\.\d{2}\.\d{2}_\d{2}\.\d{2}\.\d{2}\.zip",name):
@@ -168,16 +213,43 @@ def check_zip(app,record):
                     any(f.flag_bits & 1 or f.compress_type not in (zipfile.ZIP_DEFLATED,zipfile.ZIP_STORED) for f in files)):
                 return "Unknown","Unsupported ZIP or over 128 MiB expanded"
             for required in (app+".db","config.xml"):
-                if sum(f.filename == required and f.file_size > 0 for f in files) != 1:
+                if ([f.filename for f in files if f.filename.lower()==required]!=[required] or
+                        archive.getinfo(required).file_size==0):
                     return "Failed","Missing or ambiguous database or configuration"
             if archive.testzip() is not None:
                 return "Failed","ZIP entry failed CRC check"
+            result = check_contents(app,archive)
     except (zipfile.BadZipFile,EOFError,zlib.error):
         return "Failed","Corrupt ZIP"
     after = path.stat()
     if (before.st_ino,before.st_size,before.st_mtime_ns) != (after.st_ino,after.st_size,after.st_mtime_ns):
         return "Review","Archive changed during check"
-    return "Passed","Database and config present · ZIP CRC verified · Restore untested"
+    return result
+
+
+def selected_backup(request,docker):
+    app = request.get("app")
+    if (request.keys()!={"app","id"} or not isinstance(app,str) or app not in media.APPS
+            or not isinstance(request["id"],str) or not re.fullmatch("[a-f0-9]{64}",request["id"])):
+        raise ValueError("Choose a scheduled application backup")
+    if not LOCK.acquire(blocking=False):
+        raise ValueError("Verification is already running")
+    try:
+        binding = media.endpoint(app,docker())
+        version = media.identity(app,binding)
+        matches = [b for b in media.scheduled_backups(app,binding) if media.digest([binding,version,b])==request["id"]]
+        if len(matches)!=1 or version!=media.APPS[app][2]:
+            raise ValueError
+        record = matches[0]
+        status,detail = check_zip(app,record)
+        if media.endpoint(app,docker())!=binding:
+            raise ValueError
+        return dict(app=app,id=request["id"],created=record["time"],size=record["size"],
+                    status=status,detail=detail,checked=time.time())
+    except Exception:
+        raise ValueError("Application or backup unavailable or changed. Refresh Media apps.") from None
+    finally:
+        LOCK.release()
 
 
 def media_backups(rows):

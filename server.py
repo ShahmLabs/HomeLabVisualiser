@@ -317,7 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/startup/preview", "/api/maintenance", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
-                             "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
+                             "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply",
+                             "/api/media/check-backup"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -383,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
                     adapter = seerr if self.path.startswith("/api/seerr/") else qbittorrent
                     action = connections.preview if self.path.endswith("/preview") else connections.apply
                     result = action(db,adapter,request,PROBES["Docker"])
+                elif self.path == "/api/media/check-backup":
+                    result = verification.selected_backup(request,PROBES["Docker"])
                 elif self.path == "/api/media/preview":
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":

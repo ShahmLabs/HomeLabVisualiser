@@ -258,14 +258,22 @@ class InventoryTests(unittest.TestCase):
             name = "sonarr_backup_v4.0.20.3014_2026.12.11_23.18.43.zip"
             path = Path(directory)/"sonarr"/"Backups"/"scheduled"/name
             path.parent.mkdir(parents=True)
-            with zipfile.ZipFile(path,"w") as archive:
-                archive.writestr("config.xml","settings")
-                archive.writestr("sonarr.db","database")
-            record = dict(name=name,size=path.stat().st_size)
+            for table in ("Config","VersionInfo","ScheduledTasks","Series"):
+                self.db.execute("CREATE TABLE "+table+"(id INTEGER PRIMARY KEY)")
+            image = self.db.serialize()
+            def build(data,config="<Config><Port>8989</Port></Config>"):
+                with zipfile.ZipFile(path,"w") as archive:
+                    archive.writestr("config.xml",config)
+                    archive.writestr("sonarr.db",data)
+                return dict(name=name,size=path.stat().st_size)
+            record = build(image)
             self.assertEqual(verification.check_zip("sonarr",record)[0],"Passed")
             self.assertEqual(verification.check_zip("sonarr",dict(record,name="../"+name))[0],"Unknown")
-            path.write_bytes(path.read_bytes().replace(b"database",b"corrupt!"))
+            path.write_bytes(path.read_bytes().replace(b"<Port>",b"<Lost>"))
             self.assertEqual(verification.check_zip("sonarr",record)[0],"Failed")
+            self.assertEqual(verification.check_zip("sonarr",build(b"not a database"))[0],"Failed")
+            self.assertEqual(verification.check_zip("sonarr",build(image,"<Config>"))[0],"Failed")
+            self.assertEqual(verification.check_zip("sonarr",build(image[:18]+b"\x02\x02"+image[20:]))[0],"Unknown")
 
     def test_recovery_checks_bind_journal_to_receipt_and_archive(self):
         import hashlib

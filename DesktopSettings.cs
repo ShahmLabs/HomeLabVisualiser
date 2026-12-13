@@ -296,6 +296,13 @@ partial class Dashboard {
             f.ShowDialog(this);
         }
     }
+    static string JobInterval(Obj job) {
+        int minutes=(int)job.Num("interval");
+        if(minutes<=0) return "—";
+        if(minutes%1440==0) return minutes/1440+(minutes==1440?" day":" days");
+        if(minutes%60==0) return minutes/60+" h";
+        return minutes+" min";
+    }
     void Schedule(Entry row) {
         var tasks=row.record.Map("tasks");
         var copies=row.record.Rows("backups").ToArray();
@@ -305,14 +312,46 @@ partial class Dashboard {
             jobs.Columns[0].FillWeight=181; jobs.Columns[1].FillWeight=77;
             foreach(var p in tasks.OrderBy(t=>(t.Value as Obj).Num("next"))) {
                 var job=(Obj)p.Value;
-                jobs.Rows.Add(Words(p.Key).Replace("Rss ","RSS "),job.Get("interval")==null?"—":job.Str("interval")+" min",When(job.Get("last")),When(job.Get("next")));
+                jobs.Rows.Add(Words(p.Key).Replace("Rss ","RSS "),JobInterval(job),When(job.Get("last")),When(job.Get("next")));
             }
-            var backups=DetailPage(form,"Backups ("+copies.Length+")","Scheduled backup","Size");
-            foreach(var copy in copies) backups.Rows.Add(When(copy.Get("time")),Capacity(copy.Get("size")));
+            var backups=DetailPage(form,"Backups ("+copies.Length+")","Scheduled backup","Size","Integrity");
+            backups.Columns[0].FillWeight=120; backups.Columns[1].FillWeight=75; backups.Columns[2].FillWeight=240;
+            backups.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+            foreach(var copy in copies) {
+                int i=backups.Rows.Add(When(copy.Get("time")),Capacity(copy.Get("size")),"Unchecked");
+                backups.Rows[i].Tag=copy.Str("id");
+            }
             if(copies.Length==0) backups.Rows.Add(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable","—");
+            var check=Command(form,"Check backup",22,463,145); Accent(check); check.Visible=false; check.BringToFront();
+            check.Click+=async delegate {
+                var selected=backups.CurrentRow;
+                if(selected==null || selected.Tag==null) return;
+                check.Enabled=false;
+                var result=selected.Cells[2];
+                result.Value="Checking…"; result.Style.ForeColor=Hint;
+                try {
+                    var data=await Api("media/check-backup",new {app=row.id,id=selected.Tag});
+                    if(!form.Visible) return;
+                    result.Value=(data.Str("status")=="Passed"?"Passed":data.Str("status")+" · "+data.Str("detail"))+
+                        "    ·    "+When(data.Get("checked"));
+                    result.Style.ForeColor=data.Str("status")=="Passed"?Sea:Amber;
+                } catch(Exception ex) {
+                    if(!form.Visible) return;
+                    result.Value=ex is ApiError?ex.Message:"Check unavailable. Refresh Media apps.";
+                    result.Style.ForeColor=Amber;
+                } finally { if(!form.IsDisposed) check.Enabled=true; }
+            };
+            backups.VisibleChanged+=delegate {
+                check.Visible=backups.Visible && copies.Length>0;
+                if(check.Visible && backups.SelectedRows.Count==0) {
+                    backups.CurrentCell=backups[0,0]; backups.Rows[0].Selected=true;
+                }
+                form.Controls["Context"].Text=backups.Visible?"ZIP, configuration XML and SQLite quick check    ·    Restore untested":status;
+            };
             var rss=row.record.Map("rss");
             if(rss.Yes("supported")) {
                 var edit=Command(form,"RSS schedule",22,463,145); edit.BringToFront(); Accent(edit);
+                jobs.VisibleChanged+=delegate { edit.Visible=jobs.Visible; };
                 edit.Click+=delegate { form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media"); };
             }
             form.ShowDialog(this);

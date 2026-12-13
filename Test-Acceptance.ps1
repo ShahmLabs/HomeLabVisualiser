@@ -51,6 +51,14 @@ try {
         }
     }
     $media = .\Configure.ps1 -Portable:$Portable -Media
+    $withCopy = $media.apps | Where-Object { $_.backups.Count -gt 0 -and $_.supported } | Select-Object -First 1
+    if ($withCopy) {
+        $copy = $withCopy.backups[0]
+        $check = .\Configure.ps1 -Portable:$Portable -Media -CheckMediaBackup @{app=$withCopy.app;id=$copy.id}
+        if ($check.id -cne $copy.id -or $check.created -ne $copy.time -or $check.size -ne $copy.size -or
+            $check.status -notin 'Passed','Unknown','Failed','Review') { throw 'Selected media archive changed' }
+        if ($check.status -ne 'Passed') { Write-Warning "Selected archive needs review ($($check.status))" }
+    }
     $compose = .\Configure.ps1 -Portable:$Portable -Compose
     $eligible = @($compose.psobject.Properties | Where-Object { $_.Value.uid })
     if (!$eligible.Count) { Write-Warning 'No uniquely bound Compose preferences.' }

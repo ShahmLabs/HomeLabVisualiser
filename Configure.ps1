@@ -15,6 +15,7 @@ param(
     [Parameter(ParameterSetName='ReviewMaintenance',Mandatory)][switch]$ReviewMaintenance,
     [Parameter(ParameterSetName='StartupDraft',Mandatory)][hashtable]$StartupDraft,
     [Parameter(ParameterSetName='Media',Mandatory)][switch]$Media,
+    [Parameter(ParameterSetName='Media')][hashtable]$CheckMediaBackup,
     [Parameter(ParameterSetName='Connect',Mandatory)][switch]$ConnectSeerr,
     [Parameter(ParameterSetName='ConnectTransfer',Mandatory)][switch]$ConnectQbittorrent,
     [Parameter(ParameterSetName='ConnectTransfer')]
@@ -87,6 +88,7 @@ if ($Schedules) { return Invoke-VisualizerApi 'schedules' }
 if ($Maintenance) { return Invoke-VisualizerApi 'maintenance' }
 if ($ReviewMaintenance) { return Invoke-VisualizerApi 'maintenance' @{run=$true} }
 if ($StartupDraft) { return Invoke-VisualizerApi 'startup/preview' $StartupDraft }
+if ($CheckMediaBackup) { return Invoke-VisualizerApi 'media/check-backup' $CheckMediaBackup }
 if ($Media) { return Invoke-VisualizerApi 'media' }
 if ($ConnectSeerr -or $DisconnectSeerr -or $ConnectQbittorrent -or $DisconnectQbittorrent) {
     $app = if ($ConnectQbittorrent -or $DisconnectQbittorrent) { 'qbittorrent' } else { 'seerr' }

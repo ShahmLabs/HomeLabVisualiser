@@ -15,6 +15,9 @@ param(
     [Parameter(ParameterSetName='Profiles',Mandatory)][switch]$Profiles,
     [Parameter(ParameterSetName='Verify',Mandatory)][switch]$Verify,
     [Parameter(ParameterSetName='Report',Mandatory)][switch]$Report,
+    [Parameter(ParameterSetName='Backups',Mandatory)][switch]$Backups,
+    [Parameter(ParameterSetName='CreateBackup',Mandatory)][switch]$CreateBackup,
+    [Parameter(ParameterSetName='CheckBackup',Mandatory)][string]$CheckBackup,
     [Parameter(ParameterSetName='SaveProfile',Mandatory)][hashtable]$SaveProfile,
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
@@ -77,6 +80,9 @@ if ($Compose) { return Invoke-VisualizerApi 'compose' }
 if ($Profiles) { return Invoke-VisualizerApi 'profiles' }
 if ($Verify) { return Invoke-VisualizerApi 'verification' @{run=$true} }
 if ($Report) { return Invoke-VisualizerApi 'verification' }
+if ($Backups) { return Invoke-VisualizerApi 'backups' }
+if ($CreateBackup) { return Invoke-VisualizerApi 'backups' @{action='create'} }
+if ($CheckBackup) { return Invoke-VisualizerApi 'backups' @{action='verify';name=$CheckBackup} }
 if ($SaveProfile) { return Invoke-VisualizerApi 'profiles' $SaveProfile }
 if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }

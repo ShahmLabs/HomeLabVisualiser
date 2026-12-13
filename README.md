@@ -18,6 +18,10 @@ Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filenam
 
 ## Backup and recovery
 
+Settings → Recovery lists recognized visualizer DPAPI archives directly in the installation folder. Create and verify copies the live database and checks the encrypted result. Verify reads an existing archive using the same Windows account. The script decrypts the image into memory, applies the [SQLite deserialize requirement](https://www.sqlite.org/c3ref/deserialize.html) for WAL headers on the memory copy only, runs integrity checks and reads the inventory tables. The app independently checks the archive SHA-256. Expand Evidence for counts and the digest. A pass applies to that check time. Size or modification time changes hide the previous result. Recheck before relying on a file.
+
+Local creation stops at 50 recognized archives, a projected 256 MiB total, or less than 64 MiB of projected free space. No files are pruned. Use private independent storage for recovery copies. The list includes the newest 50 homelab UTC timestamp, pre-release and verified revision archives. The app cannot overwrite, restore or delete a live database from the browser. A memory check does not test restoration of managed applications or availability of the original Windows profile on another host.
+
 Run .\Backup.ps1 -Path .\inventory.dpapi from a private directory with space for a new file. Use a full script path if the package is elsewhere. The visualizer may stay running. SQLite copies a consistent snapshot including the settings journal, views and monitoring data. The script checks integrity and encrypts the copy with current-user Windows DPAPI. The database budget is 128 MiB. Keep the corresponding release ZIP. A DPAPI archive depends on the original Windows user profile and its keys.
 
 Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt and validate in a new isolated directory. For actual restoration, stop the collector and preserve the entire current data folder first. Reinstall the corresponding release in a fresh data directory, copy the validated inventory.sqlite there before first launch and start the collector. Never combine restored databases with old WAL or SHM files. Check Settings and collector coverage after restart.
@@ -165,6 +169,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |
 | GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
+| GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
 | POST /api/windows/preview | Supply target, version, observed, action and value for set. CLI -Preference accepts a hashtable |
 | POST /api/seerr/preview | Use -ConnectSeerr -Days 90 for a secure prompt or -DisconnectSeerr for removal. The API takes the connection version, action connect or disconnect, plus key and days for connect only |

@@ -38,6 +38,9 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS verification(
             id INTEGER PRIMARY KEY AUTOINCREMENT, checked REAL, version INTEGER, results TEXT
         );
+        CREATE TABLE IF NOT EXISTS archive_checks(
+            name TEXT PRIMARY KEY, modified INTEGER, size INTEGER, checked REAL, result TEXT
+        );
         CREATE TABLE IF NOT EXISTS profiles(
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
             project TEXT NOT NULL, parent INTEGER, settings TEXT NOT NULL

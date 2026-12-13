@@ -649,7 +649,7 @@ setInterval(showActivity, 1000)
 let registry
 async function api(path, data) {
   const response = await fetch('/api/' + path, {
-    signal:AbortSignal.timeout(['windows/apply','media/apply','verification'].includes(path) ? 110000 : 45000),
+    signal:AbortSignal.timeout(['windows/apply','media/apply','verification','backups'].includes(path) ? 110000 : 45000),
     method: data ? 'POST' : 'GET',
     headers: {Authorization:'Bearer ' + sessionStorage.token, 'Content-Type':'application/json'},
     body: data ? JSON.stringify(data) : undefined,
@@ -1807,6 +1807,52 @@ $('settingsNav').onclick = e => {
   else if (page) settingsPage(page)
 }
 $('returnPreferences').onclick = () => settingsPage('windows')
+function showBackups(list,data,generation) {
+  const bar = add(list,'div','')
+  bar.className = 'bar recoveryBar'
+  const size = bytes => (bytes/1048576).toFixed(1) + ' MiB'
+  add(bar,'b','Visualizer backups · ' + data.count + ' / 50 · ' + size(data.size))
+  const create = add(bar,'button','Create and verify')
+  create.disabled = Boolean(data.blocked)
+  create.onclick = () => run({action:'create'})
+  add(list,'small',data.folder)
+  add(list,'p','Protected for this Windows account. Verification opens a copy in memory. Live data stays in place.')
+  if (data.blocked) add(list,'p',data.blocked).className = 'warn'
+  if (data.count > data.rows.length) add(list,'small','Showing the 50 most recent archives.')
+  for (const row of data.rows) {
+    const line = add(list,'div','')
+    line.className = 'serviceRow'
+    const name = add(line,'div',row.name)
+    add(name,'small',size(row.size) + ' · ' + clock(row.modified))
+    const check = row.result
+    const state = add(line,'div',!check ? 'Unchecked' : check.failed ? 'Check failed' : 'Passed · Rev ' + check.revision)
+    if (check) {
+      if (check.failed) state.className = 'warn'
+      add(state,'small',clock(row.checked))
+      if (check.sha256) {
+        const detail = add(state,'details','')
+        add(detail,'summary','Evidence')
+        for (const [key,count] of Object.entries(check.counts)) add(detail,'small',key + ' · ' + count)
+        add(detail,'small','SHA-256 · ' + check.sha256)
+      }
+    }
+    add(line,'button',check ? 'Recheck' : 'Verify').onclick = () => run({action:'verify',name:row.name})
+  }
+  async function run(request) {
+    const buttons = list.querySelectorAll('button:enabled')
+    buttons.forEach(b => b.disabled = true)
+    $('message').textContent = request.name ? 'Checking ' + request.name + '…' : 'Creating and checking an encrypted backup…'
+    try {
+      const result = await api('backups',request)
+      if (generation !== settingsGeneration) return
+      await settingsPage('backups')
+      if (generation+1 === settingsGeneration) $('message').textContent = result.name +
+        (result.failed ? ' · Check failed. Verify the Windows account and archive integrity.' : ' · Memory restore and integrity check passed.')
+    } catch (e) {
+      if (generation === settingsGeneration) $('message').textContent = e.message
+    } finally { buttons.forEach(b => b.disabled = false) }
+  }
+}
 async function settingsPage(page, uid) {
   const generation = ++settingsGeneration
   preference = null
@@ -1832,6 +1878,7 @@ async function settingsPage(page, uid) {
     if (generation !== settingsGeneration) return
     $('message').textContent = ''
     if (page === 'media') return mediaList(data.apps,uid)
+    if (page === 'backups') return showBackups(list,data,generation)
     if (page === 'compose') {
       add(list,'p','Overrides are staged locally. Deployment stays with the stack owner.')
       for (const [target,row] of Object.entries(data).sort()) {

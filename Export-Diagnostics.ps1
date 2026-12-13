@@ -41,6 +41,10 @@ if path.is_file():
         report['controlChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
     if 'connections' in tables:
         report['storedConnections'] = db.execute("SELECT count(*) FROM connections WHERE sealed IS NOT NULL").fetchone()[0]
+    if 'archive_checks' in tables:
+        row = db.execute('SELECT checked,result FROM archive_checks ORDER BY checked DESC LIMIT 1').fetchone()
+        if row:
+            report['lastBackupCheck'] = dict(at=row[0],passed=not json.loads(row[1]).get('failed',False))
     if 'verification' in tables:
         latest = db.execute('SELECT checked,version,results FROM verification ORDER BY id DESC LIMIT 1').fetchone()
         if latest:

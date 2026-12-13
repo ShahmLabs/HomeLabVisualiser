@@ -176,6 +176,10 @@ dialog label input {margin:0}
 #connectionReview button {background:#20564e}
 #preferenceList .serviceRow {display:grid;grid-template-columns:minmax(135px,1fr) minmax(110px,1fr) auto;align-items:center;gap:8px;border-bottom:1px solid #35424c;padding:12px 0}
 #preferenceList .serviceRow button {width:auto;padding:6px 10px}
+#preferenceList .recoveryBar {justify-content:space-between;margin-bottom:5px}
+#preferenceList .recoveryBar button {width:auto;background:#20564e}
+#preferenceList .serviceRow details {padding:0;border:0}
+#preferenceList .serviceRow summary {font-size:13px;color:#78dfca}
 @media(max-width:550px){
   #editor{padding:12px}
   #preferenceForm dl{grid-template-columns:104px 1fr}

@@ -2,11 +2,13 @@
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import threading
 import time
 
-from discovery import graph
+import control
+from discovery import graph, PS
 import settings
 
 VERSION = 2
@@ -24,7 +26,7 @@ def installed(root):
         manifest = json.loads((root.parent/"installation.json").read_text(encoding="utf-8-sig"))
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
-                not {"server.py","verification.py","control.py","media.py","seerr.py","app.js","index.html","style.css"} <= files.keys()):
+                not {"server.py","verification.py","control.py","media.py","seerr.py","Backup.ps1","app.js","index.html","style.css"} <= files.keys()):
             raise ValueError
         actual = {}
         for name in files:
@@ -38,6 +40,80 @@ def installed(root):
         return "Passed",f"{len(files)} files match installation manifest",digest([root.name,files])
     except (OSError,KeyError,TypeError,AttributeError,ValueError):
         return "Failed","Installed files or manifest could not be verified",None
+
+
+ARCHIVE = re.compile(r"(?:(?:pre-release|verified)-\d+(?:\.\d+){1,3}(?:-rev\d+)?|homelab-\d{8}T\d{6}Z)\.dpapi")
+
+
+def archives(db,root):
+    if installed(root)[0] != "Passed":
+        raise ValueError("Recovery requires an active installation with matching files")
+    checks = {name:(modified,size,at,json.loads(body)) for name,modified,size,at,body in
+              db.execute("SELECT * FROM archive_checks")}
+    rows = []
+    for path in root.parent.glob("*.dpapi"):
+        if not ARCHIVE.fullmatch(path.name) or not path.is_file() or path.resolve() != path:
+            continue
+        info = path.stat()
+        row = dict(name=path.name,modified=info.st_mtime,size=info.st_size)
+        prior = checks.get(path.name)
+        if prior and prior[:2] == (info.st_mtime_ns,info.st_size):
+            row.update(checked=prior[2],result=prior[3])
+        rows.append(row)
+    rows.sort(key=lambda r:r["modified"],reverse=True)
+    total = sum(r["size"] for r in rows)
+    capacity = db.execute("PRAGMA page_count").fetchone()[0]*db.execute("PRAGMA page_size").fetchone()[0]
+    reason = None
+    if capacity > 128*1024**2:
+        reason = "Database exceeds the 128 MiB backup budget."
+    elif len(rows) >= 50 or total+capacity+4096 > 256*1024**2:
+        reason = "Local archive limit reached. Move verified copies to private storage first."
+    elif shutil.disk_usage(root.parent).free < capacity+64*1024**2:
+        reason = "Insufficient free space for a local archive."
+    return dict(folder=str(root.parent),rows=rows[:50],count=len(rows),size=total,blocked=reason)
+
+
+def backup(db,root,request):
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Wait for the current operation to finish")
+    try:
+        listing = archives(db,root)
+        create = request == {"action":"create"}
+        if create:
+            if listing["blocked"]:
+                raise ValueError(listing["blocked"])
+            name = time.strftime("homelab-%Y%m%dT%H%M%SZ.dpapi",time.gmtime())
+        else:
+            name = request.get("name")
+            if request.get("action") != "verify" or not any(r["name"] == name for r in listing["rows"]):
+                raise ValueError("Select an existing visualizer archive")
+        path = root.parent/name
+        args = [PS,"-NoProfile","-NonInteractive","-File",str(root/"Backup.ps1"),"-Path",str(path)]
+        options = dict(capture_output=True,check=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+        if create:
+            try:
+                subprocess.run(args,**options)
+            except (OSError,subprocess.SubprocessError):
+                raise ValueError("Backup failed. Check available space and the installation folder.") from None
+        info = path.stat()
+        if info.st_size > 129*1024**2 or path.resolve(strict=True) != path:
+            raise ValueError("Unsupported archive size or location")
+        try:
+            reply = subprocess.run([*args,"-VerifyOnly","-AsJson"],**options)
+            result = json.loads(reply.stdout)
+            with path.open("rb") as file:
+                if hashlib.file_digest(file,"sha256").hexdigest().upper() != result["sha256"]:
+                    raise ValueError
+        except (OSError,subprocess.SubprocessError,ValueError,KeyError):
+            result = dict(failed=True)
+        with db:
+            db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
+                       (name,info.st_mtime_ns,info.st_size,time.time(),json.dumps(result)))
+            db.execute("""DELETE FROM archive_checks WHERE name IN
+                (SELECT name FROM archive_checks ORDER BY checked DESC LIMIT -1 OFFSET 50)""")
+        return dict(name=name,failed=bool(result.get("failed")))
+    finally:
+        control.LOCK.release()
 
 
 def workload_checks(sources):

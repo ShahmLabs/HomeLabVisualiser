@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.16
+# Homelab Visualizer 0.17
 
 December 13, 2026 · Windows per-user preview
 
@@ -8,7 +8,13 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
-## 0.16 changes and verification
+## 0.17 changes and verification
+
+Settings → Compose → Bulk edit supports explicitly selected services with a shared non-secret preference. Preview staging and restoration separately. Each approval covers the full set of local changes. Running containers stay under their stack owner.
+
+Chromium checks used real Docker bindings and an isolated registry. Eleven services exposed a supported time zone. Selection, editing the selection, approval, receipts and restoration worked for Radarr and Sonarr. The suite covers duplicate selection, a changed second image, transaction rollback and replay. No live service or deployment file was modified.
+
+## Previous 0.16 changes and verification
 
 Operations → Maintenance review checks coordinator evidence, AWAC gates and local recovery files on demand. Compose previews show the WUD policy and V19 baseline comparison. A changed policy invalidates pending approvals. Older staged overrides need a fresh review.
 

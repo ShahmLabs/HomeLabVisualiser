@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.16
+# Homelab Visualizer 0.17
 
 Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and four media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 
@@ -126,6 +126,10 @@ For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, 
 
 ### Compose overrides and profiles
 
+Use Settings → Compose → Bulk edit for a common preference on 2–8 explicitly selected services. Choose a value or Inherit to remove that key. The list shows the Docker and staged values for eligible services. Other keys are preserved. Review each diff and the shared fingerprint. The app checks every selected source and revision before committing all overrides in one local transaction. No container is recreated. History shows a receipt per target with the same approval fingerprint.
+
+Choose Preview restoration on the result screen to review the reverse batch. Approve restoration saves new revisions only if all targets still match. After leaving the result screen use Load previous on individual services. When a source changes, review that service separately.
+
 Settings → Compose lists uniquely identified running services with supported choices and readable Compose files. Select Review, or use Env → Draft changes on a container. Inherit omits a key from the override. Select a value to pin it. The application compares the full proposed override with the staged revision, fingerprints the runtime identity, image ID, selected observations and labeled Compose sources, and checks the standalone JSON structure with Docker Compose. The check uses config with interpolation, env_file resolution, path resolution, normalization and whole-project consistency disabled. It never passes the underlying project files to Compose.
 
 Preview staging and approve the exact fingerprint to store the override in local SQLite. A new check runs before writing. Download staged JSON rechecks the source and revision. Changed sources require review before export. Choose Load previous to review and restore the prior staged revision, or return all choices to Inherit to clear it. History tracks both operations. No deployment file, task, image or running container is modified. Verify the merged project, application semantics, maintenance locks and rollback readiness with the stack owner before a separate deployment.
@@ -189,7 +193,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | Method and path | Data and behavior |
 |---|---|
 | GET /api/compose | Current bindings, source fingerprints, observations, staged revisions, comparisons and eligible overrides. CLI -Compose |
-| POST /api/compose/preview | Supply target, source, version (zero initially) and a values object. An empty object removes an existing override. CLI -ComposeDraft |
+| POST /api/compose/preview | Supply target, source, version (zero initially) and a complete values object. An empty object removes an existing override. For a batch send only changes, an array of 2–8 distinct service drafts. CLI -ComposeDraft |
 | POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |
 | GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |

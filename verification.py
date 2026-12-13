@@ -56,6 +56,7 @@ def archives(db,root):
         raise ValueError("Recovery requires an active installation with matching files")
     checks = {name:(modified,size,at,json.loads(body)) for name,modified,size,at,body in
               db.execute("SELECT * FROM archive_checks")}
+    current = settings.recovery_marks(db)
     rows = []
     for path in root.parent.glob("*.dpapi"):
         if not ARCHIVE.fullmatch(path.name) or not path.is_file() or path.resolve() != path:
@@ -64,7 +65,12 @@ def archives(db,root):
         row = dict(name=path.name,modified=info.st_mtime,size=info.st_size)
         prior = checks.get(path.name)
         if prior and prior[:2] == (info.st_mtime_ns,info.st_size):
-            row.update(checked=prior[2],result=prior[3])
+            result = prior[3]
+            saved = result.pop("marks",{})
+            row.update(checked=prior[2],result=result)
+            if not result.get("failed") and saved:
+                row["coverage"] = {key:"Unknown" if not value or not saved.get(key) else
+                                   "Matches" if saved[key]==value else "Differs" for key,value in current.items()}
         rows.append(row)
     rows.sort(key=lambda r:r["modified"],reverse=True)
     total = sum(r["size"] for r in rows)

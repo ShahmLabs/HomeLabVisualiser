@@ -180,10 +180,7 @@ partial class Dashboard {
             if(id!=generation || IsDisposed) return;
             if(path=="verification") { extra=result; Populate(); }
             else if(path=="acknowledge") Reload(true);
-            else {
-                LoadSection();
-                MessageBox.Show(this,result.Str("name")+(result.Yes("failed")?" · Check failed":" · Integrity verified"),"Recovery");
-            }
+            else if(path=="backups") Navigate("Backups",selectId:result.Str("name"));
         } catch(Exception ex) {
             if(id==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Request failed. Refresh to verify the outcome.";
         } finally { if(!IsDisposed && id==generation) Actions(); }

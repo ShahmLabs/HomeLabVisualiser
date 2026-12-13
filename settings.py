@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import sqlite3
 import time
 
 BASE = {
@@ -32,6 +33,36 @@ def initialize_settings(db):
                json_patch(s.previous,coalesce(a.previous,'{}')) AS previous,
                json_patch(s.desired,coalesce(a.desired,'{}')) AS desired
         FROM settings s LEFT JOIN alert_settings a USING (revision)""")
+
+
+def recovery_marks(db):
+    """Compare local configuration without exporting names, notes or credentials."""
+    queries = {
+        "Monitoring": ("settings","SELECT revision,fingerprint,desired FROM settings ORDER BY revision DESC LIMIT 1"),
+        "Alert settings": ("alert_settings","SELECT revision,desired FROM alert_settings ORDER BY revision DESC LIMIT 1"),
+        "Change receipts": ("control_changes","SELECT id,fingerprint,outcome FROM control_changes ORDER BY id"),
+        "Compose profiles": ("profiles","SELECT id,name,project,parent,settings FROM profiles ORDER BY id"),
+        "Saved views": ("views","SELECT name,body FROM views ORDER BY name"),
+        "Connection versions": ("connections","SELECT target,version,deadline FROM connections ORDER BY target"),
+    }
+    marks = dict.fromkeys(queries)
+    db.execute("SAVEPOINT recovery_marks")
+    try:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for section,(table,query) in queries.items():
+            if table not in tables:
+                continue
+            try:
+                mark = hashlib.sha256()
+                for row in db.execute(query):
+                    mark.update(json.dumps(row).encode())
+                marks[section] = mark.hexdigest()
+            except (sqlite3.OperationalError,TypeError):
+                # Older archives may have a different set of columns.
+                continue
+    finally:
+        db.execute("RELEASE recovery_marks")
+    return marks
 
 
 def validate(values):

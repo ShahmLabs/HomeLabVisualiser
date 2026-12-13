@@ -64,15 +64,17 @@ tables = {r[0] for r in copy.execute("SELECT name FROM sqlite_master WHERE type=
 if not {'snapshot','incidents','settings','changes'} <= tables:
     sys.exit('Missing inventory tables')
 if sys.argv[1] == 'Check':
+    sys.path.insert(0,sys.argv[2])
+    from settings import recovery_marks
     revision = copy.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]
     counts = {name:copy.execute('SELECT count(*) FROM '+name).fetchone()[0]
               for name in ('snapshot','incidents','views','control_changes','profiles') if name in tables}
-    print(json.dumps(dict(revision=int(revision),counts=counts)))
+    print(json.dumps(dict(revision=int(revision),counts=counts,marks=recovery_marks(copy))))
 elif sys.argv[1] == 'Backup':
     print(base64.b64encode(copy.serialize()).decode('ascii'))
 '@
 if ($VerifyOnly) {
-    $result = [Convert]::ToBase64String($data) | & $python -I -c $script Check
+    $result = [Convert]::ToBase64String($data) | & $python -I -B -S -c $script Check $PSScriptRoot
     if ($LASTEXITCODE) { throw 'Archive verification failed.' }
     $summary = $result | ConvertFrom-Json -AsHashtable
     $summary.sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encrypted))

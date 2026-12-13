@@ -669,6 +669,11 @@ partial class Dashboard : Form {
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
             total==0?"No matches":total==rows.Count?total+(total==1?" result":" results"):total+" of "+rows.Count;
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
+        if(page=="Backups") {
+            footer.ForeColor=extra.Get("blocked")==null?Hint:Amber;
+            footer.Text=extra.Str("blocked",extra.Num("count")==0?"No local archives found.":
+                total+" of "+extra.Str("count")+" archives    ·    "+Capacity(extra.Get("size"))+" total    ·    Enter for details");
+        }
         if(page=="Settings" || page=="Environment") {
             var missing=extra.Items("missing");
             if(showOwners) footer.Text=total+" owners    ·    "+matches.Sum(r=>r.record.Num("count"))+" entries    ·    "+matches.Count(r=>r.record.Yes("review"))+" owners to review";
@@ -681,7 +686,7 @@ partial class Dashboard : Form {
                 footer.Text="No supported settings found for this owner. Press F5 to refresh.";
             footer.ForeColor=missing.Length>0?Amber:Hint;
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
-        } else footer.ForeColor=Hint;
+        } else if(page!="Backups") footer.ForeColor=Hint;
         if(viewFilter!=null) footer.Text=total+(total==1?" match":" matches")+"    ·    Esc clears the view    ·    Ctrl+Shift+F opens saved views";
         if(absent) footer.Text="Selection unavailable. Choose a current result.";
         if(Board=="Maintenance review") {
@@ -873,10 +878,19 @@ partial class Dashboard : Form {
                 Row(p.Key,n,DisplayName(n.Str("name")),n.Str("invalid",n.Str("status")),n.Str("detail"));
             }
         } else if(page=="Backups") {
-            Columns("Local recovery","Archive","Size","Modified","Integrity");
-            grid.Columns[2].FillWeight=116;
-            foreach(var n in extra.Rows("rows")) Row(n.Str("name"),n,n.Str("name"),(n.Num("size")/1048576).ToString("0.0")+" MiB",
-                When(n.Get("modified")),n.Get("result")==null?"Unchecked":n.Map("result").Yes("failed")?"Failed":"Verified");
+            Columns("Local recovery","Archive","Modified","MiB","Integrity","Settings","Last check");
+            grid.Columns[0].FillWeight=119; grid.Columns[2].FillWeight=59;
+            grid.Columns[1].FillWeight=grid.Columns[5].FillWeight=129;
+            foreach(var n in extra.Rows("rows")) {
+                string name=Path.GetFileNameWithoutExtension(n.Str("name"));
+                string type=name.StartsWith("homelab-")?"Local":name.Replace("pre-release-","Before ").Replace("verified-","Release ").Replace("-rev"," · r");
+                var coverage=n.Map("coverage");
+                bool failed=n.Map("result").Yes("failed"),checkedFile=n.Get("result")!=null;
+                string state=!checkedFile || failed?"—":coverage.Count==0?"Recheck":
+                    coverage.ContainsValue("Differs")?"Differs":coverage.ContainsValue("Unknown")?"Partial":"Matches";
+                Row(n.Str("name"),n,type,ArchiveTime(n.Get("modified")),(n.Num("size")/1048576).ToString("0.00"),
+                    !checkedFile?"Unchecked":failed?"Failed":"Verified",state,ArchiveTime(n.Get("checked")));
+            }
         }
         Filter(); Arrange();
     }
@@ -903,7 +917,7 @@ partial class Dashboard : Form {
         primary.Text=page=="Topology map"?"Focus":page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
-        primary.Enabled=r!=null || page=="Verification" || page=="Backups";
+        primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && extra.Get("blocked")==null:r!=null || page=="Verification";
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?(showOwners?"":"Details"):page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
             page=="Startup" || page=="Windows"?"Admin session":

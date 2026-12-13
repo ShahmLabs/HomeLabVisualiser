@@ -196,6 +196,10 @@ partial class Dashboard {
         foreach(var e in activity) table.Rows.Add(When(e.at),e.text,e.source);
     }
 
+    static string ArchiveTime(object seconds) {
+        double stamp=Convert.ToDouble(seconds);
+        return stamp>0 && stamp<253402300799?DateTimeOffset.FromUnixTimeSeconds((long)stamp).LocalDateTime.ToString("yyyy-MM-dd HH:mm"):"—";
+    }
     void Inspect(Entry row) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
@@ -244,6 +248,27 @@ partial class Dashboard {
                     }
                 }
                 if(kind=="coordinator" && node.Get("waitingFor")!=null) show("Waiting for",Val(node.Get("waitingFor")));
+            } else if(page=="Backups") {
+                var result=n.Map("result");
+                show("Modified",row.cells[1]);
+                show("Size",Capacity(n.Get("size")));
+                show("Integrity",row.cells[3]);
+                show("Last check",row.cells[5]);
+                if(row.cells[4]=="Recheck") show("Settings","Check this archive again to compare settings.");
+                if(result.ContainsKey("revision")) show("Monitoring revision",result.Str("revision"));
+                show("Restore test","No restore result recorded for this archive.");
+                if(n.Map("coverage").Count>0) {
+                    var coverage=DetailPage(f,"Settings","Compared with the local database","Result");
+                    foreach(var p in n.Map("coverage").OrderBy(p=>p.Value.ToString()=="Matches"))
+                        coverage.Rows.Add(p.Key,p.Value);
+                }
+                var evidence=DetailPage(f,"Evidence");
+                Fact(evidence,"Archive",row.id);
+                Fact(evidence,"Directory",extra.Str("folder"));
+                Fact(evidence,"SHA-256",result.Str("sha256"));
+                foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":
+                    p.Key=="control_changes"?"Change receipts":Sentence(p.Key),Val(p.Value));
+                action("Check archive",143,()=>Run("backups",new {action="verify",name=row.id}));
             } else if(page=="Settings" || page=="Environment") {
                 bool env=page=="Environment";
                 if(env) {

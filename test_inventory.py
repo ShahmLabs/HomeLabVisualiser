@@ -267,6 +267,38 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["failedRuns"],1)
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
 
+    def test_archive_comparison_detects_changes_and_rejects_stale_evidence(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import settings
+        import verification
+        with TemporaryDirectory() as folder, patch("verification.installed",return_value=("Passed","",None)):
+            path = Path(folder).resolve() / "homelab-20261213T183916Z.dpapi"
+            path.touch()
+            def read():
+                return verification.archives(self.db,path.parent/"release")["rows"][0]
+            def record(result):
+                self.db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
+                                (path.name,path.stat().st_mtime_ns,0,123,json.dumps(result)))
+            record({"revision":1})
+            self.assertNotIn("coverage",read())
+            self.db.execute("INSERT INTO views VALUES('private','original')")
+            self.db.executemany("INSERT INTO control_changes(id,outcome) VALUES(?,?)",[(1,"Pending"),(2,"Verified")])
+            marks = settings.recovery_marks(self.db)
+            marks.pop("Connection versions")
+            record({"marks":marks})
+            self.assertEqual(read()["coverage"]["Saved views"],"Matches")
+            self.db.execute("UPDATE views SET body='different note'")
+            self.db.execute("UPDATE control_changes SET outcome='Recovery required' WHERE id=1")
+            row = read()
+            self.assertEqual(row["coverage"]["Change receipts"],"Differs")
+            self.assertEqual(row["coverage"]["Saved views"],"Differs")
+            self.assertEqual(row["coverage"]["Connection versions"],"Unknown")
+            self.assertNotRegex(str(row),"marks|private|different note")
+            path.write_bytes(b"changed")
+            self.assertNotIn("result",read())
+
     def test_media_backup_requires_local_intact_database_and_config(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

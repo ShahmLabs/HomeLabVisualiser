@@ -33,6 +33,10 @@ def initialize(db):
             name TEXT, change TEXT
         );
         CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS profiles(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE NOT NULL,
+            project TEXT NOT NULL, parent INTEGER, settings TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS docker_events(
             sequence INTEGER PRIMARY KEY AUTOINCREMENT, nanos INTEGER, uid TEXT, action TEXT, received REAL,
             UNIQUE(nanos,uid,action)

@@ -1042,6 +1042,71 @@ function composeDiff(parent,before,after) {
     if (before[key] !== after[key]) add(parent,'div',key + ' · ' + (before[key] ?? 'Inherit') + ' → ' + (after[key] ?? 'Inherit'))
   }
 }
+async function draftProfiles(project,active,choices,preview) {
+  const base = $('baseProfile')
+  const scope = $('profileScope')
+  const name = $('profileName')
+  const message = $('profileMessage')
+  const controls = [...$('profiles').querySelectorAll('input,select,button')]
+  const inputs = [...choices.querySelectorAll('select')]
+  scope.replaceChildren()
+  if (project) scope.add(new Option(project,project))
+  scope.add(new Option('All projects',''))
+  name.value = ''
+  base.replaceChildren()
+  $('profileValues').textContent = ''
+  let rows = []
+  const selectedProfile = () => rows.find(r => r.id === Number(base.value))
+  function describe() {
+    const row = selectedProfile()
+    $('loadProfile').disabled = $('removeProfile').disabled = !row
+    const parent = rows.find(r => r.id === row?.parent)
+    $('profileValues').textContent = row ?
+      (parent ? 'Based on ' + parent.name + ' · ' : '') + Object.entries(row.effective).map(([k,v]) => k+'='+v).join(', ') :
+      'Choose a base to inherit values. Explicit draft selections override the base.'
+  }
+  async function update(payload) {
+    controls.forEach(el => el.disabled = true)
+    message.textContent = 'Loading…'
+    try {
+      const data = await api('profiles',payload)
+      if (!active()) return
+      rows = data.profiles.filter(r => !r.project || r.project === project)
+      base.replaceChildren(new Option('No base profile',''))
+      for (const row of rows) base.add(new Option(row.name + ' · ' + (row.project || 'All projects'),row.id))
+      if (payload?.name) base.value = rows.find(r => r.name === payload.name)?.id ?? ''
+      name.value = ''
+      message.textContent = payload ? (payload.remove ? 'Profile removed.' : 'Profile saved. Staged overrides are unchanged.') : ''
+    } catch (e) { if (active()) message.textContent = e.message }
+    finally {
+      if (active()) {
+        controls.forEach(el => el.disabled = false)
+        describe()
+      }
+    }
+  }
+  base.onchange = () => { describe(); message.textContent = '' }
+  $('removeProfile').onclick = () => update({remove:Number(base.value)})
+  $('loadProfile').onclick = () => {
+    const settings = selectedProfile().effective
+    const skipped = Object.keys(settings).filter(key => !inputs.some(input => input.name === key))
+    if (skipped.length === Object.keys(settings).length) {
+      message.textContent = 'No matching preferences on this service.'
+      return
+    }
+    for (const input of inputs) input.value = settings[input.name] ?? ''
+    preview()
+    message.textContent = 'Loaded into this draft.' + (skipped.length ? ' Unsupported here · ' + skipped.join(', ') : '')
+  }
+  $('saveProfile').onclick = () => {
+    const values = Object.fromEntries(inputs.filter(el => el.value).map(el => [el.name,el.value]))
+    update({name:name.value.trim(),project:scope.value,parent:base.value ? Number(base.value) : null,values})
+  }
+  name.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('saveProfile').click() }
+  }
+  await update()
+}
 let draftGeneration = 0
 async function draftEnvironment(id,source,receipt) {
   const generation = ++draftGeneration
@@ -1060,6 +1125,8 @@ async function draftEnvironment(id,source,receipt) {
   const prior = $('priorEnv')
   const active = () => generation === draftGeneration && !form.hidden && $('registry').open && $('consumer').value === id
   stage.hidden = prior.hidden = true
+  $('profiles').hidden = true
+  $('profiles').open = false
   $('saveEnv').disabled = true
   review.replaceChildren()
   status.textContent = 'Checking Compose sources…'
@@ -1146,7 +1213,9 @@ async function draftEnvironment(id,source,receipt) {
     }
     return entries
   }
-  form.onchange = preview
+  choices.onchange = preview
+  $('profiles').hidden = false
+  draftProfiles(target?.split('/')[1],active,choices,preview)
   prior.onclick = () => {
     for (const input of choices.querySelectorAll('select')) input.value = item.previous[input.name] ?? ''
     preview()

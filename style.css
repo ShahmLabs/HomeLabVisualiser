@@ -230,6 +230,11 @@ dialog label input {margin:0}
 #envChoices label {display:block;margin-bottom:0;min-width:135px;flex:1}
 #envChoices select {margin:5px 0}
 #composeStatus {font-size:13px;margin-bottom:10px}
+#profiles {border-block:1px solid #35424c;margin-bottom:12px}
+#profiles summary {font-size:13px;margin:8px 0}
+#profiles .bar {margin-block:8px}
+#profiles :is(input,select) {flex:1 1 150px;min-width:0;padding:6px 8px;margin:0}
+#profiles small {margin:6px 0}
 #composeReview {overflow-wrap:anywhere;font-size:13px}
 #composeReview:not(:empty) {border-top:1px solid #35424c;margin-top:12px;padding-top:10px}
 #composeReview button {width:auto;background:#20564e;margin-top:8px}

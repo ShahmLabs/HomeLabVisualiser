@@ -36,7 +36,7 @@ if path.is_file():
     report['integrity'] = db.execute('PRAGMA quick_check(1)').fetchone()[0] == 'ok'
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     report['counts'] = {name:db.execute('SELECT count(*) FROM '+name).fetchone()[0]
-                        for name in ('samples','settings','incidents','changes','events','hourly','acknowledgments','views','docker_events') if name in tables}
+                        for name in ('samples','settings','incidents','changes','events','hourly','acknowledgments','views','profiles','docker_events') if name in tables}
     if 'control_changes' in tables:
         report['controlChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
     if 'snapshot' in tables:

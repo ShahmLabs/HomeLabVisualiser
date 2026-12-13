@@ -9,6 +9,8 @@ param(
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,
     [Parameter(ParameterSetName='Compose',Mandatory)][switch]$Compose,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
+    [Parameter(ParameterSetName='Profiles',Mandatory)][switch]$Profiles,
+    [Parameter(ParameterSetName='SaveProfile',Mandatory)][hashtable]$SaveProfile,
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
@@ -53,6 +55,8 @@ if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Media) { return Invoke-VisualizerApi 'media' }
 if ($History) { return Invoke-VisualizerApi 'history' }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
+if ($Profiles) { return Invoke-VisualizerApi 'profiles' }
+if ($SaveProfile) { return Invoke-VisualizerApi 'profiles' $SaveProfile }
 if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }

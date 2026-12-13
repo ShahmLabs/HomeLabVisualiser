@@ -23,6 +23,7 @@ import media
 import network
 import settings
 from discovery import DOCKER, PROBES, PS, admission, graph
+from environment import profiles, save_profile
 from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs
 
 ROOT = Path(__file__).parent
@@ -245,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
-                             "/api/acknowledge", "/api/stop", "/api/views",
+                             "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles",
                              "/api/compose/preview", "/api/compose/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply"):
             return self.send_error(404)
@@ -295,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
                     reload_settings.set()
                 elif self.path == "/api/views":
                     result = save_view(db, request)
+                elif self.path == "/api/profiles":
+                    result = dict(profiles=save_profile(db,request))
                 elif self.path == "/api/acknowledge":
                     result = acknowledge(db, request)
                 elif self.path.endswith("/preview"):
@@ -311,7 +314,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/media", "/api/history", "/api/compose"):
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows",
+                         "/api/media", "/api/history", "/api/compose", "/api/profiles"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/activity":
@@ -337,6 +341,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/history":
                         return self.respond(json.dumps(dict(receipts=control.receipts(db))).encode())
+                    if self.path == "/api/profiles":
+                        return self.respond(json.dumps(dict(profiles=profiles(db))).encode())
                     if self.path == "/api/views":
                         rows = db.execute("SELECT name,body FROM views ORDER BY name COLLATE NOCASE")
                         return self.respond(json.dumps([dict(name=k, **json.loads(v)) for k,v in rows]).encode())

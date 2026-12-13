@@ -1,4 +1,4 @@
-"""Key-only Compose inventory. Never interpolate, execute or persist source text."""
+"""Masked Compose inventory and explicitly selected non-secret draft profiles."""
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -27,6 +27,50 @@ def preferences(keys, matches):
         if keys.count(key) == 1 and value in PREFERENCES.get(key, ()):
             values[key] = value
     return values
+
+
+def profiles(db):
+    result = {}
+    for uid,name,project,parent,body in db.execute("SELECT * FROM profiles ORDER BY id"):
+        values = json.loads(body)
+        inherited = result[parent]["effective"] if parent is not None else {}
+        result[uid] = dict(id=uid,name=name,project=project,parent=parent,values=values,
+                           effective={**inherited,**values})
+    return list(result.values())
+
+
+def save_profile(db, draft):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if "remove" in draft:
+            uid = draft["remove"]
+            if type(uid) is not int:
+                raise ValueError("Choose a profile")
+            if db.execute("SELECT 1 FROM profiles WHERE parent=?",(uid,)).fetchone():
+                raise ValueError("Remove dependent profiles first")
+            if not db.execute("DELETE FROM profiles WHERE id=?",(uid,)).rowcount:
+                raise ValueError("Profile was already removed")
+        else:
+            name, project = draft.get("name"), draft.get("project","")
+            parent, values = draft.get("parent"), draft.get("values")
+            if not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}",name.strip()):
+                raise ValueError("Use a short profile name with letters, numbers, spaces, dots, dashes or underscores")
+            if not isinstance(project,str) or project and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}",project):
+                raise ValueError("Invalid Compose project")
+            if not isinstance(values,dict) or not values or any(v not in PREFERENCES.get(k,()) for k,v in values.items()):
+                raise ValueError("Select only supported non-secret preferences")
+            existing = profiles(db)
+            if len(existing) >= 50:
+                raise ValueError("Remove a profile first. Limit 50.")
+            if any(row["name"].lower() == name.strip().lower() for row in existing):
+                raise ValueError("Choose a new profile name")
+            # New immutable profiles can only refer to an existing, older profile.
+            if parent is not None and (type(parent) is not int or not any(
+                    row["id"] == parent and row["project"] in ("",project) for row in existing)):
+                raise ValueError("Choose a base profile available in this project")
+            db.execute("INSERT INTO profiles(name,project,parent,settings) VALUES(?,?,?,?)",
+                       (name.strip(),project,parent,json.dumps(values)))
+        return profiles(db)
 
 
 def declarations(lines):

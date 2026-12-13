@@ -91,6 +91,20 @@
 <div class="bar"><span id="keyCount"></span><button id="makeDraft" disabled>Draft changes</button><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
 <form id="envDraft" hidden>
 <div id="composeStatus" role="status"></div>
+<details id="profiles">
+<summary>Reusable profiles</summary>
+<div class="bar">
+<select id="baseProfile" aria-label="Base profile"></select>
+<button type="button" id="loadProfile">Load values</button><button type="button" id="removeProfile">Remove</button>
+</div>
+<small id="profileValues"></small>
+<div class="bar">
+<input id="profileName" aria-label="New profile name" placeholder="New profile name" maxlength="48" autocomplete="off">
+<select id="profileScope" aria-label="Profile visibility"></select>
+<button type="button" id="saveProfile">Save new</button>
+</div>
+<small id="profileMessage" role="status"></small>
+</details>
 <div id="envChoices"></div>
 <div id="envImpact"></div>
 <div class="bar"><button id="saveEnv" disabled>Download changes</button><button id="stageEnv" type="button" hidden>Preview staging</button><button id="priorEnv" type="button" hidden>Load previous</button><button id="discardEnv" type="button">Close draft</button></div>

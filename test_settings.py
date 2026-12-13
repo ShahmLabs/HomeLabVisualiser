@@ -65,6 +65,22 @@ class SettingsTests(unittest.TestCase):
                 settings.apply(self.db,second["rollback"])
 
 class EnvironmentTests(unittest.TestCase):
+    def test_profile_scope_and_explicit_overrides(self):
+        from environment import save_profile
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        initialize(db)
+        base = save_profile(db,dict(name="General",values={"TZ":"UTC","LANG":"C"}))[0]
+        child = dict(name="Local",project="media",parent=base["id"],values={"TZ":"Asia/Amman"})
+        saved = save_profile(db,child)[1]
+        self.assertEqual(saved["effective"],{"TZ":"Asia/Amman","LANG":"C"})
+        for bad in [dict(remove=base["id"]),dict(child,name="Other",project="another",parent=saved["id"]),
+                    dict(child,name="Self",parent=saved["id"]+1),dict(name="Unsafe",values={"TOKEN":"secret"})]:
+            with self.assertRaises(ValueError):
+                save_profile(db,bad)
+        save_profile(db,dict(remove=saved["id"]))
+        self.assertEqual(save_profile(db,dict(remove=base["id"])),[])
+
     def test_only_unique_exact_preference_matches_leave_docker(self):
         from environment import preferences
         keys = ["TZ","TZ","LANG","S6_VERBOSITY","TOKEN"]

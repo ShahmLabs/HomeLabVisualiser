@@ -69,7 +69,41 @@ def recent_activity(db):
             for seq,nanos,uid,action,received in db.execute("SELECT * FROM docker_events ORDER BY sequence DESC LIMIT 50")]
 
 
-def record(db, source, current, limit):
+def host_alerts(db, current, old, settings, observations):
+    uid, sample = next(iter(current["samples"].items()))
+    now = current["observed"]
+    contiguous = (uid in old["nodes"] and 0 < now-old["observed"] <= settings["pollSeconds"]*2 + 30
+                  and not db.execute("""SELECT 1 FROM incidents WHERE source='Windows'
+                      AND uid='collector:Windows' AND ended IS NULL""").fetchone())
+    previous = old.get("pressure", {})
+    required = settings["highSamples"]
+    active = []
+    pressure = current["pressure"] = {}
+    changed = False
+    for metric, label in (("cpu","CPU"), ("memory","Memory")):
+        threshold = settings[metric+"Percent"]
+        prior = previous.get(metric,{})
+        same = prior.get("threshold") == threshold and prior.get("required") == required
+        if prior.get("alert") and not same:
+            changed = True
+        if not threshold:
+            continue
+        count = prior["count"] if contiguous and same else 0
+        count = min(required,count+1) if sample[metric] >= threshold else 0
+        clear = max(1,threshold-5)
+        held = uid in old["nodes"] and same and prior["alert"] and sample[metric] >= clear
+        alert = count == required or held
+        pressure[metric] = dict(threshold=threshold, required=required, count=count, clear=clear, alert=alert)
+        if alert:
+            active.append(f"{label} {sample[metric]}% (clears below {clear}%)")
+    if changed:
+        db.execute("""UPDATE incidents SET ended=?, outcome='Closed after threshold change'
+                      WHERE source='Windows' AND uid=? AND ended IS NULL""",(now,uid))
+    observations[uid] = (current["nodes"][uid]["name"], " · ".join(active) or None)
+
+
+def record(db, source, current, settings, old):
+    limit = settings["diskFreePercent"]
     now = time.time()
     observations = {}
     if "error" in current:
@@ -77,6 +111,8 @@ def record(db, source, current, limit):
     else:
         now = current["observed"]
         observations["collector:" + source] = (source, None)
+        if source == "Windows":
+            host_alerts(db,current,old,settings,observations)
         readings = []
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):

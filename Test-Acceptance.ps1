@@ -44,9 +44,14 @@ try {
     $supported = @($media.apps | Where-Object supported)
     if ($supported.Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
-    if ($null -eq $inventory.scanMs -or $inventory.collectorError -or $inventory.revision -ne $settings.revision -or
-        $inventory.effective.pollSeconds -ne $settings.values.pollSeconds -or
-        $inventory.effective.diskFreePercent -ne $settings.values.diskFreePercent) { throw 'No completed scan with current settings' }
+    if ($null -eq $inventory.scanMs -or $inventory.collectorError -or $inventory.revision -ne $settings.revision) {
+        throw 'No completed scan with current settings'
+    }
+    foreach ($key in $settings.schema.psobject.Properties.Name) {
+        if ($null -eq $inventory.effective.$key -or $inventory.effective.$key -ne $settings.values.$key) {
+            throw "Scan has not adopted $key"
+        }
+    }
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     foreach ($name in 'WUD','Windows','Network','Docker','Stats','Kuma','AWAC','Ollama','Backups','Tailscale','WSL','Proxy','DNS','Events') {
         $source = $inventory.sources.$name

@@ -130,6 +130,8 @@ dialog label small {grid-column:1/-1}
 dialog label input {margin:0}
 #review button {margin-top:16px;text-align:center;background:#20564e}
 #editor {width:min(690px,96vw)}
+#fields h2 {border-top:1px solid #35424c;padding-top:12px}
+#fields h2 + small {margin:4px 0 12px}
 #settingsNav {margin:16px 0;flex-wrap:wrap}
 #settingsNav button {flex:1 1 auto;min-width:80px}
 #preferenceList {max-height:60dvh;overflow:auto}

@@ -545,6 +545,12 @@ function showMetrics(id) {
   add(box, 'small', 'RAM ' + sample.usage + (host ? '' : ' · Network RX/TX ' + sample.network + ' · Block read/write ' + sample.io))
   add(box, 'small', rows.length + (rows.length === 1 ? ' sample' : ' samples') + ' in the past hour' +
     (host ? '' : ' · CPU can exceed 100% across cores'))
+  if (host && !stale(source)) for (const [metric,policy] of Object.entries(source.pressure || {})) {
+    const state = policy.alert ? 'Alert · clears below ' + policy.clear + '%' :
+      policy.count + '/' + policy.required + ' high samples'
+    add(box,'small',(metric === 'cpu' ? 'CPU' : 'Memory') + ' ≥ ' + policy.threshold + '% · ' + state)
+      .className = policy.alert ? 'warn' : ''
+  }
 }
 
 function showIncidents() {
@@ -638,6 +644,10 @@ function fields(values) {
   $('review').replaceChildren()
   $('message').textContent = ''
   for (const [key, rule] of Object.entries(registry.schema)) {
+    if (key === 'cpuPercent') {
+      add($('fields'),'h2','Host alerts')
+      add($('fields'),'small','Use 0 to disable a threshold. Alerts clear below the threshold minus 5 points, with a minimum of 1%.')
+    }
     const label = add($('fields'), 'label', rule.label)
     const input = add(label, 'input', '')
     Object.assign(input, {name:key, type:'number', min:rule.min, max:rule.max, value:values[key], required:true})
@@ -1757,7 +1767,7 @@ async function settingsPage(page, uid) {
         if (receipt.target === 'Monitoring') {
           for (const key of Object.keys(receipt.after)) {
             if (receipt.before[key] !== receipt.after[key])
-              add(item,'small',key + ' · ' + receipt.before[key] + ' → ' + receipt.after[key])
+              add(item,'small',(registry?.schema?.[key]?.label ?? key) + ' · ' + receipt.before[key] + ' → ' + receipt.after[key])
           }
         } else if (receipt.target.startsWith('compose/')) composeDiff(item,receipt.before,receipt.after)
         else if (receipt.target.startsWith('media/')) mediaDiff(item,receipt.before,receipt.after)

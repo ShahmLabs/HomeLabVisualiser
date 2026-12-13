@@ -54,7 +54,8 @@ if path.is_file():
                              for data in [json.loads(body)]}
     if 'settings' in tables:
         report['revision'] = db.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]
-        row = db.execute('SELECT desired FROM settings ORDER BY revision DESC LIMIT 1').fetchone()
+        source = 'monitoring_history' if 'alert_settings' in tables else 'settings'
+        row = db.execute('SELECT desired FROM ' + source + ' ORDER BY revision DESC LIMIT 1').fetchone()
         if row:
             report['settingsSha256'] = hashlib.sha256(row[0].encode()).hexdigest()
     if 'incidents' in tables:

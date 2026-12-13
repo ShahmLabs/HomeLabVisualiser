@@ -5,10 +5,16 @@ import json
 import secrets
 import time
 
-SCHEMA = {
+BASE = {
     "pollSeconds": dict(label="Seconds between scans", default=60, min=30, max=600),
     "diskFreePercent": dict(label="Warn below free disk (%)", default=10, min=1, max=30),
 }
+ALERTS = {
+    "cpuPercent": dict(label="Host CPU at or above (%)", default=0, min=0, max=100),
+    "memoryPercent": dict(label="Host memory at or above (%)", default=0, min=0, max=100),
+    "highSamples": dict(label="Consecutive high samples", default=3, min=1, max=10),
+}
+SCHEMA = {**BASE, **ALERTS}
 SIGNING_KEY = secrets.token_bytes(32)
 
 
@@ -17,6 +23,15 @@ def initialize_settings(db):
         revision INTEGER PRIMARY KEY, approved REAL, fingerprint TEXT UNIQUE,
         previous TEXT, desired TEXT, actor TEXT
     )""")
+    # Older releases validate exactly two keys in settings on every scan.
+    db.execute("""CREATE TABLE IF NOT EXISTS alert_settings(
+        revision INTEGER PRIMARY KEY, previous TEXT, desired TEXT
+    )""")
+    db.execute("""CREATE VIEW IF NOT EXISTS monitoring_history AS
+        SELECT revision,approved,fingerprint,actor,
+               json_patch(s.previous,coalesce(a.previous,'{}')) AS previous,
+               json_patch(s.desired,coalesce(a.desired,'{}')) AS desired
+        FROM settings s LEFT JOIN alert_settings a USING (revision)""")
 
 
 def validate(values):
@@ -31,12 +46,16 @@ def validate(values):
 
 def read(db):
     row = db.execute("""SELECT revision,approved,fingerprint,previous,desired,actor
-                        FROM settings ORDER BY revision DESC LIMIT 1""").fetchone()
+                        FROM monitoring_history ORDER BY revision DESC LIMIT 1""").fetchone()
+    defaults = {k: rule["default"] for k, rule in SCHEMA.items()}
     if not row:
-        return dict(revision=0, values={k: rule["default"] for k, rule in SCHEMA.items()})
+        return dict(revision=0, values=defaults)
     revision, approved, fingerprint, previous, desired, actor = row
+    def decode(body):
+        values = json.loads(body)
+        return validate({**defaults, **values} if values.keys() == BASE.keys() else values)
     return dict(revision=revision, approved=approved, fingerprint=fingerprint, actor=actor,
-                previous=json.loads(previous), values=validate(json.loads(desired)))
+                previous=decode(previous), values=decode(desired))
 
 
 def sign(plan):
@@ -45,13 +64,16 @@ def sign(plan):
 
 def preview(db, draft):
     current = read(db)
-    values = validate(draft.get("values"))
+    values = draft.get("values")
+    if isinstance(values,dict) and values.keys() == BASE.keys():
+        values = {**current["values"], **values}
+    validate(values)
     if draft.get("revision") != current["revision"]:
         raise ValueError("Settings changed. Reload before previewing.")
     if current["values"] == values:
         raise ValueError("No changes to preview")
     plan = dict(revision=current["revision"], before=current["values"], values=values,
-                target="inventory.sqlite / settings", expires=int(time.time()) + 300)
+                target="inventory.sqlite / settings + alert_settings", expires=int(time.time()) + 300)
     fingerprint = sign(plan)
     rollback = dict(plan, revision=plan["revision"]+1, before=values, values=plan["before"],
                     requires=fingerprint)
@@ -62,7 +84,7 @@ def apply(db, request):
     plan = request.get("plan")
     if not isinstance(plan, dict) or request.get("fingerprint") != sign(plan):
         raise ValueError("Invalid plan approval")
-    values = validate(plan["values"])
+    values = validate(plan.get("values"))
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = read(db)
@@ -71,9 +93,12 @@ def apply(db, request):
         if (current["revision"] != plan["revision"] or current["values"] != plan["before"]
                 or "requires" in plan and current.get("fingerprint") != plan["requires"]):
             raise ValueError("Stale plan. Reload settings.")
-        db.execute("""INSERT INTO settings(approved,fingerprint,previous,desired,actor)
-                      VALUES(?,?,?,?,?)""", (time.time(), request["fingerprint"],
-                      json.dumps(current["values"]), json.dumps(values), "local operator"))
+        def pair(keys):
+            return tuple(json.dumps({k: row[k] for k in keys}) for row in (current["values"],values))
+        change = db.execute("""INSERT INTO settings(approved,fingerprint,previous,desired,actor)
+                            VALUES(?,?,?,?,?)""", (time.time(), request["fingerprint"],
+                            *pair(BASE), "local operator"))
+        db.execute("INSERT INTO alert_settings VALUES(?,?,?)", (change.lastrowid,*pair(ALERTS)))
         result = read(db)
         if result["values"] != values or result["fingerprint"] != request["fingerprint"]:
             raise ValueError("Settings verification failed. Transaction rolled back.")

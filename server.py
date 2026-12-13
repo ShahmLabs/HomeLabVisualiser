@@ -53,7 +53,6 @@ def scan(db, probes=PROBES, prior=None):
     with ThreadPoolExecutor(max_workers=3) as pool:
         pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
     config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
-    limit = config["values"]["diskFreePercent"]
     sources = {}
     if prior is not None:
         for name, previous in prior["sources"].items():
@@ -75,10 +74,10 @@ def scan(db, probes=PROBES, prior=None):
         except Exception as exc:
             sources[source] = dict(old, error=type(exc).__name__)
             with db:
-                record(db, source, sources[source], limit)
+                record(db, source, sources[source], config["values"], old)
             continue
         with db:
-            record(db, source, current, limit)
+            record(db, source, current, config["values"], old)
             if previous:
                 for uid in old["nodes"].keys() | current["nodes"].keys():
                     if uid.startswith("process:"):

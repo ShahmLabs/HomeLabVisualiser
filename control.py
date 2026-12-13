@@ -108,7 +108,7 @@ def receipts(db):
                             FROM control_changes
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired
-                            FROM settings ORDER BY approved DESC LIMIT 50""")
+                            FROM monitoring_history ORDER BY approved DESC LIMIT 50""")
     return [dict(id=i, target=t, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,
                  before=json.loads(old) if t == "Monitoring" or t.startswith(("media/","compose/")) else old,
                  after=json.loads(new) if t == "Monitoring" or t.startswith(("media/","compose/")) else new)

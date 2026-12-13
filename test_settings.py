@@ -13,7 +13,7 @@ class SettingsTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)
         initialize(self.db)
-        self.draft = dict(revision=0, values=dict(pollSeconds=90, diskFreePercent=20))
+        self.draft = dict(revision=0, values=dict(settings.read(self.db)["values"], pollSeconds=90, diskFreePercent=20))
 
     def test_reject_invalid_expired_modified_and_replayed_plans(self):
         for value in [True, 30.5, "30", 29, 601]:
@@ -48,6 +48,44 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(restored["effective"], initial["effective"])
         self.assertEqual(restored["revision"], 2)
         self.assertEqual(restored["incidents"][0]["outcome"], "Closed after threshold change")
+
+    def test_pressure_requires_continuous_samples_and_survives_gaps_until_recovery(self):
+        resources = dict(total=100, free=40, cpu=91)
+        def poll():
+            result = json.loads(scan(self.db, {"Windows":lambda: dict(resources=resources)}))
+            return [i for i in result["incidents"] if not i["ended"] and i["uid"].startswith("host:")]
+        poll()
+        self.draft["values"].update(cpuPercent=90, memoryPercent=80, highSamples=2)
+        change = settings.preview(self.db,self.draft)
+        settings.apply(self.db,change)
+        self.assertFalse(poll())
+        scan(self.db, {"Windows":lambda: {}})
+        self.assertFalse(poll())
+        self.assertIn("CPU",poll()[0]["symptom"])
+        resources["cpu"] = 86
+        self.assertTrue(poll())
+        resources["cpu"] = 84
+        self.assertFalse(poll())
+        resources["free"] = 18
+        self.assertFalse(poll())
+        self.assertIn("Memory",poll()[0]["symptom"])
+        settings.apply(self.db,change["rollback"])
+        self.assertFalse(poll())
+
+    def test_old_revisions_and_legacy_clients_preserve_thresholds(self):
+        import control
+        body = json.dumps(dict(pollSeconds=90,diskFreePercent=12))
+        self.db.execute("INSERT INTO settings VALUES(1,0,'old',?,?,'test')",(body,body))
+        self.db.commit()
+        self.assertEqual(settings.read(self.db)["values"]["memoryPercent"],0)
+        self.draft.update(revision=1)
+        self.draft["values"]["memoryPercent"] = 85
+        settings.apply(self.db,settings.preview(self.db,self.draft))
+        base = self.db.execute("SELECT desired FROM settings WHERE revision=2").fetchone()[0]
+        self.assertEqual(json.loads(base),dict(pollSeconds=90,diskFreePercent=20))
+        self.assertEqual(control.receipts(self.db)[0]["after"]["memoryPercent"],85)
+        old = settings.preview(self.db,dict(revision=2,values=json.loads(body)))
+        self.assertEqual(old["plan"]["values"]["memoryPercent"],85)
 
     def test_rollback_only_applies_to_its_exact_parent(self):
         with patch("settings.time.time", return_value=100):

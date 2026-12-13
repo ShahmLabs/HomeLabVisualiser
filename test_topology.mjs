@@ -77,3 +77,16 @@ test('environment drafts stay masked and scoped, rejecting ambiguous references'
   assert.throws(() => environmentDraft('A=${B}', ['B']), /Missing/)
   assert.throws(() => environmentDraft('TOKEN=x\nTOKEN=y',[]), /Duplicate/)
 })
+
+test('environment import returns only exact literal choices supported on this service', () => {
+  const choices = {TZ:['UTC'],LANG:['C']}
+  const read = text => environmentDraft(text,['TZ','TOKEN'],[],{TZ:'UTC'},choices)
+  const rows = read("TOKEN=private\r\nLANG=C\r\nexport TZ='UTC'")
+  assert.deepEqual(rows.map(row => row.choice),[undefined,undefined,'UTC'])
+  assert.doesNotMatch(JSON.stringify(rows),/private/)
+  for (const value of ['private','UTC # private','','${TOKEN}']) {
+    const result = read('TOKEN=UTC\nTZ='+value)
+    assert.equal(result[1].choice,undefined)
+    assert.doesNotMatch(JSON.stringify(result),/private/)
+  }
+})

@@ -221,7 +221,7 @@ export function exportGraph(nodes, ids, edges, format, anonymous) {
       rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')
 }
 
-export function environmentDraft(text, keys, emptyKeys) {
+export function environmentDraft(text, keys, emptyKeys, observed = {}, choices = {}) {
   const rows = new Map()
   for (const [index, raw] of text.split(/\r?\n/).entries()) {
     const line = raw.trim()
@@ -239,7 +239,11 @@ export function environmentDraft(text, keys, emptyKeys) {
       throw Error('Only simple braced references are supported on line ' + (index+1))
     const state = rawValue === undefined ? 'Unset' : ['', "''", '""'].includes(value) ? 'Empty' : 'Masked'
     const current = !keys.includes(key) ? 'Absent' : emptyKeys?.includes(key) ? 'Empty' : 'Present'
-    rows.set(key,{key,state,current,refs:[...new Set(refs)]})
+    const row = {key,state,current,refs:[...new Set(refs)]}
+    const plain = /^['"]/.test(value) ? value.slice(1,-1) : value
+    if (state === 'Masked' && Object.hasOwn(observed,key) && Object.hasOwn(choices,key) &&
+        choices[key].includes(plain)) row.choice = plain
+    rows.set(key,row)
   }
   const pending = new Set(), done = new Set()
   function check(key) {

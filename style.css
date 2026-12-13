@@ -233,7 +233,11 @@ dialog label input {margin:0}
 #briefResult p {color:#d6e1e8;margin-bottom:0}
 #registry {width:min(970px,96vw)}
 #registryRows {max-height:48dvh;overflow:auto;margin:12px 0}
-#comparison {max-height:20dvh;overflow:auto;font-size:13px}
+#comparison {max-height:32dvh;overflow:auto;font-size:13px}
+#comparison section {display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:0;margin-bottom:8px}
+#comparison label {display:flex;align-items:center;gap:6px;margin:0}
+#comparison :is(input,button) {width:auto;margin:0}
+#comparison button:enabled {background:#20564e}
 #comparison div {padding:4px 0;border-bottom:1px solid #35424c}
 #keyCount {margin-right:auto}
 #envDraft {margin:12px 0;padding:14px 0;border-block:1px solid #35424c}

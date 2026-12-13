@@ -1135,7 +1135,7 @@ async function draftProfiles(project,active,choices,preview) {
   await update()
 }
 let draftGeneration = 0
-async function draftEnvironment(id,source,receipt) {
+async function draftEnvironment(id,source,receipt,imported = {}) {
   const generation = ++draftGeneration
   const owner = source.nodes[id]
   const values = source.preferences[id]
@@ -1199,7 +1199,7 @@ async function draftEnvironment(id,source,receipt) {
     input.name = key
     input.add(new Option('Inherit',''))
     for (const value of source.choices[key]) input.add(new Option(value,value))
-    input.value = item?.desired?.[key] ?? ''
+    input.value = imported[key] ?? item?.desired?.[key] ?? ''
   }
   function preview() {
     const current = snapshot.sources.Docker
@@ -1235,7 +1235,7 @@ async function draftEnvironment(id,source,receipt) {
       const {paths,unknown} = simulate(nodes,edges,id,'loss',stale)
       add(impact,'small','Recreating ' + owner.name + ' may interrupt ' + paths.size + ' dependent components. ' +
         unknown.length + ' uncertain links excluded. Review ownership and readiness first.')
-      add(impact,'small','Draft contains changed keys only. No deployment or restart.').className = 'warn'
+      add(impact,'small','Draft contains selected keys only. No deployment or restart.').className = 'warn'
       $('saveEnv').disabled = false
     }
     return entries
@@ -1372,6 +1372,7 @@ function environment(uid) {
     page(0)
   }
   scope.onchange = () => {
+    draftGeneration++
     comparison.replaceChildren()
     $('envDraft').hidden = true
     $('compare').disabled = !scope.value.startsWith('container:') || stale(Docker)
@@ -1388,18 +1389,42 @@ function environment(uid) {
     if (!file) return
     const id = scope.value
     const owner = Docker.nodes[id]
+    const generation = ++draftGeneration
     $('envDraft').hidden = true
     comparison.replaceChildren()
     try {
       if (file.size > 262144) throw Error('File exceeds 256 KiB')
       const content = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
-      if (scope.value !== id || !$('registry').open) return
-      const draft = environmentDraft(content,owner.environment,owner.emptyKeys)
-      add(comparison,'p',draft.length + ' proposed keys for ' + owner.name +
-        ' · Browser only. Applying would require owner review and container recreation. Values are not compared.')
-      for (const item of draft) add(comparison,'div',item.key + ' · ' + item.current + ' → ' + item.state +
-        (item.refs.length ? ' · References ' + item.refs.join(', ') : ''))
-    } catch (e) { add(comparison,'p',e.message).className = 'warn' }
+      if (generation !== draftGeneration || scope.value !== id || !$('registry').open) return
+      const observed = Docker.preferences?.[id] || {}
+      const draft = environmentDraft(content,owner.environment,owner.emptyKeys,observed,Docker.choices)
+      const supported = draft.filter(row => row.choice)
+      add(comparison,'p',draft.length + ' keys for ' + owner.name + ' · ' + supported.length +
+        ' supported for import · File stays in this browser')
+      if (supported.length) {
+        const controls = add(comparison,'section','')
+        const selected = new Map()
+        const load = add(controls,'button','Import selected into draft')
+        load.disabled = true
+        for (const {key,choice} of supported) {
+          const label = add(controls,'label','')
+          const input = add(label,'input','')
+          input.type = 'checkbox'
+          label.append(key + ' · Docker ' + observed[key] + ' → ' + choice)
+          input.onchange = () => {
+            if (input.checked) selected.set(key,choice)
+            else selected.delete(key)
+            load.disabled = !selected.size
+          }
+        }
+        controls.append(load)
+        load.onclick = () => draftEnvironment(id,Docker,null,Object.fromEntries(selected))
+      }
+      for (const item of draft) if (!item.choice) add(comparison,'div',item.key + ' · ' + item.current + ' → ' +
+        item.state + (item.refs.length ? ' · References ' + item.refs.join(', ') : '') + ' · Compare only')
+    } catch (e) {
+      if (generation === draftGeneration && scope.value === id) add(comparison,'p',e.message).className = 'warn'
+    }
   }
   search.oninput = () => { exactKey = null; filter() }
   if (uid) scope.value = uid

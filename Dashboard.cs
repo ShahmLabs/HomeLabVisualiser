@@ -233,6 +233,8 @@ partial class Dashboard : Form {
             if(showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].record.Yes("review"))
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Maintenance review" && value=="open") return;
+            if((value=="preflight blocked" || value=="trial failed or withheld") && (Board=="WUD updates" || Board=="Workloads"))
+                e.CellStyle.ForeColor=Amber;
             if(Board=="Docker activity" && e.ColumnIndex==1 && e.RowIndex>=0 && e.RowIndex<visible.Count &&
                 (visible[e.RowIndex].record.ContainsKey("reason") || value=="probe unhealthy")) e.CellStyle.ForeColor=Amber;
             if(page=="Environment" && value=="masked" && e.ColumnIndex>=2 && !showOwners) {
@@ -372,7 +374,7 @@ partial class Dashboard : Form {
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
-        if(page=="Containers" && right-width<D(100)) width=right;
+        if((page=="Containers" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
         subtitle.SetBounds(0,D(3),Math.Max(0,right-width-D(6)),D(36));
@@ -737,7 +739,14 @@ partial class Dashboard : Form {
                 if(left) return x.CompareTo(y);
                 return StringComparer.CurrentCultureIgnoreCase.Compare(a,b);
             });
-            if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="Wait")) {
+            if(col.Name=="Last evidence" || (Board=="WUD updates" && col.Name=="Reported")) {
+                Func<Entry,double> key=r=>page=="Incidents" || page=="Overview"?
+                    r.record.Num(r.record.ContainsKey("evidenceAt")?"evidenceAt":"last_seen"):
+                    r.record.Str("kind")=="coordinator"?r.record.Num("finished"):
+                    Board=="WUD updates"?r.record.Num("modified"):Sources.Map(owners.Str(r.id)).Num("observed");
+                query=reverse?query.OrderByDescending(key):query.OrderBy(key);
+            }
+            else if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="Wait")) {
                 Func<Entry,double> key=r=>r.cells[i]=="—"?-1:r.record.Num(col.Name=="Wait"?"waitMs":"durationMs");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
             }
@@ -811,6 +820,10 @@ partial class Dashboard : Form {
                 " "+When(Sources.Map(source).Get("observed"))+"    ·    Esc returns to groups";
         }
         if(showKinds) footer.Text=nodes.Count+" components    ·    Ctrl+F searches all components";
+        if(Board=="WUD updates" && Sources.Map("WUD").Yes("automaticUnavailable")) {
+            footer.Text="Automatic update reports unavailable. Showing registry results only.";
+            footer.ForeColor=Amber;
+        }
         if(absent) footer.Text="Selection unavailable. Choose a current result.";
         if(Board=="Maintenance review") {
             bool old=Now-extra.Num("checked")>90;
@@ -869,7 +882,7 @@ partial class Dashboard : Form {
         }
         if(name.StartsWith("sha256:") && name.Length==71) return "Image "+name.Substring(7,12);
         if(node.Str("kind")=="compose" && name.Split('/').Length==2) return ComposeName("compose/"+name);
-        if(node.Str("kind")!="container") return DisplayName(name);
+        if(node.Str("kind")!="container" && node.Str("kind")!="update") return DisplayName(name);
         return ServiceName(name);
     }
     static string ServiceName(string name) {
@@ -972,9 +985,9 @@ partial class Dashboard : Form {
                 Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
             }
         } else if(page=="Incidents" || page=="Overview") {
-            Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last seen");
-            grid.Columns[0].FillWeight=235; grid.Columns[1].FillWeight=179;
-            grid.Columns[2].FillWeight=113; grid.Columns[3].FillWeight=112;
+            Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last evidence");
+            grid.Columns[0].FillWeight=250; grid.Columns[1].FillWeight=179;
+            grid.Columns[2].FillWeight=94; grid.Columns[3].FillWeight=116;
             foreach(var i in page=="Overview"?open:snapshot.Rows("incidents")) {
                 string state=i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged");
                 if(i.Get("ended")==null && notifications.Until(AlertSession.Check(i))>Now) state="Muted";
@@ -989,7 +1002,7 @@ partial class Dashboard : Form {
                     else if(error!="") detail="Task result · "+TaskResult(error);
                 }
                 Row(i.Str("id"),i,node.Count>0?ComponentName(node):DisplayName(i.Str("name")).Replace("Custom - ",""),detail,
-                    state,When(run==null?i.Get("last_seen"):node.Get("lastEvent")));
+                    state,When(i.Get("evidenceAt")??i.Get("last_seen")));
             }
         } else if(page=="Inventory") {
             showKinds=GroupInventory;

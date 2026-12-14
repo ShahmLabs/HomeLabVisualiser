@@ -269,7 +269,7 @@ def wud():
     try:
         reports = automatic_reports()
     except (ValueError,TypeError,OSError,KeyError,RecursionError):
-        reports = []
+        reports = None
     return modified, json.loads(body), reports
 
 
@@ -291,7 +291,8 @@ def update_report(modified, rows, reports=()):
         nodes["coordinator:wud-v19"] = dict(kind="coordinator",name="WUD automatic updates",**last,
             waitTimeouts=sum(r["timeout"] for r in reports),reportsChecked=len(reports),
             review=last["state"] not in ("Route trial passed","No deployment performed"))
-    return dict(nodes=nodes, edges=[], observed=time.time(), reported=modified, automatic=reports)
+    return dict(nodes=nodes, edges=[], observed=time.time(), reported=modified,
+                automatic=reports or [], automaticUnavailable=reports is None)
 
 
 def backups():

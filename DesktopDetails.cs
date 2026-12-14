@@ -19,7 +19,7 @@ partial class Dashboard {
         status.TextAlign=ContentAlignment.MiddleRight;
         status.SetBounds(D(512),D(12),D(190),D(40));
         if(new[]{"Running","Healthy","Up","Passed","Recovered","Current","Verified","Matches","Matches file","Matches image"}.Contains(state)) status.ForeColor=Sea;
-        if(new[]{"Open","Unhealthy","Down","Failed","Stale","Unavailable","Pending","Partial","Drift","Blocked","Unverified","Action needs review","Differs","Differs from file"}.Contains(state))
+        if(new[]{"Open","Unhealthy","Down","Failed","Stale","Unavailable","Pending","Partial","Drift","Blocked","Preflight blocked","Trial failed or withheld","Unverified","Action needs review","Differs","Differs from file"}.Contains(state))
             status.ForeColor=Amber;
         var divider=new Panel { BackColor=Line };
         divider.SetBounds(D(22),D(117),D(682),D(1));
@@ -209,6 +209,36 @@ partial class Dashboard {
         }
         return true;
     }
+    static string WaitNames(Obj report) {
+        return String.Join(", ",report.Items("waitingFor").OfType<string>().Select(s=>DisplayName(s).Replace("Custom - ","")));
+    }
+    void CoordinatorDetails(Form f,Obj node,Action<string,string> show,Action<string,int,Action> action) {
+        var reports=Sources.Map("WUD").Rows("automatic").ToArray();
+        if(reports.Length==0) return;
+        show("Last attempt",When(node.Get("started"))+"   –   "+When(node.Get("finished")));
+        show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
+        show("Reported wait",WaitNames(node));
+        var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
+        table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=170;
+        foreach(var report in reports) {
+            var overlap=report.Map("overlaps");
+            string detail=String.Join("\n",overlap.Select(p=>{
+                var match=(Obj)p.Value;
+                string count=match.Str("runs")+(match.Num("runs")==1?" run":" runs");
+                return DisplayName(p.Key).Replace("Custom - ","")+" · "+count+
+                    (match.Num("holds")>0?" · "+Val(match.Get("categories")):"");
+            }));
+            table.Rows.Add(When(report.Get("finished")),report.Str("state"),WaitNames(report),
+                detail!=""?detail:report.Items("waitingFor").Length>0?"Unconfirmed":"—");
+        }
+        if(node.Items("waitingFor").Length>0 && reports[0].Map("overlaps").Count==0)
+            show("Task overlap","No retained run confirms a match during the last attempt.");
+        var tasks=node.Items("waitingFor").OfType<string>().Select(s=>"execution:\\"+s.ToLowerInvariant()).Where(nodes.ContainsKey).ToArray();
+        if(tasks.Length==1) action("Task history",121,()=>{
+            board.SelectedItem="Task verification";
+            Navigate("Operations",selectId:tasks[0]);
+        });
+    }
     void IncidentEvidence(Form f,Obj incident,Action<string,string> show,Action<string,int,Action> action) {
         if(incident.Get("ended")!=null) return;
         if(incident.Num("priorOpenings")>0)
@@ -302,7 +332,7 @@ partial class Dashboard {
         var node=nodes.Map(id);
         string kind=node.Str("kind"),source=owners.Str(id);
         string name=component?ComponentName(node):row.cells[0],context=Board==""?page:Board,state="";
-        if(incident) { context=n.Str("source")+"    ·    Last seen "+row.cells[3]; state=row.cells[2]; }
+        if(incident) { context=n.Str("source")+"    ·    "+n.Str("evidenceKind","Last observed")+" "+row.cells[3]; state=row.cells[2]; }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
@@ -345,7 +375,6 @@ partial class Dashboard {
                     if(error!="") show("Task result",TaskResult(error,true));
                     else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
                 }
-                if(kind=="coordinator" && node.Get("waitingFor")!=null) show("Waiting for",Val(node.Get("waitingFor")));
             } else if(page=="Backups") {
                 var result=n.Map("result");
                 show("Modified",row.cells[1]);
@@ -469,7 +498,7 @@ partial class Dashboard {
                     }
                 }
             } else {
-                if(component && Board=="") ComponentSummary(summary,id,node);
+                if(component && (Board=="" || kind=="coordinator")) ComponentSummary(summary,id,node);
                 else {
                     for(int i=1;i<row.cells.Length;i++) {
                         string key=grid.Columns[i].Name;
@@ -501,6 +530,7 @@ partial class Dashboard {
                 }
             }
             if(component) {
+                if(kind=="coordinator" && (!incident || CurrentIncident(n))) CoordinatorDetails(f,node,show,action);
                 var links=(from s in Sources from e in ((Obj)s.Value).Rows("edges")
                            where e.Str("a")==id || e.Str("b")==id
                            let other=e.Str("a")==id?e.Str("b"):e.Str("a")

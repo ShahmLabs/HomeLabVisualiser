@@ -133,7 +133,7 @@ def homelab_start() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[str,Any]:
-    """Collector freshness, counts, monitoring revision and 20 incidents at a time. Times are Unix seconds."""
+    """Collector freshness, counts, monitoring revision and 20 incidents at a time. Unix seconds. last_seen is the scan time. evidenceAt dates the actual task event or completed WUD report."""
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
@@ -154,7 +154,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     opened = [i for i in incidents if i.get("ended") is None]
     rows = []
     for incident in incidents if include_closed else opened:
-        row = fields(incident,"id source name symptom opened last_seen acknowledged ended outcome related priorOpenings changeAt")
+        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt")
         row["componentId"] = reference(incident["uid"])
         if incident["uid"].startswith("execution:"):
             row["name"] = task_label(row["name"])
@@ -245,7 +245,12 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                 neighbors.append(dict(direction="out" if uid==edge["a"] else "in",relation=edge["relation"],
                     node=rows[other],source=source,freshness=freshness(snap,source)))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
-                  observed=fields(node,"pid start restarts started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet"))
+                  observed=fields(node,"pid start restarts started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
+    if node["kind"] == "coordinator":
+        result["observed"].update(fields(node,"finished reportsChecked waitTimeouts timeout"))
+        result["observed"]["reportedWaits"] = [task_label(name) for name in node["waitingFor"]]
+    elif node["kind"] == "update":
+        result["observed"]["modified"] = node["modified"]
     try:
         result["evidence"] = fields(api("brief",{"id":uid}),"facts checks provenance current")
     except ToolError:
@@ -442,6 +447,30 @@ def homelab_media() -> dict[str,Any]:
     """Application versions, health, queues, schedules and backup counts. Unknown health is not a pass."""
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks"),
                     backups=len(row["backups"]) if "backups" in row else None) for row in api("media")["apps"]]}
+
+
+@mcp.tool(annotations=READ)
+def homelab_update_reports() -> dict[str,Any]:
+    """Last eight automatic WUD reports. Times are Unix seconds. Task overlap is historical evidence only. Missing overlap is inconclusive. componentId opens separate retained task history via homelab_task_runs."""
+    snap = api("topology")
+    source = snap["sources"].get("WUD",{})
+    events = snap["sources"].get("Events",{})
+    rows = []
+    for report in source.get("automatic",[]):
+        row = fields(report,"started finished state timeout")
+        row["waits"] = []
+        for name in report["waitingFor"]:
+            uid = "execution:\\" + name.casefold()
+            wait = dict(name=task_label(name))
+            if uid in events.get("nodes",{}):
+                wait["componentId"] = reference(uid)
+            if name in report.get("overlaps",{}):
+                wait["overlap"] = fields(report["overlaps"][name],"observed runs holds categories")
+            row["waits"].append(wait)
+        rows.append(row)
+    return dict(rows=rows,registryModified=source.get("reported"),events=freshness(snap,"Events"),
+                collector=freshness(snap,"WUD"),observed=source.get("observed"),
+                reportsUnavailable=bool(source.get("automaticUnavailable") or source.get("error") or not source))
 
 
 @mcp.tool(annotations=LOCAL)

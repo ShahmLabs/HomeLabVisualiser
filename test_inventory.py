@@ -485,6 +485,30 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
+    def test_wait_evidence_is_bound_to_report_window_and_survives_event_rotation(self):
+        import time
+        name = "Custom - AWAC - WhisperSubs Kuma Maintenance"
+        report = dict(started=10,finished=20,state="Preflight blocked",timeout=True,waitingFor=[name],sha256="a")
+        def event(record,run,at,code):
+            return dict(task="\\"+name,run=run,event=code,at=at,record=record,result="1")
+        events = [event(1,"a",9000,100),event(2,"a",11000,102),event(3,"b",20001,100),
+                  event(4,"b",21000,201),event(5,"b",22000,102)]
+        probes = {"WUD":lambda:(time.time(),[dict(Container="db",Status="Unknown",Mode="LocalSource")],[report.copy()]),
+                  "Events":lambda:dict(events=events,syncHolds=[dict(at=at,category="Pipe busy") for at in (9900,10100)])}
+        snap = json.loads(scan(self.db,probes))
+        match = snap["sources"]["WUD"]["automatic"][0]["overlaps"][name]
+        self.assertEqual((match["runs"],match["holds"]),(1,1))
+        self.assertEqual({r["source"]:r["evidenceAt"] for r in snap["incidents"]},{"WUD":20,"Events":22})
+        events[:] = [event(1,"c",25000,100)]
+        rotated = json.loads(scan(self.db,probes))
+        self.assertEqual(rotated["sources"]["WUD"]["automatic"][0]["overlaps"][name],match)
+        missing = json.loads(scan(self.db,{"WUD":lambda:(time.time(),probes["WUD"]()[1],None)}))
+        self.assertTrue(missing["sources"]["WUD"]["automaticUnavailable"])
+        self.assertIsNone(next(r for r in missing["incidents"] if r["source"]=="WUD")["ended"])
+        report["sha256"] = "b"
+        self.assertEqual(json.loads(scan(self.db,probes))["sources"]["WUD"]["automatic"][0]["overlaps"],{})
+        self.assertTrue(all("evidenceAt" not in r for r in json.loads(cached_snapshot(self.db))["incidents"]))
+
     def test_acknowledgement_is_bound_to_one_incident_and_health_samples_exclude_gaps(self):
         import time
         from monitoring import acknowledge

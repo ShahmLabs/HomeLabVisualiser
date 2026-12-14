@@ -285,11 +285,38 @@ def record(db, source, current, settings, old, docker=None):
             db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now, outcome, incident))
     if "error" not in current:
         for uid, incident in active.items():
+            if uid.startswith("coordinator:") and current.get("automaticUnavailable"):
+                continue
             if source == "Stats" and (not docker or docker.get("error") or docker.get("pending") or uid in docker["nodes"]):
                 continue
             if uid not in current["nodes"]:
                 outcome = "Evidence expired" if uid.startswith(("execution:","coordinator:")) else "No longer observed"
                 db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now,outcome,incident))
+
+
+def coordinator_runs(current, old, events):
+    """Keep the fullest single observation per reported wait before scheduler history rolls off."""
+    if current["automaticUnavailable"]:
+        current["automatic"] = old.get("automatic",[])
+        return
+    previous = {r["sha256"]:r.get("overlaps",{}) for r in old.get("automatic",[])}
+    tasks = defaultdict(list)
+    if not events.get("error") and not events.get("pending"):
+        for name, runs in events.get("runs",{}).items():
+            tasks[name.casefold()].extend(runs)
+    for report in current["automatic"]:
+        matches = report["overlaps"] = previous.get(report["sha256"],{}).copy()
+        start, end = report["started"]*1000, report["finished"]*1000
+        for name in report["waitingFor"]:
+            runs = [r for r in tasks["\\"+name.casefold()] if "durationMs" in r
+                    and r["start"] <= end and r["end"] >= start]
+            if not runs:
+                continue
+            holds = [h["category"] for r in runs for h in r.get("holds",[]) if start <= h["at"] <= end]
+            prior = matches.get(name,{})
+            if (len(runs),len(holds)) > (prior.get("runs",0),prior.get("holds",0)):
+                matches[name] = dict(runs=len(runs),holds=len(holds),categories=sorted(set(holds)),
+                                     observed=events["observed"])
 
 
 def incident_context(snapshot):
@@ -319,6 +346,11 @@ def incident_context(snapshot):
             row["changeAt"] = max(recent)
         if not fresh(snapshot,source) or source["observed"] != row["last_seen"]:
             continue
+        node = source.get("nodes",{}).get(uid,{})
+        if node.get("kind") == "execution":
+            row.update(evidenceAt=node["lastEvent"],evidenceKind="Task event")
+        elif node.get("kind") == "coordinator":
+            row.update(evidenceAt=node["finished"],evidenceKind="Report finished")
         if name=="Kuma" and uid in targets and source["nodes"].get(uid,{}).get("state")=="down":
             row["possibleTarget"] = targets[uid]
             groups[targets[uid]["uid"]].append(row)

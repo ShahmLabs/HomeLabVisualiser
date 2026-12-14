@@ -29,7 +29,7 @@ import settings
 import verification
 from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, kuma, task_events
 from environment import profiles, save_profile
-from monitoring import acknowledge, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
+from monitoring import acknowledge, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -92,7 +92,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
             if previous.get("reused"):
                 sources[name]["reused"] = True
     # Join resource samples to the same scan's Docker identity and limits.
-    for source in sorted(pending,key=lambda name: name == "Stats"):
+    for source in sorted(pending,key=lambda name: name in ("Stats","WUD")):
         future = pending[source]
         previous = db.execute("SELECT body FROM snapshot WHERE source=?", (source,)).fetchone()
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
@@ -102,6 +102,8 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
                 network.rates(current, old)
             if source == "Events":
                 task_runs(current,old,sources.get("Windows"))
+            if source == "WUD":
+                coordinator_runs(current,old,sources.get("Events",{}))
         except Exception as exc:
             sources[source] = dict(old, error=type(exc).__name__)
             with db:

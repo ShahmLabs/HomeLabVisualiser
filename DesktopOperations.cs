@@ -188,7 +188,10 @@ partial class Dashboard {
                 Sentence(n.Str("state")),Words(n.Str("policy")),stamp);
             return;
         }
-        var items=nodes.Select(p=>new {id=p.Key,n=(Obj)p.Value}).OrderByDescending(p=>p.n.Yes("review")).ThenBy(p=>p.n.Str("name"));
+        bool updates=Board=="WUD updates";
+        var items=nodes.Select(p=>new {id=p.Key,n=(Obj)p.Value})
+            .OrderByDescending(p=>updates && p.n.Str("kind")=="coordinator")
+            .ThenByDescending(p=>p.n.Yes("review")).ThenBy(p=>p.n.Str("name"));
         if(Board=="Scheduled tasks") {
             Columns("","Task","State","Last result","Last run","Next run","Source");
             grid.Columns[3].FillWeight=121; grid.Columns[4].FillWeight=121;
@@ -200,21 +203,23 @@ partial class Dashboard {
         } else if(Board=="Service reliability") Columns("","Container","Score","Running","Stable","Probe","Dependencies");
         else if(Board=="Container resources") Columns("","Container","CPU","RAM","RAM cap","Reserved","RAM alert");
         else if(Board=="Storage and backups") Columns("","Storage","Kind","Capacity","Free","State","Restore test");
-        else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Observed");
+        else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
         else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
-        else Columns("","Service","Registry report","Policy","Observed");
+        else {
+            Columns("","Service","Last result","Policy","Reported");
+            grid.Columns[0].FillWeight=160; grid.Columns[2].FillWeight=108;
+        }
         foreach(var p in items) {
             var n=p.n;
             string kind=n.Str("kind"),name=ComponentName(n),source=owners.Str(p.id),state=Sentence(State(p.id));
-            string observed=When(Sources.Map(source).Get("observed"));
             if(Board=="Scheduled tasks" && kind=="task") {
                 Row(p.id,n,name,state,SchedulerResult(n),DateLabel(n.Str("lastRun")),DateLabel(n.Str("nextRun")),source);
             } else if(Board=="Task verification" && kind=="execution") {
                 Row(p.id,n,name,state,n.Str("retainedRuns"),n.Str("failedRuns"),When(n.Get("lastEvent")));
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {
-                Row(p.id,n,name,Sentence(kind),state,source,observed);
+                Row(p.id,n,name,Sentence(kind),state,source,When(kind=="coordinator"?n.Get("finished"):Sources.Map(source).Get("observed")));
             } else if(Board=="WUD updates" && (kind=="update" || kind=="coordinator")) {
-                Row(p.id,n,name,state,Words(n.Str("policy","—")),observed);
+                Row(p.id,n,name,state,Words(n.Str("policy","—")),When(kind=="coordinator"?n.Get("finished"):n.Get("modified")));
             } else if(Board=="Scripts" && kind=="script") {
                 Row(p.id,n,name,Fresh(source)?n.Str("analysis","—"):"Stale",n.Str("commandCount","—"),n.Str("tryBlocks","—"),Val(n.Get("operations")));
             } else if(Board=="Storage and backups" && new[]{"drive","disk","backup"}.Contains(kind)) {
@@ -258,8 +263,8 @@ partial class Dashboard {
         }
         foreach(string key in new[]{"principal","runLevel","logonType","timeout","overlap","missed","retryCount","triggers",
             "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","device","context",
-            "transition","workloads","availability","training","availableForBrief","residency","gates","reportsChecked","waitTimeouts",
-            "waitingFor","policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
+            "transition","workloads","availability","training","availableForBrief","residency","gates",
+            "policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
             if(n.Get(key)!=null) add(LabelFor(key),Val(n.Get(key)));
         if(n.Get("allocatedVRAM")!=null) add("Allocated VRAM",Capacity(n.Get("allocatedVRAM")));
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;

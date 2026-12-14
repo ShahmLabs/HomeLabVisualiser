@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_PASS, SYNC_TASK, WUD_TASK
+from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, update_failures
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -304,6 +304,8 @@ def record(db, source, current, settings, old, docker=None):
                     symptom = None
                 elif node["state"] in ("Action needs review", "Terminated", "Start failed"):
                     symptom = "Scheduler · " + node["state"]
+                    if node.get("upgradeIssue"):
+                        symptom = node["upgradeIssue"]
                 else:
                     continue
             elif node["kind"] == "coordinator":
@@ -741,6 +743,13 @@ def task_runs(current, old, windows=None):
         current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),passes=len(records)-len(holds),
             timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
             latest=max((h["at"] for h in holds),default=None))
+    if upgrades:=current["runs"].get(UPDATE_TASK):
+        previous = old.get("runs",{}).get(UPDATE_TASK,[])
+        if [r["events"] for r in previous]==[r["events"] for r in upgrades]:
+            for prior,run in zip(previous,upgrades):
+                if prior.get("upgradeFailures"):
+                    run["upgradeFailures"] = prior["upgradeFailures"]
+        update_failures(upgrades)
     execution_evidence(current,old,windows or {})
 
 
@@ -786,5 +795,11 @@ def execution_evidence(current, old, windows):
             failedRuns=sum(bool(r.get("holds")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
             retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
             binding == "Changed since observation")
+        if failures:=run.get("upgradeFailures"):
+            count = len(failures)
+            issue = f"WinGet · {count} failed upgrade"+("s" if count!=1 else "")
+            if all(f["code"]=="0x8A15007D" for f in failures):
+                issue = f"WinGet · {count} user package"+("s" if count!=1 else "")+" blocked by elevation"
+            current["nodes"][uid]["upgradeIssue"] = issue
         if task:
             current["edges"].append(dict(a=uid,b=task,relation="execution of"))

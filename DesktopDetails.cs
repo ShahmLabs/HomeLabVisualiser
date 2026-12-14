@@ -485,6 +485,16 @@ partial class Dashboard {
             } finally { running=false; }
         };
     }
+    void UpgradeEvidence(Form f,Obj run,Action<string,string> show) {
+        var failures=run.Rows("upgradeFailures").ToArray();
+        if(failures.Length==0) return;
+        if(failures.All(p=>p.Str("code")=="0x8A15007D"))
+            show("Next step","Run these updates from a standard Windows session. Keep machine-wide updates separate.");
+        var table=DetailPage(f,"Packages ("+failures.Length+")","Package","WinGet result");
+        table.DefaultCellStyle.Padding=new Padding(D(9),D(5),D(8),D(5));
+        foreach(var p in failures) table.Rows.Add(p.Str("package"),p.Str("code"));
+    }
+
     void IncidentEvidence(Form f,Obj incident,Action<string,string> show,Action<string,int,Action> action) {
         if(incident.Get("ended")!=null) return;
         if(incident.Num("priorOpenings")>0)
@@ -662,6 +672,7 @@ partial class Dashboard {
                 if(id.StartsWith("service:") && Watched(id)) action("Unwatch",106,()=>PreviewServiceWatch(id));
                 var last=IncidentRun(n,node);
                 if(last!=null) {
+                    UpgradeEvidence(f,last,show);
                     show("Run start",When(last.Num("start")/1000));
                     var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
                     show("Hold reason",String.Join(", ",reasons));

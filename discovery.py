@@ -197,6 +197,51 @@ def kuma(cursor=None, *, latest_only=False):
 SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
 SYNC_PASS = "Maintenance verified by sync log"
 SYNC_TASK = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
+UPDATE_TASK = r"\SHAHM Maintenance - Updates"
+UPDATE_LOGS = Path.home()/"AppData/Local/ShahmMaintenance/Logs"
+
+
+def update_failures(runs):
+    for run in runs:
+        if run["outcome"]!="Action needs review" or "durationMs" not in run or "upgradeFailures" in run:
+            continue
+        matches = []
+        for second in range(run["start"]//1000,min(run["start"]//1000+6,run["end"]//1000+1)):
+            path = UPDATE_LOGS/datetime.fromtimestamp(second).strftime("Updates-%Y-%m-%d_%H-%M-%S.log")
+            try:
+                if not path.is_file() or path.resolve(strict=True)!=path:
+                    continue
+                with path.open("rb") as stream:
+                    data = stream.read(131073)
+                if len(data)>131072:
+                    continue
+                lines = data.decode("utf-8-sig").splitlines()
+                first,_,begin = lines[0].partition(" ")
+                last,_,end = lines[-1].partition(" ")
+                if begin!="Starting Updates" or not re.fullmatch(r"Upgrade failures: [1-9]\d?",end):
+                    continue
+                a,b = datetime.fromisoformat(first),datetime.fromisoformat(last)
+                if not a.tzinfo or not b.tzinfo or int(a.timestamp())!=second:
+                    continue
+                start,finish = int(a.timestamp()*1000),int(b.timestamp()*1000)
+                if not run["start"]<=start<=finish<=run["end"] or sum(
+                        other["start"]<=start<=other["end"] for other in runs if "durationMs" in other)!=1:
+                    continue
+                failures = []
+                for line in lines:
+                    match = re.fullmatch(r"(\S+) Package ([A-Za-z0-9][A-Za-z0-9._-]{0,99}) exit=(-?\d{1,10})",line)
+                    if match and int(match[3]):
+                        stamp = datetime.fromisoformat(match[1])
+                        if not stamp.tzinfo or not a<=stamp<=b or not -2**31<=int(match[3])<2**32:
+                            break
+                        failures.append(dict(package=match[2],code=f"0x{int(match[3]) & 0xffffffff:08X}"))
+                else:
+                    if len(failures)==int(end.split()[-1]):
+                        matches.append(failures)
+            except (OSError,ValueError,OverflowError,IndexError):
+                continue
+        if len(matches)==1:
+            run["upgradeFailures"] = matches[0]
 
 
 def sync_records(*, previous=False, history=False):

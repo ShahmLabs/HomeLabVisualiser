@@ -616,6 +616,27 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual({e["relation"] for e in second["edges"]}, {"runs on", "hosted by", "started by"})
         self.assertEqual(len(first["nodes"].keys() - second["nodes"].keys()), 1)
 
+    def test_upgrade_report_requires_one_enclosing_run_and_matching_total(self):
+        from datetime import datetime
+        from pathlib import Path
+        from unittest.mock import mock_open, patch
+        import discovery
+        stamp = datetime.now().astimezone().replace(microsecond=0)
+        start = int(stamp.timestamp()*1000)
+        run = dict(start=start,end=start+800,durationMs=800,outcome="Action needs review")
+        report = "\n".join(stamp.isoformat()+" "+line for line in (
+            "Starting Updates","ignored command details","Package Tool.Example exit=-1978335107","Upgrade failures: 1"))
+        path = discovery.UPDATE_LOGS/stamp.strftime("Updates-%Y-%m-%d_%H-%M-%S.log")
+        with patch.object(Path,"is_file",return_value=True), patch.object(Path,"resolve",return_value=path), \
+                patch.object(Path,"open",mock_open(read_data=report.encode())):
+            discovery.update_failures([run,dict(run)])
+            self.assertNotIn("upgradeFailures",run)
+            with patch.object(Path,"open",mock_open(read_data=(report[:-1]+"2").encode())):
+                discovery.update_failures([run])
+                self.assertNotIn("upgradeFailures",run)
+            discovery.update_failures([run])
+            self.assertEqual(run["upgradeFailures"],[dict(package="Tool.Example",code="0x8A15007D")])
+
     def test_task_overlap_replay_and_gap(self):
         def event(record, run, code, result=None):
             return dict(task="Example", run=run, record=record, at=record * 1000, event=code, result=result)

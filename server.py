@@ -348,8 +348,16 @@ def restore_preview(db,request,docker):
         return control.path_preview(db,dict(target=plan["target"],version=version,action="set",
                                             machine=plan["machine"],user=plan["after"]),plan)
     if route=="latency":
-        prior = plan["before"] or dict(milliseconds=0,required=1)
-        return control.latency_preview(db,dict(uid=plan["uid"],version=version,**prior),latency_monitors())
+        def previous(i,item):
+            return dict(uid=item["uid"],version=i,**(item["before"] or dict(milliseconds=0,required=1)))
+        draft = previous(version,plan)
+        if "batch" in plan:
+            changes = [previous(i,json.loads(body)) for i,body in db.execute("""SELECT id,plan FROM control_changes
+                WHERE target LIKE 'latency/%' AND json_extract(plan,'$.batch')=? ORDER BY id""",(plan["batch"],))]
+            if len(changes)!=plan["batchSize"]:
+                raise ValueError("Incomplete latency alert group. Review History.")
+            draft = dict(changes=changes)
+        return control.latency_preview(db,draft,latency_monitors())
     if route=="assistant":
         prior = plan["before"]
         return local_ai.preview(db,dict(version=version,modelDigest=prior["modelDigest"],
@@ -453,7 +461,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = 32768 if self.path=="/api/media/apply" else 16384 if self.path in ("/api/compose/preview","/api/compose/apply") else 4096
+            limit = (65536 if self.path=="/api/latency/apply" else 32768 if self.path=="/api/media/apply" else
+                     16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
             request = json.loads(self.rfile.read(size))

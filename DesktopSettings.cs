@@ -556,6 +556,85 @@ partial class Dashboard {
         int count=reports.Count(r=>r.Str("level")==level);
         return count+" "+level+(count==1?"":"s")+(count<reports.Length?" +"+(reports.Length-count):"");
     }
+    Form LatencyGroupSheet() {
+        var form=Sheet("Monitors · Latency alerts",552);
+        form.ClientSize=new Size(D(734),D(552));
+        var filter=new TextBox {AccessibleName="Filter monitors",MaxLength=128};
+        filter.SetBounds(D(20),D(20),D(290),D(30));
+        var select=Command(form,"Select shown",440,15,144);
+        var clear=Command(form,"Clear all",594,15,120);
+        var table=ReviewTable("Current HTTP and port monitors");
+        table.SetBounds(D(20),D(62),D(694),D(322));
+        table.Columns.Add(new DataGridViewCheckBoxColumn {Name="Selected",HeaderText="",Width=D(38),AutoSizeMode=DataGridViewAutoSizeColumnMode.None});
+        foreach(string field in new[]{"Monitor","Latency","Current rule"}) table.Columns.Add(field,field);
+        table.Columns[1].FillWeight=216; table.Columns[2].FillWeight=64; table.Columns[3].FillWeight=135;
+        var kuma=Sources.Map("Kuma");
+        bool current=!disconnected && Fresh("Kuma");
+        foreach(var pair in kuma.Map("nodes").OrderBy(p=>((Obj)p.Value).Str("name"))) {
+            var n=(Obj)pair.Value;
+            if(!current || n.Get("latencyKey")==null || n.Str("state")!="up" || n.Get("pingMs")==null) continue;
+            var policy=kuma.Map("latency").Map(pair.Key);
+            if(policy.Get("after")!=null && policy.Map("after").Str("binding")!=n.Str("latencyKey")) continue;
+            int i=table.Rows.Add(false,ComponentName(n),n.Str("pingMs")+" ms",LatencyRule(policy.Get("after")));
+            table.Rows[i].Tag=new Obj{{"uid",pair.Key},{"version",policy.Get("version")??0},{"binding",n.Get("latencyKey")}};
+        }
+        var limit=Caption("Alert at (ms)",TextFont,Ink); limit.SetBounds(D(20),D(396),D(99),D(30));
+        var ms=new TextBox {AccessibleName="Threshold in milliseconds",MaxLength=10};
+        ms.SetBounds(D(122),D(398),D(85),D(30));
+        var count=Caption("Consecutive readings",TextFont,Ink); count.SetBounds(D(234),D(396),D(173),D(30));
+        var required=new NumericUpDown {AccessibleName="Consecutive readings",Minimum=1,Maximum=10,Value=3};
+        required.SetBounds(D(409),D(398),D(64),D(30));
+        var off=new CheckBox {Text="Turn off alerts"}; off.SetBounds(D(553),D(395),D(161),D(32));
+        var status=Caption("",TextFont,Hint); status.SetBounds(D(20),D(435),D(694),D(51));
+        var preview=Command(form,"Review changes",20,497,173); Accent(preview);
+        form.Controls.AddRange(new Control[]{filter,table,limit,ms,count,required,off,status});
+        var changes=new List<Obj>();
+        var rows=table.Rows.Cast<DataGridViewRow>();
+        EventHandler refresh=delegate {
+            ms.Enabled=required.Enabled=!off.Checked;
+            int threshold;
+            bool valid=Int32.TryParse(ms.Text,out threshold) && threshold>=1 && threshold<=60000;
+            if(off.Checked) threshold=0;
+            var selected=rows.Where(r=>true.Equals(r.Cells[0].Value)).ToArray();
+            changes.Clear();
+            foreach(var row in selected) {
+                var draft=(Obj)row.Tag;
+                var rule=kuma.Map("latency").Map(draft.Str("uid")).Map("after");
+                if(rule.Num("milliseconds")==threshold && (threshold==0 || rule.Num("required")==(int)required.Value)) continue;
+                changes.Add(new Obj(draft){{"milliseconds",threshold},{"required",(int)required.Value}});
+            }
+            int shown=rows.Count(r=>r.Visible);
+            select.Enabled=shown>0; clear.Enabled=selected.Length>0;
+            preview.Enabled=(valid || off.Checked) && changes.Count>0 && changes.Count<=50;
+            status.Text=table.RowCount==0?"No current HTTP or port readings. Refresh Monitors or review saved rules individually.":
+                shown+" shown    ·    "+selected.Length+" selected    ·    "+(selected.Length==0?"Choose monitors with current HTTP or port readings.":
+                !valid && !off.Checked?"Enter 1 to 60,000 ms.":changes.Count>50?"Limit each review to 50 changes.":
+                changes.Count==0?"Rules already match.":changes.Count+" to change    ·    Local alerts only");
+        };
+        Action<int> toggle=i=>{
+            if(i<0) return;
+            var cell=table.Rows[i].Cells[0]; cell.Value=!true.Equals(cell.Value);
+            refresh(null,EventArgs.Empty);
+        };
+        table.CellClick+=delegate(object sender,DataGridViewCellEventArgs e) { toggle(e.RowIndex); };
+        table.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Space && table.CurrentRow!=null) { e.SuppressKeyPress=true; toggle(table.CurrentRow.Index); }
+        };
+        filter.TextChanged+=delegate {
+            table.CurrentCell=null;
+            foreach(var row in rows) row.Visible=row.Cells[1].Value.ToString().IndexOf(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0;
+            refresh(null,EventArgs.Empty);
+        };
+        select.Click+=delegate { foreach(var row in rows.Where(r=>r.Visible)) row.Cells[0].Value=true; refresh(null,EventArgs.Empty); };
+        clear.Click+=delegate { foreach(var row in rows) row.Cells[0].Value=false; refresh(null,EventArgs.Empty); };
+        ms.TextChanged+=refresh; required.ValueChanged+=refresh; off.CheckedChanged+=refresh;
+        form.Shown+=delegate {
+            SendMessage(filter.Handle,0x1501,(IntPtr)1,"Filter monitors");
+            filter.Focus(); table.ClearSelection(); refresh(null,EventArgs.Empty);
+        };
+        BindGroupReview(form,preview,status,changes,"Latency alerts","latency");
+        return form;
+    }
     Form RssGroupSheet() {
         var form=Sheet("Media apps · RSS schedules",370);
         Action<string,int,int,int> label=(text,x,y,w)=>{
@@ -602,7 +681,7 @@ partial class Dashboard {
         foreach(var app in apps) app.CheckedChanged+=refresh;
         minutes.ValueChanged+=refresh;
         refresh(null,EventArgs.Empty);
-        BindMediaReview(form,preview,status,changes,"RSS schedules");
+        BindGroupReview(form,preview,status,changes,"RSS schedules","media");
         return form;
     }
     Form MediaGroupSheet() {
@@ -667,20 +746,20 @@ partial class Dashboard {
         foreach(var b in apps) b.CheckedChanged+=refresh;
         foreach(var box in inputs.Values) box.SelectedIndexChanged+=refresh;
         refresh(null,EventArgs.Empty);
-        BindMediaReview(form,preview,status,changes,"Display preferences");
+        BindGroupReview(form,preview,status,changes,"Display preferences","media");
         return form;
     }
-    void BindMediaReview(Form form,Button preview,Label status,List<Obj> changes,string caption) {
-        var cancel=Command(form,"Cancel",448,0,118); cancel.Top=preview.Top; cancel.DialogResult=DialogResult.Cancel;
+    void BindGroupReview(Form form,Button preview,Label status,List<Obj> changes,string caption,string route) {
+        var cancel=Command(form,"Cancel",0,0,118); cancel.Left=form.ClientSize.Width-D(142); cancel.Top=preview.Top; cancel.DialogResult=DialogResult.Cancel;
         form.AcceptButton=preview; form.CancelButton=cancel;
         preview.Click+=async delegate {
             form.Enabled=false;
             try {
                 var body=changes.Count==1?changes[0]:new Obj{{"changes",changes.ToArray()}};
-                var approval=await Api("media/preview",body);
+                var approval=await Api(route+"/preview",body);
                 if(form.IsDisposed || !form.Visible) return;
                 form.Enabled=true;
-                if(await Confirm(form,caption,"media",approval,"Reload the app to see changes for all users.")) {
+                if(await Confirm(form,caption,route,approval,route=="latency"?LatencyImpact:"Reload the app to see changes for all users.")) {
                     form.Close(); Reload(true);
                 }
             } catch(Exception ex) {
@@ -859,7 +938,7 @@ partial class Dashboard {
     }
     void FilterVariables(string term,bool all=false,string ownerId="") {
         search.Focus();
-        reviewOnly=false; review.Text=page=="Settings"?"Needs review":"Review";
+        reviewOnly=false; review.Text=page!="Settings"?"Review":ownerId=="latency"?"Bulk alerts":"Needs review";
         variableOwner=ownerId; allVariables=all; compareFiles=expandedKeys=false;
         updatingRows=true; search.Text=term; updatingRows=false;
         sortField=null; offset=0; Populate();
@@ -1624,16 +1703,18 @@ partial class Dashboard {
         string heading=connection?AppName(caption)+" connection":caption;
         bool userGroup=route=="windows" && plan.ContainsKey("changes");
         bool mediaGroup=route=="media" && plan.ContainsKey("changes");
+        bool latencyGroup=route=="latency" && plan.ContainsKey("changes");
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
-        if(route=="latency") target=DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
+        if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
         if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         var changes=DetailPage(review,tracking?"Tracking":"Changes",
+            latencyGroup?new[]{"Monitor","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
             route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
@@ -1690,6 +1771,15 @@ partial class Dashboard {
             if(route=="compose") Fact(exact,"Container",plan.Str("uid").Replace("container:",""));
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";
+        } else if(latencyGroup) {
+            changes.Columns[0].FillWeight=164;
+            foreach(var item in plan.Rows("changes")) {
+                string name=DisplayName(item.Str("name")).Replace(" | "," · ");
+                changes.Rows.Add(name,LatencyRule(item.Get("before")),LatencyRule(item.Get("after")));
+                Fact(exact,name,item.Str("target")+"    ·    Version "+item.Str("version")+"\n"+
+                    item.Map("after").Str("binding",item.Map("before").Str("binding")));
+            }
+            impact="Local alerts start with the next distinct heartbeat. Kuma stays unchanged.";
         } else if(mediaGroup) {
             changes.Columns[0].FillWeight=80; changes.Columns[1].FillWeight=135;
             foreach(var item in plan.Rows("changes")) {
@@ -1766,7 +1856,7 @@ partial class Dashboard {
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(plan.Yes("previewOnly")?"Start the matching administrator broker and preview again to approve this change.":
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
-            userGroup || mediaGroup?"Restoring any receipt reverses the whole group with a new approval.":
+            userGroup || mediaGroup || latencyGroup?"Restoring any receipt reverses the whole group with a new approval.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
         review.Controls.AddRange(new Control[]{note,rollback});
@@ -1793,6 +1883,10 @@ partial class Dashboard {
             var response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
             if(response.ContainsKey("receipts")) {
                 var receipts=response.Rows("receipts").ToArray();
+                if(route=="latency") {
+                    MessageBox.Show(parent,receipts.Length+" local rules updated. See History to review or restore the group.","Latency alerts");
+                    return true;
+                }
                 string lines=String.Join(Environment.NewLine,receipts.Select(r=>(route=="compose"?r.Str("target").Substring(8):ReceiptName(r.Str("target")))+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));
                 if(route=="windows" || route=="media") { MessageBox.Show(parent,lines,route=="media"?"Media preferences":"User preferences"); return true; }
                 if(caption.StartsWith("Stage ") && MessageBox.Show(parent,lines+"\n\nPreview restoration of the previous overrides?",

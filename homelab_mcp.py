@@ -646,7 +646,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize") for r in data["receipts"]),"",offset,25)
 
 def archive_summary(row):
     result = row.get("result",{})
@@ -707,8 +707,8 @@ pending = {}
 
 def remember(adapter, approval):
     plan = approval["plan"]
-    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media"):
-        raise ToolError("Only Compose drafts, media display or RSS settings and Windows user preferences support multiple targets.")
+    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media","latency"):
+        raise ToolError("This adapter does not support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
     if adapter=="media" and plan.get("section")=="rss":
@@ -737,7 +737,9 @@ def remember(adapter, approval):
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
     if "changes" in plan:
-        if adapter=="media":
+        if adapter=="latency":
+            view["changes"] = [fields(c,"target name version before after") for c in plan["changes"]]
+        elif adapter=="media":
             view["changes"] = [fields(c,"target app version path revision before after health task relatedRevision") for c in plan["changes"]]
             if plan.get("section")!="rss":
                 view["impact"] = "Display settings for all users. Reload each app. All listed display preferences will be tracked."
@@ -981,6 +983,26 @@ def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_latency(targets: list[str], milliseconds: int, required: int) -> dict[str,Any]:
+    """Preview one local alert rule for 2–50 exact latencyAlert targets from homelab_settings. Choose 1–60000 ms and 1–10 consecutive readings, or 0 ms to disable existing rules. Omit unchanged targets. No Kuma writes."""
+    if not 2<=len(targets)<=50 or len(set(targets))!=len(targets) or not 0<=milliseconds<=60000 or not 1<=required<=10:
+        raise ToolError("Choose 2–50 different monitors, 0–60000 ms and 1–10 readings.")
+    editors = api("registry")["editors"]
+    changes = []
+    for target in targets:
+        editor = editors.get(target,{})
+        if not editor or target!="latency/"+editor.get("uid","") or (milliseconds and not editor.get("canEnable")):
+            raise ToolError("Select editable latencyAlert targets. Enabling requires current readings.")
+        rule = editor["after"]
+        if milliseconds and rule and rule["binding"]!=editor["binding"]:
+            raise ToolError(f"Monitor changed. Review {target} separately.")
+        if (not milliseconds and not rule or rule and (rule["milliseconds"],rule["required"])==(milliseconds,required)):
+            raise ToolError(f"No change for {target}. Omit it and preview again.")
+        changes.append(dict(fields(editor,"uid version binding"),milliseconds=milliseconds,required=required))
+    return remember("latency",api("latency/preview",dict(changes=changes)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
     """Preview Windows user preferences together. Supply changed keys from homelab_settings, e.g. PYTHONUTF8 = "1". Null removes an override. No machine writes."""
     rows = {r["key"]:r for r in api("windows")["rows"] if r["scope"]=="user"}
@@ -1053,7 +1075,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[str,Any]:
-    """Preview reversal from homelab_history with the same target filter. Any member of a Windows, media or Compose batch restores the entire batch."""
+    """Preview reversal from homelab_history with the same target filter. Any member of a Windows, latency, media or Compose batch restores the entire batch."""
     data = api("history",{"target":target} if target else None)
     receipt = next((r for r in data["receipts"] if r["id"]==id and r["fingerprint"]==fingerprint),None)
     if not receipt or receipt.get("restore") not in IMPACT:

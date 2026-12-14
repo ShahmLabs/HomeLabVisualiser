@@ -229,6 +229,38 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trend(self.db, dict(request, seconds=999999))
 
+    def test_latency_group_binds_each_monitor_and_restores_its_own_rule(self):
+        import control
+        from server import restore_preview
+        from unittest.mock import patch
+        nodes = {"monitor:"+str(i):dict(name=str(i),state="up",pingMs=40,latencyKey=str(i)*64) for i in (1,2,3)}
+        drafts = [dict(uid=k,version=0,binding=n["latencyKey"],milliseconds=500,required=3) for k,n in nodes.items()]
+        for item,limit in zip(drafts,(100,200)):
+            before = control.latency_preview(self.db,dict(item,milliseconds=limit),nodes)
+            item["version"] = control.latency_apply(self.db,before,nodes)["id"]
+        with self.assertRaises(ValueError):
+            control.latency_preview(self.db,dict(changes=drafts*2),nodes)
+        approval = control.latency_preview(self.db,dict(changes=drafts),nodes)
+        original = control.latency_rules(self.db)
+        with self.assertRaises(ValueError):
+            control.latency_apply(self.db,approval,{**nodes,"monitor:3":dict(nodes["monitor:3"],latencyKey="a"*64)})
+        self.assertEqual(control.latency_rules(self.db),original)
+        saved = control.latency_apply(self.db,approval,nodes)["receipts"]
+        receipt = control.receipts(self.db,target="latency/monitor:2")[0]
+        self.assertEqual((receipt["monitorName"],receipt["batchSize"],receipt["fingerprint"]),("2",3,approval["fingerprint"]))
+        request = dict(id=saved[1]["id"],fingerprint=approval["fingerprint"])
+        with patch("server.latency_monitors",return_value=nodes):
+            undo = restore_preview(self.db,request,None)
+            self.assertEqual([c["after"] for c in undo["plan"]["changes"]],
+                             [original[k]["after"] for k in ("monitor:1","monitor:2")]+[None])
+            restored = control.latency_apply(self.db,undo,nodes)["receipts"]
+            rules = control.latency_rules(self.db)
+            self.assertIsNone(rules["monitor:3"]["after"])
+            later = control.latency_preview(self.db,dict(drafts[2],version=restored[2]["id"]),nodes)
+            control.latency_apply(self.db,later,nodes)
+            with self.assertRaises(ValueError):
+                restore_preview(self.db,dict(id=restored[0]["id"],fingerprint=undo["fingerprint"]),None)
+
     def test_latency_rule_requires_distinct_live_samples_and_preserves_outages(self):
         import control
         from server import restore_preview

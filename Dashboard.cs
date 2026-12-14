@@ -386,6 +386,10 @@ partial class Dashboard : Form {
                 return;
             }
             if(page=="Compose") { using(var sheet=ComposeSurvey()) sheet.ShowDialog(this); return; }
+            if(page=="Monitors" || page=="Settings" && variableOwner=="latency") {
+                using(var sheet=LatencyGroupSheet()) sheet.ShowDialog(this);
+                return;
+            }
             if(page=="Media apps") {
                 var menu=new ContextMenuStrip {Font=TextFont};
                 menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
@@ -481,7 +485,7 @@ partial class Dashboard : Form {
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
         if(page=="Windows") width=Math.Min(right,D(239));
-        if((page=="Containers" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
+        if((page=="Containers" || page=="Monitors" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
             if((page=="Environment" && showOwners || ScopedInventory) && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
@@ -563,8 +567,8 @@ partial class Dashboard : Form {
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=key=="Verification" && selectId=="";
-        review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
-        review.Text=key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
+        review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps" || key=="Monitors";
+        review.Text=key=="Monitors" || key=="Settings" && ownerId=="latency"?"Bulk alerts":key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -1238,7 +1242,10 @@ partial class Dashboard : Form {
             }
             Columns("Change receipts","Target","Result","Approved","Actor","Revision");
             grid.Columns[2].FillWeight=130;
-            foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,ReceiptName(n.Str("target")),n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));
+            foreach(var n in extra.Rows("receipts")) {
+                string label=n.Get("monitorName")==null?ReceiptName(n.Str("target")):DisplayName(n.Str("monitorName")).Replace(" | "," · ");
+                Row(n.Str("fingerprint")+n.Str("id"),n,label,n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));
+            }
         } else if(page=="Verification") {
             Columns("Check results","Component","Source","Status","Evidence");
             grid.Columns[0].FillWeight=150; grid.Columns[1].FillWeight=70; grid.Columns[3].FillWeight=205;
@@ -1289,7 +1296,7 @@ partial class Dashboard : Form {
         if(page=="Settings") {
             ownerList.Visible=!showOwners && (variableOwner!="" || allVariables || reviewOnly);
             subtitle.Visible=!ownerList.Visible;
-            review.Visible=reviewOnly || rows.Any(item=>item.record.Yes("review"));
+            review.Visible=variableOwner=="latency" || reviewOnly || rows.Any(item=>item.record.Yes("review"));
             environment.Visible=showOwners || variableOwner.StartsWith("container:") || variableOwner=="windows";
             environment.Enabled=true;
             if(showOwners) environment.Text="All fields";
@@ -1341,7 +1348,11 @@ partial class Dashboard : Form {
             Arrange();
         }
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
-        if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
+        if(page=="History") {
+            secondary.Enabled=r!=null && r.record.Str("restore")!="";
+            if(r!=null && r.record.Num("batchSize")>1) secondary.Text="Preview group restore";
+            Arrange();
+        }
         if(page=="Monitors") {
             bool saved=r!=null && Sources.Map("Kuma").Map("latency").Map(r.id).Get("after")!=null;
             secondary.Enabled=r!=null && !disconnected && (saved || r.record.Get("latencyKey")!=null &&

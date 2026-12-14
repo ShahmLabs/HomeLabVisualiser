@@ -593,6 +593,7 @@ partial class Dashboard {
                     if(n.Yes("unverified")) show("Connection","API identity or connection unverified.");
                 }
                 if(page=="History") {
+                    if(n.Num("batchSize")>1) show("Group",n.Str("batchSize")+" changes    ·    Restoration covers the whole group.");
                     if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
                     if(variableOwner=="" && n.Str("targetKey")!="")
                         action("Target history",146,()=>Navigate("History",ownerId:n.Str("targetKey"),selectId:row.id));

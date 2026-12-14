@@ -343,11 +343,11 @@ def latency_rules(db):
     return rules
 
 
-def latency_preview(db, draft, nodes):
+def latency_change(draft, nodes, rules, grouped):
     uid = draft.get("uid")
     if not isinstance(uid,str) or not re.fullmatch(r"monitor:[0-9]+",uid):
         raise ValueError("Choose a Kuma monitor.")
-    current = latency_rules(db).get(uid,dict(version=0,after=None))
+    current = rules.get(uid,dict(version=0,after=None))
     if type(draft.get("version")) is not int or current["version"]!=draft["version"]:
         raise ValueError("Latency rule changed. Refresh the monitor.")
     ms,required = draft.get("milliseconds"),draft.get("required")
@@ -361,8 +361,26 @@ def latency_preview(db, draft, nodes):
     after = dict(milliseconds=ms,required=required,binding=key) if ms else None
     if current["after"]==after:
         raise ValueError("No change to preview.")
-    plan = dict(scope="latency",target="latency/"+uid,uid=uid,name=node["name"] if ms else current["name"],
-                before=current["after"],after=after,version=current["version"],expires=int(time.time())+300)
+    if grouped and after and current["after"] and current["after"]["binding"]!=key:
+        raise ValueError("Monitor changed. Review its latency rule separately.")
+    return dict(scope="latency",target="latency/"+uid,uid=uid,name=node["name"] if ms else current["name"],
+                before=current["after"],after=after,version=current["version"])
+
+
+def latency_preview(db, draft, nodes):
+    rules = latency_rules(db)
+    if "changes" in draft:
+        items = draft["changes"]
+        if (draft.keys()!={"changes"} or not isinstance(items,list) or not 2<=len(items)<=50 or
+                not all(isinstance(item,dict) for item in items)):
+            raise ValueError("Choose 2–50 monitors.")
+        changes = [latency_change(item,nodes,rules,True) for item in items]
+        if len({item["uid"] for item in changes})!=len(changes):
+            raise ValueError("Choose each monitor once.")
+        plan = dict(scope="latency",changes=changes)
+    else:
+        plan = latency_change(draft,nodes,rules,False)
+    plan["expires"] = int(time.time())+300
     return dict(plan=plan,fingerprint=sign({"latency":plan}))
 
 
@@ -370,20 +388,32 @@ def latency_apply(db, approval, nodes):
     plan,fingerprint = approval.get("plan"),approval.get("fingerprint")
     if not isinstance(plan,dict) or fingerprint!=sign({"latency":plan}) or plan["expires"]<=time.time():
         raise ValueError("Invalid or expired latency approval.")
-    rule = plan["after"] or dict(milliseconds=0,required=1)
+    grouped = "changes" in plan
+    changes = plan.get("changes",[plan])
+    drafts = [dict(uid=item["uid"],version=item["version"],**(item["after"] or dict(milliseconds=0,required=1)))
+              for item in changes]
+    receipts = []
     with db:
         db.execute("BEGIN IMMEDIATE")
-        checked = latency_preview(db,dict(uid=plan["uid"],version=plan["version"],**rule),nodes)["plan"]
+        checked = latency_preview(db,dict(changes=drafts) if grouped else drafts[0],nodes)["plan"]
         now = time.time()
         if dict(checked,expires=plan["expires"])!=plan or plan["expires"]<=now:
             raise ValueError("Latency rule changed. Preview again.")
-        outcome = "Saved" if plan["after"] else "Disabled"
-        change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
-            VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fingerprint,json.dumps(plan),os.getlogin(),outcome)).lastrowid
-        saved = latency_rules(db)[plan["uid"]]
-        if saved["version"]!=change or saved["after"]!=plan["after"]:
-            raise ValueError("Latency rule readback failed.")
-    return dict(id=change,outcome=outcome,fingerprint=fingerprint)
+        for item in changes:
+            key = fingerprint
+            if grouped:
+                item = dict(item,batch=fingerprint,batchSize=len(changes),expires=plan["expires"])
+                key = sign({"batch":fingerprint,"target":item["target"]})
+            outcome = "Saved" if item["after"] else "Disabled"
+            change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,?,?)""",(item["target"],now,now,key,json.dumps(item),os.getlogin(),outcome)).lastrowid
+            receipts.append(dict(id=change,target=item["target"],outcome=outcome,fingerprint=fingerprint))
+        saved = latency_rules(db)
+        for item,receipt in zip(changes,receipts):
+            rule = saved[item["uid"]]
+            if rule["version"]!=receipt["id"] or rule["after"]!=item["after"]:
+                raise ValueError("Latency rule readback failed.")
+    return dict(receipts=receipts,fingerprint=fingerprint) if grouped else receipts[0]
 
 
 def receipts(db, target=None, receipt_id=None):
@@ -403,20 +433,22 @@ def receipts(db, target=None, receipt_id=None):
                                                     WHEN 'media' THEN CASE WHEN json_extract(plan,'$.instance') IS NOT NULL THEN 'media' END
                                                 END
                                        END
-                                   END, c.target
+                                   END, c.target,
+                                   CASE WHEN target LIKE 'latency/%' THEN json_extract(plan,'$.name') END,
+                                   json_extract(plan,'$.batchSize')
                             FROM control_changes c
                             WHERE (:target IS NULL OR c.target=:target) AND (:receipt IS NULL OR c.id=:receipt)
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
-                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring'
+                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL
                             FROM current_revisions
                             WHERE (:target IS NULL OR :target='monitoring') AND (:receipt IS NULL OR revision=:receipt)
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
-                 tracking=json.loads(tracking) if tracking else None,
+                 tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
                  before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/"))) else old,
                  after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/"))) else new)
-            for i,t,a,f,h,u,o,old,new,tracking,route,key in changes]
+            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size in changes]
 
 
 def registry(db, include_session=False):

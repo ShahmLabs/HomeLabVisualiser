@@ -443,23 +443,25 @@ def owner_changed(saved,row):
 def preview(db, draft, docker):
     if "changes" in draft:
         changes = draft["changes"]
-        rss = isinstance(changes,list) and all(isinstance(c,dict) and c.get("section")=="rss" for c in changes)
-        apps = RSS_APPS if rss else APPS
+        if not isinstance(changes,list) or not 2<=len(changes)<=len(APPS) or not all(isinstance(c,dict) for c in changes):
+            raise ValueError("Choose two to four different apps.")
+        section = changes[0].get("section")
+        apps = RSS_APPS if section else APPS
         keys = {"app","action","revision","source","values"}
-        if rss:
+        if section:
             keys.add("section")
-        if (set(draft)!={"changes"} or not isinstance(changes,list) or not 2<=len(changes)<=len(apps)
-                or any(not isinstance(c,dict) or set(c)!=keys
+        if (set(draft)!={"changes"} or section not in (None,*INDEXER_FIELDS)
+                or any(set(c)!=keys or c.get("section")!=section
                        or c["action"]!="set" or not isinstance(c["app"],str) or c["app"] not in apps for c in changes)
                 or len({c["app"] for c in changes})!=len(changes)):
-            raise ValueError("Choose different apps. Keep RSS schedules and display preferences in separate plans.")
+            raise ValueError("Choose different apps. Keep release limits, RSS schedules and display preferences in separate plans.")
         items = [preview(db,c,docker)["plan"] for c in changes]
         if any(h["level"]=="error" for item in items for h in item["health"]):
             raise ValueError("Review application health errors before changing multiple apps.")
         check_updates()
         plan = dict(scope="media",action="set",changes=items,expires=min(i["expires"] for i in items))
-        if rss:
-            plan["section"] = "rss"
+        if section:
+            plan["section"] = section
         return dict(plan=plan,fingerprint=settings.sign({"media":plan}))
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
@@ -505,9 +507,10 @@ def preview(db, draft, docker):
             raise ValueError(f"Review indexer receipt {other[0]} in History before editing.")
         plan.update(section=section,task=current["task"],relatedRevision=other[0] if other else 0,
                     path=f"/api/v{current['binding']['api']}/config/indexer/1")
-        if section=="rss" and action=="set":
-            plan["afterSource"] = digest([current["binding"],current["version"],{**config,**after},
-                                          current["task"],after["rssSyncInterval"]])
+        if action=="set":
+            expected = {**config,**after}
+            plan["afterSource"] = digest([current["binding"],current["version"],expected,
+                                          current["task"],expected["rssSyncInterval"]])
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
         plan["afterSource"] = digest([current["binding"],current["version"],{**config,**after}])

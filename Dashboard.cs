@@ -395,6 +395,7 @@ partial class Dashboard : Form {
                 menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
                 menu.Items.Add("Display preferences",null,delegate { using(var sheet=MediaGroupSheet()) sheet.ShowDialog(this); });
                 menu.Items.Add("RSS schedules",null,delegate { using(var sheet=RssGroupSheet()) sheet.ShowDialog(this); });
+                menu.Items.Add("Release limits",null,delegate { using(var sheet=ReleaseLimitsSheet()) sheet.ShowDialog(this); });
                 menu.Show(review,0,review.Height);
                 return;
             }

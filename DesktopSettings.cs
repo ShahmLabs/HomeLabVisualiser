@@ -654,6 +654,11 @@ partial class Dashboard {
         BindGroupReview(form,preview,status,changes,"Latency alerts","latency");
         return form;
     }
+    static bool MediaGroupReady(Obj item,Obj settings) {
+        return settings.Yes("supported") && !settings.Yes("sourceChanged") && item.Get("health")!=null &&
+            !item.Rows("health").Any(h=>h.Str("level")=="error") &&
+            settings.Str("outcome")!="Pending" && settings.Str("outcome")!="Recovery required";
+    }
     Form RssGroupSheet() {
         var form=Sheet("Media apps · RSS schedules",370);
         Action<string,int,int,int> label=(text,x,y,w)=>{
@@ -664,10 +669,8 @@ partial class Dashboard {
         var apps=new List<CheckBox>();
         foreach(var item in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr"}.Contains(a.Str("app")))) {
             var rss=item.Map("rss");
-            bool ready=rss.Yes("supported") && !rss.Yes("sourceChanged") && item.Get("health")!=null &&
-                !item.Rows("health").Any(h=>h.Str("level")=="error") && rss.Str("outcome")!="Pending" && rss.Str("outcome")!="Recovery required";
             int y=50+apps.Count*40;
-            var select=new CheckBox {Text=AppName(item.Str("app")),Tag=rss,Enabled=ready};
+            var select=new CheckBox {Text=AppName(item.Str("app")),Tag=rss,Enabled=MediaGroupReady(item,rss)};
             select.SetBounds(D(22),D(y),D(158),D(32)); apps.Add(select); form.Controls.Add(select);
             label(rss.Get("effective")!=null?rss.Str("effective")+" min":"Unavailable",203,y,166);
             label(When(item.Map("tasks").Map("RssSync").Get("next")),380,y,190);
@@ -703,15 +706,75 @@ partial class Dashboard {
         BindGroupReview(form,preview,status,changes,"RSS schedules","media");
         return form;
     }
+    Form ReleaseLimitsSheet() {
+        var form=Sheet("Media apps · Release limits",361);
+        Action<string,int,int,int> label=(text,x,y,w)=>{
+            var field=Caption(text,TextFont,Hint);
+            field.SetBounds(D(x),D(y),D(w),D(32)); form.Controls.Add(field);
+        };
+        string[] keys={"minimumAge","retention","maximumSize"};
+        label("Application",22,13,138); label("Min age (min)",164,13,128);
+        label("Retention (days)",301,13,135); label("Max size (MB)",438,13,134);
+        var apps=new List<CheckBox>();
+        foreach(var item in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr"}.Contains(a.Str("app")))) {
+            var limits=item.Map("limits");
+            int y=50+apps.Count*40;
+            var select=new CheckBox {Text=AppName(item.Str("app")),Tag=limits,Enabled=MediaGroupReady(item,limits)};
+            select.SetBounds(D(22),D(y),D(138),D(32)); apps.Add(select); form.Controls.Add(select);
+            for(int i=0;i<keys.Length;i++) label(LimitValue(keys[i],limits.Map("values").Get(keys[i])),164+i*137,y,128);
+        }
+        label("New limits",22,180,138);
+        var inputs=new Dictionary<string,TextBox>();
+        for(int i=0;i<keys.Length;i++) {
+            var input=new TextBox {AccessibleName=LabelFor(keys[i])};
+            input.SetBounds(D(164+i*137),D(182),D(124),D(30)); form.Controls.Add(input);
+            inputs[keys[i]]=input;
+        }
+        label("Blank keeps each value. Zero disables a limit.",22,215,546);
+        var status=Caption("",TextFont,Hint);
+        status.SetBounds(D(22),D(249),D(546),D(48)); form.Controls.Add(status);
+        var preview=Command(form,"Review changes",22,305,171); Accent(preview);
+        var changes=new List<Obj>();
+        EventHandler refresh=delegate {
+            preview.Enabled=false;
+            changes.Clear();
+            var edits=new Obj();
+            foreach(var p in inputs) {
+                string text=p.Value.Text.Trim();
+                if(text=="") continue;
+                int number;
+                if(!Int32.TryParse(text,System.Globalization.NumberStyles.None,null,out number)) {
+                    status.Text=LabelFor(p.Key)+" requires a whole number from 0 to 2147483647.";
+                    return;
+                }
+                edits[p.Key]=number;
+            }
+            foreach(var limits in apps.Where(b=>b.Checked).Select(b=>(Obj)b.Tag)) {
+                var current=limits.Map("values");
+                if(edits.All(p=>Object.Equals(p.Value,current.Get(p.Key)))) continue;
+                var values=new Obj(current);
+                foreach(var p in edits) values[p.Key]=p.Value;
+                changes.Add(new Obj{{"app",limits.Str("app")},{"section","limits"},{"revision",limits.Get("revision")},
+                    {"source",limits.Str("source")},{"action","set"},{"values",values}});
+            }
+            preview.Enabled=changes.Count>0;
+            status.Text=!apps.Any(b=>b.Checked)?(apps.Any(b=>!b.Enabled)?"Review health and settings for unavailable apps.":"Choose the apps to update."):
+                edits.Count==0?"Enter one or more limits.":changes.Count==0?"The selected apps already use these limits.":
+                "Changing "+String.Join(", ",changes.Select(c=>AppName(c.Str("app"))))+".";
+        };
+        foreach(var b in apps) b.CheckedChanged+=refresh;
+        foreach(var input in inputs.Values) input.TextChanged+=refresh;
+        refresh(null,EventArgs.Empty);
+        BindGroupReview(form,preview,status,changes,"Release limits","media");
+        return form;
+    }
     Form MediaGroupSheet() {
         var form=Sheet("Media apps · Bulk edit",486);
         var title=Caption("Display preferences",Section,Ink);
         title.SetBounds(D(22),D(10),D(545),D(38)); form.Controls.Add(title);
         var apps=new List<CheckBox>();
         foreach(var app in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr","prowlarr"}.Contains(a.Str("app")))) {
-            var select=new CheckBox {Text=AppName(app.Str("app")),Tag=app,Enabled=app.Yes("supported") && !app.Yes("sourceChanged") &&
-                app.Get("health")!=null && !app.Rows("health").Any(h=>h.Str("level")=="error") &&
-                app.Str("outcome")!="Pending" && app.Str("outcome")!="Recovery required"};
+            var select=new CheckBox {Text=AppName(app.Str("app")),Tag=app,Enabled=MediaGroupReady(app,app)};
             select.SetBounds(D(22+apps.Count*139),D(51),D(135),D(32)); apps.Add(select); form.Controls.Add(select);
         }
         var inputs=new Dictionary<string,ComboBox>();
@@ -1817,6 +1880,7 @@ partial class Dashboard {
                 string app=AppName(item.Str("app"));
                 Fact(exact,app,item.Str("path")+"    ·    "+item.Str("version")+"    ·    Health "+MediaHealth(item));
                 if(item.Str("section")=="rss") Fact(exact,"Schedule","Task "+item.Str("task")+"    ·    RSS revision "+item.Str("revision")+"    ·    Limits revision "+item.Str("relatedRevision"));
+                if(item.Str("section")=="limits") Fact(exact,"Release limits","Task "+item.Str("task")+"    ·    Limits revision "+item.Str("revision")+"    ·    RSS revision "+item.Str("relatedRevision"));
                 foreach(var report in item.Rows("health")) Fact(exact,report.Str("check"),Sentence(report.Str("level")));
                 foreach(var pair in item.Map("before")) {
                     object next=item.Map("after").Get(pair.Key);
@@ -1873,6 +1937,8 @@ partial class Dashboard {
         changes.Height=D(222);
         if(route=="media" && plan.Str("section")=="rss" && !tracking)
             impact="Shorter intervals can start a sync immediately. Longer intervals may delay detection. Restoring the schedule cannot undo downloads or indexer requests.";
+        if(route=="media" && plan.Str("section")=="limits" && !tracking)
+            impact=LimitsImpact+" All three limits will be tracked.";
         var expiry=plan.Map("historyExpiry");
         if(expiry.Count>0) {
             var counts=expiry.Map("rows");

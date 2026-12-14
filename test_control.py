@@ -1106,7 +1106,7 @@ class MediaSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             control.check_recovery(control.latest(self.db,"media/sonarr"),"set")
 
-    def test_rss_group_restores_distinct_intervals_and_reverses_scheduler_lag(self):
+    def indexer_group(self):
         settings.initialize_settings(self.db)
         self.enterContext(patch.object(media,"check_updates"))
         other = self.container.copy()
@@ -1116,7 +1116,7 @@ class MediaSettings(unittest.TestCase):
         docker = lambda:[self.container,other]
         intervals = {"sonarr":120,"lidarr":15}
         configs = {app:dict(id=1,minimumAge=3,maximumSize=0,retention=5,rssSyncInterval=n) for app,n in intervals.items()}
-        lag = False
+        self.lag = False
         def respond(app,binding,path,body=None):
             if path=="system/status":
                 return dict(appName=app,version=media.APPS[app][2],isDocker=True)
@@ -1127,13 +1127,40 @@ class MediaSettings(unittest.TestCase):
                 return []
             if body:
                 self.assertEqual(path,"config/indexer/1")
-                self.assertEqual(body["retention"],5)
                 self.writes.append(app)
                 configs[app] = body.copy()
-                if not (lag and app=="lidarr" and body["rssSyncInterval"]==60):
+                if not (self.lag and app=="lidarr" and body["rssSyncInterval"]==60):
                     intervals[app] = body["rssSyncInterval"]
             return configs[app].copy()
         media.request.side_effect = respond
+        return docker,intervals,configs
+
+    def test_release_group_preserves_intervals_and_restores_individual_limits(self):
+        docker,intervals,configs = self.indexer_group()
+        configs["lidarr"].update(minimumAge=10,retention=90)
+        before = {app:config.copy() for app,config in configs.items()}
+        changes = []
+        for app in intervals:
+            row,_ = media.verified_read(self.db,app,docker,"limits")
+            changes.append(dict(app=app,action="set",section="limits",revision=0,source=row["source"],
+                                values=dict(row["values"],retention=30)))
+        with self.assertRaisesRegex(ValueError,"separate plans"):
+            media.preview(self.db,dict(changes=[changes[0],dict(changes[1],section="rss")]),docker)
+        approval = media.preview(self.db,dict(changes=changes),docker)
+        result = media.apply(self.db,approval,docker)
+        self.assertEqual(configs,{app:dict(config,retention=30) for app,config in before.items()})
+        receipt = dict(id=result["receipts"][0]["id"],fingerprint=approval["fingerprint"])
+        undo = restore_preview(self.db,receipt,docker)
+        configs["lidarr"]["rssSyncInterval"] = intervals["lidarr"] = 45
+        with self.assertRaises(ValueError):
+            media.apply(self.db,undo,docker)
+        self.assertEqual(self.writes,["sonarr","lidarr"])
+        configs["lidarr"]["rssSyncInterval"] = intervals["lidarr"] = 15
+        media.apply(self.db,undo,docker)
+        self.assertEqual(configs,before)
+
+    def test_rss_group_restores_distinct_intervals_and_reverses_scheduler_lag(self):
+        docker,intervals,configs = self.indexer_group()
         def preview():
             changes = []
             for app in intervals:
@@ -1151,7 +1178,8 @@ class MediaSettings(unittest.TestCase):
         undo = restore_preview(self.db,dict(id=result["receipts"][1]["id"],fingerprint=approval["fingerprint"]),docker)
         media.apply(self.db,undo,docker)
         self.assertEqual(intervals,{"sonarr":120,"lidarr":15})
-        lag = True
+        self.assertTrue(all(c["retention"]==5 for c in configs.values()))
+        self.lag = True
         self.writes.clear()
         with patch("media.time.sleep",side_effect=TimeoutError), self.assertRaisesRegex(ValueError,"Rolled back.*Rolled back"):
             media.apply(self.db,preview(),docker)

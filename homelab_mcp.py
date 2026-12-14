@@ -723,6 +723,10 @@ def remember(adapter, approval):
         view["impact"] = ("All enabled RSS indexers in each listed app. Shorter intervals can trigger an immediate sync. "
                           "Longer intervals can delay detection. Restoring the schedule cannot undo requests or downloads.")
         view.update(fields(plan,"task relatedRevision"))
+    if adapter=="media" and plan.get("section")=="limits":
+        view["impact"] = ("Release filters for all users. Minimum Usenet age is in minutes, retention in days, maximum size in MB. "
+                          "Zero disables that filter. All three values will be tracked. Restoring limits cannot undo downloads.")
+        view.update(fields(plan,"task relatedRevision"))
     if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
         view["impact"] += " Restart alerts count each container separately over 15 minutes. Zero disables them. Docker stays unchanged."
     if adapter=="path":
@@ -749,7 +753,7 @@ def remember(adapter, approval):
             view["changes"] = [fields(c,"target name version before after") for c in plan["changes"]]
         elif adapter=="media":
             view["changes"] = [fields(c,"target app version path revision before after health task relatedRevision") for c in plan["changes"]]
-            if plan.get("section")!="rss":
+            if not plan.get("section"):
                 view["impact"] = "Display settings for all users. Reload each app. All listed display preferences will be tracked."
             view["impact"] += " On failure, stop and restore matching writes in reverse order when safe. Check History for recovery."
         elif adapter=="windows":
@@ -970,12 +974,13 @@ def tracked_draft(adapter, editor, action):
 
 @mcp.tool(annotations=READ)
 def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
-    """Preview shared display settings for 2-4 apps, or rssSyncInterval (10-120 whole minutes) for 2-3 RSS targets like media/sonarr/rss and media/radarr/rss. Do not mix sections. Each target must change. No writes."""
+    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. No writes."""
     if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
         raise ToolError("Choose two to four different apps and at least one shared setting.")
-    rss = all(t in ("media/sonarr/rss","media/radarr/rss","media/lidarr/rss") for t in targets)
-    if not rss and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
-        raise ToolError("Choose either supported RSS targets or display targets.")
+    indexer = any(all(t in (f"media/sonarr/{s}",f"media/radarr/{s}",f"media/lidarr/{s}") for t in targets)
+                  for s in ("rss","limits"))
+    if not indexer and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
+        raise ToolError("Choose one section across supported apps. Use display, RSS or release limits.")
     index = api("registry")
     changes = []
     for target in targets:
@@ -983,11 +988,9 @@ def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str
         if not editor or editor.get("sourceChanged"):
             raise ToolError(f"Refresh the settings for {target}.")
         rules = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"]=="Edit"}
-        if rss:
-            minutes = values.get("rssSyncInterval")
-            rule = rules.get("rssSyncInterval")
-            if not rule or len(values)!=1 or type(minutes) is not int or not rule["min"]<=minutes<=rule["max"]:
-                raise ToolError(f"Review the RSS interval and allowed range for {target}.")
+        if indexer:
+            if any(k not in rules or type(v) is not int or not rules[k]["min"]<=v<=rules[k]["max"] for k,v in values.items()):
+                raise ToolError(f"Review the editable keys and whole-number ranges for {target}.")
         elif any(not any(type(v)==type(x) and v==x for x in rules.get(k,{}).get("choices",[])) for k,v in values.items()):
             raise ToolError(f"Review editable display choices for {target}.")
         after = {**editor["values"],**values}

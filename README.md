@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.158
+# Homelab Visualizer 0.159
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -118,7 +118,7 @@ Open **Homelab Visualizer** from Start. The native window uses the existing loca
 
 Choose **Find** or press **Ctrl+P** from any dashboard page. Type a service, variable, setting or Operations view. Results match all search words, including exact names and keys. For example, `radarr rss` selects the correct schedule in Settings. Use Up and Down to choose, Enter to open or Esc to cancel. Results include up to 60 matches. The first search in each dialog reads setting names from the current Settings page or requests the local registry once.
 
-Open a container's details and choose **Settings** to see the RAM alert, media preferences and Compose fields bound to that exact Docker ID. Environment uses the same ID. A replacement container needs a new selection. Choose All owners or press Esc with the filter empty to leave this scope.
+In **Containers**, select **Manage**, right-click a row or press **Shift+F10** on the grid. **All settings** shows the RAM alert, media preferences and Compose fields bound to that exact Docker ID. Open **AI brief** from the same menu or press **Ctrl+I**. Environment uses the same ID. A replacement container needs a new selection. Choose All owners or press Esc with the filter empty to leave this scope.
 
 Inventory opens by component type and source. Click a type to open its components. Select **Count** or **Memory (MiB)** to bring the largest values to the top. Within a group, the footer shows when the source was observed. **By kind** or Escape returns to groups. Type in the grouped view to search all components, or use **Show all** for the full list.
 
@@ -168,7 +168,7 @@ MCP container records include `resources` when Docker inventory and stats are cu
 
 For MCP, use `homelab_settings(query="ramAlert", limit=50)` and pass 2–50 distinct editable targets to `homelab_preview_ram(targets=…, percent=85, required=3)`. Omit unchanged targets. Use zero percent to disable alerts. This only changes the visualizer's local monitoring rules.
 
-Select a running container and choose **RAM alert**, or search for RAM alert in Settings. Choose 1–100% and 1–10 consecutive samples. The approval binds the container, cap and rule revision. High readings open a Stats incident. It clears below the threshold minus five points, with a floor of 1%. Missing samples reset a pending streak. A failed collector cannot prove recovery. A changed cap pauses that rule and a new container ID needs its own rule. Use Load previous for the same cap or set 0 to disable, then preview and approve. The container itself stays unchanged.
+Select a running container and choose **Manage → RAM alert**, or search for RAM alert in Settings. Choose 1–100% and 1–10 consecutive samples. The approval binds the container, cap and rule revision. High readings open a Stats incident. It clears below the threshold minus five points, with a floor of 1%. Missing samples reset a pending streak. A failed collector cannot prove recovery. A changed cap pauses that rule and a new container ID needs its own rule. Use Load previous for the same cap or set 0 to disable, then preview and approve. The container itself stays unchanged.
 
 Settings lists saved rules by default. A container's Settings and search also include unconfigured rules. Details shows the current cap, any different saved cap and, when available, the consecutive sample count and clearing threshold. Awaiting scan means the saved rule has yet to be confirmed by current measurements. Check History for changes and restore previews.
 
@@ -492,7 +492,7 @@ MCP lists `powerActions` on eligible containers. Use `homelab_preview_container_
 
 ### Existing container restart policies
 
-Open **Containers**, inspect a healthy service, then choose **Manage > Docker restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
+Open **Containers**, inspect a healthy service, then choose **Manage → Restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
 
 The supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
 
@@ -821,7 +821,7 @@ In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fil
 
 ## Container restart policies
 
-Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. **Compose file** shows the saved base policy for supported services. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
+Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
 For MCP, preview a file change with `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"restart":"on-failure"})`. Send the restart policy separately from environment edits. The preview checks the merged Compose model and shows the current Docker policy alongside the file value.
 

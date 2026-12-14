@@ -708,7 +708,6 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(fields(row,"key machine user session probe typed status observedAt probeAt target access"))
         return dict(page(rows,query,offset,limit),missing=[s for s in index["missing"] if s=="Windows"])
     if view=="inputs":
-        owners = {r["uid"]:r["owner"] for r in index["rows"] if "uid" in r}
         if "inputs" not in index:
             raise ToolError("Update the collector for Compose input tracing.")
     for r in index["inputs" if view=="inputs" else "rows"]:
@@ -722,7 +721,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
         if component_id and identity.get("componentId")!=component_id:
             continue
         if view=="inputs":
-            rows.append(dict(fields(r,"key input rule candidate scope rank coverage windowsSession containerValue review"),owner=owners.get(r["uid"]),**identity))
+            rows.append(dict(fields(r,"owner key input rule candidate scope rank coverage windowsSession containerValue review"),**identity))
         elif view=="layers":
             for declaration in r.get("declarations",[]):
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,

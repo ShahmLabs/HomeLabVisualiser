@@ -108,7 +108,7 @@ def environment(snapshot, index):
                             candidate = ("Empty" if candidates.get(name)=="empty" else
                                          "Unresolved" if candidates.get(name)=="unresolved" else
                                          "Listed" if name in candidates else "Unknown" if gaps else "No entry")
-                            inputs.append(dict(uid=uid,key=key,input=name,rule=INPUT_RULES[operator],
+                            inputs.append(dict(uid=uid,owner=node["name"],key=key,input=name,rule=INPUT_RULES[operator],
                                                candidate=candidate,scope=item["scope"],rank=rank,
                                                coverage="Stale" if "Docker" in missing else "Partial" if gaps else "Observed"))
                 chain.setdefault(key,[]).append(declaration)

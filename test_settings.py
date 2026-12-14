@@ -517,6 +517,7 @@ class EnvironmentTests(unittest.TestCase):
         index = dict(missing=[],rows=[],editors={},broker=False)
         result = registry.environment(snapshot,index)
         rows = {r["key"]:r for r in result["rows"]}
+        self.assertEqual({i["owner"] for i in result["inputs"]},{"web"})
         self.assertEqual([(i["input"],i["rule"],i["candidate"],i["rank"]) for i in result["inputs"]],[
             ("ZONE","Default if unset or empty","Listed","Highest observed"),
             ("ACCESS","Must be nonempty","No entry","Highest observed"),

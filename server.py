@@ -155,6 +155,11 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     network.correlate(sources)
     containers = sources.get("Docker",{}).get("nodes",{})
     if containers:
+        for edge in sources["Docker"].get("edges",[]):
+            if edge["relation"]=="instantiated by" and edge["a"].removeprefix("compose:") in deployment.RESTART_SERVICES:
+                node = containers[edge["b"]]
+                if node.get("health")=="healthy" and not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
+                    node["restartTarget"] = edge["a"][8:]
         for _,target,body,status in deployment.latest_projects(db):
             if status in ("Verified","Rolled back"):
                 for service,cid in json.loads(body)["verified"]["containers"].items():
@@ -387,6 +392,8 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="restart":
+        return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
         return deployment.preview(db,dict(restore=plan["name"]))
     if route=="dns":
@@ -500,6 +507,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/preview", "/api/deploy/apply",
+                             "/api/restart/preview", "/api/restart/apply",
                              "/api/compose/check-save",
                              "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
@@ -599,6 +607,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = verification.dns_preview(db,request)
                 elif self.path == "/api/dns/apply":
                     result = verification.dns_apply(db,request)
+                elif self.path == "/api/restart/preview":
+                    result = deployment.restart_preview(db,request)
+                elif self.path == "/api/restart/apply":
+                    result = deployment.restart_apply(db,request)
+                    docker_changed.set()
                 elif self.path == "/api/deploy/preview":
                     result = deployment.preview(db,request)
                 elif self.path == "/api/deploy/apply":

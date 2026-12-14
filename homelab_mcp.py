@@ -51,7 +51,7 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
-        if route=="deploy/preview" and response.status==400:
+        if route in ("deploy/preview","restart/preview") and response.status==400:
             raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
@@ -363,7 +363,7 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
-                rows[uid].update(fields(n,"restarts restartWindow gpuRequest"))
+                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget"))
                 if status=="Current" and uid in samples:
                     sample = samples[uid]
                     rows[uid]["resources"] = dict(observed=stats["observed"],cpuPercent=sample.get("cpu"),
@@ -923,6 +923,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
@@ -947,6 +948,8 @@ def remember(adapter, approval):
         raise ToolError("This adapter does not support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter pythonStartup limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
+    if adapter=="restart":
+        view["identity"] = plan["identity"]
     if adapter=="deploy":
         view.update(fields(plan,"live oldHashes newHashes added removed"))
         if plan["removed"]:
@@ -1459,6 +1462,15 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_restart_policy(component_id: str, policy: Literal["no","on-failure","always","unless-stopped"]) -> dict[str,Any]:
+    """Preview Docker restart behavior for a current healthy container with restartTarget in homelab_components. This does not restart the service or edit Compose files."""
+    for uid,item in inventory(api("topology")).items():
+        if item["id"]==component_id and item.get("restartTarget") and item["freshness"]=="Current":
+            return remember("restart",api("restart/preview",dict(uid=uid,policy=policy)))
+    raise ToolError("Choose a current container with a supported restart target.")
+
+
+@mcp.tool(annotations=READ)
 def homelab_deployments() -> dict[str,Any]:
     """List the visualizer's managed Compose projects. Text is the last saved model for editing. Preview again to confirm live identity and resolve local image tags."""
     return api("deploy")
@@ -1508,7 +1520,7 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     route,approval,view = entry
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
-    if route=="deploy":
+    if route in ("deploy","restart"):
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the live Docker change.",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}

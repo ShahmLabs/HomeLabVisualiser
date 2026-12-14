@@ -765,6 +765,20 @@ partial class Dashboard {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
         }
     }
+    static string PolicyName(string value) {
+        return value=="no"?"Never":value=="unless-stopped"?"Unless stopped":value=="on-failure"?"On failure":Sentence(value);
+    }
+    async void PreviewRestartPolicy(string uid,string policy) {
+        int token=generation;
+        try {
+            var approval=await Api("restart/preview",new {uid,policy});
+            if(IsDisposed || token!=generation) return;
+            if(await Confirm(this,"Restart policy · "+approval.Map("plan").Str("name"),"restart",approval,""))
+                Navigate("History");
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History before retrying.";
+        }
+    }
     async void PreviewRestore(Obj receipt) {
         string route=receipt.Str("restore");
         if(route=="") return;
@@ -776,7 +790,7 @@ partial class Dashboard {
             var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
-            string name=route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
+            string name=route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
@@ -2713,7 +2727,15 @@ partial class Dashboard {
                 (plan.Str("originAfter")=="User"?"Your user override stays in effect. ":"")+"Affects new sessions for all users without an override.":
                 "New sessions use the resulting value. Already running processes keep their environment.";
         }
-        if(route=="deploy") {
+        if(route=="restart") {
+            changes.Rows.Add("Restart policy",PolicyName(plan.Str("before")),PolicyName(plan.Str("after")));
+            var identity=plan.Map("identity");
+            Fact(exact,"Container",identity.Str("uid").Substring(10));
+            Fact(exact,"Started",identity.Str("started"));
+            Fact(exact,"Image",identity.Str("image"));
+            Fact(exact,"Compose hash",identity.Str("config"));
+            impact="Docker updates the running container without restarting it. Recreating it from Compose can replace this policy.";
+        } else if(route=="deploy") {
             var old=plan.Map("before"); var next=plan.Map("after");
             changes.Columns[0].FillWeight=110;
             if(old.Count==0) changes.Columns[1].Visible=false;
@@ -2927,11 +2949,11 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
-        if(route=="deploy") {
+        if(route=="deploy" || route=="restart") {
             rollback.Text="Type "+plan.Str("name")+" to confirm. Failed checks trigger rollback when safe.";
-            var confirm=new TextBox {AccessibleName="Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=35};
+            var confirm=new TextBox {AccessibleName=route=="restart"?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="restart"?"Apply policy":plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

@@ -17,6 +17,29 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_restart_policy_rolls_back_health_failure_and_blocks_uncertain_writes(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        identity = dict(uid="container:"+"a"*64,name="web",target="restart/demo/web")
+        initial = (identity,"unless-stopped",True)
+        with patch.object(deployment,"check_locks"), patch.object(deployment,"restart_state",return_value=initial) as read, \
+                patch.object(deployment,"cli") as command:
+            draft = dict(uid=identity["uid"],policy="on-failure")
+            approval = dict(deployment.restart_preview(db,draft),confirm="web")
+            read.side_effect = [initial,(identity,"on-failure",False),initial]
+            self.assertEqual(deployment.restart_apply(db,approval)["outcome"],"Rolled back")
+            self.assertEqual([call.args[3] for call in command.call_args_list],["on-failure","unless-stopped"])
+            read.side_effect = None
+            with self.assertRaises(ValueError):
+                deployment.restart_apply(db,approval)
+            approval = dict(deployment.restart_preview(db,draft),confirm="web")
+            command.side_effect = deployment.subprocess.TimeoutExpired("docker",8)
+            self.assertEqual(deployment.restart_apply(db,approval)["outcome"],"Recovery required")
+            with self.assertRaises(ValueError):
+                deployment.restart_preview(db,draft)
+            self.assertEqual(command.call_count,3)
+
     def test_service_edit_pins_images_and_limits_the_change_to_one_service(self):
         web = dict(image="local/web:1",id="pinned",environment={"TZ":"UTC","LANG":"C"})
         before = dict(web=web,worker=web)

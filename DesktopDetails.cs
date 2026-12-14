@@ -163,6 +163,7 @@ partial class Dashboard {
         switch(node.Str("kind")) {
             case "container":
                 show("Docker health",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
+                if(node.ContainsKey("restartTarget")) show("Restart policy",PolicyName(node.Str("restartPolicy")));
                 var endpoint=snapshot.Map("endpoints").Map(id);
                 if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",
                     Fresh("Docker") && Fresh(endpoint.Str("source"))?endpoint.Str("detail"):"Stale");
@@ -1010,8 +1011,23 @@ partial class Dashboard {
                 if(!incident && (kind=="model" || id=="controller:AWAC"))
                     action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {
-                    if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
-                    if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
+                    if(!incident && node.ContainsKey("restartTarget") && Fresh("Docker")) {
+                        var button=Command(f,"Settings ▾",left,463,110); button.BringToFront(); left+=120;
+                        button.Click+=delegate {
+                            var menu=new ContextMenuStrip {Font=TextFont};
+                            menu.Items.Add("All settings").Click+=delegate { f.Close(); Navigate("Settings",ownerId:id); };
+                            menu.Items.Add(new ToolStripSeparator());
+                            menu.Items.Add("Restart policy").Enabled=false;
+                            foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
+                                var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==node.Str("restartPolicy")};
+                                menu.Items.Add(item); item.Enabled=!item.Checked;
+                                item.Click+=delegate { f.Close(); PreviewRestartPolicy(id,policy); };
+                            }
+                            menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+                            menu.Show(button,new Point(0,button.Height));
+                        };
+                    } else if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
+                    else if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
                     action("Environment",124,()=>Navigate("Environment",ownerId:id));
                 }
                 action("Topology",96,()=>FocusMap(id));

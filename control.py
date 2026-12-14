@@ -604,6 +604,7 @@ def receipts(db, target=None, receipt_id=None):
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after'),json_extract(plan,'$.tracking'),
                                    CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target AND outcome!='Tested and restored') THEN
                                        CASE WHEN target LIKE 'deploy/%' AND outcome='Verified' THEN 'deploy'
+                                            WHEN target LIKE 'restart/%' AND outcome='Verified' THEN 'restart'
                                             WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
                                             WHEN target LIKE 'latency/%' AND outcome IN ('Saved','Disabled') THEN 'latency'

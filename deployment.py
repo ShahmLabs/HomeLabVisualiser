@@ -18,6 +18,13 @@ from settings import sign
 
 OWNER = "io.homelab.visualizer.owner"
 NAME = r"hv-[a-z][a-z0-9-]{0,31}"
+RESTART_SERVICES = {
+    "dashboarr/dashboarr-backend",
+    "standalone-migration/qbittorrent","standalone-migration/photoprism","standalone-migration/flaresolverr",
+    "unowned-services/prowlarr","unowned-services/sonarr","unowned-services/radarr","unowned-services/lidarr",
+    "unowned-services/audiobookshelf","unowned-services/seerr","unowned-services/kavita",
+}
+POLICIES = ("no","on-failure","unless-stopped","always")
 
 
 def cli(*args,body="",timeout=8):
@@ -416,7 +423,18 @@ def ready(plan):
     for uid,targets in images:
         if image_id(uid,targets)!=uid:
             raise ValueError("An approved image is unavailable.")
+    check_locks()
+
+
+def check_locks(locks=None):
     for label,path in maintenance.LOCKS.items():
+        if locks is not None:
+            try:
+                handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,0,0,_winapi.OPEN_EXISTING,0,0)
+            except OSError:
+                raise ValueError(f"{label} lock unavailable. Review again when idle.") from None
+            locks.callback(_winapi.CloseHandle,handle)
+            continue
         status = maintenance.lock_status(path)
         if status!="Readable":
             raise ValueError(f"{label} lock · {status}. Review again when idle.")
@@ -525,12 +543,7 @@ def apply(db,approval):
         name = plan["name"]
         ready(plan)
         with ExitStack() as locks:
-            for label,path in maintenance.LOCKS.items():
-                try:
-                    handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,0,0,_winapi.OPEN_EXISTING,0,0)
-                except OSError:
-                    raise ValueError(f"{label} lock unavailable. Review again when idle.") from None
-                locks.callback(_winapi.CloseHandle,handle)
+            check_locks(locks)
             if (state(db,name)[:2]!=(plan["version"],plan["before"]) or
                     verify(name,plan["owner"],plan["before"],plan["oldHashes"])!=plan["live"] or
                     time.time()>=plan["expires"]):
@@ -562,5 +575,85 @@ def apply(db,approval):
                 db.execute("UPDATE control_changes SET finished=?,outcome=?,plan=? WHERE id=?",
                            (time.time(),outcome,json.dumps(record),uid))
             return dict(id=uid,target=plan["target"],fingerprint=fp,outcome=outcome)
+    finally:
+        control.LOCK.release()
+
+
+def restart_state(uid):
+    rows = docker()
+    row = next((r for r in rows if "container:"+r[0]==uid),None)
+    if (not row or len(row)<23 or row[17] or not re.fullmatch(r"[a-f0-9]{64}",row[19] or "")
+            or f"{row[6]}/{row[7]}" not in RESTART_SERVICES or sum(r[6:8]==row[6:8] for r in rows)!=1):
+        raise ValueError("Select a supported, single-instance Compose service.")
+    if row[22] not in POLICIES or cli("container","inspect","--format",
+            "{{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.HostConfig.AutoRemove}}",row[0])!="0 false":
+        raise ValueError("Custom retry limits and auto-removal require the Compose owner.")
+    identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
+                    restarts=row[13],target=f"restart/{row[6]}/{row[7]}")
+    return identity,row[22],row[4:6]==["running","healthy"]
+
+
+def restart_preview(db,request,restore=None):
+    if set(request)!={"uid","policy"} or request["policy"] not in POLICIES:
+        raise ValueError("Select a container and restart policy.")
+    identity,before,healthy = restart_state(request["uid"])
+    last = control.latest(db,identity["target"])
+    control.check_recovery(last,"set")
+    if not healthy or before==request["policy"]:
+        raise ValueError("Choose a different policy on a running, healthy container.")
+    if restore and (identity!=restore["identity"] or before!=restore["after"]):
+        raise ValueError("The container or its policy changed since the receipt.")
+    check_locks()
+    plan = dict(target=identity["target"],scope="restart",name=identity["name"],identity=identity,
+                version=last[0] if last else 0,before=before,after=request["policy"],
+                expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=sign({"restart":plan}))
+
+
+def restart_apply(db,approval):
+    plan,fp = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or sign({"restart":plan})!=fp or approval.get("confirm")!=plan["name"]:
+        raise ValueError("Confirm the exact container and fingerprint.")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Change in progress.")
+    try:
+        with ExitStack() as locks:
+            check_locks(locks)
+            uid = plan["identity"]["uid"]
+            last = control.latest(db,plan["target"])
+            control.check_recovery(last,"set")
+            if ((last[0] if last else 0)!=plan["version"] or
+                    restart_state(uid)!=(plan["identity"],plan["before"],True) or time.time()>=plan["expires"]):
+                raise ValueError("Stale or expired policy. Preview again.")
+            record = json.dumps(plan)
+            with db:
+                rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,record,os.getlogin())).lastrowid
+            outcome = "Recovery required"
+            try:
+                if control.latest(db,plan["target"])!=(rid,record,"Pending"):
+                    raise ValueError("Cannot verify rollback record.")
+                def update(policy):
+                    cli("container","update","--restart",policy,uid[10:])
+                try:
+                    update(plan["after"])
+                    success = True
+                except subprocess.CalledProcessError:
+                    success = False
+                identity,current,healthy = restart_state(uid)
+                if identity==plan["identity"]:
+                    if current==plan["after"] and success and healthy:
+                        outcome = "Verified"
+                    elif current==plan["before"] and healthy:
+                        outcome = "Unchanged"
+                    elif current==plan["after"]:
+                        update(plan["before"])
+                        if restart_state(uid)==(identity,plan["before"],True):
+                            outcome = "Rolled back"
+            except (OSError,ValueError,subprocess.SubprocessError):
+                pass
+            with db:
+                db.execute("UPDATE control_changes SET finished=?,outcome=? WHERE id=?",(time.time(),outcome,rid))
+            return dict(id=rid,target=plan["target"],fingerprint=fp,outcome=outcome)
     finally:
         control.LOCK.release()

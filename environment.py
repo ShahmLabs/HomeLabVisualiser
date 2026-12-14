@@ -116,18 +116,10 @@ def save_profile(db, draft):
         return profiles(db)
 
 
-class SingleQuoted(str):
-    """Preserve quoting for interpolation evidence without retaining source text in the inventory."""
-
-
 def yaml_document(text, *, inventory=False):
     import yaml
 
     class StrictLoader(yaml.SafeLoader):
-        def construct_scalar(self,node):
-            value = super().construct_scalar(node)
-            return SingleQuoted(value) if node.style=="'" else value
-
         def compose_node(self,parent,index):
             if self.check_event(yaml.AliasEvent) or self.peek_event().anchor is not None:
                 raise ValueError
@@ -163,12 +155,14 @@ def compose_document(text):
 def literal(key, value, quoted=False, references=None):
     if value is None:
         return "null"
-    single_quoted = isinstance(value,SingleQuoted) or quoted and value.startswith("'")
+    single_quoted = quoted and value.startswith("'")
     if quoted and len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
         value = value[1:-1]
     if value == "":
         return "empty"
-    if references is not None and isinstance(value, str) and not single_quoted and "${" in value:
+    if references is not None and isinstance(value, str) and not single_quoted and value.startswith("$") and KEY.fullmatch(value[1:]):
+        references[key] = [(value[1:],"")]
+    elif references is not None and isinstance(value, str) and not single_quoted and "${" in value:
         # Never keep defaults, alternate values or error messages.
         remainder = REFERENCE.sub("", value)
         if not any(token in remainder for token in ("$", "{", "}", "\\", "'", '"')) and not re.search(r"(^|\s)#", value):
@@ -178,23 +172,23 @@ def literal(key, value, quoted=False, references=None):
     return value if value in PREFERENCES.get(key, ()) else "masked"
 
 
-def declarations(lines, quoted=True, references=None):
+def declarations(lines, quoted=True, references=None, *, raw=False):
     result = {}
     for line in lines:
-        single_quoted = isinstance(line,SingleQuoted)
-        line = line.strip()
+        line = line.lstrip() if raw else line.strip()
         if not line or line.startswith("#"):
             continue
-        name, sep, value = line.removeprefix("export ").partition("=")
+        name, sep, value = (line if raw else line.removeprefix("export ")).partition("=")
         if not KEY.fullmatch(name.strip()):
             raise ValueError("Unsupported environment syntax")
-        value = value.strip()
-        if value.startswith(("'", '"')) and not re.fullmatch(r"""(['"]).*\1(?:\s+#.*)?""", value):
+        if not raw:
+            value = value.strip()
+        if not raw and value.startswith(("'", '"')) and not re.fullmatch(r"""(['"]).*\1(?:\s+#.*)?""", value):
             raise ValueError("Unsupported multiline value")
         name = name.strip()
         if name in result:
             raise ValueError("Duplicate environment key")
-        result[name] = literal(name, value, quoted, None if single_quoted else references) if sep else "unresolved"
+        result[name] = literal(name, value, quoted and not raw, None if raw else references) if sep else "unresolved"
     return result
 
 
@@ -248,8 +242,12 @@ def compose_inventory(rows):
     gaps = {}
     sources = []
 
-    def evidence(uid, role, path=None, *, reason=None, keys=None, count=1):
+    def evidence(uid, role, path=None, *, reason=None, keys=None, count=1, optional=False):
         item = dict(uid=uid,role=role,status=reason or "Read",review=bool(reason))
+        if optional:
+            item["optional"] = True
+            if keys is None:
+                item["status"] = "Optional file absent"
         if path is not None:
             item.update(file_identity(path))
         if keys is not None:
@@ -328,6 +326,17 @@ def compose_inventory(rows):
             for pos, filename in enumerate(files+([] if index else [".env"])):
                 default = pos==len(files)
                 role = "Project input" if default else "Env file"
+                optional = raw = False
+                if isinstance(filename,dict):
+                    if (set(filename)-{"path","required","format"} or type(filename.get("required",True)) is not bool
+                            or "format" in filename and filename["format"]!="raw"):
+                        skip("Unsupported env_file declaration",role)
+                        continue
+                    optional = not filename.get("required",True)
+                    raw = filename.get("format")=="raw"
+                    if raw:
+                        role = "Raw env file"
+                    filename = filename.get("path")
                 if not isinstance(filename, str):
                     skip("Unsupported env_file declaration",role)
                     continue
@@ -340,9 +349,11 @@ def compose_inventory(rows):
                     continue
                 try:
                     references = {}
-                    keys = declarations(read(source).splitlines(), references=references)
+                    keys = declarations(read(source).splitlines(), references=references, raw=raw)
                 except FileNotFoundError:
-                    if not default:
+                    if optional:
+                        evidence("container:"+cid,role,source,optional=True)
+                    elif not default:
                         skip("Missing env_file",role,source)
                     continue
                 except OSError:
@@ -351,7 +362,7 @@ def compose_inventory(rows):
                 except ValueError:
                     skip("Unsupported syntax or read limit",role,source)
                     continue
-                evidence("container:"+cid,role,source,keys=keys)
+                evidence("container:"+cid,role,source,keys=keys,optional=optional)
                 record("interpolation candidate" if default else "env_file",source,keys,references)
         if len(paths) > 12:
             skip("File count limit","Override",count=len(paths)-12)

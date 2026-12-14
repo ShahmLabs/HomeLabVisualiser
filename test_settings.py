@@ -495,7 +495,8 @@ class EnvironmentTests(unittest.TestCase):
       TOKEN: ${ACCESS:?private}
       ROUTE: "https://${HOST}:${PORT:-private}/private/${HOST}"
       COMMENT: private # ${COMMENT_INPUT}
-      LITERAL: '${PRIVATE}'
+      QUOTED: '${PROJECT_INPUT}'
+      BARE: $UNBRACED
       ESCAPED: $${LITERAL}
       NESTED: ${VAR:-${OTHER}}
 """,
@@ -508,7 +509,8 @@ class EnvironmentTests(unittest.TestCase):
         self.assertFalse(gaps)
         self.assertNotIn("private",str(entries))
         self.assertEqual([e["references"] for e in entries],[
-            {"TZ":"ZONE","TOKEN":"ACCESS","ROUTE":["HOST","PORT"]},{"TZ":"OLD_ZONE","LANG":"LOCALE"},{}])
+            {"TZ":"ZONE","TOKEN":"ACCESS","ROUTE":["HOST","PORT"],"QUOTED":"PROJECT_INPUT","BARE":"UNBRACED"},
+            {"TZ":"OLD_ZONE","LANG":"LOCALE"},{}])
         node = dict(kind="container",name="web",environment=["TZ","LANG"])
         docker = dict(nodes={"container:id":node},environment=entries,observed=time())
         snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
@@ -520,6 +522,8 @@ class EnvironmentTests(unittest.TestCase):
             ("ACCESS","Must be nonempty","No entry","Highest observed"),
             ("HOST","Direct","No entry","Highest observed"),
             ("PORT","Default if unset or empty","No entry","Highest observed"),
+            ("PROJECT_INPUT","Direct","No entry","Highest observed"),
+            ("UNBRACED","Direct","No entry","Highest observed"),
             ("OLD_ZONE","Direct","No entry","Overridden"),
             ("LOCALE","Direct","No entry","Highest observed")])
         self.assertNotIn("private",str(result))
@@ -535,6 +539,33 @@ class EnvironmentTests(unittest.TestCase):
         partial = registry.environment(snapshot,index)["inputs"]
         self.assertEqual((partial[1]["coverage"],partial[1]["candidate"]),("Partial","Unknown"))
         self.assertEqual(partial[0]["candidate"],"Listed")
+
+    def test_long_env_file_keeps_raw_values_literal_and_optional_absence_distinct(self):
+        from environment import compose_inventory
+        files = {"compose.yaml":"""services:
+  web:
+    env_file:
+      - first.env
+      - {path: optional.env, required: false}
+      - {path: raw.env, format: raw}
+    environment: {LANG: C}
+""", "first.env":"TZ=UTC","raw.env":"TZ='UTC'\nLANG=C.UTF-8\nKEY=${PRIVATE}\nOTHER=$SECRET"}
+        row = ["id"]+[None]*6+["web"]+[None]*7+["D:/Docker/Compose/web/compose.yaml"]
+        def read(path):
+            if path.name not in files:
+                raise FileNotFoundError
+            return files[path.name],""
+        with patch("environment.read_config",side_effect=read):
+            entries,gaps,sources = compose_inventory([row])
+            self.assertFalse(gaps)
+            self.assertEqual(sources[2]["status"],"Optional file absent")
+            self.assertFalse(sources[2]["review"])
+            self.assertEqual([e["shadowed"] for e in entries],[[],["TZ"],["LANG"]])
+            self.assertEqual(entries[-1]["keys"]["TZ"],"masked")
+            self.assertNotIn("PRIVATE",str(entries))
+            self.assertNotIn("SECRET",str(entries))
+            files["compose.yaml"] = files["compose.yaml"].replace("required: false","required: true")
+            self.assertEqual(compose_inventory([row])[1],{"container:id":{"Missing env_file":1}})
 
     def test_override_order_and_absolute_env_file(self):
         from environment import compose_inventory

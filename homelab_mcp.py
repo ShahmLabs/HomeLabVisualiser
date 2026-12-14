@@ -694,7 +694,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
         for item in index[view]:
             owner = reference(item["uid"])
             if not component_id or owner==component_id:
-                rows.append(dict(fields(item,"owner observedAt role name fileId status review count keys layers reviewTarget"),componentId=owner))
+                rows.append(dict(fields(item,"owner observedAt role name fileId status review count keys optional layers reviewTarget"),componentId=owner))
         if view=="files":
             rows.sort(key=lambda row:(not row["review"],row["owner"]))
         return dict(page(rows,query,offset,limit),missing=[s for s in index["missing"] if s=="Docker"])

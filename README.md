@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.100
+# Homelab Visualizer 0.101
 
 **Monitors → Maintenance** shows monitors with direct Kuma rule assignments. **Inspect** lists each assigned rule and stored dates for one-time windows. An enabled rule may be outside its scheduled window. The State column reports the latest heartbeat. Select **Show all** to return. MCP exposes these assignments via `homelab_components(source="Kuma", kind="monitor", query="maintenanceRules")`. If the optional query fails or exceeds 5,000 links, assignments are unavailable and heartbeat collection continues.
 

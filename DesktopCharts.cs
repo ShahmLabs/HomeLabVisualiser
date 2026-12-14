@@ -27,18 +27,18 @@ partial class Dashboard {
     double chartGap;
     bool Latency { get { return page=="Monitors"; } }
     bool CollectorCharts { get { return Board=="Collectors"; } }
-    readonly Label collectorSummary=Caption("",TextFont,Ink);
+    readonly Label chartSummary=Caption("",TextFont,Ink);
     readonly Button scanSettings=ActionButton("Scan settings");
 
     void CreateCharts() {
-        metrics.Controls.AddRange(new Control[]{collectorSummary,scanSettings});
+        metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings});
         scanSettings.Click+=async delegate {
             int view=generation;
             scanSettings.Enabled=false;
             try {
                 var config=await Api("settings");
                 if(!IsDisposed && view==generation)
-                    Edit(new Entry{id="monitoring",record=config,cells=new[]{"Monitoring"}},"settings","pollSeconds");
+                    Edit(new Entry{id="monitoring",record=config,cells=new[]{"Monitoring"}},"settings",page=="Containers"?"restartCount":"pollSeconds");
             } catch(Exception ex) {
                 if(!IsDisposed && view==generation) footer.Text=ex is ApiError?ex.Message:"Cannot read scan settings. Refresh the collector.";
             } finally { if(!IsDisposed) scanSettings.Enabled=true; }
@@ -78,12 +78,13 @@ partial class Dashboard {
         int height=Math.Min(D(217),Math.Max(D(146),h/3-D(54)));
         metrics.SetBounds(D(24),top,w,height+head);
         int start=w-D(Latency?180:168);
-        collectorSummary.Visible=scanSettings.Visible=CollectorCharts;
+        chartSummary.Visible=scanSettings.Visible=CollectorCharts || page=="Containers";
+        scanSettings.Text=page=="Containers"?"Restart alert":"Scan settings";
         scanSettings.SetBounds(start-D(134),D(5),D(122),D(32));
-        collectorSummary.SetBounds(0,0,start-D(142),D(42));
+        chartSummary.SetBounds(0,0,start-D(142),D(42));
         for(int i=0;i<4;i++) {
             ranges[i].SetBounds(start+i*D(42),Latency?D(7):0,D(42)-1,D(Latency?30:42));
-            counters[i].Visible=!Latency && !CollectorCharts;
+            counters[i].Visible=page=="Overview";
             counters[i].Font=w<D(820)?Small:Strong;
             counters[i].SetBounds(i*(start-D(12))/4,0,(start-D(12))/4-1,D(42));
         }
@@ -98,6 +99,12 @@ partial class Dashboard {
         return height+head;
     }
 
+    static string RecentRestarts(Obj window) {
+        string count=window.Str("count");
+        if(window.Num("possible")>window.Num("count")) count+="–"+window.Str("possible");
+        return count+(count=="1"?" restart":" restarts")+" since "+When(window.Get("since")).Split(' ').Last();
+    }
+
     async void PlotSelection() {
         var src=CollectorCharts?snapshot:Sources.Map(Latency?"Kuma":page=="Overview"?"Windows":"Stats");
         string uid=CollectorCharts?"visualizer:collector":page=="Overview"?src.Map("samples").Keys.FirstOrDefault()??"":Selected==null?"":Selected.id;
@@ -109,6 +116,14 @@ partial class Dashboard {
                 age>=-5 && age<=2*snapshot.Map("effective").Num("pollSeconds")+30;
             recent=recent.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])<=snapshot.Num("scannedAt")).ToArray();
         } else fresh=Fresh(Latency?"Kuma":page=="Overview"?"Windows":"Stats") && (page!="Containers" || Fresh("Docker"));
+        if(page=="Containers") {
+            var window=nodes.Map(uid).Map("restartWindow");
+            string limit=window.Num("threshold")==0?"Alerts off":"Alert at "+window.Str("threshold")+" in 15 min";
+            chartSummary.Text=uid==""?"Select a container":!Fresh("Docker")?"Docker stale":
+                window.Count==0?"Waiting for a second Docker scan":
+                RecentRestarts(window)+"     ·     "+(window.Str("status")=="Checking recovery"?"Checking recovery":limit);
+            chartSummary.ForeColor=window.Str("status")=="Alert"?Amber:Ink;
+        } else chartSummary.ForeColor=Ink;
         if(uid==chartUid && chartSource==src && chartFresh==fresh) return;
         int request=++chartRequest;
         chartUid=uid; chartSource=src; chartFresh=fresh;
@@ -130,7 +145,7 @@ partial class Dashboard {
         cursorRow=-1;
         var reading=Latency?nodes.Map(uid):src.Map("samples").Map(uid);
         if(CollectorCharts) {
-            collectorSummary.Text="Measuring collector usage…";
+            chartSummary.Text="Measuring collector usage…";
             var latest=recent.LastOrDefault() as object[];
             if(latest!=null && latest.Length==3) reading=new Obj{{"cpu",latest[1]},{"memory",latest[2]}};
         }
@@ -158,7 +173,7 @@ partial class Dashboard {
             } catch(Exception) {
                 if(IsDisposed || request!=chartRequest) return;
                 chartUid=null;
-                if(CollectorCharts) collectorSummary.Text="Collector history unavailable";
+                if(CollectorCharts) chartSummary.Text="Collector history unavailable";
                 foreach(var label in plotStats) label.Text="History unavailable";
                 return;
             }
@@ -175,8 +190,8 @@ partial class Dashboard {
                 Array.Sort(values);
                 if(values.Length>=20) stat="P95  "+FormatReading(values[(int)Math.Ceiling(values.Length*0.95)-1],i);
                 else if(i==0 && values.Length==0 && chartRows.Length==1 && fresh) stat="Awaiting next scan";
-                if(i==0) collectorSummary.Text=chartRows.Length+(chartRows.Length==1?" scan":" scans")+"    ·    Mean CPU  "+(values.Length==0?"—":FormatReading(values.Average(),0));
-                else collectorSummary.Text+="    ·    Mean RAM  "+(values.Length==0?"—":FormatReading(values.Average(),1));
+                if(i==0) chartSummary.Text=chartRows.Length+(chartRows.Length==1?" scan":" scans")+"    ·    Mean CPU  "+(values.Length==0?"—":FormatReading(values.Average(),0));
+                else chartSummary.Text+="    ·    Mean RAM  "+(values.Length==0?"—":FormatReading(values.Average(),1));
             }
             if(Latency) {
                 int up=chartRows.Count(r=>Equals(r[2],"up")),down=chartRows.Count(r=>Equals(r[2],"down"));

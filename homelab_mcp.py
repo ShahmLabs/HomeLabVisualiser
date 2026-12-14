@@ -235,6 +235,8 @@ def inventory(snap):
                              freshness=status,observed=source.get("observed"))
             if n["kind"]=="service":
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
+            if n["kind"]=="container":
+                rows[uid].update(fields(n,"restarts restartWindow"))
             if n["kind"]=="model":
                 rows[uid].update(fields(n,"device epoch context"))
     return rows
@@ -270,7 +272,7 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. For kind=service, check serviceCoverage before relying on service counts. Use returned IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. For service check serviceCoverage. For container, restartWindow gives confirmed and possible Docker restart increments since the reported time (up to 15 min). Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)
@@ -296,7 +298,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                 neighbors.append(dict(direction="out" if uid==edge["a"] else "in",relation=edge["relation"],
                     node=rows[other],source=source,freshness=freshness(snap,source)))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
-                  observed=fields(node,"pid start acceptsStop restarts started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
+                  observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
     if node["kind"] == "coordinator":
         result["observed"].update(fields(node,"finished reportsChecked waitTimeouts timeout"))
         result["observed"]["reportedWaits"] = [task_label(name) for name in node["waitingFor"]]
@@ -673,6 +675,8 @@ def remember(adapter, approval):
         raise ToolError("Only Compose drafts and Windows user preferences support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
+    if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
+        view["impact"] += " Restart alerts count each container separately over 15 minutes. Zero disables them. Docker stays unchanged."
     if adapter=="path":
         view.update(fields(plan,"machine positions restoreEntries"))
     if adapter=="windows" and "changes" not in plan:

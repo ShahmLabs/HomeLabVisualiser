@@ -97,6 +97,7 @@ partial class Dashboard {
             case "stop":return "Stopped";
             case "die":return "Exited";
             case "restart":return "Restarted";
+            case "oom":return "Out of memory";
             case "pause":return "Paused";
             case "unpause":return "Resumed";
             case "rename":return "Renamed";

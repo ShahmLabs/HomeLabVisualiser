@@ -105,6 +105,11 @@ partial class Dashboard {
                 }
                 show("Started",DateLabel(node.Str("started")));
                 show("Restarts",node.Str("restarts"));
+                var recent=node.Map("restartWindow");
+                if(Fresh("Docker") && recent.Count>0) {
+                    show("Recent activity",RecentRestarts(recent));
+                    if(recent.Num("threshold")>0) show("Restart alert",recent.Str("status")+"   ·   "+recent.Str("threshold")+" in 15 min");
+                }
                 if(node.Yes("oomKilled")) show("Last stop","Out of memory");
                 break;
             case "monitor":
@@ -212,6 +217,7 @@ partial class Dashboard {
 
     bool CurrentIncident(Obj incident) {
         string source=incident.Str("source");
+        if(source=="Restarts") source="Docker";
         if(source=="Latency") return !disconnected && incident.Get("ended")==null && Fresh("Kuma") &&
             Sources.Map("Kuma").Map("latency").Map(incident.Str("uid")).Str("status")=="Alert";
         if(disconnected || incident.Get("ended")!=null || !Fresh(source) ||

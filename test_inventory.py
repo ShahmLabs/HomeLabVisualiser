@@ -121,6 +121,40 @@ class InventoryTests(unittest.TestCase):
         app[0] = "replacement"
         self.assertNotIn("score",self.collect(lambda:[app,db])["summaries"]["container:replacement"])
 
+    def test_restart_threshold_uses_only_observed_increments_and_requires_recovery_evidence(self):
+        from monitoring import record
+        uid = "container:id"
+        previous = dict(nodes={})
+        def observe(at,total,state="running",threshold=3):
+            nonlocal previous
+            node = dict(kind="container",state=state,name="app",restarts=total,started="a",health="unhealthy")
+            current = dict(nodes={uid:node},observed=at,edges=[])
+            record(self.db,"Docker",current,dict(restartCount=threshold,pollSeconds=300,diskFreePercent=10),previous)
+            previous = current
+            return node.get("restartWindow",{})
+        def outcomes():
+            return [r[0] for r in self.db.execute("SELECT outcome FROM incidents WHERE source='Restarts' ORDER BY id")]
+
+        self.assertFalse(observe(10000,17))
+        self.assertEqual(observe(10100,19)["status"],"Monitoring")
+        self.assertEqual(observe(10400,20)["status"],"Alert")
+        self.assertEqual(observe(10900,20)["count"],3)
+        boundary = observe(10950,20)
+        self.assertEqual((boundary["count"],boundary["possible"],boundary["status"]),(1,3,"Checking recovery"))
+        observe(11100,20,"exited")
+        self.assertEqual(outcomes(),[None])
+        observe(11200,20)
+        self.assertEqual(outcomes(),["Recovered"])
+        observe(11300,23)
+        observe(11400,0)
+        observe(11500,3)
+        observe(12300,30)
+        observe(12400,33)
+        observe(12500,40,threshold=0)
+        self.assertEqual(observe(12600,55,threshold=0)["status"],"Off")
+        self.assertEqual(outcomes(),["Recovered","Counter reset","Evidence interrupted","Closed after threshold change"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM incidents WHERE source='Docker' AND ended IS NULL").fetchone()[0],1)
+
     def test_stats_gap_does_not_duplicate_a_stale_sample(self):
         samples = {"container:id": {"cpu": 220, "memory": 95}}
         snapshot = json.loads(scan(self.db, {"Stats": lambda: samples}))
@@ -662,6 +696,8 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(docker_event(self.db, line))
         self.assertFalse(docker_event(self.db, line))
         self.assertEqual(len(recent_activity(self.db)), 1)
+        self.assertTrue(docker_event(self.db,line.replace("health_status: healthy","oom")))
+        self.assertEqual(recent_activity(self.db)[0]["action"],"oom")
         with self.assertRaises(ValueError):
             docker_event(self.db, line + " private")
         initial = json.loads(scan(self.db, {"Docker": lambda: [], "Stats": lambda: {"container:id": {"cpu": 1, "memory": 2}}}))

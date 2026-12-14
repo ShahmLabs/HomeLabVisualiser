@@ -200,6 +200,7 @@ partial class Dashboard {
             }
         }
         if(value is int) {
+            if(key=="restartCount") return (int)value==0?"Off":value+" in 15 min";
             if(key=="historyHours") return value+" h";
             if(key=="historyDays") return value+((int)value==1?" day":" days");
             if(key=="historyThousands") return (int)value==0?"Time limit only":((int)value*1000).ToString("N0")+" points";
@@ -220,6 +221,7 @@ partial class Dashboard {
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
             if(n.Str("key")=="pollSeconds") return v+" s";
+            if(n.Str("key")=="restartCount") return LimitValue(n.Str("key"),v);
             if(n.Str("key")=="networkMinutes") return (int)v==0?"Every scan":v+" min";
             if(n.Str("key")=="backupMiB") return v+" MiB";
             if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
@@ -756,6 +758,7 @@ partial class Dashboard {
             case "cpuPercent":return "Host CPU warning (%)";
             case "memoryPercent":return "Host memory warning (%)";
             case "highSamples":return "Consecutive samples";
+            case "restartCount":return "Restarts per container in 15 min";
             case "downloads":return "Max active downloads";
             case "uploads":return "Max active uploads";
             case "active":return "Max active torrents";
@@ -802,9 +805,10 @@ partial class Dashboard {
         string caption=r.cells[0], impact="";
         bool omitNull=false;
         if(route=="settings") {
-            bool backups=focus.StartsWith("backup"), history=focus.StartsWith("history");
-            caption=backups?"Backup limits":history?"History limits":"Monitoring preferences";
+            bool backups=focus.StartsWith("backup"), history=focus.StartsWith("history"), restarts=focus=="restartCount";
+            caption=backups?"Backup limits":history?"History limits":restarts?"Container restart alert":"Monitoring preferences";
             foreach(var p in n.Map("schema")) {
+                if((p.Key=="restartCount")!=restarts) continue;
                 if(p.Key.StartsWith("backup")!=backups || p.Key.StartsWith("history")!=history) continue;
                 values[p.Key]=n.Map("values").Get(p.Key);
                 if(n.Map("previous").ContainsKey(p.Key)) previous[p.Key]=n.Map("previous").Get(p.Key);
@@ -814,6 +818,7 @@ partial class Dashboard {
             draft["revision"]=n.Get("revision");
             impact=backups?"Limits apply to new backups. Lowering a limit pauses creation if there is no room. Existing files stay in place.":
                 history?"Points are capped separately for resource samples and monitor heartbeats. Set 0 to use the time limit alone.":
+                restarts?"Applies to all containers, counted separately. Zero turns the alert off. Docker restart policies stay unchanged.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
         } else if(route=="assistant") {
             caption="Local assistant";

@@ -211,7 +211,7 @@ def watch_docker():
     global stream, stream_status
     args = [DOCKER, "--context", "desktop-linux", "events", "--filter", "type=container",
             "--format", "{{.TimeNano}} {{.Actor.ID}} {{.Action}}"]
-    for action in ("create", "destroy", "start", "stop", "die", "restart", "pause", "unpause", "rename", "health_status"):
+    for action in ("create", "destroy", "start", "stop", "die", "restart", "oom", "pause", "unpause", "rename", "health_status"):
         args.extend(["--filter", "event="+action])
     resume = None
     while not stopping.is_set():

@@ -266,6 +266,8 @@ def read(db, docker, snapshot, variables_only=False):
             current = (snapshot.get("effective") or {}).get(key)
             ready = not snapshot.get("collectorError") and config["revision"] == snapshot.get("revision") and current == value
             impact = "Zero checks every scan. Longer gaps delay network changes." if key=="networkMinutes" else "Collector reload"
+            if key=="restartCount":
+                impact = "Alert on Docker restart counter increases per container in 15 minutes. Zero disables alerts. No restart policy changes."
             if key in settings.BACKUPS:
                 impact = "Limits new backups immediately. Existing archives are kept."
                 ready = True

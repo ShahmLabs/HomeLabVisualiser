@@ -260,12 +260,18 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(settings.read(self.db)["values"]["memoryPercent"],0)
         self.draft.update(revision=1)
         self.draft["values"]["memoryPercent"] = 85
+        self.draft["values"]["restartCount"] = 3
         settings.apply(self.db,settings.preview(self.db,self.draft))
         base = self.db.execute("SELECT desired FROM settings WHERE revision=2").fetchone()[0]
         self.assertEqual(json.loads(base),dict(pollSeconds=90,diskFreePercent=20))
         self.assertEqual(control.receipts(self.db)[0]["after"]["memoryPercent"],85)
         old = settings.preview(self.db,dict(revision=2,values=json.loads(body)))
         self.assertEqual(old["plan"]["values"]["memoryPercent"],85)
+        previous = json.loads(self.db.execute("SELECT desired FROM collector_revisions WHERE revision=2").fetchone()[0])
+        self.assertNotIn("restartCount",previous)
+        previous["pollSeconds"] = 60
+        self.assertEqual(settings.preview(self.db,dict(revision=2,values=previous))["plan"]["values"]["restartCount"],3)
+        self.assertEqual(control.receipts(self.db)[0]["after"]["restartCount"],3)
 
     def test_rollback_only_applies_to_its_exact_parent(self):
         with patch("settings.time.time", return_value=100):

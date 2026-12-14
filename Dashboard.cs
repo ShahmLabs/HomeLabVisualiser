@@ -562,7 +562,7 @@ partial class Dashboard : Form {
         var menu=new ContextMenuStrip {Font=TextFont};
         menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
         menu.Items.Add("While this window is open").Enabled=false;
-        foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Windows","Stats","Events","WUD"}) {
+        foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Restarts","Windows","Stats","Events","WUD"}) {
             var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==notifications.scope};
             option.Click+=delegate {
                 if(scope==notifications.scope) return;
@@ -973,7 +973,7 @@ partial class Dashboard : Form {
         var containers=docker.Map("nodes").Where(p=>(p.Value as Obj).Str("kind")=="container").ToArray();
         var monitors=Sources.Map("Kuma").Map("nodes").Where(p=>(p.Value as Obj).Str("kind")=="monitor").ToArray();
         var open=snapshot.Rows("incidents").Where(i=>i.Get("ended")==null).ToArray();
-        if(page=="Overview" || page=="Containers") {
+        if(page=="Overview") {
             counters[0].Text=Fresh("Docker")?containers.Count(p=>State(p.Key)=="running")+" / "+containers.Length+" running":"Docker stale";
             counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+" / "+monitors.Length+" monitors up":"Kuma stale";
             counters[2].Text=open.Length+" open incident"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
@@ -991,7 +991,8 @@ partial class Dashboard : Form {
             grid.Columns[2].MinimumWidth=D(77); grid.Columns[3].MinimumWidth=D(80);
             grid.Columns[4].MinimumWidth=D(61); grid.Columns[5].MinimumWidth=D(66);
             grid.Columns[6].MinimumWidth=D(75); grid.Columns[7].MinimumWidth=D(146);
-            foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
+            foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy" &&
+                nodes.Map(p.Key).Map("restartWindow").Str("status")!="Alert").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var s=Fresh("Stats") && Fresh("Docker") ? Stats.Map("samples").Map(p.Key):null;
                 Row(p.Key,n,ComponentName(n),Service(p.Key)!=null?"Copy":"",Sentence(State(p.Key)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"—",

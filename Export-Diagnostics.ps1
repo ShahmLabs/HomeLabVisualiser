@@ -110,6 +110,8 @@ if path.is_file():
         source = 'visualizer_revisions' if 'backup_settings' in tables else 'monitoring_revisions' if 'scan_settings' in tables else 'monitoring_history' if 'alert_settings' in tables else 'settings'
         if 'retention_settings' in tables:
             source = 'collector_revisions'
+        if 'restart_settings' in tables:
+            source = 'current_revisions'
         row = db.execute('SELECT desired FROM ' + source + ' ORDER BY revision DESC LIMIT 1').fetchone()
         if row:
             report['settingsSha256'] = hashlib.sha256(row[0].encode()).hexdigest()

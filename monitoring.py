@@ -68,7 +68,7 @@ def initialize(db):
 
 
 def docker_event(db, line):
-    match = re.fullmatch(r"(\d{19}) ([0-9a-f]{64}) (create|destroy|start|stop|die|restart|pause|unpause|rename|"
+    match = re.fullmatch(r"(\d{19}) ([0-9a-f]{64}) (create|destroy|start|stop|die|restart|oom|pause|unpause|rename|"
                          r"health_status: (?:healthy|unhealthy|starting))", line.strip())
     if not match:
         raise ValueError("Unexpected lifecycle event")
@@ -429,7 +429,7 @@ def incident_context(snapshot):
             previous[row["source"],row["uid"]].append(row["opened"])
     for row in active:
         name, uid, onset = row["source"],row["uid"],row["opened"]
-        source = sources.get("Kuma" if name=="Latency" else name,{})
+        source = sources.get("Kuma" if name=="Latency" else "Docker" if name=="Restarts" else name,{})
         earlier = sum(0 < onset-t <= 86400 for t in previous[name,uid])
         if earlier:
             row["priorOpenings"] = earlier
@@ -451,7 +451,7 @@ def incident_context(snapshot):
         if name=="Kuma" and uid in targets and source["nodes"].get(uid,{}).get("state")=="down":
             row["possibleTarget"] = targets[uid]
             groups[targets[uid]["uid"]].append(row)
-        elif name in ("Stats","Docker") and containers.get(uid,{}).get("kind")=="container":
+        elif name in ("Stats","Docker","Restarts") and containers.get(uid,{}).get("kind")=="container":
             groups[uid].append(row)
     for members in groups.values():
         if len(members)>1:
@@ -477,6 +477,16 @@ def service_readings(db, current, old, settings, readings):
     contiguous = (0 < current["observed"]-old.get("observed",0) <= 2*settings["pollSeconds"]+30
                   and not db.execute("""SELECT 1 FROM incidents WHERE source='Docker'
                       AND uid='collector:Docker' AND ended IS NULL""").fetchone())
+    restart_observations = {}
+    now = current["observed"]
+    threshold = current["restartThreshold"] = settings["restartCount"]
+    changed = threshold!=old.get("restartThreshold",0)
+    continuous_window = contiguous and "observed" in old and now-old["observed"]<=900
+    if changed or not continuous_window:
+        outcome = "Closed after threshold change" if changed else "Evidence interrupted"
+        db.execute("UPDATE incidents SET ended=?,outcome=? WHERE source='Restarts' AND ended IS NULL",(now,outcome))
+    prior_windows = old.get("restartWindows",{})
+    windows = current["restartWindows"] = {}
     instances = defaultdict(list)
     dependencies = defaultdict(set)
     for edge in current["edges"]:
@@ -495,6 +505,31 @@ def service_readings(db, current, old, settings, readings):
         if contiguous and running and prior and prior["state"] == "running" and node["started"] and prior["started"]:
             stable = node["started"] == prior["started"] and node["restarts"] == prior["restarts"]
             readings.append((uid,"stable",int(stable)))
+        if not continuous_window or not prior or changed:
+            continue
+        if prior["restarts"]>node["restarts"]:
+            db.execute("UPDATE incidents SET ended=?, outcome='Counter reset' WHERE source='Restarts' AND uid=? AND ended IS NULL",
+                       (now,uid))
+        else:
+            # A counter increase happened between scans. Only count intervals wholly inside the window.
+            prior_window = prior_windows.get(uid,{})
+            intervals = [r for r in prior_window.get("intervals",[]) if r[1]>now-900]
+            delta = node["restarts"]-prior["restarts"]
+            if delta:
+                intervals.append([old["observed"],now,delta])
+            count = sum(n for start,end,n in intervals if start>=now-900)
+            possible = sum(n for start,end,n in intervals)
+            alert = bool(threshold and count>=threshold)
+            held = bool(prior_window.get("alert") and not alert and (possible>=threshold or not running))
+            if intervals or held:
+                windows[uid] = dict(intervals=intervals,alert=alert or held)
+            since = max(now-900,prior.get("restartWindow",{}).get("since",old["observed"]))
+            node["restartWindow"] = dict(count=count,possible=possible,threshold=threshold,since=since,
+                                          status="Alert" if alert else "Checking recovery" if held else "Monitoring" if threshold else "Off")
+            if not held and threshold:
+                symptom = f"{count} restart{'s' if count!=1 else ''} in 15 min · limit {threshold}" if alert else None
+                restart_observations[uid] = (node["name"],symptom)
+    record_incidents(db,"Restarts",current,restart_observations,now)
     for service,required in dependencies.items():
         if any(len(instances[dep]) != 1 for dep in required):
             continue

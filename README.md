@@ -210,7 +210,7 @@ Verification checks two local endpoints separately from Docker health. A matchin
 
 #### Docker health checks for owner review
 
-In **Compose → Review all**, inspect PocketRisu and choose **Export probe** to save a Compose override. MCP exposes the same JSON in `compose_review` as `probeDraft` for that individual service. The reviewed image, single runtime file and Compose hash must match, and the merged model must differ only by the health check. Runtime comparison does not verify the deployment map or Windows mount sources. Export never applies the draft.
+In **Compose → Review all**, inspect PocketRisu and choose **Export probe** to save a Compose override. MCP exposes the same JSON in `compose_review` as `probeDraft` for that individual service. The reviewed image, single runtime file and Compose hash must match, and the merged model must differ only by the health check. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. This verifies content only. Mount identity, deployment ownership and save volume recovery remain unverified. Export never applies the draft.
 
 These are separate drafts for two different Compose projects. Each command passed inside its running container on December 14, 2026. The visualizer does not install them. Merge only the matching service's healthcheck into its owner's deployment source. Do not edit AWAC's generated relay override.
 

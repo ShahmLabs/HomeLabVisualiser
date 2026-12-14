@@ -640,6 +640,33 @@ def alias_draft(row,base,paths,changes):
     return json.dumps(overlay,indent=2,sort_keys=True)+"\n"
 
 
+def pocketrisu_scripts(row):
+    folder = REVIEW_PROJECTS["pocketrisu"].parent
+    names = ("scene-memory.cjs","webview-scroll.cjs")
+    targets = ["/app/"+name for name in names]
+    binds = [v for v in row[11] if v["Type"]=="bind"]
+    for name,target in zip(names,targets):
+        source = (folder/name).as_posix().lower()
+        allowed = {source,"/run/desktop/mnt/host/"+source.replace(":","")}
+        if not any(v["Destination"]==target and not v["RW"] and
+                   v["Source"].replace("\\","/").lower() in allowed for v in binds):
+            return None
+    try:
+        def hashes():
+            return [read_config(folder/name)[1] for name in names]
+        before = hashes()
+        result = subprocess.run([DOCKER,"--context","desktop-linux","exec",row[0],"/usr/bin/sha256sum",*targets],
+                                timeout=5,capture_output=True,encoding="ascii",creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode or before!=hashes():
+            return None
+        lines = result.stdout.splitlines()
+        if len(lines)!=2 or any(not re.fullmatch("[a-f0-9]{64}  "+re.escape(t),line) for t,line in zip(targets,lines)):
+            return None
+        return before==[line[:64] for line in lines]
+    except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+        return None
+
+
 def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
     if project in YAML_STACKS:
@@ -713,6 +740,7 @@ def compare_project(row,item,values,cache=None):
                 and row[2]=="sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee"
                 and set(services)=={service} and "healthcheck" not in services[service]
                 and all(v is True or (k=="Mounts" and v is None) for k,v in checks.items())):
+            checks["Mounted scripts"] = pocketrisu_scripts(row) if row[4]=="running" else None
             test = ("fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
                     ".then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1)) "
                     ".catch(()=>process.exit(1))")
@@ -720,7 +748,7 @@ def compare_project(row,item,values,cache=None):
             draft = {"services":{service:{"healthcheck":probe}}}
             try:
                 merged = project_config(project,paths,draft)
-                if merged["services"][service].pop("healthcheck",None)==probe and merged==base:
+                if checks["Mounted scripts"] and merged["services"][service].pop("healthcheck",None)==probe and merged==base:
                     result["probeDraft"] = json.dumps(draft,indent=2)+"\n"
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
                 notes.append("Could not validate the HTTP probe draft.")

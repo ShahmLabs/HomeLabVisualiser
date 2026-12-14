@@ -1940,6 +1940,9 @@ partial class Dashboard {
                         if(alias.Num("omitted")>0) links.Rows.Add("More clients",alias.Str("omitted")+" omitted",alias.Str("alias"),"—");
                     }
                     if(report.Get("aliasDraft")!=null) show("Alias draft","Compose verified only the listed alias additions.");
+                    if(checks.ContainsKey("Mounted scripts")) show("Mounted scripts",checks.Yes("Mounted scripts")?
+                        "Both scripts match Windows. Volume recovery still needs verification.":
+                        "Blocked until both scripts match their Windows files.");
                     if(report.Get("probeDraft")!=null) show("HTTP probe","Check the home page every 60 s. Export for owner review. Requires recreation.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
                 }

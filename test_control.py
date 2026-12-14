@@ -409,6 +409,22 @@ class ComposeOverrides(unittest.TestCase):
         self.row[15] = str(base)+",C:/Private/unknown.yaml"
         self.assertNotIn(target,compose.bindings(self.docker(),review=True))
 
+    def test_pocketrisu_review_checks_both_scripts_and_rejects_changed_inputs(self):
+        names = ("scene-memory.cjs","webview-scroll.cjs")
+        folder = compose.REVIEW_PROJECTS["pocketrisu"].parent
+        self.row[11] = [dict(Type="bind",Source=str(folder/name),Destination="/app/"+name,RW=False) for name in names]
+        self.read.return_value = ("","a"*64)
+        self.run.return_value = SimpleNamespace(returncode=0,stdout="".join("a"*64+"  /app/"+n+"\n" for n in names))
+        self.assertTrue(compose.pocketrisu_scripts(self.row))
+        self.run.return_value.stdout = self.run.return_value.stdout.replace("a"*64,"b"*64,1)
+        self.assertFalse(compose.pocketrisu_scripts(self.row))
+        self.read.side_effect = [("","a"*64)]*3+[("","b"*64)]
+        self.assertIsNone(compose.pocketrisu_scripts(self.row))
+        self.row[11][1]["RW"] = True
+        self.run.reset_mock()
+        self.assertIsNone(compose.pocketrisu_scripts(self.row))
+        self.run.assert_not_called()
+
     def test_read_only_kuma_review_exposes_network_gap_without_enabling_drafts(self):
         path = compose.REVIEW_PROJECTS["local-monitoring"]
         self.row[6:8] = ["local-monitoring","uptime-kuma"]

@@ -820,7 +820,7 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
 def archive_summary(row, *, details=False):
     result = row.get("result",{})
     summary = dict(fields(row,"name modified size checked coverage digestStatus"),failed=bool(result.get("failed")) if "result" in row else None,
-                   **fields(result,"revision sha256 startup fingerprint"))
+                   **fields(result,"revision sha256 startup fingerprint replaced rotationComplete"))
     if "inventory" in result.get("startup",{}):
         startup = summary["startup"] = result["startup"].copy()
         saved = [item["observed"] for item in startup["inventory"] if "observed" in item]
@@ -849,7 +849,7 @@ def homelab_backups(offset: int=0, disk: str="", additional: int=1) -> dict[str,
     data = backup_listing(disk) if additional==1 else api("backups",dict(action="capacity",additional=additional))
     rows = (archive_summary(r) for r in data["rows"])
     return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits disk availableCopies maximumCopies"),
-                additional=additional,limits=data["limits"]["values"])
+                additional=additional,limits=data["limits"]["values"],replaceCount=len(data.get("replace",[])))
 
 
 def run_backup(request):
@@ -882,8 +882,8 @@ def homelab_check_backup(name: str, disk: str="") -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_recovery_copy(disk: str) -> dict[str,Any]:
-    """Preview one new encrypted inventory backup on a separate disk from homelab_recovery_disks. Use homelab_apply to request operator confirmation. No writes."""
+def homelab_preview_recovery_copy(disk: str="") -> dict[str,Any]:
+    """Preview an encrypted backup on a recovery disk, or omit disk for local rotation at capacity. Review replace before homelab_apply. Only listed files are removed after verification. No preview writes."""
     return remember("recovery",api("backups",dict(action="plan",disk=disk)))
 
 
@@ -950,6 +950,9 @@ def remember(adapter, approval):
     view["rollback"] = "Preview a restore from the resulting receipt. Recheck current state before approving."
     if adapter=="recovery":
         view.update(plan,rollback="No live settings change. The new file stays on disk for manual management.")
+        if plan.get("replace"):
+            view.update(impact="Create a DPAPI backup and permanently remove the listed copies only after verification.",
+                        rollback="Removed copies cannot be restored. Recovery requires this Windows profile.")
     if "historyExpiry" in plan:
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
@@ -1397,7 +1400,8 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")
     if route=="recovery":
         result = run_backup(dict(action="store",disk=view["disk"],**approval))
-        return dict(result,created=True,applied=not result["failed"] and result.get("startup",{}).get("status")=="Passed",
+        return dict(result,created=True,applied=not result["failed"] and result.get("startup",{}).get("status")=="Passed" and
+                    (not view.get("replace") or result.get("rotationComplete") is True),
                     fingerprint=fingerprint)
     receipt = api(route+"/apply",approval)
     result = fields(receipt,"id target outcome revision approved fingerprint")

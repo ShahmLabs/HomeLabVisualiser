@@ -142,5 +142,5 @@ if ($RecoveryId -and (!(Test-RecoveryDirectory $target.folder) -or
     throw 'Recovery destination unavailable or full.'
 }
 $stream = [IO.File]::Open($archive,'CreateNew','Write')
-try { $stream.Write($encrypted) } finally { $stream.Dispose() }
+try { $stream.Write($encrypted); $stream.Flush($true) } finally { $stream.Dispose() }
 Get-Item -LiteralPath $archive

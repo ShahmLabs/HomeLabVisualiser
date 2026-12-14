@@ -465,7 +465,7 @@ partial class Dashboard : Form {
         };
         primary.Click+=delegate {
             if(page=="Verification") Run("verification",new {run=true});
-            else if(page=="Backups" && variableOwner!="") PreviewRecoveryCopy();
+            else if(page=="Backups" && (variableOwner!="" || extra.Items("replace").Length>0)) PreviewRecoveryCopy();
             else if(page=="Backups" && extra.Get("suggestedLimits")!=null) PreviewBackupLimits();
             else if(page=="Backups") Run("backups",new {action="create"});
             else if(page=="Environment" && !showOwners && Selected!=null) Inspect(Selected);
@@ -1486,12 +1486,14 @@ partial class Dashboard : Form {
         }
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
-        bool increase=page=="Backups" && extra.Get("suggestedLimits")!=null;
+        bool rotate=page=="Backups" && extra.Items("replace").Length>0;
+        bool increase=page=="Backups" && !rotate && extra.Get("suggestedLimits")!=null;
         primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant" || variableOwner=="latency"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
-        primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && (increase || extra.Get("blocked")==null):r!=null || page=="Verification";
+        if(rotate) primary.Text="Review rotation";
+        primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && (rotate || increase || extra.Get("blocked")==null):r!=null || page=="Verification";
         if(page=="Settings" && variableOwner=="latency" && r!=null && r.record.Str("access")=="Read only") primary.Enabled=false;
         if(page=="Startup" && r!=null) {
             var item=r.record;

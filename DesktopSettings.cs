@@ -492,11 +492,15 @@ partial class Dashboard {
     }
     Form RecoveryCopySheet(Obj approval) {
         var plan=approval.Map("plan");
-        var form=Details("Review backup","Encrypted backup","Recovery requires this Windows profile. Existing files stay in place.",
-            "Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"));
+        var old=plan.Rows("replace").ToArray();
+        var form=Details("Review backup","Encrypted backup",old.Length>0?
+            "After verification, permanently remove "+old.Length+" older "+(old.Length==1?"copy.":"copies."):
+            "Recovery requires this Windows profile. Existing files stay in place.",
+            plan.Str("disk")==""?"Data folder":"Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"));
         var details=DetailPage(form,"New copy");
         Fact(details,"Private folder",plan.Str("folder"));
         Fact(details,"New file",plan.Str("name"));
+        foreach(var row in old) Fact(details,"Replace after check",row.Str("name")+"    ·    "+Capacity(row.Get("size")));
         Fact(details,"Source","Live inventory and settings at creation · revision "+plan.Str("revision"));
         Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
         Fact(details,"Check after creation","SHA-256, decryption and database startup in memory");
@@ -505,17 +509,18 @@ partial class Dashboard {
         evidence.Columns[0].FillWeight=27;
         evidence.Columns[1].DefaultCellStyle.Font=Small;
         Fact(evidence,"Fingerprint",approval.Str("fingerprint"));
-        Fact(evidence,"Destination ID",plan.Str("disk"));
+        if(plan.Str("disk")!="") Fact(evidence,"Destination ID",plan.Str("disk"));
+        foreach(var row in old) Fact(evidence,row.Str("name"),row.Str("sha256"));
         Fact(evidence,"Settings digest",plan.Str("settings"));
         Fact(evidence,"Version",plan.Str("release"));
-        var save=Command(form,"Create and check",22,463,175);
+        var save=Command(form,old.Length>0?"Create and replace":"Create and check",22,463,175);
         save.DialogResult=DialogResult.OK; Accent(save); save.BringToFront();
         return form;
     }
     async void PreviewRecoveryCopy() {
         int token=generation;
         string disk=variableOwner;
-        primary.Enabled=false; footer.Text="Checking recovery disk…";
+        primary.Enabled=false; footer.Text="Checking backup destination…";
         try {
             var approval=await Api("backups",new {action="plan",disk});
             if(IsDisposed || token!=generation) return;
@@ -527,6 +532,8 @@ partial class Dashboard {
             if(IsDisposed || token!=generation) return;
             if(result.Yes("failed") || result.Str("startup")!="Passed")
                 MessageBox.Show(this,"File created. Check integrity and database startup before relying on it.","Backup needs review");
+            else if(approval.Map("plan").Items("replace").Length>0 && !result.Yes("rotationComplete"))
+                MessageBox.Show(this,"The new copy passed startup checks. Some older files remain. Refresh before retrying.","Rotation incomplete");
             Navigate("Backups",ownerId:disk,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Refresh the disk and check for the file before retrying.";

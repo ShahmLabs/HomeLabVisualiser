@@ -716,6 +716,10 @@ partial class Dashboard {
                 Fact(evidence,"Archive",row.id);
                 Fact(evidence,"Directory",extra.Str("folder"));
                 if(result.ContainsKey("fingerprint")) Fact(evidence,"Approval",result.Str("fingerprint"));
+                if(result.ContainsKey("rotationComplete")) {
+                    Fact(evidence,"Rotation",result.Yes("rotationComplete")?"Complete":"Incomplete");
+                    foreach(string file in result.Items("replaced")) Fact(evidence,"Removed",file);
+                }
                 Fact(evidence,"SHA-256",result.Str("sha256"));
                 Fact(evidence,"Tested with",startup.Str("release"));
                 foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":

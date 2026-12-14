@@ -257,6 +257,19 @@ def archives(db,root,disk=None,*,additional=1,check_latest=True):
                 for key in ("result","preferences","coverage"):
                     row.pop(key,None)
     space = archive_capacity(db,folder,config,[r["size"] for r in rows],disk,additional=additional)
+    replace = []
+    if (disk or space["blocked"]) and space["blocked"] in (None,"Backup count limit reached.","Next backup exceeds the storage limit."):
+        # Keep named release snapshots and files without an integrity receipt.
+        size = space["size"] + space["estimatedBytes"]
+        for row in reversed(rows):
+            checksum = row.get("result",{}).get("sha256")
+            if not row["name"].startswith("homelab-") or not checksum or row["result"].get("failed"):
+                continue
+            replace.append(dict(name=row["name"],size=row["size"],sha256=checksum))
+            size -= row["size"]
+            if len(rows)-len(replace)<space["limits"]["backupCount"] and size<=space["limits"]["backupMiB"]*1024**2:
+                space["replace"] = replace
+                break
     space["limits"] = dict(revision=config["revision"],schema=settings.BACKUPS,values=space["limits"])
     return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],**space)
 
@@ -313,23 +326,32 @@ def backup(db,root,request):
         disk = None
         if action=="capacity" and request.keys()=={"action","additional"}:
             return archives(db,root,additional=request["additional"])
-        if "disk" in request or action in ("list","plan","store"):
+        if request.get("disk") or action=="list":
             if action not in ("list","plan","store","verify","preview"):
                 raise ValueError("Unsupported recovery disk operation")
             disk = recovery_disk(root,request.get("disk"))
+        elif "disk" in request and (action not in ("plan","store") or request["disk"]!=""):
+            raise ValueError("Invalid recovery disk")
         listing = archives(db,root,disk,check_latest=action=="list")
         if action=="list":
             return dict(listing,disk=disk)
         create = request == {"action":"create"} or action in ("plan","store")
         preview = action=="preview"
+        replace = listing.get("replace",[]) if action in ("plan","store") else []
         if create:
-            if listing["blocked"]:
+            if listing["blocked"] and not replace:
                 raise ValueError(listing["blocked"])
             name = time.strftime("homelab-%Y%m%dT%H%M%SZ.dpapi",time.gmtime())
-            if disk:
-                state = dict(disk=disk["id"],folder=disk["folder"],sourceDisk=disk["sourceDisk"],
-                             destinationDisk=disk["disk"],revision=listing["limits"]["revision"],release=root.name,
+            if action in ("plan","store"):
+                if not disk and not replace:
+                    raise ValueError("No local rotation needed. Use Create backup.")
+                state = dict(disk=disk["id"] if disk else "",folder=listing["folder"],replace=replace,
+                             revision=listing["limits"]["revision"],release=root.name,
                              count=listing["count"],size=listing["size"],settings=digest(settings.recovery_marks(db)))
+                if disk:
+                    state.update(sourceDisk=disk["sourceDisk"],destinationDisk=disk["disk"])
+                for old in replace:
+                    check_archive_digest(Path(listing["folder"])/old["name"],old["sha256"])
                 if action=="plan":
                     plan = dict(state,name=name,expires=int(time.time())+300,estimatedBytes=listing["estimatedBytes"])
                     return dict(plan=plan,fingerprint=settings.sign({"recoveryCopy":plan}))
@@ -355,7 +377,7 @@ def backup(db,root,request):
         options = dict(capture_output=True,check=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         if create:
             try:
-                remaining = listing["limits"]["values"]["backupMiB"]*1024**2-listing["size"]
+                remaining = listing["limits"]["values"]["backupMiB"]*1024**2-listing["size"]+sum(r["size"] for r in replace)
                 target = ["-RecoveryId",disk["id"]] if disk else []
                 subprocess.run([*args,"-MaxBytes",str(remaining),*target],**options)
             except (OSError,subprocess.SubprocessError):
@@ -386,18 +408,37 @@ def backup(db,root,request):
                 source.update(disk=disk["id"],folder=disk["folder"])
             return settings.preview(db,dict(revision=request["revision"],values=values),archive=source)
         key = disk["id"]+"/"+name if disk else name
-        if disk and create:
+        if action=="store":
             result["fingerprint"] = request["fingerprint"]
-        elif disk:
+        elif not create:
             prior = row.get("result",{})
             if prior.get("fingerprint") and result.get("sha256") and prior.get("sha256")==result["sha256"]:
-                result["fingerprint"] = prior["fingerprint"]
+                result.update({k:prior[k] for k in ("fingerprint","replaced","rotationComplete") if k in prior})
+        removed = []
+        if (replace and result.get("startup",{}).get("status")=="Passed" and result.get("marks") and
+                all(result["marks"].values()) and digest(result["marks"])==plan["settings"]):
+            try:
+                if disk:
+                    recovery_disk(root,disk["id"])
+                check_archive_digest(path,result["sha256"])
+                for old in replace:
+                    previous = path.parent/old["name"]
+                    check_archive_digest(previous,old["sha256"])
+                    previous.unlink()
+                    removed.append(old["name"])
+            except (ValueError,OSError):
+                pass
+        if replace:
+            result.update(replaced=removed,rotationComplete=len(removed)==len(replace))
         with db:
+            prefix = disk["id"]+"/" if disk else ""
+            db.executemany("DELETE FROM archive_checks WHERE name=?",[(prefix+n,) for n in removed])
             db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
                        (key,info.st_mtime_ns,info.st_size,time.time(),json.dumps(result)))
             db.execute("""DELETE FROM archive_checks WHERE name IN
                 (SELECT name FROM archive_checks ORDER BY checked DESC LIMIT -1 OFFSET ?)""",(ARCHIVE_MAX,))
         return dict(name=name,failed=bool(result.get("failed")),sha256=result.get("sha256"),
+                    **{k:result[k] for k in ("fingerprint","replaced","rotationComplete") if k in result},
                     startup=result.get("startup",{}).get("status"))
     finally:
         control.LOCK.release()

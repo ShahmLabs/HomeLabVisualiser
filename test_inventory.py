@@ -799,6 +799,44 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual(settings.apply(self.db,preview,root=root)["values"]["pollSeconds"],90)
                 self.assertEqual(settings.apply(self.db,preview["rollback"])["values"]["pollSeconds"],60)
 
+    def test_rotation_keeps_previous_copy_until_verified_and_rechecks_identity(self):
+        import hashlib, settings, verification
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        with TemporaryDirectory() as folder, patch("verification.installed",return_value=("Passed","",None)):
+            root = Path(folder).resolve()/"release"
+            for i in range(49):
+                (root.parent/f"verified-1.{i}.dpapi").touch()
+            old = root.parent/"homelab-20260101T000000Z.dpapi"
+            old.write_bytes(b"old")
+            marks = settings.recovery_marks(self.db)
+            status = "Passed"
+            def snapshot(command,**kwargs):
+                path = Path(command[command.index("-Path")+1])
+                if "-VerifyOnly" not in command:
+                    path.write_bytes(b"new")
+                    return
+                return verification.subprocess.CompletedProcess(command,0,json.dumps(dict(
+                    sha256=hashlib.sha256(path.read_bytes()).hexdigest().upper(),marks=marks,startup=dict(status=status))))
+            with patch("verification.subprocess.run",side_effect=snapshot):
+                verification.backup(self.db,root,dict(action="verify",name=old.name))
+                approval = verification.backup(self.db,root,dict(action="plan",disk=""))
+                self.assertEqual([r["name"] for r in approval["plan"]["replace"]],[old.name])
+                request = dict(action="store",disk="",**approval)
+                status = "Review"
+                result = verification.backup(self.db,root,request)
+                self.assertFalse(result["rotationComplete"])
+                self.assertEqual(old.read_bytes(),b"old")
+                (root.parent/result["name"]).unlink()
+                status = "Passed"
+                result = verification.backup(self.db,root,request)
+                self.assertEqual(result["replaced"],[old.name])
+                self.assertFalse(old.exists())
+                self.assertEqual((root.parent/result["name"]).read_bytes(),b"new")
+                with self.assertRaises(ValueError):
+                    verification.backup(self.db,root,request)
+
     def test_selected_preferences_require_the_verified_archive_until_apply(self):
         import hashlib, settings, verification, control
         from pathlib import Path

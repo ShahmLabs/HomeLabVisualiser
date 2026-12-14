@@ -110,6 +110,12 @@ try {
         }
     }
     if (@($supported | Where-Object { !$_.connection }).Count -ne 4) { Write-Warning 'Some media settings are unavailable or read-only.' }
+    $jf = $media.apps | Where-Object app -eq jellyfin
+    if (!$jf -or $jf.unavailable) { Write-Warning 'Jellyfin stored preferences unavailable.' }
+    elseif (!$jf.connection.state -or !$jf.trackingOnly -or ($jf.runtime -and
+            ($jf.sessions -lt $jf.playback -or $jf.runtime.psobject.Properties.Name.Count -ne 6))) {
+        throw 'Incomplete Jellyfin connection or runtime comparison'
+    }
     $qb = $media.apps | Where-Object app -eq qbittorrent
     if (!$qb -or $qb.unavailable) { Write-Warning 'qBittorrent configuration unavailable.' }
     elseif (!$qb.connection.state -or ($qb.supported -and ($qb.connection.state -ne 'Configured' -or !$qb.apiVersion))) {
@@ -280,7 +286,7 @@ try {
         EnvironmentRows=$variables.rows.Count; EnvironmentReview=@($variables.rows | Where-Object review).Count
         EnvironmentDrafts=@($variables.rows | Where-Object access -eq Draft).Count
         InputReferences=@($variables.inputs).Count
-        QbittorrentConnection=$qb.connection.state
+        QbittorrentConnection=$qb.connection.state; JellyfinConnection=$jf.connection.state
         MediaJobs=@($media.apps | ForEach-Object { if ($_.tasks) { $_.tasks.psobject.Properties.Name } }).Count
         ScheduledBackups=@($media.apps | ForEach-Object { if ($_.backups) { $_.backups } }).Count
         RssIntervals=$intervals.Count

@@ -284,8 +284,27 @@ def registry(db, include_session=False):
 
 
 def preview(db, draft):
+    rows = registry(db)["rows"]
+    if "changes" in draft:
+        items = draft["changes"]
+        if (not isinstance(items,list) or not 1 <= len(items) <= len(KEYS) or
+                any(not isinstance(d,dict) or d.get("action")!="set" or not isinstance(d.get("target"),str)
+                    or not d["target"].startswith("user/") for d in items) or
+                len({d["target"] for d in items}) != len(items)):
+            raise ValueError("Choose distinct user preferences only.")
+        plans = [preference_plan(db,d,rows) for d in items]
+        plan = plans[0] if len(plans)==1 else dict(changes=plans,scope="user",action="set",expires=plans[0]["expires"])
+    else:
+        plan = preference_plan(db,draft,rows)
+    if plan["scope"] == "machine" and plan["action"] == "set" and not machine_ready():
+        plan["previewOnly"] = True
+        return dict(plan=plan)
+    return dict(plan=plan, fingerprint=sign({"windows": plan}))
+
+
+def preference_plan(db, draft, rows):
     target = draft.get("target")
-    row = next((r for r in registry(db)["rows"] if r["target"] == target), None)
+    row = next((r for r in rows if r["target"] == target), None)
     if not row or type(draft.get("version")) is not int or draft["version"] != row["version"]:
         raise ValueError("Unknown or outdated preference. Refresh settings.")
     key, scope = row["key"], row["scope"]
@@ -317,10 +336,7 @@ def preview(db, draft):
                 path=("HKCU" if scope == "user" else "HKLM") + "\\" + SCOPES[scope][1],
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     review_tracking(db,plan,last)
-    if scope == "machine" and action == "set" and not machine_ready():
-        plan["previewOnly"] = True
-        return dict(plan=plan)
-    return dict(plan=plan, fingerprint=sign({"windows": plan}))
+    return plan
 
 
 def write_user(key, value):
@@ -459,6 +475,63 @@ def finish(db, change_id, outcome):
         db.execute("UPDATE control_changes SET outcome=?,finished=? WHERE id=?", (outcome,time.time(),change_id))
 
 
+def apply_user(db, plan, fingerprint):
+    items = plan.get("changes",[plan])
+    receipts = []
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for item in items:
+            last = latest(db,item["target"])
+            if (last[0] if last else 0) != item["version"] or plan["expires"] <= time.time():
+                raise ValueError("Stale or expired approval")
+            if not verify(item,item["before"]):
+                raise ValueError("Source or effective value changed since preview")
+            saved, key = item, fingerprint
+            if len(items)>1:
+                saved = dict(item,batch=fingerprint,batchSize=len(items))
+                key = sign({"batch":fingerprint,"target":item["target"]})
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(item["target"],time.time(),key,json.dumps(saved),os.getlogin())).lastrowid
+            if latest(db,item["target"]) != (change,json.dumps(saved),"Pending"):
+                raise ValueError("Windows rollback record could not be verified")
+            receipts.append(dict(id=change,target=item["target"],fingerprint=fingerprint,outcome="Pending"))
+    written = set()
+    error = None
+    try:
+        for item in items:
+            if plan["expires"] <= time.time() or not verify(item,item["before"]):
+                raise ValueError("Approval expired or source changed before write")
+            write_user(item["key"],item["after"])
+            written.add(item["key"])
+            if not verify(item,item["after"]):
+                raise ValueError("Windows did not verify the new setting")
+        if len(items)>1 and not all(verify(i,i["after"]) for i in items):
+            raise ValueError("A preference changed during verification")
+        for receipt in receipts:
+            receipt["outcome"] = "Verified"
+    except (ValueError,OSError) as exc:
+        error = str(exc) if isinstance(exc,ValueError) else "Windows registry operation failed"
+        for item,receipt in reversed(list(zip(items,receipts))):
+            receipt["outcome"] = "Recovery required"
+            try:
+                key = item["key"]
+                if key in written and stored("user",key)==item["after"]:
+                    write_user(key,item["before"])
+                if verify(item,item["before"]):
+                    receipt["outcome"] = "Rolled back" if key in written else "Unchanged"
+            except (ValueError,OSError):
+                pass
+    with db:
+        db.executemany("UPDATE control_changes SET outcome=?,finished=? WHERE id=?",
+                       [(r["outcome"],time.time(),r["id"]) for r in receipts])
+        if any(latest(db,r["target"])[2]!=r["outcome"] for r in receipts):
+            raise ValueError("Windows receipts could not be verified. Check History before proceeding.")
+    if error:
+        summary = ", ".join(f"#{r['id']} {r['outcome']}" for r in receipts)
+        raise ValueError(f"{error}. History · {summary}")
+    return dict(receipts=receipts,fingerprint=fingerprint) if len(items)>1 else receipts[0]
+
+
 def apply(db, request):
     plan, fingerprint = request.get("plan"), request.get("fingerprint")
     if isinstance(plan,dict) and plan.get("previewOnly"):
@@ -468,7 +541,9 @@ def apply(db, request):
     if not LOCK.acquire(blocking=False):
         raise ValueError("Another Windows preference is being verified")
     try:
-        key, scope = plan["key"], plan["scope"]
+        scope = plan["scope"]
+        if scope == "user" and plan["action"] == "set":
+            return apply_user(db,plan,fingerprint)
         if scope == "machine" and plan["action"] == "set" and not machine_ready():
             raise ValueError("Start the administrator broker and preview the machine preference again.")
         if scope == "startup" and not verify(plan, plan["before"], require_broker=True):
@@ -492,18 +567,13 @@ def apply(db, request):
             try:
                 if scope != "startup" and not verify(plan, plan["before"]):
                     raise ValueError("Source changed before write")
-                if scope == "user":
-                    write_user(key, plan["after"])
-                else:
-                    write_machine(plan, fingerprint)
+                write_machine(plan, fingerprint)
                 wrote = True
                 if not verify(plan, plan["after"]):
                     raise ValueError("Windows did not verify the new setting")
                 outcome = "Verified"
             except (ValueError, OSError) as exc:
                 try:
-                    if wrote and scope == "user" and stored(scope, key) == plan["after"]:
-                        write_user(key, plan["before"])
                     if not isinstance(exc, BrokerUncertain) and verify(plan, plan["before"]):
                         outcome = "Rolled back" if wrote else "Unchanged"
                 except (ValueError, OSError):

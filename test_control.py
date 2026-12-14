@@ -262,6 +262,56 @@ class WindowsPreferences(unittest.TestCase):
             control.apply(self.db, request)
         self.write.assert_not_called()
 
+    def test_user_group_restore_and_conditional_recovery(self):
+        settings.initialize_settings(self.db)
+        values = {self.key:"false"}
+        self.fresh.side_effect = lambda: dict(values)
+        self.write.side_effect = lambda key,value: values.update({key:value})
+        second = dict(self.draft,target="user/PYTHONUTF8",observed=None,value="1")
+        draft = dict(changes=[self.draft,second])
+        with patch.object(control,"stored",side_effect=lambda s,k: values.get(k) if s=="user" else None):
+            for invalid in [self.draft,dict(second,action="adopt"),dict(second,target="machine/"+self.key)]:
+                with self.assertRaises(ValueError):
+                    control.preview(self.db,dict(changes=[self.draft,invalid]))
+            request = control.preview(self.db,draft)
+            values["PYTHONUTF8"] = "0"
+            with self.assertRaisesRegex(ValueError,"changed"):
+                control.apply(self.db,request)
+            self.write.assert_not_called()
+            self.assertFalse(control.receipts(self.db))
+            values.pop("PYTHONUTF8")
+            result = control.apply(self.db,request)
+            self.assertEqual(values,{self.key:"true","PYTHONUTF8":"1"})
+            undo = dict(id=result["receipts"][1]["id"],fingerprint=result["fingerprint"])
+            other = dict(undo,id=result["receipts"][0]["id"])
+            self.assertEqual(len(restore_preview(self.db,other,None)["plan"]["changes"]),2)
+            control.apply(self.db,restore_preview(self.db,undo,None))
+            self.assertEqual(values,{self.key:"false","PYTHONUTF8":None})
+            with self.assertRaises(ValueError):
+                restore_preview(self.db,undo,None)
+
+            def fail_second(key,value):
+                if key=="PYTHONUTF8":
+                    raise OSError
+                values[key] = value
+            self.write.side_effect = fail_second
+            def reviewed():
+                return control.preview(self.db,dict(changes=[
+                    dict(i,version=control.latest(self.db,i["target"])[0]) for i in draft["changes"]]))
+            with self.assertRaisesRegex(ValueError,"Rolled back"):
+                control.apply(self.db,reviewed())
+            self.assertEqual(values[self.key],"false")
+            def concurrent_change(key,value):
+                if key=="PYTHONUTF8":
+                    values[self.key] = None
+                fail_second(key,value)
+            self.write.side_effect = concurrent_change
+            with self.assertRaisesRegex(ValueError,"Recovery required"):
+                control.apply(self.db,reviewed())
+            self.assertIsNone(values[self.key])
+            with self.assertRaisesRegex(ValueError,"interrupted"):
+                reviewed()
+
     def test_drift_adopt_restore_and_replay(self):
         settings.initialize_settings(self.db)
         request = control.preview(self.db, self.draft)
@@ -416,7 +466,11 @@ class WindowsPreferences(unittest.TestCase):
     def test_interrupted_approval_requires_fresh_adoption(self):
         settings.initialize_settings(self.db)
         request = control.preview(self.db,self.draft)
-        with patch.object(control,"finish",side_effect=RuntimeError), self.assertRaises(RuntimeError):
+        def interrupted(key,value):
+            self.values["user"] = value
+            raise RuntimeError
+        self.write.side_effect = interrupted
+        with self.assertRaises(RuntimeError):
             control.apply(self.db,request)
         adopt = dict(self.draft,observed="true",action="adopt",version=1)
         with self.assertRaisesRegex(ValueError,"progress"):

@@ -352,7 +352,7 @@ partial class Dashboard {
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="startup"?ReceiptName(plan.Str("target")):plan.Str("key");
+                route=="startup"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
@@ -626,7 +626,7 @@ partial class Dashboard {
             case "PYTHONUTF8":return "Python UTF-8 mode";
             case "PYTHONUNBUFFERED":return "Python unbuffered output";
             case "PYTHONDONTWRITEBYTECODE":return "Skip Python bytecode files";
-            case "PIP_REQUIRE_VIRTUALENV":return "Require a virtual environment for pip installs";
+            case "PIP_REQUIRE_VIRTUALENV":return "Require a virtualenv for pip";
             case "NO_COLOR":return "Request plain terminal output";
             case "restartPolicy":return "Restart policy";
             case "ramAlert":return "RAM alert";
@@ -688,6 +688,7 @@ partial class Dashboard {
         var options=new Dictionary<string,object[]>();
         var bounds=new Dictionary<string,int[]>();
         Obj values=new Obj(), previous=new Obj(), draft=new Obj();
+        bool userGroup=route=="windows" && r.id=="user";
         string caption=r.cells[0], impact="";
         bool omitNull=false;
         if(route=="settings") {
@@ -724,6 +725,15 @@ partial class Dashboard {
             impact=!running?"Container stopped. You can disable the saved alert.":
                 rule.Count>0 && !Object.Equals(rule.Get("limit"),limit)?"Rule paused. RAM cap changed from "+RamCap(rule.Get("limit"))+" to "+RamCap(limit)+". Preview to bind it to the current cap.":
                 RamCap(limit)+" · Docker RAM usage. Zero disables the alert. A cap change pauses it.";
+        } else if(userGroup) {
+            foreach(var item in n.Rows("rows").Where(row=>row.Str("scope")=="user")) {
+                if(item.Str("effectiveSource")=="Unverified" || item.Str("outcome")=="Pending" || item.Str("outcome")=="Recovery required") continue;
+                string key=item.Str("key");
+                values[key]=item.Get("user"); labels[key]=LabelFor(key);
+                options[key]=new object[]{null}.Concat(item.Items("choices")).ToArray();
+            }
+            if(values.Count==0) { footer.Text="No editable user settings. Refresh and check History."; return null; }
+            impact="Only changed preferences are included. Choose Inherit to remove your override and use the machine setting, if any.";
         } else if(route=="startup" || route=="windows") {
             bool startup=route=="startup";
             if(n.Yes("unavailable")) { Inspect(r); return null; }
@@ -781,7 +791,7 @@ partial class Dashboard {
         bool track=draft.ContainsKey("action");
         if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return null; }
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
-        int step=route=="media" && values.Count>6?38:46;
+        int step=(route=="media" || userGroup) && values.Count>6?38:46;
         var form=Sheet(caption,201+values.Count*step+(track || route=="compose"?46:0));
         var head=Caption(caption,Section,Ink);
         head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
@@ -815,7 +825,7 @@ partial class Dashboard {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
                 foreach(var v in options[k]) combo.Items.Add(route=="media"?LimitValue(k,v):
                     route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
-                    v==null && omitNull?"Inherit":Val(v));
+                    v==null && (omitNull || userGroup)?"Inherit":Val(v));
                 combo.SelectedIndex=Array.IndexOf(options[k],p.Value);
                 input=combo;
             } else {
@@ -898,7 +908,14 @@ partial class Dashboard {
                 object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
                 if(v!=null || !omitNull) result[p.Key]=v;
             }
-            if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
+            if(userGroup) {
+                var changes=n.Rows("rows").Where(row=>row.Str("scope")=="user" && result.ContainsKey(row.Str("key")) &&
+                    !Object.Equals(row.Get("user"),result[row.Str("key")])).Select(row=>new {
+                        target=row.Str("target"),version=row.Get("version"),action="set",observed=row.Get("user"),value=result[row.Str("key")]
+                    }).ToArray();
+                if(changes.Length==0) { error.Text="Change a preference to preview it."; return; }
+                draft["changes"]=changes;
+            } else if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
             else draft["values"]=result;
             if(sender==impactCheck) { ComposeReview(form,draft); return; }
             preview.Enabled=false; error.Text="Checking the current values…";
@@ -1190,18 +1207,20 @@ partial class Dashboard {
         bool stop=tracking && plan.Str("action")=="external";
         bool connection=plan.Str("scope")=="connection";
         string heading=connection?AppName(caption)+" connection":caption;
-        string target=plan.Str("target",plan.Items("changes").Length+" Compose services");
+        bool userGroup=route=="windows" && plan.ContainsKey("changes");
+        string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         var changes=DetailPage(review,tracking?"Tracking":"Changes",
+            userGroup?new[]{"Preference","Before","After","New session"}:
             route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
         exact.Columns[0].FillWeight=34;
         exact.Columns[1].DefaultCellStyle.Font=Small;
-        Fact(exact,"Target",plan.Str("target")); Fact(exact,tracking?"Read from":"Path",plan.Str("path"));
+        Fact(exact,"Target",userGroup?target:plan.Str("target")); Fact(exact,tracking?"Read from":"Path",userGroup?plan.Rows("changes").First().Str("path"):plan.Str("path"));
         if(!plan.Yes("previewOnly")) {
             Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
         }
@@ -1217,7 +1236,17 @@ partial class Dashboard {
             Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
             impact+=" Key expires "+When(plan.Get("deadline"))+".";
         }
-        if(route=="windows") {
+        if(userGroup) {
+            changes.Columns[0].FillWeight=210;
+            foreach(var item in plan.Rows("changes")) {
+                string label=LabelFor(item.Str("key"));
+                changes.Rows.Add(label,WindowsValue(item.Get("before")),WindowsValue(item.Get("after")),
+                    item.Get("effective")==null?"Unset":WindowsValue(item.Get("effective"))+" · "+item.Str("originAfter"));
+                Fact(exact,label,item.Str("key")+"\nUser "+Val(item.Get("before"))+" → "+Val(item.Get("after"))+"   ·   Machine "+Val(item.Map("source").Get("machine"))+
+                    "   ·   New session "+Val(item.Get("effectiveBefore"))+" → "+Val(item.Get("effective")));
+            }
+            impact="Only your account changes. Running processes keep their environment. If verification fails, Windows settings are restored where safe.";
+        } else if(route=="windows") {
             Fact(exact,"Variable",plan.Str("key"));
             Fact(exact,"Stored before",Val(before)); Fact(exact,"Stored after",Val(after));
             Fact(exact,"User scope",Val(plan.Map("source").Get("user")));
@@ -1234,7 +1263,7 @@ partial class Dashboard {
         } else if(route=="startup") {
             impact=StartupImpact(plan);
             changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));
-        } else if(route=="windows") {
+        } else if(route=="windows" && !userGroup) {
             changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
             changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
             changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
@@ -1263,7 +1292,7 @@ partial class Dashboard {
                 string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
                 changes.Rows.Add(LabelFor(key),prior,next);
             }
-        } else changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
+        } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);
         var expiry=plan.Map("historyExpiry");
@@ -1280,6 +1309,7 @@ partial class Dashboard {
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(plan.Yes("previewOnly")?"Start the matching administrator broker and preview again to approve this change.":
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
+            userGroup?"Restoring any receipt reverses the whole group with a new approval.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
         review.Controls.AddRange(new Control[]{note,rollback});
@@ -1306,7 +1336,8 @@ partial class Dashboard {
             var response=await Api((route=="startup"?"windows":route)+"/apply",approval);
             if(response.ContainsKey("receipts")) {
                 var receipts=response.Rows("receipts").ToArray();
-                string lines=String.Join(Environment.NewLine,receipts.Select(r=>r.Str("target").Substring(8)+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));
+                string lines=String.Join(Environment.NewLine,receipts.Select(r=>(route=="windows"?ReceiptName(r.Str("target")):r.Str("target").Substring(8))+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));
+                if(route=="windows") { MessageBox.Show(parent,lines,"User preferences"); return true; }
                 if(caption.StartsWith("Stage ") && MessageBox.Show(parent,lines+"\n\nPreview restoration of the previous overrides?",
                     "Staging receipts",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
                     var undo=plan.Rows("changes").Select(item=>new {target=item.Str("target"),source=item.Str("source"),

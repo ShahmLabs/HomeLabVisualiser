@@ -96,6 +96,14 @@ async def check(entry):
             assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
+            windows = (await call("settings",query="windows",limit=50))["rows"]
+            editable = [r for r in windows if r["adapter"]=="windows" and r["scope"]=="User" and r["access"]=="Edit"]
+            if len(editable)>=2:
+                values = {r["key"]:None if r["stored"] is not None else r["choices"][0] for r in editable[:2]}
+                group = await call("preview_windows",values=values)
+                assert {r["target"]:r["after"] for r in group["changes"]}=={"user/"+k:v for k,v in values.items()}
+                assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==group
             history = (await call("settings",target="monitoring",query="historyHours"))["rows"][0]
             assert set(history["retained"])=={"samples","heartbeats"}
             limits = await call("preview",target="monitoring",values={"historyHours":1 if history["stored"]!=1 else 24})

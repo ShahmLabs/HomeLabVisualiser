@@ -348,9 +348,22 @@ def restore_preview(db,request,docker):
             raise ValueError("Application identity or preferences changed. Review the current settings.")
         return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],
             revision=version,action="set",values=plan["before"]),docker)
-    draft = dict(target=plan["target"],version=version,action="set",observed=plan["after"],value=plan["before"])
+    def reverse_preference(i,item):
+        return dict(target=item["target"],version=i,action="set",observed=item["after"],value=item["before"])
+    draft = reverse_preference(version,plan)
     if route=="startup":
         return control.startup_preview(db,dict(draft,binding=plan["binding"]))
+    if "batch" in plan:
+        members = [(i,json.loads(p)) for i,p in db.execute("""SELECT id,plan FROM control_changes
+            WHERE target LIKE 'user/%' AND outcome='Verified' AND json_extract(plan,'$.batch')=? ORDER BY id""",
+            (plan["batch"],))]
+        if len(members)!=plan["batchSize"]:
+            raise ValueError("Incomplete Windows receipt group. Review History.")
+        review = control.preview(db,dict(changes=[reverse_preference(i,p) for i,p in members]))
+        for (_,item),change in zip(members,review["plan"]["changes"]):
+            if change["source"]["machine"]!=item["source"]["machine"]:
+                raise ValueError("Machine override changed. Review both scopes before restoring.")
+        return review
     review = control.preview(db,draft)
     if review["plan"]["source"] != {**plan["source"],plan["scope"]:plan["after"]}:
         raise ValueError("Windows override changed. Review both scopes before restoring.")

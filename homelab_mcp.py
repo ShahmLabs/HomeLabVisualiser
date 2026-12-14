@@ -603,11 +603,11 @@ pending = {}
 
 def remember(adapter, approval):
     plan = approval["plan"]
-    if adapter not in IMPACT or "changes" in plan and adapter!="compose":
-        raise ToolError("Only local Compose staging supports multiple targets.")
+    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows"):
+        raise ToolError("Only Compose drafts and Windows user preferences support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
-    if adapter=="windows":
+    if adapter=="windows" and "changes" not in plan:
         view["stored"] = plan["source"]
         if plan["scope"]=="machine":
             view["impact"] = ("Your user override stays in effect. " if plan["originAfter"]=="User" else "") + "Affects new sessions for all users without an override."
@@ -625,7 +625,11 @@ def remember(adapter, approval):
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
     if "changes" in plan:
-        view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]
+        if adapter=="windows":
+            view["changes"] = [fields(c,"target path version before after source effectiveBefore effective originBefore originAfter") for c in plan["changes"]]
+            view["impact"] = "Current user only. New sessions inherit these values. Failed verification triggers conditional rollback."
+        else:
+            view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]
         view["rollback"] = "Restoring any member reverses the entire batch. All members must still match."
     if "tracking" in plan:
         view["impact"] = "Only the visualizer's desired state changes. No runtime settings are written."
@@ -798,6 +802,17 @@ def tracked_draft(adapter, editor, action):
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
+    """Preview Windows user preferences together. Supply changed keys from homelab_settings, e.g. PYTHONUTF8 = "1". Null removes an override. No machine writes."""
+    rows = {r["key"]:r for r in api("windows")["rows"] if r["scope"]=="user"}
+    if not values or not values.keys()<=rows.keys():
+        raise ToolError("Select supported Windows user preferences only.")
+    changes = [dict(target=rows[k]["target"],version=rows[k]["version"],observed=rows[k]["user"],
+                    value=v,action="set") for k,v in values.items()]
+    return remember("windows",api("windows/preview",dict(changes=changes)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
     """Preview changes to one exact homelab_settings target. Supply changed keys only. Null removes a Windows value or Compose draft key. ramAlert needs percent (0 disables) and required (1-10). Nothing applied."""
     index = api("registry")
@@ -840,7 +855,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[str,Any]:
-    """Preview reversal from homelab_history with the same target filter. Any member of a Compose batch restores the entire batch."""
+    """Preview reversal from homelab_history with the same target filter. Any member of a Windows or Compose batch restores the entire batch."""
     data = api("history",{"target":target} if target else None)
     receipt = next((r for r in data["receipts"] if r["id"]==id and r["fingerprint"]==fingerprint),None)
     if not receipt or receipt.get("restore") not in IMPACT:

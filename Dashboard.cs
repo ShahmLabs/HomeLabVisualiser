@@ -298,6 +298,10 @@ partial class Dashboard : Form {
                 return;
             }
             if(page=="Compose") { using(var sheet=ComposeSurvey()) sheet.ShowDialog(this); return; }
+            if(page=="Windows") {
+                Edit(new Entry{id="user",record=extra,cells=new[]{"User preferences"}},"windows");
+                return;
+            }
             if(page=="Environment" && variableOwner!="") {
                 expandedKeys=!expandedKeys; offset=0; Filter(); return;
             }
@@ -446,8 +450,8 @@ partial class Dashboard : Form {
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
-        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents";
-        review.Text=key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
+        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows";
+        review.Text=key=="Windows"?"Edit user settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -1019,8 +1023,8 @@ partial class Dashboard : Form {
             updatingRows=true;
             try { SettingRows(); } finally { updatingRows=false; }
         } else if(page=="Windows") {
-            Columns("Preferences","Preference","Scope","Stored","New session","Source","Desired");
-            grid.Columns[3].MinimumWidth=D(113); grid.Columns[4].MinimumWidth=D(105);
+            Columns("","Preference","Scope","Stored","New session","Source","Desired");
+            grid.Columns[3].MinimumWidth=D(111); grid.Columns[4].MinimumWidth=D(94); grid.Columns[5].MinimumWidth=D(97);
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
                 WindowsValue(n.Get(n.Str("scope"))),WindowsValue(n.Get("effective")),n.Str("effectiveSource"),
                 n.ContainsKey("desired")?WindowsValue(n.Get("desired")):"Untracked");

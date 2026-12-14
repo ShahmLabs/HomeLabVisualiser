@@ -1,8 +1,12 @@
-# Homelab Visualizer 0.47
+# Homelab Visualizer 0.48
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
 For a down Kuma check, the summary shows a possible container and its Docker probe when the current mapping is unique. The two checks can cover different paths. **Container** opens its resource charts. **Related** lists up to eight other confirmed open incidents on the same container or possible target. Double-click one to select it. The app keeps separate acknowledgments and recovery records and never infers an old route for a closed incident.
+
+For a current scheduler or WUD incident, **Last evidence** shows the task event or report finish time. Other rows show the last observation. MCP separates `evidenceAt` from the scan’s `last_seen`. Under **Operations → WUD updates**, inspect **WUD automatic updates → Attempts** or call **homelab_update_reports**. Up to eight reports show known wait targets. When a single target has task history, **Task history** selects it directly.
+
+Task overlap counts complete scheduler intervals for the named task that intersect the report window. Only holds inside that window count. The collector keeps the fullest matching observation for each report hash as events rotate. This cannot prove a cause or a current lock. Unconfirmed means no matching interval was retained. If `reportsUnavailable` is true, MCP rows may be from an earlier read.
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
 

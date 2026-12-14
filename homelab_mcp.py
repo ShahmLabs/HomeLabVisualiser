@@ -1211,9 +1211,11 @@ def user_preferences():
 
 @mcp.tool(annotations=READ)
 def homelab_windows_profile() -> dict[str,Any]:
-    """Explicit editable user overrides for homelab_preview_windows. Inherited and unavailable preferences are separate. Excludes PATH, machine values and all unrecognized variables."""
+    """Pass overrides to homelab_preview_windows to merge, or values to restore editable preferences including inherited nulls. machineDefaults lists recognized fallback overrides. Excludes PATH and unrecognized variables."""
     editable,rows = user_preferences()
-    return dict(overrides={k:r["user"] for k,r in editable.items() if r["user"] in r["choices"]},
+    return dict(values={k:r["user"] for k,r in editable.items()},
+                machineDefaults={k:r["machine"] for k,r in editable.items() if r["machine"] in r["choices"]},
+                overrides={k:r["user"] for k,r in editable.items() if r["user"] in r["choices"]},
                 inherited=[k for k,r in editable.items() if r["user"] is None],
                 unavailable=[r["key"] for r in rows if r["key"] not in editable])
 

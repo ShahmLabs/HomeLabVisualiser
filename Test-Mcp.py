@@ -183,6 +183,8 @@ async def check(entry):
             profile = await call("windows_profile")
             assert profile["overrides"]=={r["key"]:r["stored"] for r in editable if r["stored"] is not None}
             assert set(profile["inherited"])=={r["key"] for r in editable if r["stored"] is None}
+            assert profile["values"]=={r["key"]:r["stored"] for r in editable}
+            assert all(v in next(r["choices"] for r in editable if r["key"]==k) for k,v in profile["machineDefaults"].items())
             if len(editable)>=2:
                 values = {r["key"]:None if r["stored"] is not None else r["choices"][0] for r in editable[:2]}
                 group = await call("preview_windows",values={**profile["overrides"],**values})

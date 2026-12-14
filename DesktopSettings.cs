@@ -1415,7 +1415,7 @@ partial class Dashboard {
                 options[key]=new object[]{null}.Concat(item.Items("choices")).ToArray();
             }
             if(values.Count==0) { footer.Text="No editable user settings. Refresh and check History."; return null; }
-            impact="Only changed preferences are included. Choose Inherit to remove your override and use the machine setting, if any.";
+            impact="Inherit removes your override for new sessions. Unset leaves the choice to the application.";
         } else if(route=="startup" || route=="windows") {
             bool startup=route=="startup";
             if(n.Yes("unavailable")) { Inspect(r); return null; }
@@ -1544,7 +1544,9 @@ partial class Dashboard {
             if(options.ContainsKey(k)) {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
                 string preference=userGroup?k:n.Str("key",focus);
+                object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(route=="media" || route=="assistant"?LimitValue(k,v):
+                    userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && (preference=="COMPOSE_PARALLEL_LIMIT" || preference=="COMPOSE_PROGRESS")?
                         (v==null?"Inherit":Val(v)):
                     route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
@@ -1555,7 +1557,7 @@ partial class Dashboard {
                 var range=bounds[k];
                 input=new NumericUpDown {Minimum=range[0],Maximum=range[1],Value=Convert.ToDecimal(p.Value)};
             }
-            input.AccessibleName=route=="compose"?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(tabs==null?344:312),D(top),D(220),D(29));
+            input.AccessibleName=route=="compose" || userGroup?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(tabs==null?344:312),D(top),D(220),D(29));
             controls[k]=input; parent.Controls.Add(input);
         }
         var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
@@ -1626,6 +1628,23 @@ partial class Dashboard {
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
         var preview=Command(form,"Preview change",420,y+33,147); Accent(preview);
+        Action refreshDraft=null;
+        if(userGroup) {
+            head.Width=D(275);
+            var inherit=Command(form,"Inherit all",320,14,113);
+            var undo=Command(form,"Undo edits",442,14,125);
+            refreshDraft=delegate {
+                int changed=controls.Count(p=>((ComboBox)p.Value).SelectedIndex!=Array.IndexOf(options[p.Key],values[p.Key]));
+                undo.Enabled=preview.Enabled=changed>0;
+                preview.Text=changed>0?"Preview ("+changed+")":"Preview";
+                inherit.Enabled=controls.Values.Cast<ComboBox>().Any(c=>c.SelectedIndex>0);
+            };
+            foreach(var input in controls.Values.Cast<ComboBox>())
+                input.SelectedIndexChanged+=delegate { error.Text=""; refreshDraft(); };
+            inherit.Click+=delegate { foreach(var input in controls.Values.Cast<ComboBox>()) input.SelectedIndex=0; };
+            undo.Click+=delegate { load(values); };
+            refreshDraft();
+        }
         Action refreshMode=delegate {
             if(!track) return;
             string option=(string)modes.First(b=>b.Checked).Tag;
@@ -1683,6 +1702,7 @@ partial class Dashboard {
                 if(!form.IsDisposed) {
                     preview.Enabled=true;
                     foreach(Control c in form.Controls) c.Enabled=true;
+                    if(userGroup) refreshDraft();
                     if(track && !modes.Any(b=>b.Checked && (string)b.Tag=="set")) {
                         if(restore!=null) restore.Enabled=false;
                         foreach(var c in controls.Values) c.Enabled=false;

@@ -539,7 +539,9 @@ For MCP, choose one number from `homelab_environment(view="path")` under `missin
 
 **Export .env** saves the explicit selections in the editor to a new file, including unsaved edits. Inherited preferences are omitted. **Import .env** loads supported overrides into the draft and leaves omitted fields alone. Use UTF-8 up to 256 KiB, one assignment such as `PYTHONUTF8=1` per line. Blank lines and whole-line # comments are allowed. Names are case-insensitive. Quoting, expressions, empty values, repeated names and unrelated variables reject the entire file. Review the draft before approving changes.
 
-`homelab_windows_profile()` returns explicit overrides, inherited names and unavailable preferences separately. Pass the overrides to `homelab_preview_windows` to review a profile. Only differences enter the approval. MCP accepts typed choices and never reads a file path.
+**Inherit all** clears the editable user overrides in the draft. Each Inherit option shows the machine fallback or Unset. **Undo edits** returns to the values seen when you opened the editor. Preview shows how many settings would change. Applying still requires approval.
+
+`homelab_windows_profile()` returns explicit overrides, inherited names, recognized machine defaults and unavailable preferences separately. Pass `overrides` to `homelab_preview_windows` to merge a saved profile. Pass `values` to restore all captured editable preferences, including nulls that remove overrides. Inherited settings use the current machine defaults. Only differences enter the approval. MCP accepts typed choices and never reads a file path.
 
 Review the stored changes and the effect on a new session. One approval covers the group. Each setting gets its own History receipt. If verification fails, the collector tries to restore its writes in reverse order while the written values still match. A concurrent change can require manual recovery. **Preview restore** on any verified member reviews the whole group. All members must still match, including machine values and revisions.
 

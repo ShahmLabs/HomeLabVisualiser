@@ -473,7 +473,7 @@ def service_watches(db):
             SELECT max(id) FROM control_changes WHERE target LIKE 'watch/%' GROUP BY target)""")}
 
 
-def watch_preview(db,draft,nodes):
+def watch_change(db,draft,nodes):
     target,enabled = draft.get("target"),draft.get("enabled")
     if (draft.keys()!={"target","enabled"} or type(enabled) is not bool or not isinstance(target,str)
             or not re.fullmatch(r"watch/[^/\\\x00-\x1f]{1,256}",target)):
@@ -486,8 +486,23 @@ def watch_preview(db,draft,nodes):
     before = "On" if last and last[2]=="Saved" else None
     if bool(before)==enabled:
         raise ValueError("Service alert already matches. Refresh Inventory.")
-    plan = dict(scope="watch",target=target,name=name,version=last[0] if last else 0,
-                before=before,after="On" if enabled else None,expires=int(time.time())+300)
+    return dict(scope="watch",target=target,name=name,version=last[0] if last else 0,
+                before=before,after="On" if enabled else None)
+
+
+def watch_preview(db,draft,nodes):
+    if "changes" in draft:
+        items = draft["changes"]
+        if (draft.keys()!={"changes"} or not isinstance(items,list) or not 2<=len(items)<=16 or
+                not all(isinstance(item,dict) for item in items)):
+            raise ValueError("Choose 2–16 Windows services.")
+        changes = [watch_change(db,item,nodes) for item in items]
+        if len({item["name"].casefold() for item in changes})!=len(changes):
+            raise ValueError("Choose each service once.")
+        plan = dict(scope="watch",changes=changes)
+    else:
+        plan = watch_change(db,draft,nodes)
+    plan["expires"] = int(time.time())+300
     return dict(plan=plan,fingerprint=sign({"watch":plan}))
 
 
@@ -497,14 +512,17 @@ def watch_apply(db,approval,nodes):
         raise ValueError("Invalid or expired service alert approval.")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        draft = dict(target=plan["target"],enabled=bool(plan["after"]))
-        checked = watch_preview(db,draft,nodes)["plan"]
+        items = plan.get("changes",[plan])
+        drafts = [dict(target=c["target"],enabled=bool(c["after"])) for c in items]
+        checked = watch_preview(db,dict(changes=drafts) if "changes" in plan else drafts[0],nodes)["plan"]
         if dict(checked,expires=plan["expires"])!=plan or plan["expires"]<=time.time():
             raise ValueError("Service alert changed. Preview again.")
-        receipt = save_alerts(db,plan,fingerprint,time.time())[0]
-        if latest(db,plan["target"])!=(receipt["id"],json.dumps(plan),receipt["outcome"]):
-            raise ValueError("Service alert readback failed.")
-    return receipt
+        receipts = save_alerts(db,plan,fingerprint,time.time())
+        saved = service_watches(db)
+        for item,receipt in zip(items,receipts):
+            if saved.get("service:"+item["name"])!=(receipt["id"] if item["after"] else None):
+                raise ValueError("Service alert readback failed.")
+    return dict(receipts=receipts,fingerprint=fingerprint) if "changes" in plan else receipts[0]
 
 
 def latency_rules(db):

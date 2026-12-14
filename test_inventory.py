@@ -557,6 +557,28 @@ class InventoryTests(unittest.TestCase):
         control.watch_apply(self.db,undo,{})
         self.assertEqual(collect(None)["incidents"][0]["outcome"],"Monitoring disabled")
 
+    def test_service_alert_group_rechecks_every_name_and_restores_together(self):
+        import control
+        from server import restore_preview
+        nodes = {"service:"+n:dict(kind="service",name=n) for n in ("Store","Worker")}
+        changes = [dict(target="watch/"+n["name"],enabled=True) for n in nodes.values()]
+        with self.assertRaises(ValueError):
+            control.watch_preview(self.db,dict(changes=changes*2),nodes)
+        approval = control.watch_preview(self.db,dict(changes=changes),nodes)
+        with self.assertRaises(ValueError):
+            control.watch_apply(self.db,approval,{"service:Store":nodes["service:Store"]})
+        self.assertFalse(control.service_watches(self.db))
+        receipt = control.watch_apply(self.db,approval,nodes)["receipts"][0]
+        self.assertEqual(set(control.service_watches(self.db)),set(nodes))
+        undo = restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),None)
+        redo = control.watch_apply(self.db,undo,nodes)["receipts"][0]
+        self.assertFalse(control.service_watches(self.db))
+        for enabled in (True,False):
+            change = control.watch_preview(self.db,dict(target="watch/Worker",enabled=enabled),nodes)
+            control.watch_apply(self.db,change,nodes)
+        with self.assertRaisesRegex(ValueError,"service alert changed"):
+            restore_preview(self.db,dict(id=redo["id"],fingerprint=redo["fingerprint"]),None)
+
     def test_windows_service_links_are_case_insensitive_and_keep_partial_coverage(self):
         rows = dict(resources=dict(total=100,free=20,cpu=1),
                     service=[dict(Name="Worker",state="Running"),dict(Name="Store",state="Stopped")])

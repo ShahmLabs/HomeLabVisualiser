@@ -118,7 +118,7 @@ partial class Dashboard : Form {
     readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
         views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact"),
-        searchPath=ActionButton("PATH");
+        searchPath=ActionButton("PATH"), serviceAlerts=ActionButton("Bulk alerts");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
@@ -316,7 +316,9 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts});
+        serviceAlerts.Visible=false;
+        serviceAlerts.Click+=delegate { using(var sheet=AlertGroupSheet(false,true)) sheet.ShowDialog(this); };
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu().Show(alerts,0,alerts.Height); };
@@ -585,7 +587,7 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
             int size=Math.Max(D(b==searchPath?64:90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -1471,6 +1473,8 @@ partial class Dashboard : Form {
         var r=Selected;
         alerts.Visible=page=="Incidents";
         bool serviceList=ScopedInventory && viewFilter.Str("kind")=="service";
+        serviceAlerts.Visible=serviceList || page=="Settings" && variableOwner=="watch";
+        serviceAlerts.Enabled=!disconnected && Fresh("Windows");
         impact.Visible=page=="Containers" || serviceList;
         impact.Enabled=r!=null && !disconnected && Fresh(serviceList?"Windows":"Docker");
         views.Visible=page=="Inventory";

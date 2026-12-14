@@ -378,13 +378,15 @@ def restore_preview(db,request,docker):
     plan = json.loads(body[0])
     if route=="dns":
         return verification.dns_preview(db,dict(uid=plan["uid"],sha256=plan["proposedSha256"],ttl=plan["before"]))
-    if route=="watch":
-        return control.watch_preview(db,dict(target=plan["target"],enabled=bool(plan["before"])),watch_nodes())
     if route=="path":
         return control.path_preview(db,dict(target=plan["target"],version=version,action="set",
                                             machine=plan["machine"],user=plan["after"]),plan)
-    if route in ("latency","ram"):
+    if route in ("latency","ram","watch"):
         def previous(i,item):
+            if route=="watch":
+                if control.latest(db,item["target"])[0]!=i:
+                    raise ValueError("A service alert changed. Review the group again.")
+                return dict(target=item["target"],enabled=bool(item["before"]))
             if route=="ram":
                 prior = item["before"] or {}
                 if prior.get("limit",item["limit"])!=item["limit"]:
@@ -399,6 +401,8 @@ def restore_preview(db,request,docker):
             if len(changes)!=plan["batchSize"]:
                 raise ValueError("Incomplete alert group. Review History.")
             draft = dict(changes=changes)
+        if route=="watch":
+            return control.watch_preview(db,draft,watch_nodes())
         if route=="ram":
             return control.ram_preview(db,draft,docker)
         return control.latency_preview(db,draft,latency_monitors())
@@ -498,7 +502,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = (65536 if self.path in ("/api/latency/apply","/api/ram/apply") else 32768 if self.path=="/api/media/apply" else
+            limit = (65536 if self.path in ("/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
                      16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)

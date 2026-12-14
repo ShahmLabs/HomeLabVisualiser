@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.79
+# Homelab Visualizer 0.80
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -141,6 +141,12 @@ The table shows Docker’s current restart counter. Above the charts, recent act
 In MCP, `homelab_components(kind="container")` includes `restarts` and, after two comparable observations, `restartWindow`. Check freshness and the window start before using the confirmed count or upper bound. The count can miss restarts between counter resets.
 
 **Monitors → Latency alert** sets a local threshold for an up HTTP or TCP port monitor with an identified target and a response time. **Settings → Latency alerts** lists the rules and last readings. Choose 1–60000 ms and 1–10 consecutive readings. Zero ms disables a rule. Preview and approve the change. The chart draws a dashed line when the threshold is in range. History offers a restore preview. The visualizer never changes the Kuma monitor or sends additional probes.
+
+**Monitors → Bulk alerts** changes up to 50 local rules together. Filter by name, pick rows or use **Select shown**. Selections persist across filters. **Clear all** resets the selection. Enter the threshold and reading count or choose **Turn off alerts**. The review omits unchanged rules. For unavailable or changed targets, open the individual saved rule in Settings.
+
+For MCP, pass 2–50 different targets from `homelab_settings(query="latencyAlert", limit=50)` to `homelab_preview_latency(targets=targets, milliseconds=500, required=3)`. Omit targets that already match. Use 0 ms to disable existing rules. The preview and apply endpoints also accept grouped changes at `/api/latency/preview` and `/api/latency/apply`. Submit a `changes` list of individual drafts for preview and the exact signed approval for apply.
+
+The app rechecks the group and saves it in one local transaction. **History → Preview group restore** on any member restores the original rule for each selected monitor after a new approval. A later edit to any member blocks group restoration.
 
 Each full scan uses the latest distinct heartbeat after approval. Intervening readings can be missed. History backfill never triggers alerts. Gaps, maintenance and missing readings break the pending streak. An open latency incident needs a new reading below the limit to recover. A down monitor closes the latency incident separately and follows Kuma outage handling. A changed name, type or target suspends the rule until reviewed. Select **Latency only** or **All incidents** to receive session notifications.
 

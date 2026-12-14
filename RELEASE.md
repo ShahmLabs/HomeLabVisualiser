@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.79
+# Homelab Visualizer 0.80
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.80 preview
+
+Monitors and Settings now support grouped latency alerts. MCP adds `homelab_preview_latency`. The app verifies all changes together and records one receipt per monitor. History names the monitor and identifies group restores.
+
+The live MCP review covered 30 eligible monitors and was declined. All stored rules remained unchanged. An isolated in-memory database saved and restored a group using those 30 current targets. Fixtures also covered different prior settings, duplicate targets, changed monitor identity and a later edit blocking group restoration. Live alert writes and notification delivery remain unverified.
 
 ## 0.79 preview
 

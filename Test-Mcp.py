@@ -122,6 +122,10 @@ async def check(entry):
             if len(targets)==2:
                 comparison = await call("compose_review",target=targets[0],values={"TZ":"UTC"})
                 assert comparison["deployable"] is False and comparison["values"]["TZ"]=="UTC"
+                assert all(set(link)<={"relation","service","instances","docker","mapped","state","health"}
+                           for link in comparison["links"] or [])
+                assert set(comparison.get("maintenance",{})) <= {"checked","busy","windows","broker","markers",
+                    "unknownMarkers","receipt","started","runtime","recovery","archive"}
                 assert not {"files","mappedFiles","override","template","source","image"} & comparison.keys()
                 preview = await call("preview_compose",targets=targets,values={"TZ":"UTC"})
                 assert (await call("apply",fingerprint=preview["fingerprint"]))["applied"] is False

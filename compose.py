@@ -416,7 +416,13 @@ def compare_project(row,item,values,cache=None):
         expected = dict(base,services={**base["services"],service:spec})
         if json.dumps(expected,sort_keys=True) != json.dumps(merged,sort_keys=True):
             return dict(reason="The merged project changed outside the selected preferences.",checks=checks)
-    result = dict(checks=checks,mapped=mapped,inherited=inherited,changed=changed,siblings=len(base["services"])-1)
+    services = base["services"]
+    result = dict(checks=checks,mapped=mapped,inherited=inherited,changed=changed,siblings=len(services)-1)
+    if not unresolved:
+        result["requires"] = sorted(services[service].get("depends_on",{}))
+        result["usedBy"] = sorted(name for name,spec in services.items() if service in spec.get("depends_on",{}))
+        if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}",s) for s in result["requires"]+result["usedBy"]):
+            raise ValueError
     if port_changes:
         result["portChanges"] = port_changes
     notes = []
@@ -487,6 +493,35 @@ def survey(db,docker):
         survey_lock.release()
 
 
+def service_links(rows, row, model):
+    project,service = row[6:8]
+    peers = {}
+    requires,consumers = set(),set()
+    for peer in rows:
+        if peer[6]!=project:
+            continue
+        name = peer[7]
+        needs = {dep.split(":",1)[0] for dep in (peer[8] or "").split(",") if dep}
+        if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}",s or "") for s in [name,*needs]):
+            return None
+        peers.setdefault(name,[]).append(peer)
+        if name==service:
+            requires.update(needs)
+        if service in needs:
+            consumers.add(name)
+    links = []
+    for relation,observed in (("requires",requires),("usedBy",consumers)):
+        mapped = model.get(relation)
+        for name in sorted(observed.union(mapped or [])):
+            instances = peers.get(name,[])
+            link = dict(relation=relation,service=name,instances=len(instances),docker=name in observed,
+                        mapped=name in mapped if mapped is not None else None)
+            if len(instances)==1:
+                link.update(state=instances[0][4],health=instances[0][5] or "Unknown")
+            links.append(link)
+    return links
+
+
 def review(db,draft,docker):
     rows = docker()
     target,values,item = checked_service(draft,registry(db,rows))
@@ -498,7 +533,8 @@ def review(db,draft,docker):
         export = json.dumps(document(target,values),indent=2,sort_keys=True)+"\n"
     confirmed = docker()
     checked_service(draft,registry(db,confirmed))
-    if next(r for r in confirmed if r[0] == row[0]) != row:
+    links = service_links(confirmed,row,model)
+    if next(r for r in confirmed if r[0] == row[0]) != row or links != service_links(rows,row,model):
         raise ValueError("Docker state changed during review. Refresh and check again.")
     template = f"# {target[8:]}\n# Current Docker preferences only. Partial template for review.\n"
     template += "".join(f"{key}={value}\n" for key,value in sorted(item["observed"].items()))
@@ -507,7 +543,14 @@ def review(db,draft,docker):
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
                   model=model,status=comparison_status(model),deployable=False,override=export,template=template,
-                  restrictions=["No verified deployment route for this override. Rollback and disruptive change approval are required."])
+                  links=links,linksCompared=links is not None and "requires" in model,
+                  restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if report["fileChain"]!="Same files":
+        report["restrictions"].append("Confirm deployment file order with the stack owner.")
+    if report["status"]!="Matches":
+        report["restrictions"].append("Resolve configuration differences or missing evidence.")
+    if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):
+        report["restrictions"].append("Review differences in direct Compose dependencies.")
     if model.get("changed"):
         report["steps"] = [
             "Reconcile source and runtime differences with the owner. Verify maintenance clearance, current image and a restorable data backup.",
@@ -516,10 +559,18 @@ def review(db,draft,docker):
             "On failure, stop and use the owner's verified recovery procedure. Recheck the original image, configuration and service health."]
     last = maintenance.saved(db)
     if last and 0 <= time.time()-last["checked"] <= 90:
-        receipt = next((r for r in last["rows"] if r.get("uid") == item["uid"]),{})
+        receipt = next((r for r in last["rows"] if r.get("uid")==item["uid"] and r["policy"]==item["policy"]),{})
         report["maintenance"] = dict(checked=last["checked"],busy=len(last["tasks"]["busy"]),
+            windows=last["tasks"].get("windows"),broker=last["tasks"].get("broker"),
             markers=[k for k,v in last["markers"].items() if v["state"] == "Present"],
-            recovery=receipt.get("recovery"),archive=receipt.get("archive"))
+            unknownMarkers=[k for k,v in last["markers"].items() if v["state"] == "Unknown"],
+            **{k:receipt[k] for k in ("receipt","started","runtime","recovery","archive") if k in receipt})
+        if not receipt.get("receipt"):
+            report["restrictions"].append("No update receipt for this container and policy.")
+        elif receipt.get("recovery")!="Previous image matched" or receipt.get("archive")!="Checksum matched":
+            report["restrictions"].append("Recovery image or archive checksum unverified.")
+    else:
+        report["restrictions"].append("Refresh maintenance evidence.")
     return report
 
 

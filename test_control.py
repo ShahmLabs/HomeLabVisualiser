@@ -161,7 +161,9 @@ class ComposeOverrides(unittest.TestCase):
             environment=dict(TZ="UTC",TOKEN="private")),other=dict(image="other")))
         inputs = {first:(json.dumps(model),"one"),second:('{"services":{"other":{"image":"other"}}}',"two")}
         self.read.side_effect = lambda p: (json.dumps([owner]),"map") if p == compose.MAP else inputs[str(p)]
-        self.enterContext(patch("maintenance.saved",return_value={}))
+        review = dict(checked=compose.time.time(),rows=[dict(uid="container:old",policy="ManualRegistry",receipt="Healthy")],
+                      tasks=dict(busy=[]),markers={"Test marker":dict(state="Unknown")})
+        saved = self.enterContext(patch("maintenance.saved",return_value=review))
         item = compose.registry(self.db,self.docker())[target]
         self.assertEqual(item["owner"]["state"],"Map has additional layers")
         draft = dict(self.draft,target=target,source=item["source"])
@@ -171,6 +173,9 @@ class ComposeOverrides(unittest.TestCase):
         with patch("compose.project_config",side_effect=[model,{"web":"different"},merged]):
             report = compose.review(self.db,draft,self.docker)
         self.assertEqual(report["model"]["changed"],["TZ"])
+        self.assertNotIn("receipt",report["maintenance"])
+        self.assertEqual(report["maintenance"]["unknownMarkers"],["Test marker"])
+        saved.return_value = {}
         self.assertFalse(report["model"]["checks"]["Compose hash"])
         self.assertNotEqual(report["status"],"Hash only")
         self.assertFalse(report["deployable"])
@@ -199,6 +204,21 @@ class ComposeOverrides(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Stale"):
             compose.apply(self.db,approval,self.docker)
         self.assertIsNone(control.latest(self.db,target))
+
+    def test_direct_compose_links_separate_runtime_and_map(self):
+        self.row[8] = "db:service_healthy:false"
+        consumer = self.row.copy()
+        consumer[7:9] = ["jobs","web:service_started:false"]
+        other = consumer.copy()
+        other[6:8] = ["other","unrelated"]
+        rows = [self.row,consumer,other]
+        model = dict(requires=["db"],usedBy=["extra"])
+        links = compose.service_links(rows,self.row,model)
+        self.assertEqual([(s["service"],s["docker"],s["mapped"],s["instances"]) for s in links],
+                         [("db",True,True,0),("extra",False,True,0),("jobs",True,False,1)])
+        self.assertTrue(all(s["mapped"] is None for s in compose.service_links(rows,self.row,{})))
+        consumer[8] = "private=unsafe"
+        self.assertIsNone(compose.service_links(rows,self.row,model))
 
     def test_unsupported_keys_duplicates_and_replacements(self):
         for values in ({"TOKEN":"private"},{"TZ":"private"},{"LANG":"C"}):

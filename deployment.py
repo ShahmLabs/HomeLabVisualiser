@@ -220,15 +220,21 @@ def state(db,name):
     return version,plan["after" if result=="Verified" else "before"],plan
 
 
+def latest_projects(db):
+    return db.execute("""SELECT id,target,plan,outcome FROM control_changes WHERE id IN
+            (SELECT MAX(id) FROM control_changes WHERE target LIKE 'deploy/%' GROUP BY target) ORDER BY target""")
+
+
 def projects(db):
     rows = []
-    for target,body,status in db.execute("""SELECT target,plan,outcome FROM control_changes WHERE id IN
-            (SELECT MAX(id) FROM control_changes WHERE target LIKE 'deploy/%' GROUP BY target) ORDER BY target"""):
+    for version,target,body,status in latest_projects(db):
         plan = json.loads(body)
-        item = dict(name=target[7:],status=status)
+        item = dict(name=target[7:],status=status,version=version)
         if status in ("Verified","Rolled back"):
             specs = plan["after" if status=="Verified" else "before"]
             active = mounts(specs)
+            if specs:
+                item["containers"] = plan["verified"]["containers"]
             item["retained"] = sorted(item["name"]+"_"+key for key,record in plan.get("storage",{}).items()
                                       if record.get("created") and key not in active)
             if not specs:
@@ -242,7 +248,29 @@ def projects(db):
                     spec["image"] = specs[key]["id"]
             item["text"] = json.dumps(document(item["name"],services),indent=2)
         rows.append(item)
-    return dict(projects=rows)
+    return dict(projects=rows,preferences=PREFERENCES)
+
+
+def edit_service(before,request,version):
+    service = request["service"]
+    changes = request["values"]
+    if type(request["version"])!=int or request["version"]!=version:
+        raise ValueError("The saved stack changed. Reload it before editing.")
+    if not isinstance(service,str) or service not in before or not isinstance(changes,dict) or not changes:
+        raise ValueError("Select a deployed service and change at least one setting.")
+    current = before[service]
+    env = current["environment"].copy()
+    updated = dict(current,environment=env)
+    for key,value in changes.items():
+        if key in ("cpus","mem_limit","restart"):
+            updated[key] = value
+        elif key in PREFERENCES and value is None:
+            env.pop(key,None)
+        elif key in PREFERENCES and value in PREFERENCES[key]:
+            env[key] = value
+        else:
+            raise ValueError("Use supported service settings and environment choices.")
+    return {**before,service:updated}
 
 
 def validate_saved(name,services):
@@ -303,7 +331,12 @@ def migration(before,after,storage):
 def preview(db,request):
     undo = "restore" in request
     remove = "remove" in request
-    if undo or remove:
+    edit = "project" in request
+    if edit:
+        name = request["project"]
+        if set(request)!={"project","service","version","values"} or not isinstance(name,str) or not re.fullmatch(NAME,name):
+            raise ValueError("Choose a saved project, service and version.")
+    elif undo or remove:
         name = request.get("remove" if remove else "restore")
         if len(request)!=1 or not isinstance(name,str) or not re.fullmatch(NAME,name):
             raise ValueError("Choose a visualizer project.")
@@ -312,7 +345,10 @@ def preview(db,request):
             raise ValueError("Select a Compose file.")
         name,after = parse(**request)
     version,before,last = state(db,name)
-    if remove:
+    if edit:
+        after = edit_service(before,request,version)
+        validate_saved(name,after)
+    elif remove:
         if not before:
             raise ValueError("Choose a deployed visualizer project.")
         after = {}

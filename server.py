@@ -153,6 +153,14 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
 
 def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=None):
     network.correlate(sources)
+    containers = sources.get("Docker",{}).get("nodes",{})
+    if containers:
+        for _,target,body,status in deployment.latest_projects(db):
+            if status in ("Verified","Rolled back"):
+                for service,cid in json.loads(body)["verified"]["containers"].items():
+                    node = containers.get("container:"+cid)
+                    if node:
+                        node.update(stack=target[7:],stackService=service)
     report = sources.get("WUD", {})
     coordinator = report.get("nodes",{}).get("coordinator:wud-v19")
     if coordinator:
@@ -595,6 +603,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = deployment.preview(db,request)
                 elif self.path == "/api/deploy/apply":
                     result = deployment.apply(db,request)
+                    docker_changed.set()
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                     if result["model"].get("aliasChanges"):

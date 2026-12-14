@@ -1386,6 +1386,7 @@ partial class Dashboard {
             case "Settings":
                 var field=row.record;
                 string target=field.Str("target"),route=field.Str("adapter");
+                if(route=="deploy") { ManageStack(field.Str("uid"),field); break; }
                 if(route=="watch") { PreviewServiceWatch("service:"+field.Str("owner"),false); break; }
                 if(route=="path" || (page=="Environment" && variableOwner=="windows" && field.Str("key")=="PATH")) {
                     ReviewPath(); break;
@@ -2002,6 +2003,98 @@ partial class Dashboard {
     static string EarlierFields(Obj history) {
         return String.Join(", ",history.Items("fields").Cast<string>().Select(LabelFor));
     }
+    Form StackSettings(Obj project,string service,Obj choices) {
+        string name=project.Str("name");
+        var spec=Json.Parse(project.Str("text")).Map("services").Map(service);
+        var env=spec.Map("environment");
+        var form=Sheet(name+" · Service settings",506);
+        form.ClientSize=new Size(D(674),D(506));
+        Action<string,int,int,int,Font> label=delegate(string text,int x,int y,int width,Font font) {
+            var l=Caption(text,font,Ink);
+            l.SetBounds(D(x),D(y),D(width),D(29)); form.Controls.Add(l);
+        };
+        label(service,20,12,630,Section);
+        label(spec.Str("image"),20,39,630,TextFont);
+        var changes=new Obj();
+        var review=Command(form,"Review changes",20,451,178); Accent(review); review.Enabled=false;
+        var cancel=Command(form,"Cancel",542,451,112); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
+        var status=Caption("Changes recreate this service using the saved image ID. Temporary data will be lost.",TextFont,Hint);
+        status.SetBounds(D(20),D(392),D(634),D(54)); form.Controls.Add(status);
+        Action<Control,string,int,int,int,object[],object> field=delegate(Control parent,string key,int x,int y,int w,object[] options,object current) {
+            var combo=new ComboBox {AccessibleName=key,DropDownStyle=ComboBoxStyle.DropDownList};
+            foreach(var v in options) combo.Items.Add(v==null?"Use image default":
+                key=="mem_limit"?v.ToString().TrimEnd('m')+" MiB":key=="restart" && v.ToString()=="no"?"Never":v.ToString());
+            combo.SelectedIndex=Array.IndexOf(options,current);
+            combo.SetBounds(D(x),D(y),D(w),D(29)); parent.Controls.Add(combo);
+            combo.SelectedIndexChanged+=delegate {
+                var value=options[combo.SelectedIndex];
+                if(Equals(value,current)) changes.Remove(key); else changes[key]=value;
+                review.Enabled=changes.Count>0;
+            };
+        };
+        label("CPU limit",20,79,170,TextFont); label("Memory",216,79,175,TextFont); label("Restart policy",416,79,220,TextFont);
+        double cpu=spec.Num("cpus");
+        field(form,"cpus",20,109,174,Enumerable.Range(1,20).Select(i=>i/10.0).Concat(new[]{cpu}).Distinct().OrderBy(v=>v).Cast<object>().ToArray(),cpu);
+        field(form,"mem_limit",216,109,178,new object[]{"128m","256m","512m","1024m"},spec.Get("mem_limit"));
+        field(form,"restart",416,109,238,new object[]{"no","on-failure","unless-stopped"},spec.Get("restart"));
+        label("Environment overrides",20,163,295,Strong);
+        var list=new Panel {AutoScroll=true};
+        list.SetBounds(D(20),D(206),D(634),D(183)); form.Controls.Add(list);
+        var add=Command(form,"Add variable…",495,160,159);
+        var available=choices.Keys.OrderBy(k=>k).ToList();
+        Action fit=delegate {
+            int height=Math.Max(1,Math.Min(4,list.Controls.Count/2))*41;
+            list.Height=D(height);
+            status.Top=D(211+height);
+            review.Top=cancel.Top=D(270+height);
+            form.ClientSize=new Size(D(674),D(325+height));
+        };
+        Action<string> variable=delegate(string key) {
+            int y=list.Controls.Count/2*41;
+            var title=Caption(key,TextFont,Ink);
+            title.SetBounds(0,D(y),D(372),D(29)); list.Controls.Add(title);
+            field(list,key,382,y,226,new object[]{null}.Concat(choices.Items(key)).ToArray(),env.Get(key));
+            available.Remove(key); add.Enabled=available.Count>0;
+            fit();
+            list.ScrollControlIntoView(title);
+        };
+        foreach(string key in env.Keys) variable(key);
+        fit();
+        list.AutoScrollPosition=Point.Empty;
+        add.Click+=delegate {
+            var menu=new ContextMenuStrip {Font=TextFont};
+            foreach(string key in available) menu.Items.Add(key).Click+=delegate {list.AutoScrollPosition=Point.Empty; variable(key);};
+            menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
+            menu.Show(add,new Point(0,add.Height));
+        };
+        review.Click+=async delegate {
+            form.Enabled=false; status.Text="Verifying the saved image and live service…";
+            try {
+                var approval=await Api("deploy/preview",new {project=name,service,version=project.Get("version"),values=changes});
+                if(form.IsDisposed) return;
+                form.Enabled=true;
+                if(await Confirm(form,"Update "+name+" · "+service,"deploy",approval,"")) form.DialogResult=DialogResult.OK;
+                else status.Text="No changes submitted.";
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
+            } finally { if(!form.IsDisposed) form.Enabled=true; }
+        };
+        return form;
+    }
+
+    async void ManageStack(string id,Obj node) {
+        try {
+            var list=await Api("deploy");
+            if(IsDisposed) return;
+            string service=node.Str("stackService");
+            var project=list.Rows("projects").FirstOrDefault(p=>p.Str("name")==node.Str("stack") &&
+                "container:"+p.Map("containers").Str(service)==id);
+            if(project==null) { footer.Text="No matching managed service. Refresh inventory and check stack ownership."; return; }
+            using(var editor=StackSettings(project,service,list.Map("preferences")))
+                if(editor.ShowDialog(this)==DialogResult.OK) Navigate("History");
+        } catch(Exception) { if(!IsDisposed) footer.Text="Unable to load saved service settings."; }
+    }
+
     Form DeploymentSheet() {
         var form=Sheet("Deploy Compose project",514);
         form.ClientSize=new Size(D(720),D(514));

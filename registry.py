@@ -187,6 +187,9 @@ def environment(snapshot, index):
                     row["desired"] = draft["desired"]
                 if draft["status"]=="Source changed":
                     row.update(status="Source changed",review=True)
+            if node.get("stack") and choices and not draft and status!="Stale" and observed in choices:
+                row.update(adapter="deploy",target="deploy/"+node["stack"],access="Edit",
+                           stack=node["stack"],stackService=node["stackService"])
             rows.append(row)
 
     windows = sources.get("Windows",{})

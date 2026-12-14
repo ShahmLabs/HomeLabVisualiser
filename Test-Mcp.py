@@ -34,7 +34,11 @@ async def check(entry):
                 return result.structuredContent
 
             status = await call("status")
-            assert isinstance((await call("deployments"))["projects"],list)
+            stacks = await call("deployments")
+            assert isinstance(stacks["projects"],list) and "UTC" in stacks["preferences"]["TZ"]
+            stale = await session.call_tool("homelab_preview_stack_settings",
+                {"project":"hv-test","service":"web","version":-1,"values":{"TZ":"UTC"}})
+            assert stale.isError and "Reload" in stale.content[0].text
             blocked = await session.call_tool("homelab_preview_deployment",{"text":"name: hv-test\nservices: {web: {privileged: true}}"})
             assert blocked.isError
             assert status["collectors"]

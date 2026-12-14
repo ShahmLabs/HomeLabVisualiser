@@ -847,7 +847,8 @@ partial class Dashboard {
                     show("Tracked",LimitValue(n.Str("key"),n.Str("tracked","—")));
                     show("Service baseline",n.Str("trackingStatus"));
                 }
-                if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
+                if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));
+                else if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
                     action(n.Str("adapter")=="ollama"?"Compare":n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
                 if(env) {
                     action("Same key",116,()=>FilterVariables("="+n.Str("key")));
@@ -1009,6 +1010,7 @@ partial class Dashboard {
                 if(!incident && (kind=="model" || id=="controller:AWAC"))
                     action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {
+                    if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
                     if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
                     action("Environment",124,()=>Navigate("Environment",ownerId:id));
                 }

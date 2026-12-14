@@ -1465,6 +1465,13 @@ def homelab_deployments() -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_stack_settings(project: str, service: str, version: int,
+                                   values: dict[str,str | int | float | None]) -> dict[str,Any]:
+    """Preview selected settings of a deployed service without changing its image ID. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart or environment keys like TZ. Null removes an environment override. Recreation loses temporary data."""
+    return remember("deploy",api("deploy/preview",dict(project=project,service=service,version=version,values=values)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_remove_stack(project: str) -> dict[str,Any]:
     """Preview removal of a visualizer-managed stack and its network. Temporary data cannot be restored."""
     return remember("deploy",api("deploy/preview",{"remove":project}))

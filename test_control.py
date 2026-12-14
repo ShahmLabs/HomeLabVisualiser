@@ -17,6 +17,19 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_service_edit_pins_images_and_limits_the_change_to_one_service(self):
+        web = dict(image="local/web:1",id="pinned",environment={"TZ":"UTC","LANG":"C"})
+        before = dict(web=web,worker=web)
+        request = dict(service="web",version=2,values={"LANG":None,"TZ":"Asia/Amman","cpus":0.5})
+        after = deployment.edit_service(before,request,2)
+        self.assertEqual(after["web"],dict(web,environment={"TZ":"Asia/Amman"},cpus=0.5))
+        self.assertEqual(after["worker"]["environment"],{"TZ":"UTC","LANG":"C"})
+        for values in ({"image":"other:1"},{"TOKEN":"value"},{"TZ":"unknown"},{"volumes":[]}):
+            with self.assertRaises(ValueError):
+                deployment.edit_service(before,dict(request,values=values),2)
+        with self.assertRaises(ValueError):
+            deployment.edit_service(before,request,3)
+
     def test_only_stateless_services_and_approved_inputs_reach_compose(self):
         body = "name: hv-test\nservices:\n  web:\n    image: local/web:1\n    environment: {TZ: '${TZ}'}"
         with patch.object(deployment,"image_id",return_value="sha256:"+"b"*64):

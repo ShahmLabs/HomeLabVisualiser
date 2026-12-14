@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.72
+# Homelab Visualizer 0.73
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -406,6 +406,14 @@ Review the next sign-in effect, expiry, target and fingerprint. Request administ
 
 Choose **Media apps → Preferences** to change the clock and short or long date formats for all users of one application. Sonarr, Radarr and Lidarr support calendar headings. Radarr also supports movie runtime in minutes or hours and minutes. The examples use Tuesday, 4 March 2025 at 17:30 and a 75-minute movie. The choices come from the UI bundles of the supported versions. Custom formats stay masked and unchanged. The source fingerprint covers the whole UI configuration, including fields outside the editor. Restoring an older receipt preserves newer fields it never tracked.
 
+In **Media apps → Bulk edit**, select Sonarr, Radarr, Lidarr or Prowlarr. Set shared display preferences and review each difference. Unchanged apps drop out of the preview. One remaining app uses its individual editor's approval path. All users of each selected application see changes after reloading.
+
+For a shared edit over MCP, use `homelab_preview_media(targets=["media/sonarr","media/radarr"], values={"theme":"dark"})`. Select two to four distinct targets with actual changes. Each must support every proposed value. Use **homelab_preview** for a single target.
+
+Group changes require supported versions, readable WUD coordinator and managed update lock files and no application health errors. Lock checks are point-in-time observations. The visualizer records rollback values for every app before the first write and rechecks each full configuration, health and update activity before writing. It verifies each result and then checks the group again. The apps have separate APIs, so a partial write can occur.
+
+On failure, processing stops. The app attempts to reverse writes in reverse order only while the exact written state still matches and maintenance permits. Check each receipt in History. **Recovery required** blocks further writes to that target until reviewed. For a successful group, choose **Preview restore** on any member to review reversing the whole group. A changed configuration, instance or receipt blocks that restore. Reload each app to verify the display.
+
 Use `homelab_settings(target="media/radarr")` for the exact choices. For example, `homelab_preview(target="media/radarr", values={"timeFormat":"HH:mm","shortDateFormat":"YYYY-MM-DD"})` previews a 24-hour clock and year-first short dates. Applying requires separate operator approval. Reload the media application after a verified change.
 
 Media apps displays API version evidence, health report counts and available queue counts. Only matching loopback Docker publications with the expected local config mount, image, app identity, version and UI schema are eligible for editing. The API key stays in the native config.xml and is read into memory for local requests. Theme, first weekday, relative dates and color accessibility affect all app users. The UI configuration endpoints are described in the [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/develop/src/Sonarr.Api.V3/openapi.json), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/develop/src/Radarr.Api.V3/openapi.json), [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/develop/src/Lidarr.Api.V1/openapi.json) and [Prowlarr](https://raw.githubusercontent.com/Prowlarr/Prowlarr/develop/src/Prowlarr.Api.V1/openapi.json) OpenAPI specifications. Compatibility still depends on the live version and fields.
@@ -495,6 +503,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/seerr/apply | Supply the exact reviewed preview via -Approve. Five minute expiry. Never put a key in a command argument |
 | POST /api/media/check-backup | Use `-Media -CheckMediaBackup @{app=$app.app;id=$app.backups[0].id}` with an app from `(.\Configure.ps1 -Media).apps`. The server resolves the selected copy against the current application, version and backup list. No file path is accepted |
 | POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. For section "limits", use revision and source from the limits object and values containing both minimumAge and maximumSize as nonnegative 32-bit integers. CLI -MediaDraft accepts a hashtable |
+| POST /api/media/preview (group) | Send `changes` with two to four display drafts. Each includes app, source, revision, action `set` and the complete editable values. CLI `-MediaDraft` accepts the same structure. |
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, checkpoint, recent events with delayMs, retained notices and AI counters. CLI -Activity |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |

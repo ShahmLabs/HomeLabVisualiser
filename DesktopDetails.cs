@@ -224,6 +224,11 @@ partial class Dashboard {
         var reports=Sources.Map("WUD").Rows("automatic").ToArray();
         if(reports.Length==0) return;
         show("Last attempt",When(node.Get("started"))+"   –   "+When(node.Get("finished")));
+        var scheduler=reports[0].Map("scheduler");
+        if(scheduler.Count>0) {
+            string result=scheduler.Get("result")==null?scheduler.Str("outcome"):TaskResult(scheduler.Str("result"));
+            show("Scheduler",result+"    ·    "+(scheduler.Get("uid")==null || !Fresh("Events") || !Fresh("WUD")?"Earlier timing match":"Matched by time"));
+        }
         show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
         show("Reported wait",WaitNames(node));
         var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
@@ -234,7 +239,7 @@ partial class Dashboard {
                 var match=(Obj)p.Value;
                 string count=match.Str("runs")+(match.Num("runs")==1?" run":" runs");
                 return DisplayName(p.Key).Replace("Custom - ","")+" · "+count+
-                    (match.Num("holds")>0?" · "+Val(match.Get("categories")):"");
+                    (match.Num("holds")>0?" · "+match.Str("holds")+(match.Num("holds")==1?" hold":" holds")+" · "+Val(match.Get("categories")):"");
             }));
             table.Rows.Add(When(report.Get("finished")),report.Str("state"),WaitNames(report),
                 detail!=""?detail:report.Items("waitingFor").Length>0?"Unconfirmed":"—");
@@ -242,7 +247,7 @@ partial class Dashboard {
         if(node.Items("waitingFor").Length>0 && reports[0].Map("overlaps").Count==0)
             show("Task overlap","No retained run confirms a match during the last attempt.");
         var tasks=node.Items("waitingFor").OfType<string>().Select(s=>"execution:\\"+s.ToLowerInvariant()).Where(nodes.ContainsKey).ToArray();
-        if(tasks.Length==1) action("Task history",121,()=>{
+        if(tasks.Length==1) action("Wait task",103,()=>{
             board.SelectedItem="Task verification";
             Navigate("Operations",selectId:tasks[0]);
         });
@@ -270,6 +275,18 @@ partial class Dashboard {
         if(ids.Length==0) return;
         var others=snapshot.Rows("incidents").Where(i=>ids.Contains(i.Get("id")) && CurrentIncident(i)).ToArray();
         if(others.Length==0) return;
+        if(incident.ContainsKey("updateWindow") && others.Length==1) {
+            bool task=incident.Str("source")=="Events";
+            if(task) show("WUD report",incident.Map("updateWindow").Str("state")+"    ·    Matched by time");
+            string relatedId=others[0].Str("id");
+            action(task?"WUD report":"Task run",task?118:92,()=>BeginInvoke((Action)delegate {
+                var entry=rows.FirstOrDefault(r=>r.id==relatedId);
+                if(entry!=null && CurrentIncident(entry.record) && entry.record.Items("related").Contains(incident.Get("id")) &&
+                   entry.record.Map("updateWindow").Num("started")==incident.Map("updateWindow").Num("started")) Inspect(entry);
+                else Navigate("Incidents",selectId:relatedId);
+            }));
+            return;
+        }
         var related=DetailPage(f,"Related ("+others.Length+")","Source","Component","Symptom","Opened");
         related.Columns[0].FillWeight=70; related.Columns[1].FillWeight=145; related.Columns[2].FillWeight=145;
         foreach(var row in others) {

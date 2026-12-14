@@ -504,6 +504,41 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
+    def test_wud_run_requires_unique_enclosing_window_and_current_task_incident(self):
+        import time
+        from discovery import WUD_TASK
+        report = dict(started=10,finished=20,state="Preflight blocked",timeout=True,waitingFor=[],sha256="a")
+        reports = [report]
+        def run(name,offset):
+            return [dict(task=WUD_TASK,run=name,event=code,at=at,record=offset+i,result="2147942401")
+                    for i,(at,code) in enumerate([(9000,100),(20500,201),(21000,102)])]
+        events = run("first",1)
+        probes = {"WUD":lambda:(time.time(),[dict(Container="db",Status="Unknown",Mode="LocalSource")],
+                                [r.copy() for r in reports]),"Events":lambda:dict(events=events,syncHolds=[])}
+        snap = json.loads(scan(self.db,probes))
+        match = snap["sources"]["WUD"]["automatic"][0]["scheduler"]
+        self.assertEqual((match["start"],match["end"],match["result"]),(9,21,"2147942401"))
+        self.assertIn("uid",match)
+        a,b = snap["incidents"]
+        self.assertEqual((a["related"],b["related"]),([b["id"]],[a["id"]]))
+        self.assertEqual(a["updateWindow"]["state"],"Preflight blocked")
+        cached = json.loads(cached_snapshot(self.db))
+        self.assertNotIn("uid",cached["sources"]["WUD"]["automatic"][0]["scheduler"])
+        self.assertFalse(any("related" in r for r in cached["incidents"]))
+        events[:] = [dict(events[0],at=25000,record=1,run="new")]
+        rotated = json.loads(scan(self.db,probes))
+        archived = rotated["sources"]["WUD"]["automatic"][0]["scheduler"]
+        self.assertEqual(archived["result"],match["result"])
+        self.assertNotIn("uid",archived)
+        self.assertFalse(any("updateWindow" in r for r in rotated["incidents"]))
+        events[:] = run("second",5)
+        reports.append(dict(report,started=11,sha256="b"))
+        ambiguous = json.loads(scan(self.db,probes))
+        self.assertFalse(any("scheduler" in r for r in ambiguous["sources"]["WUD"]["automatic"]))
+        reports.pop()
+        events.extend(run("concurrent",10))
+        self.assertNotIn("scheduler",json.loads(scan(self.db,probes))["sources"]["WUD"]["automatic"][0])
+
     def test_wait_evidence_is_bound_to_report_window_and_survives_event_rotation(self):
         import time
         name = "Custom - AWAC - WhisperSubs Kuma Maintenance"

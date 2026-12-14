@@ -131,9 +131,17 @@ def homelab_start() -> dict[str,Any]:
     raise ToolError("No collector response after launch.")
 
 
+def scheduler_window(snap, report):
+    match = report["scheduler"]
+    timing = fields(match,"start end outcome result observed")
+    if "uid" in match and freshness(snap,"Events")=="Current" and freshness(snap,"WUD")=="Current":
+        timing.update(componentId=reference(match["uid"]),runId=reference(match["uid"]+"\0"+match["correlation"]))
+    return timing
+
+
 @mcp.tool(annotations=READ)
 def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[str,Any]:
-    """Collector freshness, counts, monitoring revision and 20 incidents at a time. Unix seconds. last_seen is the scan time. evidenceAt dates the actual task event or completed WUD report."""
+    """Collector freshness, counts, monitoring revision and 20 incidents at a time. Unix seconds. evidenceAt dates the task event or report. updateWindow links a report by timing only. Use scheduler.componentId and runId with homelab_task_runs."""
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
@@ -154,8 +162,15 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     opened = [i for i in incidents if i.get("ended") is None]
     rows = []
     for incident in incidents if include_closed else opened:
-        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt")
+        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt updateWindow")
         row["componentId"] = reference(incident["uid"])
+        if "updateWindow" in row:
+            timing = scheduler_window(snap,sources["WUD"]["automatic"][0])
+            if "runId" in timing:
+                row["scheduler"] = timing
+            else:
+                row.pop("updateWindow")
+                row.pop("related",None)
         if incident["uid"].startswith("execution:"):
             row["name"] = task_label(row["name"])
         if incident.get("possibleTarget"):
@@ -482,13 +497,15 @@ def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr
 
 @mcp.tool(annotations=READ)
 def homelab_update_reports() -> dict[str,Any]:
-    """Last eight automatic WUD reports. Times are Unix seconds. Task overlap is historical evidence only. Missing overlap is inconclusive. componentId opens separate retained task history via homelab_task_runs."""
+    """Last eight automatic WUD reports. Times are Unix seconds. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. Wait overlap cannot prove a cause."""
     snap = api("topology")
     source = snap["sources"].get("WUD",{})
     events = snap["sources"].get("Events",{})
     rows = []
     for report in source.get("automatic",[]):
         row = fields(report,"started finished state timeout")
+        if "scheduler" in report:
+            row["scheduler"] = scheduler_window(snap,report)
         row["waits"] = []
         for name in report["waitingFor"]:
             uid = "execution:\\" + name.casefold()

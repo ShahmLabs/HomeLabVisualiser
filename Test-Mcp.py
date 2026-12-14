@@ -31,8 +31,13 @@ async def check(entry):
             assert status["collectors"]
             assert "dockerStream" in status
             reports = await call("update_reports")
-            assert len(reports["rows"])<=8 and all(set(row)=={"started","finished","state","timeout","waits"}
+            assert len(reports["rows"])<=8 and all(set(row)-{"scheduler"}=={"started","finished","state","timeout","waits"}
                                                    for row in reports["rows"])
+            for item in reports["rows"]:
+                if "scheduler" in item:
+                    run = item["scheduler"]
+                    assert run["start"]<=item["started"]<item["finished"]<=run["end"]
+                    assert set(run)<={"start","end","outcome","result","observed","componentId","runId"}
             assert "status" in await call("activity",view="notices")
             assert "rows" in await call("activity",view="events")
             dependencies = await call("impact",limit=5)

@@ -6,6 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
+from discovery import WUD_TASK
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -300,14 +301,30 @@ def coordinator_runs(current, old, events):
     if current["automaticUnavailable"]:
         current["automatic"] = old.get("automatic",[])
         return
-    previous = {r["sha256"]:r.get("overlaps",{}) for r in old.get("automatic",[])}
+    previous = {r["sha256"]:r for r in old.get("automatic",[])}
     tasks = defaultdict(list)
     if not events.get("error") and not events.get("pending"):
         for name, runs in events.get("runs",{}).items():
             tasks[name.casefold()].extend(runs)
-    for report in current["automatic"]:
-        matches = report["overlaps"] = previous.get(report["sha256"],{}).copy()
+    reports = current["automatic"]
+    for report in reports:
+        earlier = previous.get(report["sha256"],{})
+        matches = report["overlaps"] = earlier.get("overlaps",{}).copy()
         start, end = report["started"]*1000, report["finished"]*1000
+        # A report has no scheduler instance ID. Keep timing evidence only for a one-to-one window.
+        candidates = [run for run in tasks[WUD_TASK.casefold()] if run.get("durationMs",0)>0
+                      and run["start"] <= start < end <= run["end"]]
+        match = earlier.get("scheduler") if not candidates else None
+        if len(candidates)==1:
+            run = candidates[0]
+            results = [str(e["result"]) for e in run["events"] if e["label"]==TASK_EVENTS[201]]
+            match = dict(correlation=run["correlation"],start=run["start"]/1000,end=run["end"]/1000,
+                         outcome=run["outcome"],observed=events["observed"])
+            if len(results)==1 and re.fullmatch(r"-?\d{1,10}",results[0]):
+                match["result"] = results[0]
+        if match and sum(match["start"] <= r["started"] and r["finished"] <= match["end"] for r in reports)==1:
+            report["scheduler"] = match.copy()
+            report["scheduler"].pop("uid",None)
         for name in report["waitingFor"]:
             runs = [r for r in tasks["\\"+name.casefold()] if "durationMs" in r
                     and r["start"] <= end and r["end"] >= start]
@@ -322,10 +339,28 @@ def coordinator_runs(current, old, events):
 
 def incident_context(snapshot):
     """Link open observations at scan time. Never project today's route onto closed incidents."""
+    sources = snapshot["sources"]
+    wud,events = sources.get("WUD",{}),sources.get("Events",{})
+    coordinator = "coordinator:wud-v19"
+    execution = "execution:"+WUD_TASK.casefold()
+    reports = wud.get("automatic",[])
+    selected = None
+    if (reports and not wud.get("automaticUnavailable") and not wud.get("reused") and not events.get("reused")
+            and fresh(snapshot,wud) and fresh(snapshot,events)):
+        task = events.get("nodes",{}).get(execution,{})
+        runs = events.get("runs",{}).get(task.get("name"),[])
+        for report in reports:
+            match = report.get("scheduler")
+            if not match or match["observed"]!=events["observed"]:
+                continue
+            if any(r["correlation"]==match["correlation"] and r.get("durationMs",0)>0
+                   and r["start"]/1000==match["start"] and r["end"]/1000==match["end"] for r in runs):
+                match["uid"] = execution
+                if report is reports[0] and task.get("correlation")==match["correlation"]:
+                    selected = report
     active = [row for row in snapshot["incidents"] if row["ended"] is None]
     if not active:
         return
-    sources = snapshot["sources"]
     targets = monitor_targets(snapshot)
     docker = sources.get("Docker",{})
     containers = docker.get("nodes",{}) if fresh(snapshot,docker) else {}
@@ -352,6 +387,9 @@ def incident_context(snapshot):
             row.update(evidenceAt=node["lastEvent"],evidenceKind="Task event")
         elif node.get("kind") == "coordinator":
             row.update(evidenceAt=node["finished"],evidenceKind="Report finished")
+        if selected and uid in (coordinator,execution):
+            row["updateWindow"] = {k:selected[k] for k in ("started","finished","state","timeout")}
+            groups[coordinator].append(row)
         if name=="Kuma" and uid in targets and source["nodes"].get(uid,{}).get("state")=="down":
             row["possibleTarget"] = targets[uid]
             groups[targets[uid]["uid"]].append(row)

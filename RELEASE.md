@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.73
+# Homelab Visualizer 0.74
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.74 preview
+
+PhotoPrism now supports local Compose drafts for worker count and log level. An individual review compares Docker settings with the application's configuration report. The installed CLI reported two configured indexing workers and info logging. A three-worker, warning-level proposal passed the full Docker Compose merge check. No draft was saved and no service was recreated.
 
 ## 0.73 preview
 

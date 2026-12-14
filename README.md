@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.73
+# Homelab Visualizer 0.74
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -255,6 +255,12 @@ In Environment, open a container and choose **Files → Save blank template**. T
 Comparison requires UTF-8 and is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and simple braced references within that draft. External references, cycles and duplicate keys are rejected. Select supported literal values to import into a service draft. Unselected keys keep their staged setting if one exists. Empty, unsupported, unset and referenced values remain comparison-only. The original file stays in the local view. Only supported choices can be submitted for preview or saved in a profile. Try the included .env.example. Comparison never publishes a file or recreates a container.
 
 For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains explicitly selected keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
+
+**PhotoPrism** also supports indexing worker and log level drafts on the identified PhotoPrism service. Use whichever of `PHOTOPRISM_WORKERS` or `PHOTOPRISM_INDEX_WORKERS` Docker reports. Ambiguous names stay read-only. The visualizer offers `auto` and 1–16 workers, and `info`, `warning` or `error` for `PHOTOPRISM_LOG_LEVEL`. These are local editor limits. Higher indexing concurrency can increase CPU and memory use.
+
+**Check impact → Preferences** compares Docker, the mapped project, the proposal and the current [PhotoPrism configuration](https://docs.photoprism.app/getting-started/config-options/). The CLI can read settings from `options.yml` that override environment variables. Its report cannot establish what a running process loaded at startup. Check again after the owner recreates the service. Staging never restarts PhotoPrism.
+
+An individual review runs a fixed `photoprism config --tsv` command only for a healthy, nonprivileged container with the expected storage mount and a matching local image. Filtering inside the container allows only known log settings and explicit worker counts. Unrecognized counts, debug or trace logging and unavailable reports leave the corresponding comparison unknown. Automatic scans and fleet reviews skip the command. MCP returns `applicationConfig` separately from the Compose checks for **homelab_compose_review** and **homelab_preview** on that target.
 
 ### Compose recreation review
 

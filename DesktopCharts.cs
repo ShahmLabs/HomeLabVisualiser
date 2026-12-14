@@ -17,6 +17,8 @@ partial class Dashboard {
     readonly string[] latestReading = new string[2], summary = new string[2];
     readonly Button[] ranges = new Button[4];
     static readonly int[] windows = {900,3600,21600,86400};
+    static readonly string[] checkStates = {"up","maintenance","pending","down"};
+    static double CheckRadius(string state) { return state=="down"?4:state=="up"?2.4:3; }
     int rangeIndex=1, chartRequest, cursorRow=-1;
     string chartUid;
     Obj chartSource;
@@ -70,7 +72,7 @@ partial class Dashboard {
         halves[1].Visible=!Latency;
         for(int i=0;i<(Latency?1:2);i++) {
             halves[i].SetBounds(i*(width+D(12)),head,width,height);
-            int label=Latency?D(255):D(170);
+            int label=Latency?D(227):D(170);
             plotNames[i].SetBounds(D(14),D(5),label-D(14),D(34));
             plotStats[i].SetBounds(label,D(7),width-label-D(Latency?195:14),D(32));
             plots[i].SetBounds(D(7),D(42),width-D(14),height-D(46));
@@ -126,8 +128,14 @@ partial class Dashboard {
             var values=chartRows.Where(r=>r[i+1]!=null).Select(r=>Convert.ToDouble(r[i+1])).ToArray();
             string stat=values.Length==0?"No readings":"Peak "+FormatReading(values.Max());
             if(Latency) {
-                int down=chartRows.Count(r=>Equals(r[2],"down"));
-                if(down>0) stat+="    ◆  "+down+" down";
+                int up=chartRows.Count(r=>Equals(r[2],"up")),down=chartRows.Count(r=>Equals(r[2],"down"));
+                if(up+down>0) stat=up+" of "+(up+down)+" up";
+                else if(chartRows.Length>0) stat="No completed checks";
+                if(values.Length>0) {
+                    Array.Sort(values);
+                    stat+="     P95 "+FormatReading(values[(int)Math.Ceiling(values.Length*0.95)-1]);
+                }
+                if(down>0) stat+="     ◆ "+down+" down";
                 plotStats[i].ForeColor=down>0?Amber:Hint;
             }
             else plotStats[i].ForeColor=Hint;
@@ -159,13 +167,12 @@ partial class Dashboard {
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=6*dpi
         });
         model.Axes.Add(new LinearAxis {
-            Position=AxisPosition.Left,Minimum=-max*0.08,Maximum=max*1.08,MajorStep=max/2,
+            Position=AxisPosition.Left,Minimum=-max*0.08,Maximum=max*1.08,MajorStep=max/2,StartPosition=latency?0.18:0,
             LabelFormatter=y=>y.ToString("0.#")+(latency?" ms":"%"),
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=7*dpi,
             MajorGridlineStyle=LineStyle.Solid,MajorGridlineColor=ChartColor(Line),MajorGridlineThickness=dpi
         });
         var endpoints=new ScatterSeries {MarkerType=MarkerType.Circle,MarkerSize=2.9*dpi,MarkerFill=color};
-        var failures=new ScatterSeries {MarkerType=MarkerType.Diamond,MarkerSize=4*dpi,MarkerFill=ChartColor(Amber)};
         AreaSeries line=null;
         double last=0;
         foreach(var row in rows) {
@@ -175,10 +182,7 @@ partial class Dashboard {
                 endpoints.Points.Add(new ScatterPoint(p.X,p.Y));
                 line=null;
             }
-            if(row[column]==null) {
-                if(latency && Equals(row[2],"down")) failures.Points.Add(new ScatterPoint(at,0));
-                continue;
-            }
+            if(row[column]==null) continue;
             if(line==null) {
                 line=new AreaSeries {Color=color,Color2=OxyColors.Transparent,StrokeThickness=1.8*dpi,
                     Fill=OxyColor.FromAColor(27,color),ConstantY2=0,MinimumSegmentLength=0};
@@ -189,7 +193,20 @@ partial class Dashboard {
         }
         if(line!=null) endpoints.Points.Add(new ScatterPoint(last,line.Points.Last().Y));
         model.Series.Add(endpoints);
-        if(failures.Points.Count!=0) model.Series.Add(failures);
+        if(latency) {
+            model.Axes.Add(new LinearAxis {Key="checks",Position=AxisPosition.Left,IsAxisVisible=false,
+                Minimum=0,Maximum=1,EndPosition=0.18,IsPanEnabled=false,IsZoomEnabled=false});
+            // Draw failures last so a nearby successful check cannot cover them at 24h.
+            foreach(string state in checkStates) {
+                var checks=new ScatterSeries {YAxisKey="checks",BinSize=0,
+                    MarkerType=state=="down"?MarkerType.Diamond:state=="pending"?MarkerType.Triangle:MarkerType.Square,
+                    MarkerSize=CheckRadius(state)*dpi,
+                    MarkerFill=ChartColor(state=="up"?Sea:state=="down"?Amber:state=="pending"?Hint:Blue)};
+                foreach(var row in rows)
+                    if(Equals(row[2],state)) checks.Points.Add(new ScatterPoint(Convert.ToDouble(row[0]),0.5));
+                if(checks.Points.Count>0) model.Series.Add(checks);
+            }
+        }
         return model;
     }
 
@@ -198,7 +215,12 @@ partial class Dashboard {
         if(model==null || chartRows.Length==0 || !model.PlotArea.Contains(e.X,e.Y)) {
             Highlight(-1); return;
         }
-        double at=model.Axes[0].InverseTransform(e.X);
+        Highlight(ChartPoint(model,chartRows,e.X,e.Y,scale,chartGap));
+    }
+
+    static int ChartPoint(PlotModel model,object[][] chartRows,int x,int y,double scale,double gap) {
+        double at=model.Axes[0].InverseTransform(x);
+        double pixel=Math.Abs(model.Axes[0].InverseTransform(x+scale)-at);
         int lo=0,hi=chartRows.Length-1;
         while(lo<hi) {
             int mid=(lo+hi)/2;
@@ -206,8 +228,26 @@ partial class Dashboard {
             else hi=mid;
         }
         if(lo>0 && at-Convert.ToDouble(chartRows[lo-1][0])<Convert.ToDouble(chartRows[lo][0])-at) lo--;
+        if(model.Axes.Count>2 && model.Axes[2].InverseTransform(y)<=1) {
+            // Resolve overlapping markers in the same order they were painted.
+            double span=CheckRadius("down")*pixel;
+            int start=lo;
+            while(start>0 && Convert.ToDouble(chartRows[start-1][0])>=at-span) start--;
+            int best=-1,priority=-1;
+            double nearest=double.MaxValue;
+            for(int i=start;i<chartRows.Length;i++) {
+                double delta=Math.Abs(Convert.ToDouble(chartRows[i][0])-at);
+                if(delta>span) break;
+                string state=Convert.ToString(chartRows[i][2]);
+                int rank=Array.IndexOf(checkStates,state);
+                if(delta<=pixel*CheckRadius(state) && (rank>priority || (rank==priority && delta<nearest))) {
+                    best=i; priority=rank; nearest=delta;
+                }
+            }
+            return best;
+        }
         double distance=Math.Abs(Convert.ToDouble(chartRows[lo][0])-at);
-        Highlight(distance<=Math.Max(chartGap/2,windows[rangeIndex]*3*scale/model.PlotArea.Width)?lo:-1);
+        return distance<=Math.Max(gap/2,pixel*3)?lo:-1;
     }
 
     void Highlight(int row) {
@@ -222,7 +262,8 @@ partial class Dashboard {
             } else {
                 var sample=chartRows[row];
                 double at=Convert.ToDouble(sample[0]);
-                string value=Latency && !Equals(sample[2],"up")?Sentence(Convert.ToString(sample[2])):FormatReading(sample[i+1]);
+                string value=FormatReading(sample[i+1]);
+                if(Latency) value=Sentence(Convert.ToString(sample[2]))+(sample[1]!=null?"   "+value:"");
                 plotNames[i].Text=plots[i].AccessibleName+"   "+value;
                 plotStats[i].Text=When(at);
                 model.Annotations.Add(new LineAnnotation {Type=LineAnnotationType.Vertical,X=at,

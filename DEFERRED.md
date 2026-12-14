@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Working list for 0.136. Reconcile this list against the original plan and installed system at handoff.
+Working list for 0.137. Reconcile this list against the original plan and installed system at handoff.
 
 ## Open operational work
 

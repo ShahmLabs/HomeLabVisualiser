@@ -299,13 +299,14 @@ export function environmentDraft(text, keys, emptyKeys, observed = {}, choices =
     const value = rawValue?.trim() || ''
     if (/^['"]/.test(value) && !/^(['"])[^\r\n]*\1$/.test(value)) throw new DeclarationError('Unsupported quoting on line ' + (index+1))
     const literal = value.startsWith("'")
-    const refs = literal ? [] : [...value.matchAll(/\$\{([A-Za-z_][A-Za-z_0-9]{0,127})\}/g)].map(m => m[1])
-    if (!literal && value.replace(/\$\{[A-Za-z_][A-Za-z_0-9]{0,127}\}/g,'').includes('$'))
-      throw new DeclarationError('Only simple braced references are supported on line ' + (index+1))
+    const plain = /^['"]/.test(value) ? value.slice(1,-1) : value
+    const bare = /^\$([A-Za-z_][A-Za-z_0-9]{0,127})$/.exec(plain)
+    const refs = literal ? [] : bare ? [bare[1]] : [...value.matchAll(/\$\{([A-Za-z_][A-Za-z_0-9]{0,127})\}/g)].map(m => m[1])
+    if (!literal && !bare && value.replace(/\$\{[A-Za-z_][A-Za-z_0-9]{0,127}\}/g,'').includes('$'))
+      throw new DeclarationError('Use a standalone or braced reference on line ' + (index+1))
     const state = rawValue === undefined ? 'Unset' : ['', "''", '""'].includes(value) ? 'Empty' : 'Masked'
     const current = !keys.includes(key) ? 'Absent' : emptyKeys?.includes(key) ? 'Empty' : 'Present'
     const row = {key,state,current,refs:[...new Set(refs)]}
-    const plain = /^['"]/.test(value) ? value.slice(1,-1) : value
     if (current === 'Present' && Object.hasOwn(observed,key) && Object.hasOwn(choices,key) &&
         choices[key].includes(observed[key])) {
       row.observed = observed[key]

@@ -186,6 +186,25 @@ def environment(snapshot, index):
             rows.append(row)
 
     windows = sources.get("Windows",{})
+    scopes = windows_scopes(windows,index,"Windows" in missing)
+    session = {}
+    for row in scopes:
+        value = row["session"]
+        if row.get("typed"):
+            value = ("Unknown" if row["status"]=="Unverified" else "Absent" if value is None else
+                     "Empty" if value=="" else "Present")
+        session[row["key"]] = value
+    for link in inputs:
+        node = docker["nodes"][link["uid"]]
+        key = link["key"]
+        link["windowsSession"] = session.get(link["input"].upper(),"Absent" if index.get("session") is not None else "Unknown")
+        link["containerValue"] = ("Unknown" if "Docker" in missing or "environment" not in node else
+                                  "Absent" if key not in node["environment"] else
+                                  "Empty" if key in node.get("emptyKeys",[]) else "Present")
+        link["review"] = (link["coverage"]!="Observed" or link["rank"]=="Highest observed" and
+                          (link["containerValue"] in ("Absent","Unknown") or
+                           link["rule"]=="Must be nonempty" and link["candidate"]!="Listed" or
+                           link["rule"]=="Must be set" and link["candidate"] not in ("Listed","Empty")))
     supported = set()
     for item in index["rows"]:
         if item["adapter"]!="windows":
@@ -215,7 +234,7 @@ def environment(snapshot, index):
     sources = [dict(item,owner=docker["nodes"][item["uid"]]["name"],observedAt=docker["observed"])
                for item in docker.get("environmentFiles",[]) if item["uid"] in docker.get("nodes",{})]
     return dict(rows=rows,inputs=inputs,files=sources,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images,
-                windowsScopes=windows_scopes(windows,index,"Windows" in missing))
+                windowsScopes=scopes)
 
 
 def ram_status(snapshot, uid, policy, limit, running):

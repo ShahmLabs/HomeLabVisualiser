@@ -114,6 +114,8 @@ test('environment drafts stay masked and scoped, rejecting ambiguous references'
   assert.deepEqual(rows.map(row => row.comparison),['File only','Not compared','Both empty','Unset in file'])
   assert.equal(rows[3].state,'Unset')
   assert.throws(() => environmentDraft('A=${B}\nB=${A}',[]), /cycle/)
+  assert.throws(() => environmentDraft('A="$B"\nB=$A',[]), /cycle/)
+  assert.deepEqual(environmentDraft("A='$B'",[])[0].refs,[])
   assert.throws(() => environmentDraft('A=${B}', ['B']), /Missing/)
   assert.throws(() => environmentDraft('TOKEN=x\nTOKEN=y',[]), /Duplicate/)
 })

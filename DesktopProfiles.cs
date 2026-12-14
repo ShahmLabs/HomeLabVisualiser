@@ -78,13 +78,17 @@ partial class Dashboard {
         return form;
     }
     void ComposeInputs() {
+        using(var sheet=ComposeInputsSheet()) if(sheet!=null) sheet.ShowDialog(this);
+    }
+    Form ComposeInputsSheet() {
         var links=extra.Rows("inputs").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner)
-            .OrderBy(n=>n.Str("rank")=="Overridden").ThenByDescending(n=>n.Str("rule").StartsWith("Must"))
+            .OrderBy(n=>n.Str("rank")=="Overridden").ThenByDescending(n=>n.Yes("review")).ThenByDescending(n=>n.Str("rule").StartsWith("Must"))
             .ThenBy(n=>n.Str("input")).ThenBy(EnvironmentOwner).ToArray();
-        if(links.Length==0) return;
-        using(var f=Sheet("Compose inputs",445)) {
+        if(links.Length==0) return null;
+        var f=Sheet("Compose inputs",445);
+        {
             f.ClientSize=new Size(D(882),D(445));
-            var hint=Caption("Project .env entries are possible inputs. The source used at deployment is unknown.",TextFont,Hint);
+            var hint=Caption("Select an input to compare Windows and Docker. The original deployment source is unknown.",TextFont,Hint);
             hint.SetBounds(D(21),D(11),D(840),D(32));
             var table=ReviewTable("Compose input references");
             table.SetBounds(D(21),D(51),D(840),D(285));
@@ -99,11 +103,10 @@ partial class Dashboard {
             table.Columns[2].FillWeight=84; table.Columns[3].FillWeight=123;
             table.Columns[1].FillWeight=119;
             foreach(var item in links) {
-                string coverage=item.Str("coverage"),evidence=item.Str("candidate");
+                string evidence=item.Str("candidate");
                 int i=table.Rows.Add(item.Str("input"),item.Str("rule"),evidence,EnvironmentOwner(item),item.Str("key"));
                 if(item.Str("rank")=="Overridden") table.Rows[i].DefaultCellStyle.ForeColor=Hint;
-                if(coverage!="Observed" || (item.Str("rule").StartsWith("Must") && evidence!="Listed"))
-                    table.Rows[i].Cells[2].Style.ForeColor=Amber;
+                if(item.Yes("review")) table.Rows[i].Cells[0].Style.ForeColor=Amber;
             }
             var status=Caption("",Small,Hint); status.SetBounds(D(21),D(342),D(840),D(32));
             f.Controls.AddRange(new Control[]{hint,table,status});
@@ -115,8 +118,9 @@ partial class Dashboard {
             Action update=delegate {
                 if(table.CurrentRow==null) return;
                 var item=links[table.CurrentRow.Index];
-                status.Text=(item.Str("scope")=="environment"?"Compose":"Env file")+"    ·    "+item.Str("rank")+
-                    (item.Str("coverage")=="Observed"?"":"    ·    "+item.Str("coverage"))+"    ·    "+item.Str("key");
+                status.Text="New Windows session    "+item.Str("windowsSession","Unknown")+"      ·      Container value    "+
+                    item.Str("containerValue","Unknown")+"      ·      "+(item.Str("scope")=="environment"?"Compose":"Env file")+"    ·    "+item.Str("rank")+
+                    (item.Str("coverage")=="Observed"?"":"    ·    "+item.Str("coverage"));
                 candidate.Visible=item.Str("input")!=item.Str("key") && item.Str("candidate")!="No entry" && item.Str("candidate")!="Unknown";
                 checkFile.Enabled=save.Enabled=item.Str("rank")=="Highest observed" && item.Str("coverage")=="Observed" && Fresh("Docker");
             };
@@ -175,7 +179,7 @@ partial class Dashboard {
             table.KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; show("key"); }
             };
-            f.ShowDialog(this);
+            return f;
         }
     }
     void ShowEnvironmentSources() {

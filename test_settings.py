@@ -535,6 +535,12 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(rows["TZ"]["declarations"][1]["rank"],"Overridden")
         self.assertEqual(rows["ZONE"]["status"],"Candidate")
         self.assertNotIn("LOCALE",rows)
+        self.assertEqual(result["inputs"][0]["windowsSession"],"Unknown")
+        index["session"] = {"ZONE":"Present"}
+        node["emptyKeys"] = ["TZ"]
+        links = registry.environment(snapshot,index)["inputs"]
+        self.assertEqual((links[0]["windowsSession"],links[0]["containerValue"]),("Present","Empty"))
+        self.assertEqual((links[1]["windowsSession"],links[1]["containerValue"],links[1]["review"]),("Absent","Absent",True))
         docker["gaps"]={"container:id":{"Missing env_file":1}}
         partial = registry.environment(snapshot,index)["inputs"]
         self.assertEqual((partial[1]["coverage"],partial[1]["candidate"]),("Partial","Unknown"))

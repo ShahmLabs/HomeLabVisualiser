@@ -722,7 +722,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
         if component_id and identity.get("componentId")!=component_id:
             continue
         if view=="inputs":
-            rows.append(dict(fields(r,"key input rule candidate scope rank coverage"),owner=owners.get(r["uid"]),**identity))
+            rows.append(dict(fields(r,"key input rule candidate scope rank coverage windowsSession containerValue review"),owner=owners.get(r["uid"]),**identity))
         elif view=="layers":
             for declaration in r.get("declarations",[]):
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,

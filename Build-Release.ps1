@@ -6,7 +6,7 @@ $files = @(
     'Backup.ps1','Configure.ps1','Install.ps1','Update.ps1','Uninstall.ps1','Export-Diagnostics.ps1',
     'WindowsInventory.ps1','WindowsBroker.ps1','NetworkInventory.ps1','TaskEvents.ps1','Test-Acceptance.ps1','Test-Mcp.py','Register-Mcp.ps1','Build-Release.ps1',
     'control.py','registry.py','compose.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','test_control.py',
-    'topology.mjs','server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','environment.py',
+    'topology.mjs','server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py',
     'local_ai.py','monitoring.py','network.py','settings.py','test_inventory.py','test_local_ai.py',
     'test_network.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md','.env.example'
 )

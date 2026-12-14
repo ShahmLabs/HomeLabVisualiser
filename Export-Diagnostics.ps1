@@ -73,7 +73,7 @@ if path.is_file():
                 for label in ('Passed','Failed','Review','Unknown')})
     if 'snapshot' in tables:
         report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
-                                       links=len(data['edges']), waitMs=data.get('waitMs'),
+                                       links=len(data['edges']), waitMs=data.get('waitMs'), cpuMs=data.get('cpuMs'),
                                        durationMs=data.get('durationMs') if 'waitMs' in data else None)
                              for name,body in db.execute('SELECT source,body FROM snapshot')
                              if name in ('WUD','Windows','Docker','Stats','Kuma','Events','WSL','AWAC','Ollama','Backups','Tailscale','DNS','Proxy','Network')

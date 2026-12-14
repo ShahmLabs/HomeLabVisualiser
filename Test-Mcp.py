@@ -29,6 +29,9 @@ async def check(entry):
 
             status = await call("status")
             assert status["collectors"]
+            for source in status["collectors"].values():
+                if "cpuMs" in source:
+                    assert source["status"]=="Current" and source["cpuMs"]>=0 and "durationMs" in source
             assert "dockerStream" in status
             reports = await call("update_reports")
             assert len(reports["rows"])<=8 and all(set(row)-{"scheduler"}=={"started","finished","state","timeout","waits"}

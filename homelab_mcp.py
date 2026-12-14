@@ -151,7 +151,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     result["collectors"] = {}
     for name, source in sources.items():
         status = freshness(snap,name)
-        keys = "observed durationMs waitMs" if status == "Current" and "waitMs" in source else "observed"
+        keys = "observed durationMs waitMs cpuMs" if status == "Current" and "waitMs" in source else "observed"
         result["collectors"][name] = dict(fields(source,keys),status=status)
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
     result["awac"] = fields(controller,"state maintenance training workloads transition availability residency")

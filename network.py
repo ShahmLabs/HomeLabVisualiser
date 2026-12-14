@@ -9,6 +9,8 @@ import re
 import subprocess
 import time
 
+from probe import run
+
 COREFILE = Path("D:/Docker/private-dns/Corefile")
 PROXY_DATA = Path("D:/Docker/Volumes/nginx-proxy-manager/data")
 HOSTNAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
@@ -111,10 +113,9 @@ def certificates(names):
             leaves[name] = match[0]
     if leaves:
         try:
-            result = subprocess.run([r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoProfile", "-Command",
-                                     DECODE_CERTS], input=json.dumps(leaves), check=True, encoding="utf8",
-                                    timeout=10, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-            decoded.update(json.loads(result.stdout))
+            result = run(r"C:\Program Files\PowerShell\7\pwsh.exe","-NoProfile","-Command",
+                         DECODE_CERTS,input_text=json.dumps(leaves),timeout=10)
+            decoded.update(json.loads(result))
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
     _certificate_metadata = {digests[name]: metadata for name, metadata in decoded.items()}

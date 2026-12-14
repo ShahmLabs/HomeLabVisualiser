@@ -6,13 +6,13 @@ import ntpath
 import re
 from pathlib import Path
 import socket
-import subprocess
 import sys
 import time
 
 from environment import PREFERENCES, compare_settings, compose_inventory, preferences
 import local_ai
 import network
+from probe import run
 
 HOST = socket.gethostname()
 PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
@@ -28,11 +28,6 @@ FORMAT += """,{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Co
 FORMAT += """,{{json .HostConfig.Privileged}},""" + ENV_VALUES
 FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},{{json .HostConfig.RestartPolicy.Name}}"""
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
-
-
-def run(*args, input_text=None):
-    return subprocess.run(args, input=input_text, capture_output=True, check=True, timeout=20,
-                          encoding="utf8", creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).stdout
 
 
 _script_analysis = {}
@@ -204,9 +199,7 @@ def monitor_state(row, now):
 
 def wsl():
     import winreg
-    running = subprocess.run([r"C:\Windows\System32\wsl.exe", "--list", "--running", "--quiet"],
-                             capture_output=True, check=True, timeout=10,
-                             creationflags=subprocess.CREATE_NO_WINDOW).stdout.decode("utf-16-le")
+    running = run(r"C:\Windows\System32\wsl.exe","--list","--running","--quiet",timeout=10,encoding=None).decode("utf-16-le")
     names = {line.strip().casefold() for line in running.lstrip("\ufeff").splitlines()}
     rows = []
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss") as base:

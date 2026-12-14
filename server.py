@@ -29,6 +29,7 @@ import settings
 import verification
 from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, kuma, task_events
 from environment import profiles, save_profile
+from probe import observe
 from monitoring import acknowledge, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
 
 ROOT = Path(__file__).parent
@@ -42,14 +43,6 @@ stream = None
 stream_status = "Starting"
 TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
-
-
-def observe(source, probe, submitted):
-    start = time.monotonic()
-    result = graph(source, probe())
-    result["waitMs"] = round((start - submitted) * 1000)
-    result["durationMs"] = round((time.monotonic() - start) * 1000)
-    return result
 
 
 def scan(db, probes=PROBES, prior=None, *, routine=False):
@@ -80,7 +73,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
         pending = {}
         for source, probe in probes.items():
             worker = inventory if source in ("Windows", "Network", "Events") else pool
-            pending[source] = worker.submit(observe, source, probe, time.monotonic())
+            pending[source] = worker.submit(observe, source, probe, time.monotonic(), graph)
     if prior is not None:
         for name, previous in prior["sources"].items():
             if name in probes:

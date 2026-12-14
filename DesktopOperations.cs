@@ -131,15 +131,16 @@ partial class Dashboard {
             return;
         }
         if(Board=="Collectors") {
-            Columns("","Collector","Status","Observed","Run time","Wait","Nodes","Links","Error");
-            grid.Columns[7].Visible=Sources.Values.Cast<Obj>().Any(s=>s.Get("error")!=null);
+            Columns("","Collector","Status","Observed","Run time","CPU","Wait","Nodes","Links","Error");
+            grid.Columns[8].Visible=Sources.Values.Cast<Obj>().Any(s=>s.Get("error")!=null);
             grid.Columns[0].FillWeight=122; grid.Columns[2].FillWeight=154;
             grid.Columns[3].MinimumWidth=D(90);
-            grid.Columns[5].FillWeight=grid.Columns[6].FillWeight=64;
+            grid.Columns[4].ToolTipText="Processor time for the check and its direct child processes";
+            grid.Columns[6].FillWeight=grid.Columns[7].FillWeight=64;
             foreach(var p in Sources.OrderBy(p=>Fresh(p.Key)).ThenByDescending(p=>(p.Value as Obj).Num("durationMs"))) {
                 var s=(Obj)p.Value;
                 Row("source/"+p.Key,s,p.Key,!Fresh(p.Key)?s.Yes("pending")?"Pending":"Stale":s.Yes("reused")?"Cached":"Current",
-                    When(s.Get("observed")),CollectorTime(s,"durationMs"),CollectorTime(s,"waitMs"),
+                    When(s.Get("observed")),CollectorTime(s,"durationMs"),CollectorTime(s,"cpuMs"),CollectorTime(s,"waitMs"),
                     s.Map("nodes").Count.ToString(),s.Items("edges").Length.ToString(),s.Str("error","—"));
             }
             return;

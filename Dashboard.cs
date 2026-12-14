@@ -247,7 +247,8 @@ partial class Dashboard : Form {
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
             string field=grid.Columns[e.ColumnIndex].Name;
-            reverse=field==sortField?!reverse:field.Contains("%") || (page=="Inventory" && (field=="Count" || field=="Memory (MiB)"));
+            reverse=field==sortField?!reverse:field.Contains("%") || (page=="Inventory" && (field=="Count" || field=="Memory (MiB)")) ||
+                Board=="Collectors" && (field=="CPU" || field=="Run time" || field=="Wait");
             sortField=field;
             offset=0;
             Filter(fromTop:page=="Inventory");
@@ -747,8 +748,9 @@ partial class Dashboard : Form {
                     Board=="WUD updates"?r.record.Num("modified"):Sources.Map(owners.Str(r.id)).Num("observed");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
             }
-            else if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="Wait")) {
-                Func<Entry,double> key=r=>r.cells[i]=="—"?-1:r.record.Num(col.Name=="Wait"?"waitMs":"durationMs");
+            else if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="CPU" || col.Name=="Wait")) {
+                string field=col.Name=="Wait"?"waitMs":col.Name=="CPU"?"cpuMs":"durationMs";
+                Func<Entry,double> key=r=>r.cells[i]=="—"?-1:r.record.Num(field);
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
             }
             else if(Board=="Docker activity" && (col.Name=="Received" || col.Name=="Delay")) {

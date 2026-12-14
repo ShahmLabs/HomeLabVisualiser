@@ -84,7 +84,18 @@ partial class Dashboard : Form {
             control.BackColor=Header;
             control.ForeColor=Ink;
             var combo=control as ComboBox;
-            if(combo!=null) combo.FlatStyle=FlatStyle.Flat;
+            if(combo!=null && combo.DropDownStyle==ComboBoxStyle.DropDownList) {
+                combo.FlatStyle=FlatStyle.Flat;
+                combo.DrawMode=DrawMode.OwnerDrawFixed;
+                combo.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
+                    bool selected=(e.State&DrawItemState.Selected)!=0;
+                    using(var brush=new SolidBrush(selected?Selection:Header)) e.Graphics.FillRectangle(brush,e.Bounds);
+                    if(e.Index>=0 && e.Index<combo.Items.Count)
+                        TextRenderer.DrawText(e.Graphics,combo.GetItemText(combo.Items[e.Index]),e.Font,e.Bounds,
+                            combo.Enabled?Ink:Hint,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+                    e.DrawFocusRectangle();
+                };
+            }
         }
         if(control is Form || control is Panel || control is TabControl || control is GroupBox) {
             control.ControlAdded+=delegate(object sender,ControlEventArgs e) { Theme(e.Control); };

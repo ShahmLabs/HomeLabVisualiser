@@ -1,4 +1,6 @@
-# Homelab Visualizer 0.114
+# Homelab Visualizer 0.115
+
+Select a service under **Inventory → Service** and choose **Watch** to preview a local outage alert. A successful Windows scan opens an incident for a stopped, paused or missing service and clears it when running. Monitoring follows the exact service name. Review active alerts in **Settings → Service alerts** or undo a change in **History**. This never starts or stops a service.
 
 **Task account** uses the latest retained start event for the exact sync task. When Windows identifies SYSTEM, Check sync compares that identity with the on-disk AWAC operator list. It reports **Operator mismatch** only for the reviewed controller, pipe client and sync script hashes. The collector keeps a SYSTEM flag and never returns the operator list. MCP exposes the comparison as `task.operatorCheck`. The running controller may have loaded a different configuration. Have the AWAC owner verify the scheduled identity and the intended read-only integration before changing any permissions.
 

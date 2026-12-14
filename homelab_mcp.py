@@ -72,6 +72,7 @@ def api(route, body=None):
             reason = json.loads(response.read(4096)).get("error","")
             if reason in ("Cannot verify update activity. Review WUD maintenance.",
                           "WUD maintenance busy or unavailable. Review again later.",
+                          "Related indexer settings changed. Preview again.",
                           "Review application health errors before changing multiple apps.",
                           "Media settings or health changed, or the review expired.",
                           "A media receipt changed. Review the group again.") or re.fullmatch(
@@ -707,9 +708,13 @@ pending = {}
 def remember(adapter, approval):
     plan = approval["plan"]
     if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media"):
-        raise ToolError("Only Compose drafts, media display settings and Windows user preferences support multiple targets.")
+        raise ToolError("Only Compose drafts, media display or RSS settings and Windows user preferences support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
+    if adapter=="media" and plan.get("section")=="rss":
+        view["impact"] = ("All enabled RSS indexers in each listed app. Shorter intervals can trigger an immediate sync. "
+                          "Longer intervals can delay detection. Restoring the schedule cannot undo requests or downloads.")
+        view.update(fields(plan,"task relatedRevision"))
     if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
         view["impact"] += " Restart alerts count each container separately over 15 minutes. Zero disables them. Docker stays unchanged."
     if adapter=="path":
@@ -733,8 +738,10 @@ def remember(adapter, approval):
                     rollback=plan["historyExpiry"]["warning"])
     if "changes" in plan:
         if adapter=="media":
-            view["changes"] = [fields(c,"target app version path revision before after health") for c in plan["changes"]]
-            view["impact"] = "Display settings for all users. Reload each app. All listed display preferences will be tracked. On failure, stop and restore matching writes in reverse order when safe. Check History for recovery."
+            view["changes"] = [fields(c,"target app version path revision before after health task relatedRevision") for c in plan["changes"]]
+            if plan.get("section")!="rss":
+                view["impact"] = "Display settings for all users. Reload each app. All listed display preferences will be tracked."
+            view["impact"] += " On failure, stop and restore matching writes in reverse order when safe. Check History for recovery."
         elif adapter=="windows":
             view["changes"] = [fields(c,"target path version before after source effectiveBefore effective originBefore originAfter") for c in plan["changes"]]
             view["impact"] = "Current user only. New sessions inherit these values. Failed verification triggers conditional rollback."
@@ -946,22 +953,30 @@ def tracked_draft(adapter, editor, action):
 
 @mcp.tool(annotations=READ)
 def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
-    """Preview shared display preferences for 2-4 distinct targets such as media/sonarr and media/radarr. Each app must support every value and have a change. Check homelab_settings first. No writes."""
+    """Preview shared display settings for 2-4 apps, or rssSyncInterval (10-120 whole minutes) for 2-3 RSS targets like media/sonarr/rss and media/radarr/rss. Do not mix sections. Each target must change. No writes."""
     if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
-        raise ToolError("Choose two to four different apps and at least one display setting.")
+        raise ToolError("Choose two to four different apps and at least one shared setting.")
+    rss = all(t in ("media/sonarr/rss","media/radarr/rss","media/lidarr/rss") for t in targets)
+    if not rss and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
+        raise ToolError("Choose either supported RSS targets or display targets.")
     index = api("registry")
     changes = []
     for target in targets:
         editor = index["editors"].get(target,{})
-        if target not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") or editor.get("sourceChanged"):
-            raise ToolError("Choose current Sonarr, Radarr, Lidarr or Prowlarr display settings.")
-        choices = {r["key"]:r.get("choices",[]) for r in index["rows"] if r["target"]==target and r["access"]=="Edit"}
-        if not editor or any(not any(type(v)==type(x) and v==x for x in choices.get(k,[])) for k,v in values.items()):
+        if not editor or editor.get("sourceChanged"):
+            raise ToolError(f"Refresh the settings for {target}.")
+        rules = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"]=="Edit"}
+        if rss:
+            minutes = values.get("rssSyncInterval")
+            rule = rules.get("rssSyncInterval")
+            if not rule or len(values)!=1 or type(minutes) is not int or not rule["min"]<=minutes<=rule["max"]:
+                raise ToolError(f"Review the RSS interval and allowed range for {target}.")
+        elif any(not any(type(v)==type(x) and v==x for x in rules.get(k,{}).get("choices",[])) for k,v in values.items()):
             raise ToolError(f"Review editable display choices for {target}.")
         after = {**editor["values"],**values}
         if after==editor["values"]:
             raise ToolError(f"No changes for {target}. Omit it and preview again.")
-        changes.append(dict(fields(editor,"app source revision"),action="set",values=after))
+        changes.append(dict(tracked_draft("media",editor,"set"),values=after))
     return remember("media",api("media/preview",dict(changes=changes)))
 
 

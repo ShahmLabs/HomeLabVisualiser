@@ -556,6 +556,55 @@ partial class Dashboard {
         int count=reports.Count(r=>r.Str("level")==level);
         return count+" "+level+(count==1?"":"s")+(count<reports.Length?" +"+(reports.Length-count):"");
     }
+    Form RssGroupSheet() {
+        var form=Sheet("Media apps · RSS schedules",370);
+        Action<string,int,int,int> label=(text,x,y,w)=>{
+            var field=Caption(text,TextFont,Hint);
+            field.SetBounds(D(x),D(y),D(w),D(32)); form.Controls.Add(field);
+        };
+        label("Application",22,13,158); label("Current interval",203,13,166); label("Next scheduled sync",380,13,190);
+        var apps=new List<CheckBox>();
+        foreach(var item in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr"}.Contains(a.Str("app")))) {
+            var rss=item.Map("rss");
+            bool ready=rss.Yes("supported") && !rss.Yes("sourceChanged") && item.Get("health")!=null &&
+                !item.Rows("health").Any(h=>h.Str("level")=="error") && rss.Str("outcome")!="Pending" && rss.Str("outcome")!="Recovery required";
+            int y=50+apps.Count*40;
+            var select=new CheckBox {Text=AppName(item.Str("app")),Tag=rss,Enabled=ready};
+            select.SetBounds(D(22),D(y),D(158),D(32)); apps.Add(select); form.Controls.Add(select);
+            label(rss.Get("effective")!=null?rss.Str("effective")+" min":"Unavailable",203,y,166);
+            label(When(item.Map("tasks").Map("RssSync").Get("next")),380,y,190);
+        }
+        label("New interval",22,188,152);
+        var minutes=new NumericUpDown {AccessibleName="RSS interval in minutes",Minimum=10,Maximum=120};
+        minutes.SetBounds(D(203),D(190),D(98),D(30)); form.Controls.Add(minutes);
+        label("minutes  ·  10 to 120",315,188,235);
+        var status=Caption("",TextFont,Hint);
+        status.SetBounds(D(22),D(234),D(546),D(63)); form.Controls.Add(status);
+        var preview=Command(form,"Review changes",22,312,171); Accent(preview);
+        var changes=new List<Obj>();
+        EventHandler refresh=delegate {
+            var selected=apps.Where(b=>b.Checked).Select(b=>(Obj)b.Tag).ToArray();
+            if(!minutes.Enabled && selected.Length>0) {
+                minutes.Enabled=true;
+                minutes.Value=(decimal)selected[0].Num("effective");
+            }
+            minutes.Enabled=selected.Length>0;
+            changes.Clear();
+            foreach(var rss in selected.Where(r=>r.Num("effective")!=(int)minutes.Value))
+                changes.Add(new Obj{{"app",rss.Str("app")},{"section","rss"},{"revision",rss.Get("revision")},
+                    {"source",rss.Str("source")},{"action","set"},{"values",new Obj{{"rssSyncInterval",(int)minutes.Value}}}});
+            preview.Enabled=changes.Count>0;
+            status.Text=selected.Length==0?(apps.Any(b=>!b.Enabled)?"Review health and settings for unavailable apps.":"Choose the apps to update."):
+                changes.Count==0?"The selected schedules already use this interval.":
+                "Estimated syncs per day for selected apps    "+selected.Sum(r=>1440/r.Num("effective")).ToString("0.#")+
+                " → "+(1440m*selected.Length/minutes.Value).ToString("0.#")+"\nChanging "+String.Join(", ",changes.Select(c=>AppName(c.Str("app"))))+".";
+        };
+        foreach(var app in apps) app.CheckedChanged+=refresh;
+        minutes.ValueChanged+=refresh;
+        refresh(null,EventArgs.Empty);
+        BindMediaReview(form,preview,status,changes,"RSS schedules");
+        return form;
+    }
     Form MediaGroupSheet() {
         var form=Sheet("Media apps · Bulk edit",486);
         var title=Caption("Display preferences",Section,Ink);
@@ -578,8 +627,6 @@ partial class Dashboard {
         }
         var status=Caption("",Small,Hint); status.SetBounds(D(22),D(376),D(545),D(50)); form.Controls.Add(status);
         var preview=Command(form,"Review changes",22,431,171); Accent(preview);
-        var cancel=Command(form,"Cancel",448,431,118); cancel.DialogResult=DialogResult.Cancel;
-        form.AcceptButton=preview; form.CancelButton=cancel;
         var changes=new List<Obj>();
         bool updating=false;
         EventHandler refresh=delegate(object sender,EventArgs e) {
@@ -620,6 +667,12 @@ partial class Dashboard {
         foreach(var b in apps) b.CheckedChanged+=refresh;
         foreach(var box in inputs.Values) box.SelectedIndexChanged+=refresh;
         refresh(null,EventArgs.Empty);
+        BindMediaReview(form,preview,status,changes,"Display preferences");
+        return form;
+    }
+    void BindMediaReview(Form form,Button preview,Label status,List<Obj> changes,string caption) {
+        var cancel=Command(form,"Cancel",448,0,118); cancel.Top=preview.Top; cancel.DialogResult=DialogResult.Cancel;
+        form.AcceptButton=preview; form.CancelButton=cancel;
         preview.Click+=async delegate {
             form.Enabled=false;
             try {
@@ -627,14 +680,13 @@ partial class Dashboard {
                 var approval=await Api("media/preview",body);
                 if(form.IsDisposed || !form.Visible) return;
                 form.Enabled=true;
-                if(await Confirm(form,"Display preferences","media",approval,"Reload the app to see changes for all users.")) {
+                if(await Confirm(form,caption,"media",approval,"Reload the app to see changes for all users.")) {
                     form.Close(); Reload(true);
                 }
             } catch(Exception ex) {
                 if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
             } finally { if(!form.IsDisposed) form.Enabled=true; }
         };
-        return form;
     }
     void Schedule(Entry row) {
         var tasks=row.record.Map("tasks");
@@ -1629,6 +1681,7 @@ partial class Dashboard {
             foreach(var item in plan.Rows("changes")) {
                 string app=AppName(item.Str("app"));
                 Fact(exact,app,item.Str("path")+"    ·    "+item.Str("version")+"    ·    Health "+MediaHealth(item));
+                if(item.Str("section")=="rss") Fact(exact,"Schedule","Task "+item.Str("task")+"    ·    RSS revision "+item.Str("revision")+"    ·    Limits revision "+item.Str("relatedRevision"));
                 foreach(var report in item.Rows("health")) Fact(exact,report.Str("check"),Sentence(report.Str("level")));
                 foreach(var pair in item.Map("before")) {
                     object next=item.Map("after").Get(pair.Key);
@@ -1683,6 +1736,8 @@ partial class Dashboard {
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);
+        if(route=="media" && plan.Str("section")=="rss" && !tracking)
+            impact="Shorter intervals can start a sync immediately. Longer intervals may delay detection. Restoring the schedule cannot undo downloads or indexer requests.";
         var expiry=plan.Map("historyExpiry");
         if(expiry.Count>0) {
             var counts=expiry.Map("rows");

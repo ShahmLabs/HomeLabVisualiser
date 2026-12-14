@@ -443,16 +443,23 @@ def owner_changed(saved,row):
 def preview(db, draft, docker):
     if "changes" in draft:
         changes = draft["changes"]
-        if (set(draft)!={"changes"} or not isinstance(changes,list) or not 2<=len(changes)<=len(APPS)
-                or any(not isinstance(c,dict) or set(c)!={"app","action","revision","source","values"}
-                       or c["action"]!="set" or not isinstance(c["app"],str) or c["app"] not in APPS for c in changes)
+        rss = isinstance(changes,list) and all(isinstance(c,dict) and c.get("section")=="rss" for c in changes)
+        apps = RSS_APPS if rss else APPS
+        keys = {"app","action","revision","source","values"}
+        if rss:
+            keys.add("section")
+        if (set(draft)!={"changes"} or not isinstance(changes,list) or not 2<=len(changes)<=len(apps)
+                or any(not isinstance(c,dict) or set(c)!=keys
+                       or c["action"]!="set" or not isinstance(c["app"],str) or c["app"] not in apps for c in changes)
                 or len({c["app"] for c in changes})!=len(changes)):
-            raise ValueError("Choose two to four distinct media apps and display settings only.")
+            raise ValueError("Choose different apps. Keep RSS schedules and display preferences in separate plans.")
         items = [preview(db,c,docker)["plan"] for c in changes]
         if any(h["level"]=="error" for item in items for h in item["health"]):
             raise ValueError("Review application health errors before changing multiple apps.")
         check_updates()
         plan = dict(scope="media",action="set",changes=items,expires=min(i["expires"] for i in items))
+        if rss:
+            plan["section"] = "rss"
         return dict(plan=plan,fingerprint=settings.sign({"media":plan}))
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
@@ -498,6 +505,9 @@ def preview(db, draft, docker):
             raise ValueError(f"Review indexer receipt {other[0]} in History before editing.")
         plan.update(section=section,task=current["task"],relatedRevision=other[0] if other else 0,
                     path=f"/api/v{current['binding']['api']}/config/indexer/1")
+        if section=="rss" and action=="set":
+            plan["afterSource"] = digest([current["binding"],current["version"],{**config,**after},
+                                          current["task"],after["rssSyncInterval"]])
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
         plan["afterSource"] = digest([current["binding"],current["version"],{**config,**after}])
@@ -553,10 +563,42 @@ def check_updates():
             raise ValueError("WUD maintenance busy or unavailable. Review again later.") from None
 
 
-def apply_display_group(db,plan,fingerprint,docker):
+def rollback_write(db,plan,binding,config,docker,group=False):
+    app,section = plan["app"],plan.get("section")
+    desired = {**config, **plan["after"]}
+    outcome = "Recovery required"
+    try:
+        if section in INDEXER_FIELDS:
+            if endpoint(app,docker()) != binding or identity(app,binding) != plan["version"]:
+                raise ValueError
+            now,observed = rss_settings(app,binding,plan["version"],tasks(app,binding))
+            if (now["task"] != plan["task"] or
+                    now["effective"] not in (config["rssSyncInterval"],desired["rssSyncInterval"])):
+                raise ValueError
+        else:
+            now, observed = verified_read(db,app,docker)
+        if now["source"] == plan["source"]:
+            outcome = "Unchanged"
+        elif now["binding"] == binding and digest(observed) == digest(desired):
+            if group:
+                check_updates()
+            write(db,app,binding,observed,config,docker,section=section)
+            if section == "rss":
+                wait_for_interval(app,binding,plan["task"],config["rssSyncInterval"])
+            if verified_read(db,app,docker,section)[0]["source"] == plan["source"]:
+                if app in APPS:
+                    check_errors(app,binding,plan["health"])
+                outcome = "Rolled back"
+    except Exception:
+        pass
+    return outcome
+
+
+def apply_group(db,plan,fingerprint,docker):
     items = plan["changes"]
+    section = plan.get("section")
     def ready(item):
-        row,config = verified_read(db,item["app"],docker)
+        row,config = verified_read(db,item["app"],docker,section)
         if (row["source"]!=item["source"] or health(item["app"],row["binding"])!=item["health"]
                 or plan["expires"]<=time.time()):
             raise ValueError("Media settings or health changed, or the review expired.")
@@ -571,6 +613,10 @@ def apply_display_group(db,plan,fingerprint,docker):
         for item in items:
             target = item["target"]
             last = control.latest(db,target)
+            if section:
+                other = other_indexer_change(db,item["app"],section)
+                if (other[0] if other else 0)!=item["relatedRevision"]:
+                    raise ValueError("Related indexer settings changed. Preview again.")
             if (last[0] if last else 0)!=item["revision"]:
                 raise ValueError("A media receipt changed. Review the group again.")
             saved = json.dumps(dict(item,batch=fingerprint,batchSize=len(items)))
@@ -586,14 +632,16 @@ def apply_display_group(db,plan,fingerprint,docker):
         for item,receipt in zip(items,receipts):
             app = item["app"]
             binding,config = ready(item)
-            attempted.append((item,receipt,config))
-            write(db,app,binding,config,{**config,**item["after"]},docker)
-            if verified_read(db,app,docker)[0]["source"]!=item["afterSource"]:
+            attempted.append((item,receipt,binding,config))
+            write(db,app,binding,config,{**config,**item["after"]},docker,section=section)
+            if section=="rss":
+                wait_for_interval(app,binding,item["task"],item["after"]["rssSyncInterval"])
+            if verified_read(db,app,docker,section)[0]["source"]!=item["afterSource"]:
                 raise ValueError
             check_errors(app,binding,item["health"])
         for item in items:
             app = item["app"]
-            row,_ = verified_read(db,app,docker)
+            row,_ = verified_read(db,app,docker,section)
             if row["source"]!=item["afterSource"]:
                 raise ValueError
             check_errors(app,row["binding"],item["health"])
@@ -601,21 +649,8 @@ def apply_display_group(db,plan,fingerprint,docker):
             receipt["outcome"] = "Verified"
     except Exception:
         failed = app
-        for item,receipt,previous in reversed(attempted):
-            receipt["outcome"] = "Recovery required"
-            app = item["app"]
-            try:
-                row,config = verified_read(db,app,docker)
-                if row["source"]==item["source"]:
-                    receipt["outcome"] = "Unchanged"
-                elif row["source"]==item["afterSource"]:
-                    check_updates()
-                    write(db,app,row["binding"],config,previous,docker)
-                    if verified_read(db,app,docker)[0]["source"]==item["source"]:
-                        check_errors(app,row["binding"],item["health"])
-                        receipt["outcome"] = "Rolled back"
-            except Exception:
-                pass
+        for item,receipt,binding,previous in reversed(attempted):
+            receipt["outcome"] = rollback_write(db,item,binding,previous,docker,group=True)
     with db:
         db.executemany("UPDATE control_changes SET outcome=?,finished=? WHERE id=? AND outcome='Pending'",
                        [(r["outcome"],time.time(),r["id"]) for r in receipts])
@@ -635,7 +670,7 @@ def apply(db, approval, docker):
         raise ValueError("A change is already in progress")
     try:
         if "changes" in plan:
-            return apply_display_group(db,plan,fingerprint,docker)
+            return apply_group(db,plan,fingerprint,docker)
         app = plan["app"]
         section = plan.get("section")
         current, config = verified_read(db,app,docker,section)
@@ -666,7 +701,6 @@ def apply(db, approval, docker):
             except Exception:
                 control.finish(db,change,"Cancelled before write")
                 raise ValueError(f"Source or health changed, unavailable or expired. Receipt {change} · No write attempted") from None
-            outcome = "Recovery required"
             try:
                 write(db,app,binding,config,desired,docker,plan["expires"],section)
                 if section == "rss":
@@ -678,28 +712,7 @@ def apply(db, approval, docker):
                     check_errors(app,binding,plan["health"])
                 outcome = "Verified"
             except Exception:
-                try:
-                    if section in INDEXER_FIELDS:
-                        if endpoint(app,docker()) != binding or identity(app,binding) != plan["version"]:
-                            raise ValueError
-                        now,observed = rss_settings(app,binding,plan["version"],tasks(app,binding))
-                        if (now["task"] != plan["task"] or
-                                now["effective"] not in (config["rssSyncInterval"],desired["rssSyncInterval"])):
-                            raise ValueError
-                    else:
-                        now, observed = verified_read(db,app,docker)
-                    if now["source"] == plan["source"]:
-                        outcome = "Unchanged"
-                    elif now["binding"] == binding and digest(observed) == digest(desired):
-                        write(db,app,binding,observed,config,docker,section=section)
-                        if section == "rss":
-                            wait_for_interval(app,binding,plan["task"],config["rssSyncInterval"])
-                        if verified_read(db,app,docker,section)[0]["source"] == plan["source"]:
-                            if app in APPS:
-                                check_errors(app,binding,plan["health"])
-                            outcome = "Rolled back"
-                except Exception:
-                    pass
+                outcome = rollback_write(db,plan,binding,config,docker)
                 control.finish(db,change,outcome)
                 raise ValueError(f"Application change not verified. Receipt {change} · {outcome}") from None
         control.finish(db,change,outcome)

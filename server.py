@@ -377,8 +377,13 @@ def restore_preview(db,request,docker):
                 (plan["batch"],))]
             if len(members)!=plan["batchSize"]:
                 raise ValueError("Incomplete media receipt group. Review History.")
-            return media.preview(db,dict(changes=[dict(app=m["app"],source=m["afterSource"],revision=i,
-                action="set",values=m["before"]) for i,m in members]),docker)
+            changes = []
+            for i,member in members:
+                change = dict(app=member["app"],source=member["afterSource"],revision=i,action="set",values=member["before"])
+                if "section" in member:
+                    change["section"] = member["section"]
+                changes.append(change)
+            return media.preview(db,dict(changes=changes),docker)
         section = plan.get("section")
         current,_ = media.verified_read(db,plan["app"],docker,section)
         if section is None and plan["app"] in media.APPS:

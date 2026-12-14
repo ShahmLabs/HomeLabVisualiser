@@ -386,7 +386,14 @@ partial class Dashboard : Form {
                 return;
             }
             if(page=="Compose") { using(var sheet=ComposeSurvey()) sheet.ShowDialog(this); return; }
-            if(page=="Media apps") { using(var sheet=MediaGroupSheet()) sheet.ShowDialog(this); return; }
+            if(page=="Media apps") {
+                var menu=new ContextMenuStrip {Font=TextFont};
+                menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+                menu.Items.Add("Display preferences",null,delegate { using(var sheet=MediaGroupSheet()) sheet.ShowDialog(this); });
+                menu.Items.Add("RSS schedules",null,delegate { using(var sheet=RssGroupSheet()) sheet.ShowDialog(this); });
+                menu.Show(review,0,review.Height);
+                return;
+            }
             if(page=="Windows") {
                 Edit(new Entry{id="user",record=extra,cells=new[]{"User preferences"}},"windows");
                 return;

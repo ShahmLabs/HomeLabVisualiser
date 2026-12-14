@@ -1027,6 +1027,58 @@ class MediaSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             control.check_recovery(control.latest(self.db,"media/sonarr"),"set")
 
+    def test_rss_group_restores_distinct_intervals_and_reverses_scheduler_lag(self):
+        settings.initialize_settings(self.db)
+        self.enterContext(patch.object(media,"check_updates"))
+        other = self.container.copy()
+        other[:4] = ["music","/local-lidarr","image2","lscr.io/linuxserver/lidarr:latest"]
+        other[10] = {"8686/tcp":[{"HostIp":"127.0.0.1","HostPort":"8686"}]}
+        other[11] = [dict(Type="bind",Destination="/config",Source=str(media.CONFIG/"lidarr"))]
+        docker = lambda:[self.container,other]
+        intervals = {"sonarr":120,"lidarr":15}
+        configs = {app:dict(id=1,minimumAge=3,maximumSize=0,retention=5,rssSyncInterval=n) for app,n in intervals.items()}
+        lag = False
+        def respond(app,binding,path,body=None):
+            if path=="system/status":
+                return dict(appName=app,version=media.APPS[app][2],isDocker=True)
+            if path=="system/task":
+                self.interval = intervals[app]
+                return self.respond(app,binding,path)
+            if path=="health":
+                return []
+            if body:
+                self.assertEqual(path,"config/indexer/1")
+                self.assertEqual(body["retention"],5)
+                self.writes.append(app)
+                configs[app] = body.copy()
+                if not (lag and app=="lidarr" and body["rssSyncInterval"]==60):
+                    intervals[app] = body["rssSyncInterval"]
+            return configs[app].copy()
+        media.request.side_effect = respond
+        def preview():
+            changes = []
+            for app in intervals:
+                row,_ = media.verified_read(self.db,app,docker,"rss")
+                last = control.latest(self.db,"media/"+app+"/rss")
+                changes.append(dict(app=app,action="set",section="rss",revision=last[0] if last else 0,
+                                    source=row["source"],values=dict(rssSyncInterval=60)))
+            return media.preview(self.db,dict(changes=changes),docker)
+        approval = preview()
+        with patch("media.other_indexer_change",return_value=(7,"{}","Verified")), self.assertRaisesRegex(ValueError,"Related indexer"):
+            media.apply(self.db,approval,docker)
+        self.assertFalse(self.writes)
+        result = media.apply(self.db,approval,docker)
+        self.assertEqual(intervals,{"sonarr":60,"lidarr":60})
+        undo = restore_preview(self.db,dict(id=result["receipts"][1]["id"],fingerprint=approval["fingerprint"]),docker)
+        media.apply(self.db,undo,docker)
+        self.assertEqual(intervals,{"sonarr":120,"lidarr":15})
+        lag = True
+        self.writes.clear()
+        with patch("media.time.sleep",side_effect=TimeoutError), self.assertRaisesRegex(ValueError,"Rolled back.*Rolled back"):
+            media.apply(self.db,preview(),docker)
+        self.assertEqual(self.writes,["sonarr","lidarr","lidarr","sonarr"])
+        self.assertEqual({app:c["rssSyncInterval"] for app,c in configs.items()},intervals)
+
     def test_rss_interval_checks_scheduler_and_restores_only_matching_config(self):
         self.interval = 120
         self.indexer = dict(id=1,minimumAge=3,maximumSize=0,retention=0,rssSyncInterval=120)

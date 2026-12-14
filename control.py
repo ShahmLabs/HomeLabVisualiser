@@ -603,7 +603,8 @@ def receipts(db, target=None, receipt_id=None):
                             ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after'),json_extract(plan,'$.tracking'),
                                    CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target AND outcome!='Tested and restored') THEN
-                                       CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
+                                       CASE WHEN target LIKE 'deploy/%' AND outcome='Verified' THEN 'deploy'
+                                            WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
                                             WHEN target LIKE 'latency/%' AND outcome IN ('Saved','Disabled') THEN 'latency'
                                             WHEN target LIKE 'watch/%' AND outcome IN ('Saved','Disabled') THEN 'watch'
@@ -632,8 +633,8 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
-                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else old,
-                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","deploy/","environment/","ram/","latency/","ollama/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","deploy/","environment/","ram/","latency/","ollama/"))) else new)
             | ({"archive":json.loads(source)} if source else {})
             | ({"missingPosition":position} if position else {})
             for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size,source,position in changes]

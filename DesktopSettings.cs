@@ -776,7 +776,7 @@ partial class Dashboard {
             var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
-            string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
+            string name=route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
@@ -2002,6 +2002,94 @@ partial class Dashboard {
     static string EarlierFields(Obj history) {
         return String.Join(", ",history.Items("fields").Cast<string>().Select(LabelFor));
     }
+    Form DeploymentSheet() {
+        var form=Sheet("Deploy Compose project",514);
+        form.ClientSize=new Size(D(720),D(514));
+        var tabs=new List<Button>();
+        var editors=new List<TextBox>();
+        int selected=0;
+        Action<int> select=delegate(int index) {
+            selected=index;
+            for(int i=0;i<tabs.Count;i++) {
+                editors[i].Visible=i==index;
+                tabs[i].BackColor=i==index?Color.FromArgb(36,84,96):Paper;
+            }
+            editors[index].Focus();
+        };
+        foreach(string label in new[]{"Compose","Override","Inputs (.env)"}) {
+            int index=tabs.Count;
+            var tab=Command(form,label,20+index*132,16,124);
+            tab.Click+=delegate { select(index); };
+            tabs.Add(tab);
+            var box=new TextBox {AccessibleName=label,Multiline=true,AcceptsReturn=true,WordWrap=false,
+                ScrollBars=ScrollBars.Both,MaxLength=16384,BackColor=Paper,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,
+                Font=new Font("Consolas",10.5f)};
+            box.SetBounds(D(20),D(63),D(680),D(315));
+            editors.Add(box); form.Controls.Add(box);
+        }
+        var status=Caption("Use a name beginning with hv- and local images with health checks. Stateless services only. Keep secrets out of all three files.",TextFont,Hint);
+        status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
+        var open=Command(form,"Open file…",564,16,136);
+        var managed=Command(form,"Saved stacks",420,16,136);
+        managed.Click+=async delegate {
+            managed.Enabled=false;
+            try {
+                var list=await Api("deploy");
+                if(form.IsDisposed) return;
+                var projects=list.Rows("projects").ToArray();
+                if(projects.Length==0) { status.Text="No saved stacks yet. Open a Compose file or paste one above."; return; }
+                var menu=new ContextMenuStrip {Font=TextFont};
+                menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
+                foreach(var project in projects) {
+                    var item=menu.Items.Add(project.Str("name")+(project.ContainsKey("text")?"":" · "+project.Str("status")));
+                    item.Enabled=project.ContainsKey("text");
+                    item.Click+=delegate {
+                        if(editors.Any(e=>e.TextLength>0) && MessageBox.Show(form,"Replace all three editor contents?",project.Str("name"),
+                            MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+                        foreach(var box in editors) box.Clear();
+                        editors[0].Text=project.Str("text").Replace("\n","\r\n"); select(0);
+                        status.Text="Last saved settings. Review checks current Docker resources and resolves local image tags again.";
+                    };
+                }
+                menu.Show(managed,new Point(0,managed.Height));
+            } catch(Exception) {
+                if(!form.IsDisposed) status.Text="Could not load saved stacks. Check the collector connection.";
+            } finally { if(!form.IsDisposed) managed.Enabled=true; }
+        };
+        open.Click+=delegate {
+            using(var picker=new OpenFileDialog {Title=tabs[selected].Text,RestoreDirectory=true,
+                Filter=selected==2?"Environment files|.env;*.env;.env.*":"Compose files|*.yaml;*.yml;*.json"}) {
+                if(picker.ShowDialog(form)!=DialogResult.OK) return;
+                try {
+                    string value=ReadEnvironmentFile(picker.FileName);
+                    if(value.Length>16384 || value.IndexOf('\0')>=0) throw new InvalidDataException();
+                    var box=editors[selected];
+                    if(box.TextLength>0 && MessageBox.Show(form,"Replace the current editor contents?",tabs[selected].Text,
+                        MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+                    box.Text=value.Replace("\r\n","\n").Replace("\n","\r\n");
+                    status.Text="Loaded "+picker.SafeFileName+". Changes here leave the original file untouched.";
+                } catch(Exception) { status.Text="Choose a readable UTF-8 file with at most 16,384 characters."; }
+            }
+        };
+        var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
+        var cancel=Command(form,"Cancel",584,458,116); form.CancelButton=cancel; cancel.DialogResult=DialogResult.Cancel;
+        preview.Click+=async delegate {
+            form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
+            try {
+                var approval=await Api("deploy/preview",new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text});
+                if(form.IsDisposed) return;
+                form.Enabled=true;
+                var plan=approval.Map("plan");
+                if(await Confirm(form,plan.Str("action")+" "+plan.Str("name"),"deploy",approval,"")) {
+                    form.Close(); Navigate("History");
+                } else status.Text="No changes submitted.";
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Unable to verify the result. Check History before retrying.";
+            } finally { if(!form.IsDisposed) form.Enabled=true; }
+        };
+        select(0);
+        return form;
+    }
     Form ComposeSurvey() {
         var sheet=Sheet("Compose · Docker and deployment files",570);
         sheet.ClientSize=new Size(D(882),D(570));
@@ -2522,7 +2610,41 @@ partial class Dashboard {
                 (plan.Str("originAfter")=="User"?"Your user override stays in effect. ":"")+"Affects new sessions for all users without an override.":
                 "New sessions use the resulting value. Already running processes keep their environment.";
         }
-        if(tracking) {
+        if(route=="deploy") {
+            var old=plan.Map("before"); var next=plan.Map("after");
+            changes.Columns[0].FillWeight=110;
+            if(old.Count==0) changes.Columns[1].Visible=false;
+            if(next.Count==0) changes.Columns[2].Visible=false;
+            impact=next.Count==0?"Remove this stack and its network. All temporary data will be lost.":
+                "Live Docker deployment. Recreated services lose temporary data. No builds, pulls or host mounts.";
+            foreach(var service in old.Keys.Union(next.Keys)) {
+                var a=old.Map(service); var b=next.Map(service);
+                foreach(string key in a.Keys.Union(b.Keys)) {
+                    object prior=a.Get(key),future=b.Get(key);
+                    if(Json.Encode(prior)==Json.Encode(future)) continue;
+                    if(key=="id") {
+                        if(prior!=null) Fact(exact,service+" previous image",prior.ToString());
+                        if(future!=null) Fact(exact,service+" new image",future.ToString());
+                    }
+                    if(key=="environment") {
+                        foreach(string variable in a.Map(key).Keys.Union(b.Map(key).Keys))
+                            if(a.Map(key).Str(variable)!=b.Map(key).Str(variable))
+                                changes.Rows.Add(service+" · "+variable,a.Map(key).Str(variable,"—"),b.Map(key).Str(variable,"—"));
+                        continue;
+                    }
+                    string label=service+" · "+(key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"Memory":Sentence(key.Replace('_',' ')));
+                    Func<Obj,string> display=row=>!row.ContainsKey(key)?"—":key=="id"?row.Str(key).Substring(7,12):
+                        key=="mem_limit"?row.Str(key).TrimEnd('m')+" MiB":key=="restart" && row.Str(key)=="no"?"Never":
+                        row.Get(key) is object[]?String.Join(", ",row.Items(key)):row.Str(key);
+                    changes.Rows.Add(label,display(a),display(b));
+                }
+                Fact(exact,service,plan.Map("live").Map("containers").Str(service,"New container"));
+                Fact(exact,"Compose hash",plan.Map("newHashes").Str(service,"Remove"));
+            }
+            Fact(exact,"Network",next.Count==0?"Remove":next.Keys.Any(k=>next.Map(k).Items("ports").Length>0)?
+                "Loopback ports and outbound bridge access":"Internal bridge");
+            Fact(exact,"Runtime","Read-only root, 32 MiB temporary folder, 128 processes, no added privileges");
+        } else if(tracking) {
             TrackingDiff(changes,plan);
             if(route=="compose") Fact(exact,"Container",plan.Str("uid").Replace("container:",""));
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
@@ -2681,6 +2803,15 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
+        if(route=="deploy") {
+            rollback.Text="Type "+plan.Str("name")+" to confirm. Failed checks trigger rollback when safe.";
+            var confirm=new TextBox {AccessibleName="Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=35};
+            confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
+            approve.Left=D(412); approve.Width=D(145); approve.Text=plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Enabled=false;
+            confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
+            approve.Click+=delegate { approval["confirm"]=confirm.Text; };
+        }
         approve.DialogResult=DialogResult.OK;
         var copy=Command(review,"Copy fingerprint",22,463,170); copy.BringToFront();
         copy.Click+=delegate {

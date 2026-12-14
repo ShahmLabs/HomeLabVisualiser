@@ -1,0 +1,296 @@
+"""Stateless Docker Compose projects managed through signed local plans."""
+import _winapi
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import time
+
+import control
+import maintenance
+from discovery import DOCKER, docker
+from environment import compose_document, declarations, PREFERENCES
+from settings import sign
+
+OWNER = "io.homelab.visualizer.owner"
+NAME = r"hv-[a-z][a-z0-9-]{0,31}"
+
+
+def cli(*args,body="",timeout=8):
+    env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
+    env["COMPOSE_DISABLE_ENV_FILE"] = "1"
+    return subprocess.run([DOCKER,"--context","desktop-linux",*args],input=body,encoding="utf8",
+        env=env,cwd=Path(__file__).parent,timeout=timeout,check=True,capture_output=True,
+        creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+
+
+def image_id(ref):
+    if not isinstance(ref,str) or not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,150}(?::[A-Za-z0-9_.-]{1,64}|@sha256:[a-f0-9]{64})",ref):
+        raise ValueError("Use a local image with an explicit tag or repository digest.")
+    try:
+        uid,volumes,probe = json.loads(cli("image","inspect","--format",
+            '[{{json .Id}},{{json (index .Config "Volumes")}},{{json (index .Config "Healthcheck")}}]',ref))
+    except (subprocess.SubprocessError,OSError,ValueError):
+        raise ValueError("Cannot inspect a local image. Pull and review it first.") from None
+    if volumes or not probe or (probe.get("Test") or [""])[0] not in ("CMD","CMD-SHELL"):
+        raise ValueError("Each image needs a built-in health check and no declared volumes.")
+    return uid
+
+
+def parse(text,override="",inputs=""):
+    if not all(isinstance(v,str) and len(v)<=16384 for v in (text,override,inputs)):
+        raise ValueError("Use documents up to 16 KiB each.")
+    try:
+        base = compose_document(text)
+        extra = compose_document(override) if override.strip() else {"services":{}}
+        values = declarations(inputs.splitlines())
+    except (ValueError,TypeError,RecursionError,OverflowError):
+        raise ValueError("Check the YAML, duplicate keys and input file syntax.") from None
+    if (not isinstance(base,dict) or set(base)!={"name","services"} or
+            not isinstance(base["name"],str) or not re.fullmatch(NAME,base["name"]) or
+            not isinstance(base["services"],dict) or not 1<=len(base["services"])<=6):
+        raise ValueError("Use name: hv-<stack> and one to six services.")
+    services = base["services"]
+    if (not isinstance(extra,dict) or set(extra)!={"services"} or not isinstance(extra["services"],dict)
+            or not extra["services"].keys()<=services.keys()):
+        raise ValueError("Overrides must reference services in this file.")
+    used = set()
+    for name,spec in services.items():
+        patch = extra["services"].get(name,{})
+        common = {"image","environment","restart","mem_limit","cpus"}
+        if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
+                or set(spec)-common-{"ports","depends_on"} or set(patch)-common):
+            raise ValueError("Use image, environment, restart, mem_limit and cpus. Put ports and depends_on in the base.")
+        env = {}
+        for layer in (spec,patch):
+            fields = layer.get("environment",{})
+            if not isinstance(fields,dict):
+                raise ValueError("Use an environment mapping.")
+            for key,value in fields.items():
+                if value=="${"+key+"}":
+                    used.add(key)
+                    value = values.get(key)
+                if type(value) is int:
+                    value = str(value)
+                if value not in PREFERENCES.get(key,()):
+                    raise ValueError("Use supported non-secret environment preferences and explicit values.")
+                env[key] = value
+        spec.update(patch)
+        spec["environment"] = env
+        deps,ports = spec.get("depends_on",[]),spec.get("ports",[])
+        if (not isinstance(deps,list) or not all(isinstance(d,str) and d!=name and d in services for d in deps)
+                or not isinstance(ports,list) or len(ports)>4 or not all(isinstance(p,str) and
+                re.fullmatch(r"127\.0\.0\.1:[1-9]\d{3,4}:[1-9]\d{0,4}",p) and
+                1024<=int(p.split(":")[1])<=65535 and int(p.split(":")[2])<=65535 for p in ports)):
+            raise ValueError("Use local dependencies and loopback ports such as 127.0.0.1:8080:80.")
+        if (spec.setdefault("restart","no") not in ("no","unless-stopped","on-failure")
+                or spec.setdefault("mem_limit","256m") not in ("128m","256m","512m","1024m")
+                or type(spec.setdefault("cpus",0.5)) not in (float,int) or not 0.1<=spec["cpus"]<=2):
+            raise ValueError("Use 128m, 256m, 512m or 1024m, 0.1–2 CPUs and a supported restart policy.")
+        spec["cpus"] = int(spec["cpus"]) if spec["cpus"] in (1,2) else spec["cpus"]
+        spec["id"] = image_id(spec.get("image"))
+    if used!=values.keys():
+        raise ValueError("Supply only inputs referenced by the same environment key.")
+    return base["name"],services
+
+
+def model(name,owner,services):
+    specs = {}
+    for key,item in services.items():
+        spec = {k:v for k,v in item.items() if k not in ("id","depends_on")}
+        spec.update(image=item["id"],labels={OWNER:owner},read_only=True,cap_drop=["ALL"],
+                    security_opt=["no-new-privileges:true"],pids_limit=128,pull_policy="never",
+                    tmpfs=["/tmp:rw,noexec,nosuid,nodev,size=32m"],
+                    healthcheck={"interval":"5s","timeout":"3s","retries":3},
+                    depends_on={d:{"condition":"service_healthy"} for d in item.get("depends_on",[])})
+        specs[key] = spec
+    network = {"labels":{OWNER:owner},"internal":not any(v.get("ports") for v in services.values())}
+    return json.dumps(dict(name=name,services=specs,networks={"default":network}),sort_keys=True)
+
+
+def compose(name,body,*args,timeout=8):
+    return cli("compose","--project-name",name,"-f","-",*args,body=body,timeout=timeout)
+
+
+def hashes(name,body):
+    try:
+        return dict(line.split() for line in compose(name,body,"config","--hash","*").splitlines())
+    except (subprocess.SubprocessError,ValueError):
+        raise ValueError("Docker Compose rejected the model. Check dependencies and resource settings.") from None
+
+
+def current(name,owner,allowed):
+    rows = [r for r in docker() if r[6]==name]
+    net = cli("network","ls","--no-trunc","--filter","name=^"+name+"_default$","--format","{{.ID}}")
+    if net and (not re.fullmatch("[a-f0-9]{64}",net) or cli("network","inspect",net,"--format",
+            '{{index .Labels "'+OWNER+'"}}')!=owner):
+        raise ValueError("A different owner controls the project network.")
+    ids = {}
+    for r in rows:
+        key = r[7]
+        if (not any(key in specs and r[2]==specs[key]["id"] and r[19]==expected.get(key) for specs,expected in allowed)
+                or r[17] or any(m["Type"]!="tmpfs" for m in r[11]) or key in ids or
+                cli("inspect","--type","container","--format",'{{index .Config.Labels "'+OWNER+'"}}',r[0])!=owner):
+            raise ValueError("Unexpected service, identity, mount or ownership. Inspect Docker before continuing.")
+        ids[key] = r[0]
+    return rows,ids,net
+
+
+def verify(name,owner,specs,expected):
+    rows,ids,net = current(name,owner,[(specs,expected)])
+    for row in rows:
+        spec = specs[row[7]]
+        ports = [binding["HostIp"]+":"+binding["HostPort"]+":"+target.split("/")[0]
+                 for target,bindings in (row[10] or {}).items() for binding in bindings or []]
+        if sorted(ports)!=sorted(spec.get("ports",[])) or set(row[9])!={name+"_default"}:
+            raise ValueError("Port bindings or network membership changed.")
+    if (bool(net)!=bool(specs) or ids.keys()!=specs.keys() or
+            any(r[4:6]!=["running","healthy"] or r[20]!=int(specs[r[7]]["mem_limit"][:-1])*1024**2
+                or r[24]!=round(specs[r[7]]["cpus"]*1e9) or r[22]!=specs[r[7]]["restart"] or
+                not set(k+"="+v for k,v in specs[r[7]]["environment"].items())<=set(r[18]) for r in rows)):
+        raise ValueError("Project identity, health or runtime settings differ from the approved state.")
+    return dict(containers=ids,network=net)
+
+
+def state(db,name):
+    last = control.latest(db,"deploy/"+name)
+    if not last:
+        return 0,{},None
+    version,body,result = last
+    if result not in ("Verified","Rolled back"):
+        raise ValueError("Unfinished deployment. Reconcile the project and receipt before retrying.")
+    plan = json.loads(body)
+    return version,plan["after" if result=="Verified" else "before"],plan
+
+
+def projects(db):
+    rows = []
+    for target,body,status in db.execute("""SELECT target,plan,outcome FROM control_changes WHERE id IN
+            (SELECT MAX(id) FROM control_changes WHERE target LIKE 'deploy/%' GROUP BY target) ORDER BY target"""):
+        plan = json.loads(body)
+        item = dict(name=target[7:],status=status)
+        if status in ("Verified","Rolled back"):
+            specs = plan["after" if status=="Verified" else "before"]
+            if not specs:
+                continue
+            services = {k:{f:v for f,v in s.items() if f!="id"} for k,s in specs.items()}
+            item["text"] = json.dumps(dict(name=item["name"],services=services),indent=2)
+        rows.append(item)
+    return dict(projects=rows)
+
+
+def validate_saved(name,services):
+    if services:
+        pinned = {k:dict(s,image=s["id"]) for k,s in services.items()}
+        clean = {k:{f:v for f,v in s.items() if f!="id"} for k,s in pinned.items()}
+        if parse(json.dumps(dict(name=name,services=clean)))[1]!=pinned:
+            raise ValueError("Cannot validate the saved configuration.")
+
+
+def preview(db,request):
+    undo = request.get("restore")
+    if undo is not None:
+        if set(request)!={"restore"} or not isinstance(undo,str) or not re.fullmatch(NAME,undo):
+            raise ValueError("Choose a visualizer project.")
+        name = undo
+    else:
+        if "text" not in request or set(request)-{"text","override","inputs"}:
+            raise ValueError("Select a Compose file.")
+        name,after = parse(**request)
+    version,before,last = state(db,name)
+    if undo is not None:
+        if not last:
+            raise ValueError("No previous deployment found.")
+        after = last["before"]
+        validate_saved(name,after)
+    validate_saved(name,before)
+    if before==after or before and after and (before.keys()!=after.keys() or
+            any(v.get("ports") for v in before.values())!=any(v.get("ports") for v in after.values())):
+        raise ValueError("Choose a changed configuration with the same services and network isolation.")
+    owner = last["owner"] if last else secrets.token_hex(16)
+    old = hashes(name,model(name,owner,before)) if before else {}
+    new = hashes(name,model(name,owner,after)) if after else {}
+    live = verify(name,owner,before,old)
+    if last and live!=last["verified"]:
+        raise ValueError("Live resources changed outside this dashboard.")
+    plan = dict(target="deploy/"+name,name=name,scope="deploy",version=version,owner=owner,
+                action="Restore" if undo else "Update" if before else "Create",before=before,after=after,
+                oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    ready(plan)
+    return dict(plan=plan,fingerprint=sign({"deploy":plan}))
+
+
+def ready(plan):
+    for uid in {s["id"] for side in ("before","after") for s in plan[side].values()}:
+        if image_id(uid)!=uid:
+            raise ValueError("An approved image is unavailable.")
+    for label,path in maintenance.LOCKS.items():
+        status = maintenance.lock_status(path)
+        if status!="Readable":
+            raise ValueError(f"{label} lock · {status}. Review again when idle.")
+
+
+def transition(plan,reverse=False):
+    name,owner = plan["name"],plan["owner"]
+    specs,expected = (plan["before"],plan["oldHashes"]) if reverse else (plan["after"],plan["newHashes"])
+    allowed = [(plan["before"],plan["oldHashes"]),(plan["after"],plan["newHashes"])]
+    rows,_,net = current(name,owner,allowed)
+    if specs:
+        body = model(name,owner,specs)
+        if hashes(name,body)!=expected:
+            raise ValueError("Compose model changed.")
+        compose(name,body,"up","-d","--wait","--wait-timeout","25","--timeout","4","--no-build","--pull","never",timeout=36)
+    else:
+        for row in rows:
+            cli("container","rm","-f",row[0])
+        if net:
+            cli("network","rm",net)
+    return verify(name,owner,specs,expected)
+
+
+def apply(db,approval):
+    plan,fp = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or sign({"deploy":plan})!=fp or approval.get("confirm")!=plan["name"]:
+        raise ValueError("Confirm the exact project and fingerprint.")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Change in progress.")
+    try:
+        name = plan["name"]
+        ready(plan)
+        with ExitStack() as locks:
+            for label,path in maintenance.LOCKS.items():
+                try:
+                    handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,0,0,_winapi.OPEN_EXISTING,0,0)
+                except OSError:
+                    raise ValueError(f"{label} lock unavailable. Review again when idle.") from None
+                locks.callback(_winapi.CloseHandle,handle)
+            if (state(db,name)[:2]!=(plan["version"],plan["before"]) or
+                    verify(name,plan["owner"],plan["before"],plan["oldHashes"])!=plan["live"] or
+                    time.time()>=plan["expires"]):
+                raise ValueError("Stale or expired deployment. Preview again.")
+            with db:
+                uid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(plan),os.getlogin())).lastrowid
+            outcome = "Recovery required"
+            record = dict(plan)
+            try:
+                record["verified"] = transition(plan)
+                outcome = "Verified"
+            except subprocess.TimeoutExpired:
+                record["failure"] = "Timeout. Docker state uncertain."
+            except (OSError,ValueError,subprocess.SubprocessError) as exc:
+                record["failure"] = "Verification failed" if isinstance(exc,ValueError) else "Docker command failed"
+                try:
+                    record["verified"] = transition(plan,True)
+                    outcome = "Rolled back"
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    pass
+            with db:
+                db.execute("UPDATE control_changes SET finished=?,outcome=?,plan=? WHERE id=?",
+                           (time.time(),outcome,json.dumps(record),uid))
+            return dict(id=uid,target=plan["target"],fingerprint=fp,outcome=outcome)
+    finally:
+        control.LOCK.release()

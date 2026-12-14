@@ -340,6 +340,7 @@ partial class Dashboard : Form {
         tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
         inputs.Click+=delegate {
+            if(page=="Compose") { using(var editor=DeploymentSheet()) editor.ShowDialog(this); return; }
             if(page!="Media apps") { ComposeInputs(); return; }
             var row=Selected;
             if(row!=null) Edit(new Entry{id=row.id,record=row.record.Map("retries"),cells=row.cells},"media");
@@ -1489,8 +1490,8 @@ partial class Dashboard : Form {
         impact.Visible=page=="Containers" || serviceList;
         impact.Enabled=r!=null && !disconnected && Fresh(serviceList?"Windows":"Docker");
         views.Visible=page=="Inventory";
-        inputs.Text=page=="Media apps"?"Retries":"Inputs";
-        inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
+        inputs.Text=page=="Compose"?"Deploy…":page=="Media apps"?"Retries":"Inputs";
+        inputs.Visible=page=="Compose" || page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         searchPath.Visible=page=="Windows";
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");

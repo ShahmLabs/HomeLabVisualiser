@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import control
 import compose
+import deployment
 import settings
 import connections
 import qbittorrent
@@ -13,6 +14,32 @@ import seerr
 import media
 import registry
 from server import restore_preview
+
+
+class ComposeDeployment(unittest.TestCase):
+    def test_only_stateless_services_and_approved_inputs_reach_compose(self):
+        body = "name: hv-test\nservices:\n  web:\n    image: local/web:1\n    environment: {TZ: '${TZ}'}"
+        with patch.object(deployment,"image_id",return_value="sha256:"+"b"*64):
+            name,services = deployment.parse(body,"services: {web: {mem_limit: 128m}}","TZ=UTC")
+            model = json.loads(deployment.model(name,"owner",services))
+            web = model["services"]["web"]
+            self.assertEqual((web["environment"],web["mem_limit"],web["cap_drop"]),({"TZ":"UTC"},"128m",["ALL"]))
+            self.assertTrue(web["read_only"] and model["networks"]["default"]["internal"])
+            for field in ("privileged: true","command: anything","volumes: [data:/data]",
+                          "ports: ['0.0.0.0:8080:80']","env_file: .env","build: ."):
+                with self.assertRaises(ValueError):
+                    deployment.parse(body+"\n    "+field,inputs="TZ=UTC")
+            with self.assertRaises(ValueError):
+                deployment.parse(body,inputs="TZ=UTC\nTOKEN=private")
+
+    def test_deployment_requires_project_confirmation_and_rejects_altered_plans(self):
+        plan = dict(name="hv-test",after={})
+        approval = dict(plan=plan,fingerprint=settings.sign({"deploy":plan}))
+        with self.assertRaises(ValueError):
+            deployment.apply(None,approval)
+        plan["name"] = "hv-other"
+        with self.assertRaises(ValueError):
+            deployment.apply(None,dict(approval,confirm="hv-other"))
 
 
 class ComposeOverrides(unittest.TestCase):

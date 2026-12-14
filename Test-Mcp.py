@@ -34,6 +34,9 @@ async def check(entry):
                 return result.structuredContent
 
             status = await call("status")
+            assert isinstance((await call("deployments"))["projects"],list)
+            blocked = await session.call_tool("homelab_preview_deployment",{"text":"name: hv-test\nservices: {web: {privileged: true}}"})
+            assert blocked.isError
             assert status["collectors"]
             if status["collectors"]["Kuma"]["status"]=="Current" and status["monitors"]:
                 issues = sum(count for key in ("monitors","groups") for state,count in status[key].items() if state!="up")

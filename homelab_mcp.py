@@ -51,6 +51,8 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
+        if route=="deploy/preview" and response.status==400:
+            raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
             if reason in ("Deferred. The gateway model list could not be verified.",
@@ -921,6 +923,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    "deploy":"Apply a live stateless Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
@@ -944,6 +947,10 @@ def remember(adapter, approval):
         raise ToolError("This adapter does not support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter pythonStartup limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
+    if adapter=="deploy":
+        view.update(fields(plan,"live oldHashes newHashes"))
+        if not plan["after"]:
+            view["impact"]="Remove this project's containers and network. All transient state will be lost."
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
     if adapter=="media" and plan.get("section")=="imports":
@@ -1441,6 +1448,22 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
     return remember(receipt["restore"],api("history/preview",dict(id=id,fingerprint=fingerprint)))
 
 
+@mcp.tool(annotations=READ)
+def homelab_deployments() -> dict[str,Any]:
+    """List the visualizer's managed Compose projects. Text is the last saved model for editing. Preview again to confirm live identity and resolve local image tags."""
+    return api("deploy")
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_deployment(text: str, override: str="", inputs: str="") -> dict[str,Any]:
+    """Preview a new or updated stateless hv- Compose project from YAML or JSON text. Local tagged images need built-in health checks and no volumes. Supports environment mappings, same-key non-secret inputs, loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. Restore via History."""
+    return remember("deploy",api("deploy/preview",dict(text=text,override=override,inputs=inputs)))
+
+
+class ProjectApproval(BaseModel):
+    project: str
+
+
 class Approval(BaseModel):
     confirm: StrictBool
 
@@ -1462,6 +1485,11 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     route,approval,view = entry
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
+    if route=="deploy":
+        answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the live Docker change.",schema=ProjectApproval)
+        if answer.action!="accept" or answer.data.project!=view["name"]:
+            return {"applied":False,"reason":"Project confirmation declined"}
+        approval["confirm"] = view["name"]
     if view["expires"]<=time.time():
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")
     if route=="recovery":

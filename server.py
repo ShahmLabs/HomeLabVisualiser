@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import compose
 import connections
 import control
+import deployment
 import local_ai
 import maintenance
 import media
@@ -378,6 +379,8 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="deploy":
+        return deployment.preview(db,dict(restore=plan["name"]))
     if route=="dns":
         return verification.dns_preview(db,dict(uid=plan["uid"],sha256=plan["proposedSha256"],ttl=plan["before"]))
     if route=="path":
@@ -488,6 +491,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/assistant/preview", "/api/assistant/apply",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
+                             "/api/deploy/preview", "/api/deploy/apply",
                              "/api/compose/check-save",
                              "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
@@ -504,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = (65536 if self.path in ("/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
+            limit = (65536 if self.path in ("/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
                      16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
@@ -587,6 +591,10 @@ class Handler(BaseHTTPRequestHandler):
                     result = verification.dns_preview(db,request)
                 elif self.path == "/api/dns/apply":
                     result = verification.dns_apply(db,request)
+                elif self.path == "/api/deploy/preview":
+                    result = deployment.preview(db,request)
+                elif self.path == "/api/deploy/apply":
+                    result = deployment.apply(db,request)
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                     if result["model"].get("aliasChanges"):
@@ -643,7 +651,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/alerts", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification", "/api/windows/path/tools",
-                         "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
+                         "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry", "/api/deploy"):
             if not self.authorized():
                 return self.send_error(401)
             if self.path == "/api/schedules":
@@ -673,6 +681,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(index).encode())
                     if self.path == "/api/backups":
                         return self.respond(json.dumps(verification.archives(db,ROOT)).encode())
+                    if self.path == "/api/deploy":
+                        return self.respond(json.dumps(deployment.projects(db)).encode())
                     if self.path == "/api/maintenance":
                         return self.respond(json.dumps(maintenance.saved(db)).encode())
                     if self.path == "/api/compose":

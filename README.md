@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.134
+# Homelab Visualizer 0.135
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -247,6 +247,10 @@ For AWAC Gateway the visualizer reconstructs the reviewed relay settings in memo
 PocketRisu requires the reviewed image, single runtime file and Compose hash. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. Mount identity, deployment ownership and save volume recovery remain unverified.
 
 Individual PocketRisu review also checks the expected save volume and server backup folder. A fixed Node command checks the path marker and counts archive and temporary filenames in `/app/backups` only. Custom paths and unreadable folders remain unknown. **Container only** means recreating the container removes that folder even if the save volume persists. The Deployment tab lists recovery steps. MCP returns `backupStorage` with the same evidence. Counts cannot establish integrity or restore success.
+
+Choose **Check save data** in the PocketRisu review or call `homelab_check_pocketrisu` with the container component ID. A disposable checker mounts the reviewed container volumes read-only. It checks hashes against two reads, rebuilds SQLite shared memory from the copied files and runs quick checks on the four databases. Changed data or an unexpected layout can leave the result unverified. Nothing is retained for disaster recovery. A successful check does not prove application startup or a consistent point in time across databases.
+
+This on-demand check requires the local Python 3.12 slim image pinned in `compose.CHECK_IMAGE`. It disables networking and image pulls, limits CPU to half a core and memory to 448 MiB, and accepts up to 192 MiB of save files. Only counts and status leave the checker.
 
 These are separate drafts for two different Compose projects. Each command passed inside its running container on December 14, 2026. The visualizer does not install them. Merge only the matching service's healthcheck into its owner's deployment source. Do not edit AWAC's generated relay override.
 

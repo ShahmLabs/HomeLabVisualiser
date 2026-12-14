@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Working list for 0.134. Reconcile this list against the original plan and installed system at handoff.
+Working list for 0.135. Reconcile this list against the original plan and installed system at handoff.
 
 ## Open operational work
 
@@ -9,6 +9,7 @@ Working list for 0.134. Reconcile this list against the original plan and instal
 | WUD automatic updates | The last eight reports name AWAC Mobile Web. The AWAC readiness check also rejected an HEVC drain. Two hold files refer to the December 8 OpenCode acceptance run. | The [resume plan](WUD-RESUME.md) needs exact approval. Confirm a scheduled preflight and its report after the change. |
 | Seerr, qBittorrent and Jellyfin | All three report disconnected. Jellyfin's public identity, service socket and stored preferences were verified. | Connect through native credential entry and verify live reads. Confirm Jellyfin session counts and runtime values before considering a service restart. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The active legacy Windows broker lacks the new action. | Approve a current broker fingerprint, verify the protected task and rehearse rollback. |
+| Docker health probes | PocketRisu and AWAC Gateway probe drafts passed their individual checks. PocketRisu had zero server archives. A temporary save copy passed four SQLite checks. | Verify independent backup and application recovery. Obtain owner approval before either service recreation. Preserve AWAC control of its generated override. |
 | CoreDNS deployment | The protected writer, automatic reload and reversal passed on an isolated copy. Both live zones passed UDP and TCP checks. | Live change and History reversal require separate exact approvals. Verify remote clients in a maintenance window. |
 | Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The archived CPU name and network settings reproduced its creation hash. The old DNS alias is absent from the current map. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
 

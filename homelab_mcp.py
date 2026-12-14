@@ -136,7 +136,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     """Collector freshness, counts, monitoring revision and 20 incidents at a time. Times are Unix seconds."""
     snap = api("topology")
     sources = snap["sources"]
-    result = fields(snap,"revision scanMs effective")
+    result = fields(snap,"revision scanMs scannedAt effective")
     activity = api("activity")
     result["dockerStream"] = dict(status=activity["status"],lastReceipt=next((r["received"] for r in activity["events"]),None),
                                   lastNotice=next(iter(activity.get("notices",[])),None))

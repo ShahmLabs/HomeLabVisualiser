@@ -133,10 +133,11 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
     duration = prior["scanMs"] if prior is not None else round((time.monotonic() - start) * 1000)
-    return encode_snapshot(db, sources, config, duration)
+    scanned_at = prior.get("scannedAt") if prior is not None else time.time()
+    return encode_snapshot(db, sources, config, duration, scanned_at)
 
 
-def encode_snapshot(db, sources, config, duration=None):
+def encode_snapshot(db, sources, config, duration=None, scanned_at=None):
     network.correlate(sources)
     report = sources.get("WUD", {})
     coordinator = report.get("nodes",{}).get("coordinator:wud-v19")
@@ -165,7 +166,7 @@ def encode_snapshot(db, sources, config, duration=None):
     events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
               for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
     snapshot = dict(sources=sources, effective=config["values"], revision=config["revision"],
-                    scanMs=duration, changes=changes, events=events, **history(db))
+                    scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

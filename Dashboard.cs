@@ -621,7 +621,7 @@ partial class Dashboard : Form {
             if(Sources.Count==0) { status.Text="Waiting for first scan…"; return; }
             var next=String.Join(", ",Sources.Keys.Where(k=>!Fresh(k)));
             status.Text=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="host")
-                .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(Stats.Get("observed")):
+                .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(snapshot.Get("scannedAt")):
                     next.Length>26?Sources.Keys.Count(Fresh)+" of "+Sources.Count+" collectors current":"Check  "+next);
             status.ForeColor=next==""?Hint:Amber;
             if(data!=null || next!=freshness) {

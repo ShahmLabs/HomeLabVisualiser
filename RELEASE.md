@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.84
+# Homelab Visualizer 0.85
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.85 preview
+
+MCP now reports the installed Windows broker and active capabilities, reads protected maintenance schedules during a session and supports an operator-confirmed request for a 60-minute session. The launcher accepts no executable path, command or duration from callers. Per-change approvals still apply.
+
+The installed legacy script matched its reviewed hash. The live MCP decline test stopped before UAC. Isolated checks covered a changed script, an intervening session, fixed launch arguments and schedule links. Elevated launch and protected schedule retrieval remain unverified on the live host.
 
 ## 0.84 preview
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.94
+# Homelab Visualizer 0.95
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -59,6 +59,10 @@ For scheduled media backups, use `homelab_media(backup_app="sonarr")` and then `
 **Backups** lists recognized visualizer DPAPI archives in the installation folder. **Create backup** takes a consistent copy and checks the encrypted result. **Check archive** uses the same Windows account to decrypt a selected archive into memory. It applies the [SQLite deserialize requirement](https://www.sqlite.org/c3ref/deserialize.html) for WAL headers on the memory copy only, runs integrity checks and reads the inventory tables. The app independently checks SHA-256. Press Enter for the filename, directory, counts and digest. A pass applies to the check time. Size or modification time changes hide the previous result. Recheck before relying on a file.
 
 **DB startup** reports a separate in-memory test for the active release. **Check archive** runs schema initialization, reconciles pending changes on the copy, reads the settings and saved views, rebuilds the cached inventory as pending and checks SQLite integrity again. **Review** means a change needs recovery or no recognized collector snapshots were restored. **Failed** identifies a startup stage in the details. A dash means there is no startup result for this release. The test does not start collectors, validate credentials, restore applications or replace the live database. MCP returns the result in `homelab_check_backup(name=...)` under `startup`.
+
+After **Check archive**, press Enter and choose **Inventory**. The age of each saved reading is measured at the check time. Missing or undated readings appear first, followed by the oldest dated reading. A source report can predate the collector reading. Check again to update the ages. The isolated check duration includes decryption, startup checks and hash verification. It cannot predict full recovery time.
+
+MCP lists the oldest and newest dated readings and the number of unknown observations under `homelab_backups` → `startup`. Use `homelab_check_backup` for the per-source `inventory` and `checkMs`. Observation and report times use Unix seconds. The archive modification time alone cannot establish inventory freshness.
 
 The **Settings** column compares the last checked copy with the local database when Backups opens or refreshes. Press Enter and choose Settings to see which sections differ. The comparison covers the latest monitoring and alert revisions, change receipt IDs, fingerprints and outcomes, Compose profiles, saved views and connection versions with expiry dates. It skips credentials and operational samples. Earlier checks without this evidence show Recheck. Partial means at least one section could not be compared. A match cannot establish application state, credential usability or restore success.
 

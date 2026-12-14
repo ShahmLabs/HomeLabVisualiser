@@ -936,6 +936,13 @@ partial class Dashboard : Form {
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
             total==0?"No matches":total==rows.Count?total+(total==1?" result":" results"):total+" of "+rows.Count;
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
+        if(page=="Monitors") {
+            var groups=Sources.Map("Kuma").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="group").ToArray();
+            footer.Text=!Fresh("Kuma")?"Kuma data unavailable or stale":rows.Count==0?"No monitors reported":
+                rows.Count(r=>r.record.Str("state")=="up")+" / "+rows.Count+" monitors up"+
+                (groups.Length==0?"":"    ·    "+groups.Count(n=>n.Str("state")=="up")+" / "+groups.Length+" groups up")+
+                (total>PageSize?"    ·    "+(offset+1)+"–"+(offset+visible.Count)+" of "+total:term==""?"":"    ·    "+total+" matching");
+        }
         if(page=="Verification") footer.Text=rows.Count==0?"Choose Run checks to verify the current inventory.":
             "Checked "+When(extra.Get("checked"))+"    ·    v"+extra.Str("version")+"    ·    "+
             (total>PageSize?(offset+1)+"–"+(offset+visible.Count):total.ToString())+" of "+rows.Count;
@@ -1155,17 +1162,20 @@ partial class Dashboard : Form {
         } else if(page=="Operations") {
             OperationRows();
         } else if(page=="Monitors") {
-            Columns("Uptime Kuma","Monitor","State","Check","Latency","Last heartbeat","Alert");
+            Columns("Uptime Kuma","Monitor","State","Check / interval","Latency","Last heartbeat","Alert");
             var rules=Sources.Map("Kuma").Map("latency");
             grid.Columns[5].Visible=rules.Values.OfType<Obj>().Any(v=>v.Get("after")!=null);
             grid.Columns[0].FillWeight=200;
+            grid.Columns[2].FillWeight=126;
             grid.Columns[4].FillWeight=139;
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var policy=rules.Map(p.Key);
                 string alert=policy.Get("after")==null?"—":!Fresh("Kuma")?"Stale":policy.Str("status")=="Monitoring"?
                     policy.Map("after").Str("milliseconds")+" ms":policy.Str("status");
-                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert);
+                string check=n.Str("check").ToUpperInvariant();
+                if(check=="PUSH" || check=="PORT") check=Sentence(check.ToLowerInvariant());
+                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),check+" · "+MonitorInterval(n),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert);
             }
         } else if(page=="Incidents" || page=="Overview") {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last evidence");

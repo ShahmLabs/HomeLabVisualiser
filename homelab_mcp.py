@@ -163,7 +163,7 @@ def scheduler_window(snap, report):
 @mcp.tool(annotations=READ)
 def homelab_status(include_closed: bool=False, incident_offset: int=0,
                    resource_minutes: Literal[15,60,360,1440]=60) -> dict[str,Any]:
-    """Collector freshness, resource costs and 20 incidents per page. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. Use scheduler.componentId and runId with homelab_task_runs."""
+    """Collector freshness, resource costs and 20 incidents per page. For Kuma use kumaAllUp (null without a current monitor inventory), monitors and groups. kumaReview lists the first 10 exceptions. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. Use scheduler.componentId and runId with homelab_task_runs."""
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
@@ -198,9 +198,16 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     if freshness(snap,"AWAC")=="Current":
         result["awac"].update(fields(controller,"availableForBrief briefHold requestedProfile placementStable pressureHold pocketRisuOnline policy"))
     result["localAI"] = dict(fields(activity["ai"],"verified deferred failed cacheHits"),busy=activity["busy"])
-    for source,kind in (("Docker","container"),("Kuma","monitor")):
+    for source,kind in (("Docker","container"),("Kuma","monitor"),("Kuma","group")):
         result[kind+"s"] = dict(Counter(n.get("state","unknown") for n in sources.get(source,{}).get("nodes",{}).values()
                                         if n["kind"]==kind))
+    result["kumaAllUp"] = None
+    if result["monitors"] and result["collectors"]["Kuma"]["status"]=="Current":
+        issues = [(uid,n) for uid,n in sources["Kuma"]["nodes"].items()
+                  if n["kind"] in ("monitor","group") and n.get("state")!="up"]
+        result["kumaAllUp"] = not issues
+        result["kumaReview"] = [dict(fields(n,"kind state heartbeat intervalSeconds"),componentId=reference(uid),name=component_label(n))
+                                for uid,n in sorted(issues,key=lambda x:x[1]["kind"]=="group")[:10]]
     incidents = snap.get("incidents",[])
     opened = [i for i in incidents if i.get("ended") is None]
     rows = []
@@ -252,6 +259,8 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow"))
+            if n["kind"] in ("monitor","group"):
+                rows[uid].update(fields(n,"check intervalSeconds heartbeat"))
             if n["kind"]=="dns":
                 rows[uid].update(fields(n,"ttl"))
             if n["kind"]=="proxy":
@@ -291,7 +300,7 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. For service check serviceCoverage. For container, restartWindow gives confirmed and possible Docker restart increments since the reported time (up to 15 min). Check freshness. Use IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. For Kuma monitors and groups compare heartbeat (Unix seconds) with observed and intervalSeconds. For service check serviceCoverage. For container, restartWindow gives confirmed and possible Docker restart increments since the reported time (up to 15 min). Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)

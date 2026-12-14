@@ -88,6 +88,12 @@ partial class Dashboard {
         table.Rows.Add(field,value);
     }
 
+    static string MonitorInterval(Obj node) {
+        int seconds=(int)node.Num("intervalSeconds");
+        if(seconds<=0) return "—";
+        if(seconds%3600==0) return seconds/3600+" h";
+        return seconds%60==0?seconds/60+" min":seconds+" s";
+    }
     void ComponentSummary(Table summary,string id,Obj node) {
         Action<string,string> show=(key,value)=>Fact(summary,key,value);
         var issue=snapshot.Rows("incidents").FirstOrDefault(r=>r.Str("uid")==id && r.Get("ended")==null);
@@ -114,7 +120,7 @@ partial class Dashboard {
                 break;
             case "monitor":
                 show("Check",node.Str("check").ToUpperInvariant());
-                show("Interval",node.Num("intervalSeconds")>0?node.Str("intervalSeconds")+" s":"");
+                show("Interval",MonitorInterval(node));
                 show("Last heartbeat",When(node.Get("heartbeat")));
                 if(State(id)=="up" && node.Get("pingMs")!=null) show("Response time",node.Str("pingMs")+" ms");
                 var policy=Sources.Map("Kuma").Map("latency").Map(id);

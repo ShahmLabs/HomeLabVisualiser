@@ -18,9 +18,11 @@ partial class Dashboard {
     readonly Button[] ranges = new Button[4];
     static readonly int[] windows = {900,3600,21600,86400};
     static readonly string[] checkStates = {"up","maintenance","pending","down"};
-    static double CheckRadius(string state) { return state=="down"?4:state=="up"?2.4:3; }
+    static double CheckRadius(string state,bool statusOnly) {
+        return statusOnly?(state=="down"?7:5):state=="down"?4:state=="up"?2.4:3;
+    }
     int rangeIndex=1, chartRequest, cursorRow=-1;
-    string chartUid;
+    string chartUid,manualRangeUid;
     Obj chartSource;
     bool chartFresh;
     object[][] chartRows = new object[0][];
@@ -63,7 +65,7 @@ partial class Dashboard {
             b.AccessibleName="Show last "+(i==0?"15 minutes":(windows[i]/3600)+(i==1?" hour":" hours"));
             b.FlatAppearance.BorderSize=0;
             b.Click+=delegate {
-                if(rangeIndex==choice) return;
+                manualRangeUid=Latency?chartUid:null;
                 rangeIndex=choice;
                 chartUid=null;
                 PlotSelection();
@@ -130,7 +132,11 @@ partial class Dashboard {
         int historyHours=Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24);
         int lastRange=historyHours==1?1:historyHours<=6?2:3;
         rangeIndex=Math.Min(rangeIndex,lastRange);
-        int seconds=Math.Min(windows[rangeIndex],historyHours*3600);
+        var reading=Latency?nodes.Map(uid):src.Map("samples").Map(uid);
+        int activeRange=rangeIndex;
+        if(Latency && reading.Str("check")=="push" && uid!=manualRangeUid)
+            while(activeRange<lastRange && windows[activeRange]<reading.Num("intervalSeconds")) activeRange++;
+        int seconds=Math.Min(windows[activeRange],historyHours*3600);
         for(int i=0;i<4;i++) {
             ranges[i].Enabled=i<=lastRange;
             if(i>=2) {
@@ -138,12 +144,11 @@ partial class Dashboard {
                 ranges[i].Text=hours+"h";
                 ranges[i].AccessibleName="Show last "+hours+" hours";
             }
-            ranges[i].BackColor=i==rangeIndex?Sea:Color.White;
-            ranges[i].ForeColor=i==rangeIndex?Color.White:Ink;
+            ranges[i].BackColor=i==activeRange?Sea:Color.White;
+            ranges[i].ForeColor=i==activeRange?Color.White:Ink;
         }
         chartRows=new object[0][];
         cursorRow=-1;
-        var reading=Latency?nodes.Map(uid):src.Map("samples").Map(uid);
         if(CollectorCharts) {
             chartSummary.Text="Measuring collector usage…";
             var latest=recent.LastOrDefault() as object[];
@@ -166,7 +171,7 @@ partial class Dashboard {
         object[] rows=recent;
         if(Latency || seconds>3600) {
             try {
-                var data=await Api("trend",new {uid,seconds=windows[rangeIndex]});
+                var data=await Api("trend",new {uid,seconds=windows[activeRange]});
                 if(IsDisposed || request!=chartRequest) return;
                 end=data.Num("end");
                 rows=data.Items("points");
@@ -179,7 +184,7 @@ partial class Dashboard {
             }
         }
         chartRows=rows.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])>=end-seconds).ToArray();
-        if(Latency && uid!="" && chartRows.Length>0 && chartRows.All(r=>r[1]==null)) {
+        if(Latency && chartRows.All(r=>r[1]==null) && (chartRows.Length>0 || reading.Str("check")=="push")) {
             plots[0].AccessibleName="Status";
             plotNames[0].Text=latestReading[0]="Status   "+(fresh?Sentence(reading.Str("state")):"Stale");
         }
@@ -197,6 +202,8 @@ partial class Dashboard {
                 int up=chartRows.Count(r=>Equals(r[2],"up")),down=chartRows.Count(r=>Equals(r[2],"down"));
                 if(up+down>0) stat=up+" of "+(up+down)+" up";
                 else if(chartRows.Length>0) stat="No completed checks";
+                else stat=reading.Get("heartbeat")==null?"No heartbeat reported":"Last heartbeat   "+When(reading.Get("heartbeat"));
+                if(chartRows.Length==1 && values.Length==0) stat+="    ·    "+When(chartRows[0][0]);
                 if(values.Length>0) {
                     Array.Sort(values);
                     stat+="     P95 "+FormatReading(values[(int)Math.Ceiling(values.Length*0.95)-1],i);
@@ -280,7 +287,7 @@ partial class Dashboard {
             foreach(string state in checkStates) {
                 var checks=new ScatterSeries {YAxisKey="checks",BinSize=0,
                     MarkerType=state=="down"?MarkerType.Diamond:state=="pending"?MarkerType.Triangle:MarkerType.Square,
-                    MarkerSize=CheckRadius(state)*dpi,
+                    MarkerSize=CheckRadius(state,statusOnly)*dpi,
                     MarkerFill=ChartColor(state=="up"?Sea:state=="down"?Amber:state=="pending"?Hint:Blue)};
                 foreach(var row in rows)
                     if(Equals(row[2],state)) checks.Points.Add(new ScatterPoint(Convert.ToDouble(row[0]),0.5));
@@ -310,7 +317,8 @@ partial class Dashboard {
         if(lo>0 && at-Convert.ToDouble(chartRows[lo-1][0])<Convert.ToDouble(chartRows[lo][0])-at) lo--;
         if(model.Axes.Count>2 && model.Axes[2].InverseTransform(y)<=1) {
             // Resolve overlapping markers in the same order they were painted.
-            double span=CheckRadius("down")*pixel;
+            bool statusOnly=!model.Axes[1].IsAxisVisible;
+            double span=CheckRadius("down",statusOnly)*pixel;
             int start=lo;
             while(start>0 && Convert.ToDouble(chartRows[start-1][0])>=at-span) start--;
             int best=-1,priority=-1;
@@ -320,7 +328,7 @@ partial class Dashboard {
                 if(delta>span) break;
                 string state=Convert.ToString(chartRows[i][2]);
                 int rank=Array.IndexOf(checkStates,state);
-                if(delta<=pixel*CheckRadius(state) && (rank>priority || (rank==priority && delta<nearest))) {
+                if(delta<=pixel*CheckRadius(state,statusOnly) && (rank>priority || (rank==priority && delta<nearest))) {
                     best=i; priority=rank; nearest=delta;
                 }
             }

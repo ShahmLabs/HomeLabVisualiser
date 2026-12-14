@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.34
+# Homelab Visualizer 0.35
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -200,7 +200,7 @@ Settings → Compose lists uniquely identified running services with supported c
 
 Preview staging and approve the exact fingerprint to store the override in local SQLite. A new check runs before writing. Download staged JSON rechecks the source and revision. Changed sources require review before export. Choose Load previous to review and restore the prior staged revision, or return all choices to Inherit to clear it. History tracks both operations. No deployment file, task, image or running container is modified. Verify the merged project, application semantics, maintenance locks and rollback readiness with the stack owner before a separate deployment.
 
-Store up to 50 named sets of supported choices in Reusable profiles. A profile is either project-specific or available for explicit selection in any project. Save new creates an immutable entry. The base profile must exist in the same project or be shared. Explicit choices override inherited values. Removing a referenced base is blocked. Load values replaces this draft only and lists unsupported keys. Profile names are visible locally. Keep secrets out of them.
+Open a service draft and choose **Profiles** to store up to 50 named sets of supported choices. Profiles belong to a project unless you select All projects. Save profile creates an immutable entry. Save derived uses an existing base in this project or a shared base. Explicit choices override inherited values. Removing a referenced base is blocked. Load into draft updates matching fields in the current editor and leaves the rest unchanged. Profile names are visible locally. Keep secrets out of them.
 
 ## Local assistant
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.34
+# Homelab Visualizer 0.35
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.35 preview
+
+Compose → Bulk edit accepts a saved profile or a single variable for one to eight selected services. Compare proposed changes with staged settings and Docker values. The editor preserves unrelated overrides, shows skipped fields and excludes changed sources. Approval saves local drafts only.
+
+Environment → Inspect → Usage connects variables to possible project inputs and other declarations in the same env file. Press Enter on a link to focus the related variable. The collector recognizes multiple braced input names in a single value. It leaves the actual source unverified.
+
+Offline verification covered project isolation, draft merging, atomic rollback and input masking. The historical inventory contained 561 variable rows and no reference lists. Reference navigation logic was checked with fixtures. Desktop interaction, installation and live acceptance remain pending.
 
 ## 0.34 preview
 

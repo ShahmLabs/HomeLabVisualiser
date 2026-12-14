@@ -312,7 +312,7 @@ def environment_source(values):
 
 def latest(db, target):
     return db.execute("""SELECT id,plan,outcome FROM control_changes
-                         WHERE target=? ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
+                         WHERE target=? AND outcome!='Tested and restored' ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
 
 
 def tracked_plan(db, target):
@@ -584,7 +584,7 @@ def receipts(db, target=None, receipt_id=None):
     changes = db.execute("""SELECT id,CASE WHEN target LIKE 'ram/%' THEN 'ram/'||json_extract(plan,'$.name')||'/'||substr(target,15,12)
                             ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after'),json_extract(plan,'$.tracking'),
-                                   CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target) THEN
+                                   CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target AND outcome!='Tested and restored') THEN
                                        CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
                                             WHEN target LIKE 'latency/%' AND outcome IN ('Saved','Disabled') THEN 'latency'
@@ -651,6 +651,9 @@ def registry(db, include_session=False):
 
 
 def preview(db, draft):
+    trial = draft.get("testAndRestore",False)
+    if type(trial) is not bool or trial and draft.get("target")=="user/PATH":
+        raise ValueError("Test and restore requires one user preference.")
     if draft.get("target")=="user/PATH":
         return path_preview(db,draft)
     rows = registry(db)["rows"]
@@ -665,6 +668,10 @@ def preview(db, draft):
         plan = plans[0] if len(plans)==1 else dict(changes=plans,scope="user",action="set",expires=plans[0]["expires"])
     else:
         plan = preference_plan(db,draft,rows)
+    if trial:
+        if plan["scope"]!="user" or plan["action"]!="set" or "changes" in plan:
+            raise ValueError("Test and restore requires one user preference.")
+        plan["testAndRestore"] = True
     if plan["scope"] == "machine" and plan["action"] == "set" and not machine_ready():
         plan["previewOnly"] = True
         return dict(plan=plan)
@@ -903,6 +910,8 @@ def apply_user(db, plan, fingerprint):
     receipts = []
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if plan.get("testAndRestore") and db.execute("SELECT 1 FROM control_changes WHERE fingerprint=?",(fingerprint,)).fetchone():
+            raise ValueError("Test already submitted. Review History.")
         for item in items:
             last = latest(db,item["target"])
             if (last[0] if last else 0) != item["version"] or plan["expires"] <= time.time():
@@ -934,8 +943,15 @@ def apply_user(db, plan, fingerprint):
                 raise ValueError("Windows did not verify the new setting")
         if len(items)>1 and not all(verify(i,i["after"]) for i in items):
             raise ValueError("A preference changed during verification")
+        if plan.get("testAndRestore"):
+            if stored("user",plan["key"])!=plan["after"]:
+                raise ValueError("Windows preference changed during the test")
+            write_user(plan["key"],plan["before"])
+            written.clear()
+            if not verify(plan,plan["before"]):
+                raise ValueError("Windows did not verify the restored setting")
         for receipt in receipts:
-            receipt["outcome"] = "Verified"
+            receipt["outcome"] = "Tested and restored" if plan.get("testAndRestore") else "Verified"
     except (ValueError,OSError) as exc:
         error = str(exc) if isinstance(exc,ValueError) else "Windows registry operation failed"
         for item,receipt in reversed(list(zip(items,receipts))):
@@ -954,7 +970,7 @@ def apply_user(db, plan, fingerprint):
     with db:
         db.executemany("UPDATE control_changes SET outcome=?,finished=? WHERE id=?",
                        [(r["outcome"],time.time(),r["id"]) for r in receipts])
-        if any(latest(db,r["target"])[2]!=r["outcome"] for r in receipts):
+        if any(db.execute("SELECT outcome FROM control_changes WHERE id=?",(r["id"],)).fetchone()!=(r["outcome"],) for r in receipts):
             raise ValueError("Windows receipts could not be verified. Check History before proceeding.")
     if error:
         summary = ", ".join(f"#{r['id']} {r['outcome']}" for r in receipts)

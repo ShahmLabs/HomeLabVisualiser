@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.124
+# Homelab Visualizer 0.125
 
 Under **Verification → Run checks**, show all results and inspect **Windows shortcuts**. The collector compares the link targets, arguments and working folders with the current release. A missing optional registration is expected when startup was never configured. Windows may identify the link used to launch the collector. Invoking a Startup link manually can give the same result as signing in. This check cannot establish whether Task Manager or policy allows automatic launch. Use `homelab_verify(run=True, local_only=True)` to refresh verification and return the local checks. Diagnostics record the last result under `verificationAtRun.shortcuts`. The separate `startupConfigured` flag reflects the installation manifest.
 
@@ -554,6 +554,10 @@ Open Settings to edit seconds between scans (30–600) or the low disk threshold
 GET /api/settings returns the schema, current saved revision and most recent receipt. POST /api/settings/preview with application/json and a body such as {"revision":0,"values":{"pollSeconds":90,"diskFreePercent":10}}. The server returns a signed plan valid for five minutes in the current process. POST that exact response to /api/settings/apply only after reviewing it. Both routes require the launch bearer token. Stale, invalid and replayed plans are rejected. SQLite serializes approval and records the old and new values together. The receipt verifies saved values. GET /api/topology exposes the revision and effective values used by the last scan. This local journal does not provide tamper resistance against the Windows account.
 
 ## Windows and media settings
+
+To check one user preference temporarily, open its Windows editor and choose **Test and restore**. Review both values before approving. The app writes the test value, checks the stored value and a fresh Windows environment, then restores and checks the original under the same approval. Processes started during the test may inherit the temporary value. A conflict or interruption can require recovery. Check History for **Tested and restored**. A successful test preserves any existing restore option and desired state. This action excludes PATH and machine settings.
+
+For MCP, use `homelab_preview_windows(values={"COMPOSE_ANSI":"auto"}, test_and_restore=True)`. Confirm that `testAndRestore` is true before approving the fingerprint. A preview alone makes no change.
 
 Use Settings → Windows or Media apps. Review the current owner, scope, effective value and impact. Edit a target or a group of user preferences, preview the exact diff and approve the matching fingerprint within five minutes. Opening settings or previewing never changes the target. The server rechecks identity, values and revision, serializes approved Windows and media writes, journals the attempt and reads back the result. History lists the latest 50 receipts including local monitoring revisions. Protect the local account and database. These records are local evidence and can be modified by that account.
 

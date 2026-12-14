@@ -1758,6 +1758,8 @@ partial class Dashboard {
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
         var preview=Command(form,"Preview change",420,y+33,147); Accent(preview);
+        Button trial=route=="windows" && !userGroup && n.Str("scope")=="user" && canSet?
+            Command(form,"Test and restore",159,y+33,153):null;
         Action refreshDraft=null;
         if(userGroup) {
             head.Width=D(275);
@@ -1783,6 +1785,7 @@ partial class Dashboard {
             load(values);
             if(desired) load(n.Get("desired") as Obj ?? new Obj{{"value",n.Get("desired")}});
             if(restore!=null) restore.Enabled=editing;
+            if(trial!=null) trial.Enabled=editing;
             foreach(var c in controls.Values) c.Enabled=editing;
             note.Text=editing || desired?impact:option=="external"?
                 "Remove this target’s desired state. The application and its settings stay unchanged.":
@@ -1819,11 +1822,15 @@ partial class Dashboard {
             else draft["values"]=result;
             if(route=="assistant") draft["modelDigest"]=result["model"]==null?null:n.Map("digests").Get((string)result["model"]);
             if(sender==impactCheck) { ComposeReview(form,draft); return; }
+            if(trial!=null) draft["testAndRestore"]=sender==trial;
             preview.Enabled=false; error.Text="Checking the current values…";
             foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
             try {
                 var approval=await Api(route+"/preview",draft);
                 if(form.IsDisposed || !form.Visible) return;
+                if(sender==trial && !approval.Map("plan").Yes("testAndRestore")) {
+                    error.Text="The collector does not support temporary changes."; return;
+                }
                 error.Text="";
                 if(await Confirm(form,caption,route,approval,note.Text,()=>Api(route+"/preview",draft))) { form.Close(); Reload(true); }
             } catch(Exception ex) {
@@ -1835,12 +1842,14 @@ partial class Dashboard {
                     if(userGroup) refreshDraft();
                     if(track && !modes.Any(b=>b.Checked && (string)b.Tag=="set")) {
                         if(restore!=null) restore.Enabled=false;
+                        if(trial!=null) trial.Enabled=false;
                         foreach(var c in controls.Values) c.Enabled=false;
                     }
                 }
             }
         };
         preview.Click+=submit;
+        if(trial!=null) trial.Click+=submit;
         if(impactCheck!=null) impactCheck.Click+=submit;
         return form;
     }
@@ -2270,7 +2279,9 @@ partial class Dashboard {
         if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
-        var changes=DetailPage(review,tracking?"Tracking":"Changes",
+        bool trial=plan.Yes("testAndRestore");
+        var changes=DetailPage(review,tracking?"Tracking":trial?"Temporary change":"Changes",
+            trial?new[]{"Setting","Original","During test"}:
             latencyGroup?new[]{"Monitor","Before","After"}:
             ramGroup?new[]{"Container","RAM cap","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
@@ -2450,9 +2461,11 @@ partial class Dashboard {
         if(route=="windows" && approval.Map("plan").Rows("changes").DefaultIfEmpty(plan).Any(item=>
             item.Str("key")=="PYTHONNOUSERSITE" || item.Str("key")=="PYTHONSAFEPATH"))
             impact="New Python sessions may find different packages or fail to import local modules. Running processes keep their environment.";
+        if(trial) impact="Temporarily write this user preference, check the new Windows environment, then restore and verify the original. New processes may inherit the temporary value.";
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));
-        var rollback=Caption(plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
+        var rollback=Caption(trial?"An interruption or conflicting edit may need recovery. Check History for the result.":
+            plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup || ramGroup?"Restoring any receipt reverses the whole group with a new approval.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
@@ -2476,7 +2489,7 @@ partial class Dashboard {
             again.BringToFront(); again.DialogResult=DialogResult.Retry;
             return review;
         }
-        var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
+        var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
         approve.DialogResult=DialogResult.OK;
         var copy=Command(review,"Copy fingerprint",22,463,170); copy.BringToFront();

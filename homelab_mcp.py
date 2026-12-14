@@ -973,6 +973,9 @@ def remember(adapter, approval):
         else:
             view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]
         view["rollback"] = "Restoring any member reverses the entire batch. All members must still match."
+    if plan.get("testAndRestore"):
+        view.update(testAndRestore=True,impact="Temporarily write this user setting and verify the new Windows environment. New processes may inherit it.",
+                    rollback="Immediately restore and verify the original value. A conflicting edit or interruption may need recovery.")
     if "tracking" in plan:
         view["impact"] = "Only the visualizer's desired state changes. No runtime settings are written."
         if adapter=="compose":
@@ -1277,8 +1280,8 @@ def homelab_windows_profile() -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
-    """Preview Windows user preferences or the overrides from homelab_windows_profile. Matching values are skipped. Null removes an override. No machine writes."""
+def homelab_preview_windows(values: dict[str,str | None], test_and_restore: bool=False) -> dict[str,Any]:
+    """Preview Windows user preferences. Matching values are skipped. Null removes an override. Set test_and_restore for one temporary change with immediate verified restoration under the same approval. No machine writes."""
     rows,_ = user_preferences()
     if not values or not values.keys()<=rows.keys() or any(v is not None and v not in rows[k]["choices"] for k,v in values.items()):
         raise ToolError("Select supported editable Windows user preferences and exact choices only.")
@@ -1286,7 +1289,10 @@ def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
                     value=v,action="set") for k,v in values.items() if rows[k]["user"]!=v]
     if not changes:
         raise ToolError("The selected user settings already match.")
-    return remember("windows",api("windows/preview",dict(changes=changes)))
+    approval = api("windows/preview",dict(changes=changes,testAndRestore=test_and_restore))
+    if test_and_restore and not approval["plan"].get("testAndRestore"):
+        raise ToolError("The collector does not support temporary changes.")
+    return remember("windows",approval)
 
 
 def preview_path(action,values=None):

@@ -754,6 +754,30 @@ class WindowsPreferences(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"interrupted"):
                 reviewed()
 
+    def test_trial_restores_without_displacing_previous_rollback(self):
+        settings.initialize_settings(self.db)
+        original = control.apply(self.db,control.preview(self.db,self.draft))
+        trial = control.preview(self.db,dict(self.draft,version=original["id"],observed="true",value=None,testAndRestore=True))
+        receipt = control.apply(self.db,trial)
+        self.assertEqual(receipt["outcome"],"Tested and restored")
+        self.assertEqual(self.values["user"],"true")
+        with self.assertRaisesRegex(ValueError,"already submitted"):
+            control.apply(self.db,trial)
+        undo = restore_preview(self.db,dict(id=original["id"],fingerprint=original["fingerprint"]),None)
+        self.assertEqual(undo["plan"]["after"],"false")
+
+    def test_trial_keeps_conflicting_edit_and_flags_recovery(self):
+        request = control.preview(self.db,dict(self.draft,testAndRestore=True))
+        verify = control.verify
+        def conflict(*args):
+            if self.values["user"]=="true":
+                self.values["user"] = None
+            return verify(*args)
+        with patch.object(control,"verify",side_effect=conflict),self.assertRaisesRegex(ValueError,"Recovery required"):
+            control.apply(self.db,request)
+        self.assertIsNone(self.values["user"])
+        self.write.assert_called_once()
+
     def test_drift_adopt_restore_and_replay(self):
         settings.initialize_settings(self.db)
         request = control.preview(self.db, self.draft)

@@ -72,6 +72,44 @@ class InventoryTests(unittest.TestCase):
         snapshot["sources"]["Docker"] = graph("Docker",[row])
         self.assertEqual(verification.workload_checks(snapshot["sources"])[uid]["status"],"Unknown")
 
+    def test_dns_answers_are_bound_to_local_publications_and_corefile(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        import network
+        import verification
+        address = "192.0.2.2"
+        image = "sha256:72ac66121c747b7cb5fc9034e7f3e93454a01094630f54e3b08e972ce937802d"
+        ports = {"53/"+p:[dict(HostIp=address,HostPort="53")] for p in ("tcp","udp")}
+        mount = dict(Type="bind",Source=str(network.COREFILE),Destination="/Corefile",RW=False)
+        row = ["dns","/private-coredns",image,"dns","running","healthy","private-dns","coredns",
+               None,{},ports,[mount],[],0,"start","",[],False]
+        uid = "dns:*.lab.test"
+        node = dict(name="*.lab.test",kind="dns",address=address,ttl=60,sha256="first")
+        dns = dict(nodes={uid:node},edges=[],observed=verification.time.time())
+        probes = {"Docker":lambda:[row],"DNS":lambda:dns}
+        root = Path(__file__).parent.parent
+        snapshot = self.collect(probes["Docker"])
+        snapshot["sources"]["DNS"] = dns
+        def result():
+            return verification.report(self.db,root,snapshot)["checks"][uid]
+        with patch("network.local_dns_answer",return_value=dict(addressMatches=True,ttl=60)) as answer:
+            verification.run(self.db,root,snapshot,probes)
+            self.assertEqual(result()["status"],"Passed")
+            node["sha256"] = "second"
+            self.assertIn("invalid",result())
+            node["sha256"] = "first"
+            snapshot["sources"]["Docker"]["nodes"]["container:dns"]["restarts"] += 1
+            self.assertIn("invalid",result())
+            self.assertEqual(answer.call_count,2)
+            answer.side_effect = [TimeoutError(),dict(addressMatches=True,ttl=30)]
+            check = verification.dns_checks(snapshot["sources"],probe=True)[uid]
+            self.assertEqual(check["answers"]["UDP"]["status"],"Unknown")
+            self.assertEqual(check["status"],"Failed")
+            ports["53/udp"][0]["HostIp"] = "0.0.0.0"
+            snapshot["sources"]["Docker"] = verification.graph("Docker",[row])
+            self.assertEqual(verification.dns_checks(snapshot["sources"],probe=True)[uid]["status"],"Unknown")
+            self.assertEqual(answer.call_count,4)
+
     def test_coordinator_report_redacts_unrecognized_fields_and_preserves_file_age(self):
         from discovery import update_report
         row = dict(Container="app", Status="DigestChangedReview", Mode="ManualRegistry", Source="private")

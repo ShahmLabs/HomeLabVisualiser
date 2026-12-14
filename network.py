@@ -6,6 +6,9 @@ import json
 import ntpath
 from pathlib import Path
 import re
+import secrets
+import socket
+import struct
 import subprocess
 import time
 
@@ -46,6 +49,52 @@ def dns_templates(text, digest):
     if not nodes:
         raise ValueError("No supported CoreDNS A templates")
     return dict(nodes=nodes, edges=[], observed=time.time())
+
+
+def local_dns_answer(template, protocol):
+    """Check one authoritative A answer on this host only, without using the system resolver."""
+    address = template["address"]
+    labels = ("hv-check." + template["name"][2:]).split(".")
+    if (ipaddress.IPv4Address(address) not in ipaddress.IPv4Network("192.0.2.1/10")
+            or sum(len(label)+1 for label in labels)>254 or any(not 1<=len(label)<=63 for label in labels)):
+        raise ValueError("Unsupported local DNS template")
+    question = b"".join(bytes([len(label)])+label.encode("ascii") for label in labels)+b"\0\0\1\0\1"
+    tx = secrets.token_bytes(2)
+    request = tx + struct.pack("!5H",0,1,0,0,0) + question
+    tcp = protocol=="TCP"
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) as sock:
+        sock.settimeout(0.6)
+        sock.bind((address,0))
+        sock.connect((address,53))
+        if tcp:
+            deadline = time.monotonic()+0.6
+            def read(size):
+                data = b""
+                while len(data)<size:
+                    remaining = deadline-time.monotonic()
+                    if remaining<=0:
+                        raise TimeoutError
+                    sock.settimeout(remaining)
+                    chunk = sock.recv(size-len(data))
+                    if not chunk:
+                        raise ValueError("Incomplete DNS response")
+                    data += chunk
+                return data
+            sock.sendall(struct.pack("!H",len(request))+request)
+            size, = struct.unpack("!H",read(2))
+            if size>1024:
+                raise ValueError("Unexpected DNS message size")
+            response = read(size)
+        else:
+            sock.sendall(request)
+            response = sock.recv(1024)
+    # Accept only the echoed question and a single authoritative IN A answer.
+    header = tx + struct.pack("!5H",0x8400,1,1,0,0)
+    answer = response[len(request):]
+    if (not response.startswith(header+question) or len(answer)<16
+            or answer[:-10] not in (question,b"\xc0\x0c\0\1\0\1") or answer[-6:-4]!=b"\0\4"):
+        raise ValueError("Unexpected DNS answer")
+    return dict(addressMatches=socket.inet_ntoa(answer[-4:])==address,ttl=struct.unpack("!I",answer[-10:-6])[0])
 
 
 def proxy_config(text, filename, digest):

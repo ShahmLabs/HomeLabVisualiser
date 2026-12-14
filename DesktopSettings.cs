@@ -312,7 +312,8 @@ partial class Dashboard {
                 if(r.record.Str("source")=="Media") Navigate("Media apps",selectId:r.id.Split(':')[1]);
                 else {
                     string key=r.record.Str("container",r.id);
-                    Navigate(key.StartsWith("monitor:")?"Monitors":"Containers",selectId:key);
+                    if(key.StartsWith("dns:")) Navigate("Inventory",view:new Obj{{"name","DNS records"},{"provider","DNS"},{"kind","dns"}},selectId:key);
+                    else Navigate(key.StartsWith("monitor:")?"Monitors":"Containers",selectId:key);
                 }
                 break;
             case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;

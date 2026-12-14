@@ -1346,7 +1346,7 @@ partial class Dashboard : Form {
             if(r!=null && r.record.Str("source")!="Media") {
                 string key=r.record.Str("container",r.id);
                 if(nodes.ContainsKey(key)) {
-                    secondary.Text=key.StartsWith("monitor:")?"Monitor":"Container";
+                    secondary.Text=key.StartsWith("dns:")?"DNS record":key.StartsWith("monitor:")?"Monitor":"Container";
                     secondary.Visible=true;
                 }
             }

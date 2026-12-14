@@ -17,9 +17,10 @@ from datetime import datetime
 import control
 from discovery import graph, PS
 import media
+import network
 import settings
 
-VERSION = 6
+VERSION = 7
 LOCK = threading.Lock()
 
 
@@ -220,6 +221,62 @@ def endpoint_checks(sources, checks):
             observed=observed,container=uid,fingerprint=digest([checks[uid]["fingerprint"],status,detail]))
 
 
+def dns_binding(docker, address):
+    ids = [uid for uid,node in docker.get("nodes",{}).items()
+           if node["kind"]=="container" and node["name"]=="private-coredns"]
+    if len(ids)!=1 or docker.get("error") or docker.get("pending"):
+        return None
+    uid, = ids
+    node = docker["nodes"][uid]
+    edges = docker["edges"]
+    if (node.get("privileged") is not False or node["state"]!="running"
+            or [e["a"] for e in edges if e["b"]==uid and e["relation"]=="instantiated by"]!=["compose:private-dns/coredns"]
+            or [e["b"] for e in edges if e["a"]==uid and e["relation"]=="uses image"]!=
+               ["image:sha256:72ac66121c747b7cb5fc9034e7f3e93454a01094630f54e3b08e972ce937802d"]
+            or [(e["b"],e["writable"]) for e in edges if e["a"]==uid and e["relation"]=="mounts"
+                and e["destination"]=="/Corefile"]!=[("bind:"+str(network.COREFILE),False)]):
+        return None
+    for protocol in ("tcp","udp"):
+        port = f"port:[{address}]:53/{protocol}"
+        if [(e["a"],e["internal"]) for e in edges if e["relation"]=="publishes" and e["b"]==port]!=[(uid,"53/"+protocol)]:
+            return None
+    return [uid,node["started"],node["restarts"]]
+
+
+def dns_checks(sources, probe=False):
+    checks = {}
+    templates = sources.get("DNS",{}).get("nodes",{})
+    if not templates or len(templates)>8:
+        if probe:
+            checks["DNS"] = dict(name="CoreDNS",source="DNS",status="Unknown",observed=time.time(),
+                                 detail="Template inventory unavailable" if not templates else "Over eight templates")
+        return checks
+    for uid,node in templates.items():
+        binding = dns_binding(sources.get("Docker",{}),node["address"])
+        row = checks[uid] = dict(name=node["name"],source="DNS",status="Unknown",observed=None,
+                                 ttl=node["ttl"],fingerprint=digest([node["sha256"],binding]),
+                                 detail="Not checked in this run")
+        if not probe:
+            continue
+        row["observed"] = time.time()
+        if not binding:
+            row["detail"] = "CoreDNS deployment unverified"
+            continue
+        results = row["answers"] = {}
+        for protocol in ("UDP","TCP"):
+            try:
+                answer = network.local_dns_answer(node,protocol)
+                matches = answer["addressMatches"] and answer["ttl"]==node["ttl"]
+                results[protocol] = dict(answer,status="Passed" if matches else "Failed")
+            except (ValueError,OSError):
+                results[protocol] = dict(status="Unknown")
+        states = {r["status"] for r in results.values()}
+        row["status"] = "Failed" if "Failed" in states else "Unknown" if "Unknown" in states else "Passed"
+        row["detail"] = (f"UDP and TCP match · TTL {node['ttl']} s" if row["status"]=="Passed" else
+                         " · ".join(p+" "+r["status"].lower() for p,r in results.items()))
+    return checks
+
+
 def workload_checks(sources):
     checks = {}
     for source,kind in (("Docker","container"),("Kuma","monitor")):
@@ -399,7 +456,7 @@ def run(db, root, snapshot, probes):
     try:
         sources = {}
         checks = {}
-        for key in ("Docker","Kuma","AWAC","Ollama"):
+        for key in ("Docker","Kuma","AWAC","Ollama","DNS"):
             if key not in probes:
                 continue
             try:
@@ -410,6 +467,8 @@ def run(db, root, snapshot, probes):
             except (OSError,http.client.HTTPException,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError,RuntimeError):
                 pass
         checks.update(workload_checks(sources))
+        if "DNS" in probes:
+            checks.update(dns_checks(sources,probe=True))
         now = time.time()
         for key in ("Docker","Kuma"):
             count = sum(row["source"] == key for row in checks.values())
@@ -442,6 +501,7 @@ def report(db, root, snapshot):
     checks = json.loads(body)
     now = time.time()
     current = workload_checks(snapshot["sources"])
+    current.update(dns_checks(snapshot["sources"]))
     saved = settings.read(db)
     freshness = 2*saved["values"]["pollSeconds"]+30
     for uid,row in checks.items():
@@ -458,8 +518,10 @@ def report(db, root, snapshot):
             row["invalid"] = "Collector unavailable"
         elif row.get("container") and row["container"] not in current:
             row["invalid"] = "Application container changed"
-        elif uid.startswith("endpoint:") and not -5<=now-snapshot["sources"]["Docker"]["observed"]<=freshness:
+        elif uid.startswith(("endpoint:","dns:")) and not -5<=now-snapshot["sources"].get("Docker",{}).get("observed",0)<=freshness:
             row["invalid"] = "Docker observation stale"
+        elif uid.startswith("dns:") and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
+            row["invalid"] = "Corefile or DNS deployment changed"
         elif uid.startswith(("container:","monitor:","endpoint:")) and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
             row["invalid"] = "State or identity changed"
         elif now-checked > 900 or now < checked:

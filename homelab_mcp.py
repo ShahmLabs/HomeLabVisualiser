@@ -252,6 +252,8 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow"))
+            if n["kind"]=="dns":
+                rows[uid].update(fields(n,"ttl"))
             if n["kind"]=="model":
                 rows[uid].update(fields(n,"device epoch context"))
     return rows
@@ -626,18 +628,20 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0) -> dict[s
 
 @mcp.tool(annotations=LOCAL)
 def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, component_id: str="") -> dict[str,Any]:
-    """Get verification exceptions and counts. Pass a container or monitor component_id for all its checks, including passed endpoints. Run always refreshes the full report before filtering. Invalid or expired evidence is counted separately."""
+    """Get verification exceptions and counts. Pass a container, monitor or DNS component_id for all its checks, including passes. DNS compares a local wildcard answer and TTL in seconds over UDP and TCP. Run always refreshes the full report before filtering. Invalid or expired evidence is counted separately."""
     report = api("verification",{"run":True} if run else None)
     counts,rows = Counter(),[]
     for uid,check in report["checks"].items():
         target = check.get("container") or uid
-        identity = reference(target) if target.startswith(("container:","monitor:")) else None
+        identity = reference(target) if target.startswith(("container:","monitor:","dns:")) else None
         if component_id and identity!=component_id:
             continue
         status = "Invalid" if check.get("invalid") else check["status"]
         counts[status] += 1
         if component_id or include_passed or status!="Passed":
-            row = fields(check,"name status invalid detail source observed")
+            row = fields(check,"name status invalid detail source observed ttl answers")
+            if status=="Invalid":
+                row.update(status=status,recordedStatus=check["status"])
             if identity:
                 row["componentId"] = identity
             rows.append(row)

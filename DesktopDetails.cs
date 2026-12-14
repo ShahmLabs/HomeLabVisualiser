@@ -172,6 +172,10 @@ partial class Dashboard {
                 show("Integrity",node.Str("integrity","Unknown"));
                 show("Restore test",node.Str("restoreTest","Unknown"));
                 break;
+            case "dns":
+                show("Configured address",node.Str("address"));
+                show("Time to live",node.Str("ttl")+" s");
+                break;
             case "certificate":
                 show("Expires",When(node.Get("expires")));
                 show("Valid from",When(node.Get("validFrom")));
@@ -417,7 +421,16 @@ partial class Dashboard {
             } else if(page=="Verification") {
                 if(n.ContainsKey("invalid")) show("Recheck",n.Str("invalid"));
                 show("Recorded result",n.Str("status"));
-                show("Evidence",n.Str("detail"));
+                if(n.Map("answers").Count>0) {
+                    show("Configured TTL",n.Str("ttl")+" s");
+                    foreach(string protocol in new[]{"UDP","TCP"}) {
+                        var answer=n.Map("answers").Map(protocol);
+                        show(protocol,answer.ContainsKey("ttl")?
+                            (answer.Yes("addressMatches")?"Address matches":"Different address")+"    ·    TTL "+answer.Str("ttl")+" s":
+                            "No verified answer");
+                    }
+                    show("Scope","One wildcard name on the local CoreDNS server");
+                } else show("Evidence",n.Str("detail"));
                 show("Check run",When(extra.Get("checked")));
                 if(row.id.StartsWith("endpoint:")) show("Scope",n.Str("source")=="AWAC"?
                     "AWAC reports local HTTP readiness from a sample up to 45 seconds old. Sign-in and app functions are untested.":
@@ -658,7 +671,7 @@ partial class Dashboard {
                 }
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
-                if(page=="Containers" || page=="Monitors")
+                if(page=="Containers" || page=="Monitors" || kind=="dns")
                     action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));

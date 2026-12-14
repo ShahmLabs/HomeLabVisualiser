@@ -579,6 +579,17 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(results["status"]["result"],"Timed out")
         self.assertEqual(results["telemetry"]["result"],"WhisperSubs open")
         self.assertEqual([call.args[1]["action"] for call in pipe.client.call_args_list],["status","telemetry"])
+        with patch("discovery.run",return_value='[{"scoped":1,"active":0}]') as query:
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Unknown target")
+            results["status"]["result"] = "Ready"
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Matches")
+            results["status"]["result"] = "Training"
+            results["telemetry"]["result"] = "WhisperSubs closed"
+            self.assertEqual(maintenance.sync_scope(results)["state"],"Differs")
+            query.return_value = '[{"scoped":0,"active":1}]'
+            drift = maintenance.sync_scope(results)
+            self.assertEqual(drift["state"],"Check scope")
+            self.assertNotIn("active",drift)
 
     def test_time_trigger_and_action_are_distinct_from_scheduler_completion(self):
         def collect(correlation,code,trigger,registration=None):

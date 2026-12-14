@@ -736,7 +736,7 @@ def homelab_update_reports() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_sync_check() -> dict[str,Any]:
-    """Time read-only AWAC status and telemetry calls. Compare Windows task evidence with up to 20 Kuma checks matched by WhisperSubs name. timeouts and passRuns count timed runs uniquely overlapping a logged timeout or verification respectively. They can overlap. lastPass is Unix seconds. Neither log evidence nor current reads independently verify maintenance state."""
+    """Compare the stored Kuma GPU maintenance switch and exact two-monitor scope with AWAC workload readings. Separate reads cannot prove a task applied the setting. The name-based Kuma list is broader. timeouts and passRuns count timed runs uniquely overlapping a logged timeout or verification respectively. They can overlap. lastPass is Unix seconds."""
     return api("maintenance",{"check":"whispersubs"})
 
 

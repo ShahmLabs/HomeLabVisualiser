@@ -349,7 +349,12 @@ partial class Dashboard {
                 if(form.IsDisposed || table.IsDisposed) return;
                 var task=data.Map("task");
                 var kuma=data.Map("kuma");
+                var scope=data.Map("maintenance");
                 table.Rows.Clear();
+                string active=scope.Get("active")==null?"Unknown":scope.Yes("active")?"On":"Off";
+                string expected=scope.Get("expected")==null?"Unknown":scope.Yes("expected")?"On":"Off";
+                Fact(table,"GPU maintenance",scope.Str("state","Unavailable")+"    ·    Kuma "+active+"    ·    Expected "+expected);
+                if(scope.Get("active")!=null) Fact(table,"Covered checks","GPU Worker Health and Chunk Proxy Health    ·    "+When(scope.Get("observed")));
                 Fact(table,"Windows task",task.Yes("current")?task.Str("outcome")+"    ·    "+When(task.Get("lastEvent")):"No current task evidence");
                 if(task.Yes("current") && task.ContainsKey("passRuns") && task.Num("timed")>0)
                     Fact(table,"Sync log",task.Num("passRuns")==0?"No matching pass in the sampled log":
@@ -365,7 +370,7 @@ partial class Dashboard {
                     kuma.Str("up")+" of "+kuma.Str("total")+" up    ·    "+When(kuma.Get("observed")));
                 if(kuma.Yes("current")) foreach(var monitor in kuma.Rows("rows").Where(m=>m.Str("state")!="up"))
                     Fact(table,monitor.Str("name"),Sentence(monitor.Str("state"))+"    ·    "+When(monitor.Get("heartbeat")));
-                Fact(table,"Scope","These reads use the visualizer account. They cannot identify which read timed out during an earlier task.");
+                Fact(table,"Scope","Separate reads show the current settings. They cannot prove that the scheduled task applied them.");
                 table.ClearSelection();
             } catch(Exception ex) {
                 if(!table.IsDisposed) {

@@ -318,7 +318,8 @@ for name,pipe,action in (('status','AWAC-Production','status'),('telemetry','AWA
         elif not isinstance(data,dict):
             result = 'Invalid reply'
         elif name=='status':
-            result = ('Ready' if data.get('ready') is True and data.get('fault') is False and
+            result = ('Training' if data.get('mode')=='training' or data.get('target')=='training' else
+                      'Ready' if data.get('ready') is True and data.get('fault') is False and
                       'target' in data and data['target'] is None and data.get('mode') in ('normal','maintenance')
                       else 'Review controller')
         elif data.get('WhisperSubs')=='Closed | 0 ticket(s)':
@@ -336,6 +337,47 @@ print(json.dumps(checks))
 """
 
 
+SYNC_SCOPE = """
+SELECT active, (
+    id != 4 AND strategy='manual'
+    AND NOT EXISTS (SELECT 1 FROM maintenance_status_page WHERE maintenance_id=a.id)
+    AND (SELECT count(*) FROM monitor_maintenance WHERE maintenance_id=a.id)=2
+    AND (SELECT count(DISTINCT m.id) FROM monitor_maintenance mm JOIN monitor m ON m.id=mm.monitor_id
+         WHERE mm.maintenance_id=a.id AND ((m.id=110 AND m.name='WhisperSubs | GPU Worker Health')
+           OR (m.id=111 AND m.name='WhisperSubs | Chunk Proxy Health')))=2
+) AS scoped
+FROM maintenance a WHERE title='AWAC - WhisperSubs exclusive GPU maintenance' LIMIT 2
+"""
+
+
+def sync_scope(checks):
+    pair = tuple(checks.get(k,{}).get("result") for k in ("status","telemetry"))
+    expected = {("Ready","WhisperSubs open"):False,("Training","WhisperSubs closed"):True}.get(pair)
+    result = dict(expected=expected,state="Unavailable")
+    query = """
+const db = new (require('node:sqlite').DatabaseSync)('/app/data/kuma.db',{readOnly:true});
+db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF');
+console.log(JSON.stringify(db.prepare(process.argv[1]).all()));
+db.close();
+"""
+    try:
+        rows = json.loads(discovery.run(discovery.DOCKER,"--context","desktop-linux","exec","local-uptime-kuma",
+                                       "node","-e",query,SYNC_SCOPE,timeout=5))
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return result
+    if not isinstance(rows,list):
+        return result
+    result["observed"] = time.time()
+    if not rows:
+        result["state"] = "Missing"
+    elif len(rows)!=1 or rows[0].get("scoped")!=1 or rows[0].get("active") not in (0,1):
+        result["state"] = "Check scope"
+    else:
+        active = bool(rows[0]["active"])
+        result.update(active=active,state="Unknown target" if expected is None else "Matches" if active==expected else "Differs")
+    return result
+
+
 def sync_check(snapshot):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance check is already in progress.")
@@ -344,6 +386,7 @@ def sync_check(snapshot):
             checks = json.loads(discovery.run(sys.executable,"-I","-c",SYNC_READS,timeout=10))
         except (OSError,ValueError,subprocess.SubprocessError):
             checks = {key:dict(result="Unavailable") for key in ("status","telemetry")}
+        scope = sync_scope(checks)
     finally:
         REVIEW.release()
     sources = snapshot["sources"]
@@ -366,7 +409,7 @@ def sync_check(snapshot):
     monitors = [dict(name=n["name"].split(" | ",1)[1][:120] if "://" not in n["name"] else "Monitor",
                      state=n["state"],heartbeat=n.get("heartbeat"))
                 for n in kuma.get("nodes",{}).values() if n["kind"]=="monitor" and n["name"].startswith("WhisperSubs | ")]
-    return dict(checked=time.time(),reads=checks,task=task,
+    return dict(checked=time.time(),reads=checks,task=task,maintenance=scope,
                 kuma=dict(current=fresh(snapshot,kuma),observed=kuma.get("observed"),total=len(monitors),
                           up=sum(m["state"]=="up" for m in monitors),rows=sorted(monitors,key=lambda m:m["state"]=="up")[:20]))
 

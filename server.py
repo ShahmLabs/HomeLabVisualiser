@@ -29,7 +29,7 @@ import settings
 import verification
 from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, kuma, task_events
 from environment import profiles, save_profile
-from probe import observe
+from probe import CollectorMeter, observe
 from monitoring import acknowledge, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
 
 ROOT = Path(__file__).parent
@@ -45,7 +45,7 @@ TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
 
-def scan(db, probes=PROBES, prior=None, *, routine=False):
+def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None):
     start = time.monotonic()
     config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
     sources = {}
@@ -73,7 +73,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
         pending = {}
         for source, probe in probes.items():
             worker = inventory if source in ("Windows", "Network", "Events") else pool
-            pending[source] = worker.submit(observe, source, probe, time.monotonic(), graph)
+            pending[source] = worker.submit(observe, source, probe, time.monotonic(), graph, meter)
     if prior is not None:
         for name, previous in prior["sources"].items():
             if name in probes:
@@ -127,6 +127,9 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
         sources[source] = current
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if meter is not None and prior is None:
+            cpu,working_set = meter.sample(config["values"]["pollSeconds"])
+            db.execute("INSERT OR REPLACE INTO samples VALUES(?, 'visualizer:collector', ?, ?)",(time.time(),cpu,working_set))
         if config["revision"] == db.execute("SELECT coalesce(max(revision),0) FROM settings").fetchone()[0]:
             settings.history_expiry(db,config["values"],prune=True)
     duration = prior["scanMs"] if prior is not None else round((time.monotonic() - start) * 1000)
@@ -260,18 +263,19 @@ def collect():
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                 initialize(db)
                 latest = cached_snapshot(db)
+                meter = CollectorMeter()
                 routine = False
                 while not stopping.is_set():
                     reload_settings.clear()
                     docker_changed.clear()
-                    latest = scan(db,routine=routine)
+                    latest = scan(db,routine=routine,meter=meter)
                     deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
                     while not stopping.is_set() and time.monotonic() < deadline:
                         if reload_settings.wait(min(0.5, max(0, deadline-time.monotonic()))):
                             break
                         if docker_changed.is_set():
                             docker_changed.clear()
-                            latest = scan(db, {"Docker": PROBES["Docker"]}, json.loads(latest))
+                            latest = scan(db, {"Docker": PROBES["Docker"]}, json.loads(latest), meter=meter)
                             if reload_settings.wait(1):
                                 break
                     routine = not reload_settings.is_set()

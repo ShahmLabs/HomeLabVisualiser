@@ -26,8 +26,23 @@ partial class Dashboard {
     object[][] chartRows = new object[0][];
     double chartGap;
     bool Latency { get { return page=="Monitors"; } }
+    bool CollectorCharts { get { return Board=="Collectors"; } }
+    readonly Label collectorSummary=Caption("",TextFont,Ink);
+    readonly Button scanSettings=ActionButton("Scan settings");
 
     void CreateCharts() {
+        metrics.Controls.AddRange(new Control[]{collectorSummary,scanSettings});
+        scanSettings.Click+=async delegate {
+            int view=generation;
+            scanSettings.Enabled=false;
+            try {
+                var config=await Api("settings");
+                if(!IsDisposed && view==generation)
+                    Edit(new Entry{id="monitoring",record=config,cells=new[]{"Monitoring"}},"settings","pollSeconds");
+            } catch(Exception ex) {
+                if(!IsDisposed && view==generation) footer.Text=ex is ApiError?ex.Message:"Cannot read scan settings. Refresh the collector.";
+            } finally { if(!IsDisposed) scanSettings.Enabled=true; }
+        };
         for(int i=0;i<2;i++) {
             var half=halves[i]=new Panel {BackColor=Color.White};
             metrics.Controls.Add(half);
@@ -63,16 +78,19 @@ partial class Dashboard {
         int height=Math.Min(D(217),Math.Max(D(146),h/3-D(54)));
         metrics.SetBounds(D(24),top,w,height+head);
         int start=w-D(Latency?180:168);
+        collectorSummary.Visible=scanSettings.Visible=CollectorCharts;
+        scanSettings.SetBounds(start-D(134),D(5),D(122),D(32));
+        collectorSummary.SetBounds(0,0,start-D(142),D(42));
         for(int i=0;i<4;i++) {
             ranges[i].SetBounds(start+i*D(42),Latency?D(7):0,D(42)-1,D(Latency?30:42));
-            counters[i].Visible=!Latency;
+            counters[i].Visible=!Latency && !CollectorCharts;
             counters[i].Font=w<D(820)?Small:Strong;
             counters[i].SetBounds(i*(start-D(12))/4,0,(start-D(12))/4-1,D(42));
         }
         halves[1].Visible=!Latency;
         for(int i=0;i<(Latency?1:2);i++) {
             halves[i].SetBounds(i*(width+D(12)),head,width,height);
-            int label=Latency?D(227):D(170);
+            int label=Latency?D(227):CollectorCharts?D(158):D(170);
             plotNames[i].SetBounds(D(14),D(5),label-D(14),D(34));
             plotStats[i].SetBounds(label,D(7),width-label-D(Latency?195:14),D(32));
             plots[i].SetBounds(D(7),D(42),width-D(14),height-D(46));
@@ -81,9 +99,16 @@ partial class Dashboard {
     }
 
     async void PlotSelection() {
-        var src=Sources.Map(Latency?"Kuma":page=="Overview"?"Windows":"Stats");
-        string uid=page=="Overview"?src.Map("samples").Keys.FirstOrDefault()??"":Selected==null?"":Selected.id;
-        bool fresh=Fresh(Latency?"Kuma":page=="Overview"?"Windows":"Stats") && (page!="Containers" || Fresh("Docker"));
+        var src=CollectorCharts?snapshot:Sources.Map(Latency?"Kuma":page=="Overview"?"Windows":"Stats");
+        string uid=CollectorCharts?"visualizer:collector":page=="Overview"?src.Map("samples").Keys.FirstOrDefault()??"":Selected==null?"":Selected.id;
+        var recent=snapshot.Map("trends").Items(uid);
+        bool fresh;
+        if(CollectorCharts) {
+            double age=Now-snapshot.Num("scannedAt");
+            fresh=!disconnected && snapshot.Get("collectorError")==null && snapshot.Get("scannedAt")!=null &&
+                age>=-5 && age<=2*snapshot.Map("effective").Num("pollSeconds")+30;
+            recent=recent.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])<=snapshot.Num("scannedAt")).ToArray();
+        } else fresh=Fresh(Latency?"Kuma":page=="Overview"?"Windows":"Stats") && (page!="Containers" || Fresh("Docker"));
         if(uid==chartUid && chartSource==src && chartFresh==fresh) return;
         int request=++chartRequest;
         chartUid=uid; chartSource=src; chartFresh=fresh;
@@ -104,21 +129,26 @@ partial class Dashboard {
         chartRows=new object[0][];
         cursorRow=-1;
         var reading=Latency?nodes.Map(uid):src.Map("samples").Map(uid);
+        if(CollectorCharts) {
+            collectorSummary.Text="Measuring collector usage…";
+            var latest=recent.LastOrDefault() as object[];
+            if(latest!=null && latest.Length==3) reading=new Obj{{"cpu",latest[1]},{"memory",latest[2]}};
+        }
         chartGap=1.6*Math.Max(Convert.ToDouble(snapshot.Map("effective").Get("pollSeconds")??60),reading.Num("intervalSeconds"))+5;
         for(int i=0;i<(Latency?1:2);i++) {
             string key=Latency?"pingMs":i==0?"cpu":"memory";
-            string name=Latency?"Latency":i==0?"CPU":"Memory";
+            string name=Latency?"Latency":i==0?"CPU":CollectorCharts?"RAM":"Memory";
             plots[i].AccessibleName=name;
             plotNames[i].ForeColor=i==0 && !Latency?Blue:Sea;
             string current=uid==""?"—":!fresh?"Stale":Latency && reading.Str("state")!="up"?Sentence(reading.Str("state")):
-                FormatReading(reading.Get(key));
+                FormatReading(reading.Get(key),i);
             plotNames[i].Text=latestReading[i]=name+"   "+current;
             plotStats[i].Text=summary[i]=uid==""?"No selection":"Loading…";
             plots[i].Model=null;
         }
         if(uid=="") return;
         double end=Now;
-        object[] rows=snapshot.Map("trends").Items(uid);
+        object[] rows=recent;
         if(Latency || seconds>3600) {
             try {
                 var data=await Api("trend",new {uid,seconds=windows[rangeIndex]});
@@ -128,6 +158,7 @@ partial class Dashboard {
             } catch(Exception) {
                 if(IsDisposed || request!=chartRequest) return;
                 chartUid=null;
+                if(CollectorCharts) collectorSummary.Text="Collector history unavailable";
                 foreach(var label in plotStats) label.Text="History unavailable";
                 return;
             }
@@ -139,41 +170,50 @@ partial class Dashboard {
         }
         for(int i=0;i<(Latency?1:2);i++) {
             var values=chartRows.Where(r=>r[i+1]!=null).Select(r=>Convert.ToDouble(r[i+1])).ToArray();
-            string stat=values.Length==0?"No readings":"Peak "+FormatReading(values.Max());
+            string stat=values.Length==0?"No readings":"Peak "+FormatReading(values.Max(),i);
+            if(CollectorCharts) {
+                Array.Sort(values);
+                if(values.Length>=20) stat="P95  "+FormatReading(values[(int)Math.Ceiling(values.Length*0.95)-1],i);
+                else if(i==0 && values.Length==0 && chartRows.Length==1 && fresh) stat="Awaiting next scan";
+                if(i==0) collectorSummary.Text=chartRows.Length+(chartRows.Length==1?" scan":" scans")+"    ·    Mean CPU  "+(values.Length==0?"—":FormatReading(values.Average(),0));
+                else collectorSummary.Text+="    ·    Mean RAM  "+(values.Length==0?"—":FormatReading(values.Average(),1));
+            }
             if(Latency) {
                 int up=chartRows.Count(r=>Equals(r[2],"up")),down=chartRows.Count(r=>Equals(r[2],"down"));
                 if(up+down>0) stat=up+" of "+(up+down)+" up";
                 else if(chartRows.Length>0) stat="No completed checks";
                 if(values.Length>0) {
                     Array.Sort(values);
-                    stat+="     P95 "+FormatReading(values[(int)Math.Ceiling(values.Length*0.95)-1]);
+                    stat+="     P95 "+FormatReading(values[(int)Math.Ceiling(values.Length*0.95)-1],i);
                 }
                 if(down>0) stat+="     ◆ "+down+" down";
                 plotStats[i].ForeColor=down>0?Amber:Hint;
             }
             else plotStats[i].ForeColor=Hint;
             plotStats[i].Text=summary[i]=stat;
-            plots[i].Model=ChartModel(chartRows,end,seconds,chartGap,i+1,Latency,scale);
+            plots[i].Model=ChartModel(chartRows,end,seconds,chartGap,i+1,Latency,scale,CollectorCharts);
         }
     }
 
-    string FormatReading(object value) {
+    string FormatReading(object value,int index) {
+        if(CollectorCharts && index==1 && value!=null) return Convert.ToDouble(value).ToString("0.#")+" MiB";
         return value==null?"—":Convert.ToDouble(value).ToString("0.##")+(Latency?" ms":"%");
     }
 
     static OxyColor ChartColor(Color c) { return OxyColor.FromRgb(c.R,c.G,c.B); }
 
-    static PlotModel ChartModel(object[][] rows,double end,int seconds,double gap,int column,bool latency,double dpi) {
+    static PlotModel ChartModel(object[][] rows,double end,int seconds,double gap,int column,bool latency,double dpi,bool collector) {
         var color=ChartColor(column==1 && !latency?Blue:Sea);
         bool statusOnly=latency && rows.All(r=>r[1]==null);
         var model=new PlotModel {
             PlotAreaBorderThickness=new OxyThickness(0),Background=OxyColors.White,
-            PlotMargins=new OxyThickness((latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
+            PlotMargins=new OxyThickness((collector && column==2?70:latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
             Padding=new OxyThickness(0),DefaultFont="Segoe UI",DefaultFontSize=12*dpi,TextColor=ChartColor(Hint)
         };
         double peak=rows.Where(r=>r[column]!=null).Select(r=>Convert.ToDouble(r[column])).DefaultIfEmpty().Max();
         double step=Math.Pow(10,Math.Floor(Math.Log10(Math.Max(1,peak))));
         double max=column==2 && peak<=100?100:peak<=2?2:step*(peak<=step?1:peak<=2*step?2:peak<=5*step?5:10);
+        if(collector && column==1 && peak<=1) max=peak<=0.2?0.2:peak<=0.5?0.5:1;
         model.Axes.Add(new LinearAxis {
             Position=AxisPosition.Bottom,Minimum=end-seconds*1.015,Maximum=end+seconds*0.015,
             MajorStep=seconds==900?300:seconds==21600?7200:seconds/4,
@@ -182,7 +222,7 @@ partial class Dashboard {
         });
         model.Axes.Add(new LinearAxis {
             Position=AxisPosition.Left,Minimum=-max*0.08,Maximum=max*1.08,MajorStep=max/2,StartPosition=latency?0.18:0,IsAxisVisible=!statusOnly,
-            LabelFormatter=y=>y.ToString("0.#")+(latency?" ms":"%"),
+            LabelFormatter=y=>y.ToString("0.##")+(latency?" ms":collector && column==2?" MiB":"%"),
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=7*dpi,
             MajorGridlineStyle=LineStyle.Solid,MajorGridlineColor=ChartColor(Line),MajorGridlineThickness=dpi
         });
@@ -276,7 +316,7 @@ partial class Dashboard {
             } else {
                 var sample=chartRows[row];
                 double at=Convert.ToDouble(sample[0]);
-                string value=FormatReading(sample[i+1]);
+                string value=FormatReading(sample[i+1],i);
                 if(Latency) value=Sentence(Convert.ToString(sample[2]))+(sample[1]!=null?"   "+value:"");
                 plotNames[i].Text=plots[i].AccessibleName+"   "+value;
                 plotStats[i].Text=When(at);

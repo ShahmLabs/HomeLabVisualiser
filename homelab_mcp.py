@@ -4,9 +4,11 @@ import hashlib
 import http.client
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -148,11 +150,30 @@ def scheduler_window(snap, report):
 
 
 @mcp.tool(annotations=READ)
-def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[str,Any]:
-    """Collector freshness, counts, monitoring revision and 20 incidents at a time. Unix seconds. evidenceAt dates the task event or report. updateWindow links a report by timing only. Use scheduler.componentId and runId with homelab_task_runs."""
+def homelab_status(include_closed: bool=False, incident_offset: int=0,
+                   resource_minutes: Literal[15,60,360,1440]=60) -> dict[str,Any]:
+    """Collector freshness, resource costs and 20 incidents per page. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. Use scheduler.componentId and runId with homelab_task_runs."""
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
+    uid = "visualizer:collector"
+    readings = (snap.get("trends",{}).get(uid,[]) if resource_minutes<=60
+                else api("trend",dict(uid=uid,seconds=resource_minutes*60))["points"])
+    now = time.time()
+    readings = [r for r in readings if 0<=now-r[0]<=resource_minutes*60]
+    if readings:
+        at = readings[-1][0]
+        current = (snap.get("scannedAt") and not snap.get("collectorError") and
+                   now-at<=2*(snap.get("effective") or {}).get("pollSeconds",60)+30)
+        costs = dict(minutes=resource_minutes,first=readings[0][0],last=at,scans=len(readings),
+                     status="Current" if current else "Stale")
+        for i,name in enumerate(("cpuPercent","workingSetMiB"),1):
+            values = sorted(r[i] for r in readings if r[i] is not None)
+            metric = costs[name] = dict(samples=len(values),latest=readings[-1][i] if current else None)
+            if values:
+                metric.update(mean=round(statistics.fmean(values),4),median=round(statistics.median(values),4),
+                              p95=values[math.ceil(0.95*len(values))-1],peak=values[-1])
+        result["collectorResources"] = costs
     activity = api("activity")
     result["dockerStream"] = dict(status=activity["status"],lastReceipt=next((r["received"] for r in activity["events"]),None),
                                   lastNotice=next(iter(activity.get("notices",[])),None))

@@ -75,6 +75,10 @@ if path.is_file():
             report['verificationAtRun'] = dict(checked=latest[0],version=latest[1],counts={
                 label:sum(row.get('status') == label for row in checks.values())
                 for label in ('Passed','Failed','Review','Unknown')})
+    if 'samples' in tables:
+        sample = db.execute("SELECT observed,cpu,memory FROM samples WHERE uid='visualizer:collector' ORDER BY observed DESC LIMIT 1").fetchone()
+        if sample:
+            report['collectorResources'] = dict(observed=sample[0],cpuPercent=sample[1],workingSetMiB=sample[2])
     if 'snapshot' in tables:
         report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
                                        links=len(data['edges']), waitMs=data.get('waitMs'), cpuMs=data.get('cpuMs'),

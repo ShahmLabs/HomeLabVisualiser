@@ -29,6 +29,12 @@ async def check(entry):
 
             status = await call("status")
             assert status["collectors"]
+            cost = status["collectorResources"]
+            assert cost["status"]=="Current" and cost["scans"]>=1
+            assert 0<cost["workingSetMiB"]["latest"]<=cost["workingSetMiB"]["peak"]
+            cpu = cost["cpuPercent"]
+            if cpu["samples"]:
+                assert 0<=cpu["median"]<=cpu["p95"]<=cpu["peak"]
             for source in status["collectors"].values():
                 if "cpuMs" in source:
                     assert source["status"]=="Current" and source["cpuMs"]>=0 and "durationMs" in source

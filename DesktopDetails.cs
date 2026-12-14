@@ -540,9 +540,11 @@ partial class Dashboard {
                         if(row.cells[i]!="Focus") show(key,row.cells[i]);
                     }
                 }
-                if(Board=="Collectors" && n.Get("cpuMs")!=null && CollectorTime(n,"cpuMs")!="—") {
-                    show("CPU scope","Worker thread and direct child processes. Excludes external services and database writes.");
-                    show("Timing","CPU time adds work across cores and can exceed run time. Short checks can round to zero.");
+                if(Board=="Collectors") {
+                    if(CollectorTime(n,"cpuMs")!="—")
+                        show("Check CPU","Worker and direct child CPU time across cores. This can exceed run time.");
+                    show("CPU chart","Backend and direct scan commands as a share of host CPU between scans.");
+                    show("RAM chart","Backend working set at each scan. Dashboard and external services are excluded.");
                 }
                 if(page=="Media apps") {
                     foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values")) show(LabelFor(p.Key),LimitValue(p.Key,p.Value));

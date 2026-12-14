@@ -202,10 +202,13 @@ partial class Dashboard : Form {
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
         for(int i=0;i<4;i++) {
-            var dest=new[]{"Containers","Monitors","Incidents","Verification"}[i];
+            var dest=new[]{"Containers","Monitors","Incidents","Operations"}[i];
             var b=ActionButton(""); counters[i]=b;
             b.FlatAppearance.BorderSize=0; b.TextAlign=ContentAlignment.MiddleCenter;
-            b.Click+=delegate { Navigate(dest); };
+            b.Click+=delegate {
+                if(dest=="Operations") board.SelectedItem="Collectors";
+                Navigate(dest);
+            };
             metrics.Controls.Add(b);
         }
         CreateCharts();
@@ -457,7 +460,8 @@ partial class Dashboard : Form {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
         }
-        title.Text=key; metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors";
+        title.Text=CollectorCharts?"Collector performance":key;
+        metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors" || CollectorCharts;
         chartRequest++; chartUid=null;
         map.Visible=page=="Topology map";
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;

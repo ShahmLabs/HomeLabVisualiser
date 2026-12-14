@@ -133,6 +133,30 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(collect()["effective"]["networkMinutes"],0)
         self.assertEqual(probe.call_count,5)
 
+    def test_collector_cpu_counts_child_work_once_and_skips_unmeasured_intervals(self):
+        from probe import CollectorMeter
+        from monitoring import trend
+        meter = CollectorMeter()
+        with (patch("probe.time.process_time",side_effect=[1,2,3,4]), patch("probe.os.cpu_count",return_value=4),
+              patch("server.time.time",return_value=10000) as clock):
+            initial = json.loads(scan(self.db,{},meter=meter))
+            self.assertIsNone(initial["trends"]["visualizer:collector"][0][1])
+            meter.children.append(1_000_000_000)
+            scan(self.db,{},initial,meter=meter)
+            clock.return_value += 50
+            with patch("probe.time.monotonic",return_value=meter.previous[0]+50):
+                scan(self.db,{},meter=meter)
+            meter.children.append(None)
+            clock.return_value += 60
+            with patch("probe.time.monotonic",return_value=meter.previous[0]+60):
+                scan(self.db,{},meter=meter)
+            clock.return_value += 600
+            with patch("probe.time.monotonic",return_value=meter.previous[0]+600):
+                scan(self.db,{},meter=meter)
+            points = trend(self.db,dict(uid="visualizer:collector",seconds=900))["points"]
+        self.assertEqual([row[1] for row in points],[None,1.0,None,None])
+        self.assertTrue(all(row[2]>0 for row in points))
+
     def test_pressure_requires_continuous_samples_and_survives_gaps_until_recovery(self):
         resources = dict(total=100, free=40, cpu=91)
         def poll():

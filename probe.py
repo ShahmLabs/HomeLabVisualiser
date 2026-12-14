@@ -1,5 +1,6 @@
 """CPU accounting for collector threads and their direct Windows child processes."""
 import ctypes
+import os
 import subprocess
 import threading
 import time
@@ -8,7 +9,37 @@ import time
 usage = threading.local()
 
 
-def observe(source, probe, submitted, graph):
+class ProcessMemoryCounters(ctypes.Structure):
+    _fields_ = [("size",ctypes.c_uint32),("faults",ctypes.c_uint32),
+                ("peak",ctypes.c_size_t),("working",ctypes.c_size_t),("quotas",ctypes.c_size_t*6)]
+
+
+class CollectorMeter:
+    """Measure one full scan interval, including any intervening Docker refreshes."""
+    def __init__(self):
+        self.previous = None
+        self.children = []
+
+    def sample(self, poll):
+        now, cpu = time.monotonic(), time.process_time()
+        cores = os.cpu_count()
+        percent = None
+        if self.previous and cores and None not in self.children:
+            elapsed = now-self.previous[0]
+            if 0 < elapsed <= 2*poll+30:
+                seconds = cpu-self.previous[1]+sum(self.children)/1e9
+                percent = round(100*seconds/(elapsed*cores),4)
+        self.previous = now,cpu
+        self.children.clear()
+        memory = ProcessMemoryCounters()
+        memory.size = ctypes.sizeof(memory)
+        mib = None
+        if ctypes.windll.kernel32.K32GetProcessMemoryInfo(ctypes.c_void_p(-1),ctypes.byref(memory),memory.size):
+            mib = round(memory.working/1048576,2)
+        return percent,mib
+
+
+def observe(source, probe, submitted, graph, meter=None):
     start = time.monotonic()
     cpu = time.thread_time_ns()
     usage.children = 0
@@ -20,6 +51,8 @@ def observe(source, probe, submitted, graph):
             result["cpuMs"] = round((time.thread_time_ns()-cpu + usage.children)/1_000_000)
         return result
     finally:
+        if meter is not None:
+            meter.children.append(usage.children)
         del usage.children
 
 
@@ -30,11 +63,13 @@ def run(*args, input_text=None, timeout=20, encoding="utf8"):
         try:
             output, _ = child.communicate(input_text, timeout=timeout)
         except subprocess.TimeoutExpired:
+            usage.children = None
             child.kill()
             child.communicate()
             raise
-        if child.returncode:
-            raise subprocess.CalledProcessError(child.returncode,args)
+        except (OSError,UnicodeError):
+            usage.children = None
+            raise
         if getattr(usage,"children",None) is not None:
             # CPython keeps the process handle open until Popen is released, including after exit.
             handle = getattr(child,"_handle",None)
@@ -44,4 +79,6 @@ def run(*args, input_text=None, timeout=20, encoding="utf8"):
                 usage.children += 100*(kernel.value+user.value)
             else:
                 usage.children = None
+        if child.returncode:
+            raise subprocess.CalledProcessError(child.returncode,args)
         return output

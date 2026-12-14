@@ -1112,6 +1112,7 @@ partial class Dashboard : Form {
         if(metrics.Visible) PlotSelection();
         primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?"Create backup":
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
+            page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && extra.Get("blocked")==null:r!=null || page=="Verification";
         if(page=="Startup" && r!=null) {
@@ -1153,7 +1154,7 @@ partial class Dashboard : Form {
             if(showOwners) primary.Text="Open";
             bool scoped=variableOwner.StartsWith("container:");
             secondary.Text=showOwners && extra.Items("files").Length>0?"Source files":scoped?"Files ▾":compareFiles?"Variables":variableOwner=="windows"?"Compare scopes":"Compare files";
-            environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":CompareWindows?"Edit user":"Edit";
+            environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":access=="Preview"?"Preview":CompareWindows?"Edit user":"Edit";
             if(scoped && rows.All(item=>item.record.Str("access","Read only")=="Read only")) environment.Visible=false;
             environment.Enabled=showOwners || access!="Read only";
             secondary.Enabled=scoped?environmentMatches!=null:variableOwner=="windows"?extra.ContainsKey("windowsScopes"):

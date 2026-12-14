@@ -389,8 +389,21 @@ class WindowsPreferences(unittest.TestCase):
         stale = next(r for r in registry.windows_scopes(windows,index,True) if r["key"]=="PATH")
         self.assertEqual((stale["probe"],stale["machine"],stale["session"]),("Unknown","Unknown","Present"))
 
-    def test_machine_override_and_incomplete_recovery(self):
-        request = control.preview(self.db, dict(self.draft,target="machine/"+self.key,observed=None))
+    @patch.object(control,"machine_ready",return_value=False)
+    def test_machine_override_and_incomplete_recovery(self,ready):
+        draft = dict(self.draft,target="machine/"+self.key,observed=None)
+        offline = control.preview(self.db,draft)
+        self.assertNotIn("fingerprint",offline)
+        ready.return_value = True
+        with self.assertRaisesRegex(ValueError,"Preview only"):
+            control.apply(self.db,offline)
+        request = control.preview(self.db,draft)
+        ready.return_value = False
+        with self.assertRaisesRegex(ValueError,"broker"):
+            control.apply(self.db,request)
+        self.machine.assert_not_called()
+        self.assertIsNone(control.latest(self.db,draft["target"]))
+        ready.return_value = True
         self.assertEqual(request["plan"]["effective"],"false")
         self.assertEqual((request["plan"]["originBefore"],request["plan"]["originAfter"]),("User","User"))
         self.machine.side_effect = lambda p,h: self.values.update(machine="false")
@@ -439,8 +452,8 @@ class WindowsPreferences(unittest.TestCase):
         self.machine.side_effect = lambda p,h: service.update(enabled=p["after"])
         result = control.apply(self.db,reviewed)
         receipt = dict(id=result["id"],fingerprint=result["fingerprint"])
-        with patch.dict(state,serviceBroker=False), self.assertRaisesRegex(ValueError,"Admin session"):
-            restore_preview(self.db,receipt,None)
+        with patch.dict(state,serviceBroker=False):
+            self.assertNotIn("fingerprint",restore_preview(self.db,receipt,None))
         control.apply(self.db,restore_preview(self.db,receipt,None))
         self.assertFalse(service["enabled"])
 
@@ -463,8 +476,8 @@ class WindowsPreferences(unittest.TestCase):
         self.assertEqual(control.apply(self.db,request)["outcome"],"Verified")
         self.assertIs(control.startup_registry(self.db)["rows"][0]["restore"], False)
         receipt = dict(id=1,fingerprint=request["fingerprint"])
-        with patch.dict(state,broker=False), self.assertRaisesRegex(ValueError,"Admin session"):
-            restore_preview(self.db,receipt,None)
+        with patch.dict(state,broker=False):
+            self.assertNotIn("fingerprint",restore_preview(self.db,receipt,None))
         rollback = restore_preview(self.db,receipt,None)
         control.apply(self.db,rollback)
         self.assertFalse(task["enabled"])

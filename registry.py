@@ -459,11 +459,12 @@ def read(db, docker, snapshot, variables_only=False):
                 applied = last[0]
                 if adapter != "media" or row["key"] in applied:
                     row.update(lastApplied=applied[row["key"]] if adapter=="media" else applied,appliedAt=last[1])
+        if adapter=="windows" and row["scope"]=="Machine":
+            row["brokerReady"] = state["broker"]
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else
                          "Draft" if adapter=="compose" else "Adopt only" if row["status"]=="Recovery required" else
-                         "Tracking only" if row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" or
-                         row["scope"]=="Machine" and not state["broker"] else
-                         "Preview" if adapter=="startup" and not editor["brokerReady"]
+                         "Tracking only" if row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" else
+                         "Preview" if row.get("brokerReady") is False
                          else "Edit")
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
     if variables_only:

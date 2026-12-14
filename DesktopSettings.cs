@@ -1202,7 +1202,9 @@ partial class Dashboard {
         exact.Columns[0].FillWeight=34;
         exact.Columns[1].DefaultCellStyle.Font=Small;
         Fact(exact,"Target",plan.Str("target")); Fact(exact,tracking?"Read from":"Path",plan.Str("path"));
-        Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
+        if(!plan.Yes("previewOnly")) {
+            Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
+        }
         if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
         if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
         if(route=="media") foreach(var report in plan.Rows("health"))
@@ -1221,8 +1223,8 @@ partial class Dashboard {
             Fact(exact,"User scope",Val(plan.Map("source").Get("user")));
             Fact(exact,"Machine scope",Val(plan.Map("source").Get("machine")));
             Fact(exact,"New session",Val(plan.Get("effective"))+" · "+plan.Str("originAfter"));
-            if(!tracking) impact=plan.Str("scope")=="machine" && plan.Str("originAfter")=="User"?
-                "Your user override stays in effect. Other users without an override receive the machine setting at next sign-in.":
+            if(!tracking) impact=plan.Str("scope")=="machine"?
+                (plan.Str("originAfter")=="User"?"Your user override stays in effect. ":"")+"Affects new sessions for all users without an override.":
                 "New sessions use the resulting value. Already running processes keep their environment.";
         }
         if(tracking) {

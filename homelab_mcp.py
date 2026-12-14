@@ -605,19 +605,22 @@ def remember(adapter, approval):
     plan = approval["plan"]
     if adapter not in IMPACT or "changes" in plan and adapter!="compose":
         raise ToolError("Only local Compose staging supports multiple targets.")
-    fingerprint = approval["fingerprint"]
-    view = fields(plan,"target scope action key name path app section health version revision expires before after values effectiveBefore effective originAfter limit policy baseline fileChain observed tracking")
-    view.update(fingerprint=fingerprint,impact=IMPACT[adapter],
-                rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
+    view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
+    view["impact"] = IMPACT[adapter]
+    if adapter=="windows":
+        view["stored"] = plan["source"]
+        if plan["scope"]=="machine":
+            view["impact"] = ("Your user override stays in effect. " if plan["originAfter"]=="User" else "") + "Affects new sessions for all users without an override."
     if adapter=="startup":
         view["setting"] = plan["setting"]
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
-        if plan.get("previewOnly"):
-            view.pop("fingerprint")
-            view.pop("rollback")
-            view.update(previewOnly=True,requires="Start the matching administrator broker and preview again.")
-            return view
+    if plan.get("previewOnly"):
+        view.update(previewOnly=True,requires="Start the matching administrator broker and preview again.")
+        return view
+    fingerprint = approval["fingerprint"]
+    view.update(fingerprint=fingerprint,expires=plan["expires"],
+                rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
     if "historyExpiry" in plan:
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])

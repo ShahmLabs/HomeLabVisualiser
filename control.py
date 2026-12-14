@@ -317,6 +317,9 @@ def preview(db, draft):
                 path=("HKCU" if scope == "user" else "HKLM") + "\\" + SCOPES[scope][1],
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     review_tracking(db,plan,last)
+    if scope == "machine" and action == "set" and not machine_ready():
+        plan["previewOnly"] = True
+        return dict(plan=plan)
     return dict(plan=plan, fingerprint=sign({"windows": plan}))
 
 
@@ -337,6 +340,13 @@ def startup_state():
         return json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         raise ValueError("Windows startup inspection failed. Refresh settings.") from None
+
+
+def machine_ready():
+    try:
+        return startup_state()["broker"]
+    except ValueError:
+        return False
 
 
 def maintenance_schedules():
@@ -401,6 +411,8 @@ def startup_preview(db, draft, state=None):
     plan.update(scope="startup", action=action, before=before, after=after,
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     review_tracking(db,plan,last,row.get("sourceChanged",False))
+    if plan.get("previewOnly"):
+        return dict(plan=plan)
     return dict(plan=plan, fingerprint=sign({"windows":plan}))
 
 
@@ -449,14 +461,16 @@ def finish(db, change_id, outcome):
 
 def apply(db, request):
     plan, fingerprint = request.get("plan"), request.get("fingerprint")
+    if isinstance(plan,dict) and plan.get("previewOnly"):
+        raise ValueError("Preview only. Start the matching administrator broker and preview again.")
     if not isinstance(plan, dict) or not isinstance(fingerprint, str) or fingerprint != sign({"windows": plan}):
         raise ValueError("Invalid change approval")
-    if plan.get("previewOnly"):
-        raise ValueError("Preview only. Start the matching administrator broker and preview again.")
     if not LOCK.acquire(blocking=False):
         raise ValueError("Another Windows preference is being verified")
     try:
         key, scope = plan["key"], plan["scope"]
+        if scope == "machine" and plan["action"] == "set" and not machine_ready():
+            raise ValueError("Start the administrator broker and preview the machine preference again.")
         if scope == "startup" and not verify(plan, plan["before"], require_broker=True):
             raise ValueError("Startup setting or application changed since preview")
         with db:

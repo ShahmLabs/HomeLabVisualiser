@@ -882,6 +882,8 @@ def remember(adapter, approval):
     view["impact"] = IMPACT[adapter]
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
+    if adapter=="media" and plan.get("section")=="retries":
+        view["impact"] = "Failed downloads for all users. Enabling retries can trigger searches and replacement downloads. Restoring settings cannot undo those actions."
     if adapter=="media" and plan.get("section")=="rss":
         view["impact"] = ("All enabled RSS indexers in each listed app. Shorter intervals can trigger an immediate sync. "
                           "Longer intervals can delay detection. Restoring the schedule cannot undo requests or downloads.")

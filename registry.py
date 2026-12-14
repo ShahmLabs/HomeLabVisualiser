@@ -463,13 +463,13 @@ def read(db, docker, snapshot, variables_only=False):
                                     "Track stored preferences only. Runtime values are unverified.",app,stored=value,trackingOnly=True)
                         row["observedAt"] = app["observed"]
                     continue
-                for item in [app] + [app[k] for k in media.INDEXER_FIELDS if k in app]:
+                for item in [app] + [app[k] for k in (*media.INDEXER_FIELDS,"retries") if k in app]:
                     name = item["app"]
                     section = item.get("section")
                     target = "media/"+name+("/"+section if section else "")
                     media_sources[target] = item
                     version = item["binding"]["api"]
-                    source = f"/api/v{version}/config/" + ("indexer" if section else "ui")
+                    source = f"/api/v{version}/config/" + ("downloadclient" if section=="retries" else "indexer" if section else "ui")
                     rules = media.setting_rules(item)
                     for key in item.get("customFormats",[]):
                         field("media",target,key,name,"Application",source,
@@ -484,8 +484,10 @@ def read(db, docker, snapshot, variables_only=False):
                         if key not in rules and not (name == "qbittorrent" and key in ("downloads","uploads","active","queue")):
                             continue
                         edit = item["supported"] and key in rules
-                        scope = {"rss":"RSS","limits":"Release limits"}.get(section,"Application")
+                        scope = {"rss":"RSS","limits":"Release limits","retries":"Failed downloads"}.get(section,"Application")
                         impact = {"minimumAge":"Delay new Usenet releases. Zero disables the delay.",
+                                  "autoRedownloadFailed":"Search for replacements after failed downloads.",
+                                  "autoRedownloadFailedFromInteractiveSearch":"Retry failed downloads selected through interactive search.",
                                   "retention":"Skip Usenet releases older than this many days. Zero removes the age limit.",
                                   "maximumSize":"Skip larger releases. Zero removes the size limit.",
                                   "availabilityDelay":"Days from movie availability. Negative starts earlier, positive starts later.",

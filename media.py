@@ -39,6 +39,7 @@ FORMATS = {
 CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
+RETRY_FIELDS = {"autoRedownloadFailed":(True,False),"autoRedownloadFailedFromInteractiveSearch":(True,False)}
 INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "retention": range(2**31),
                                                "maximumSize": range(2**31)}}
 RADARR_OPTIONS = {"availabilityDelay":range(-365,366), "preferIndexerFlags":(True,False),
@@ -186,8 +187,27 @@ def rss_settings(app,binding,version,jobs):
                 source=digest([binding,version,config,job["id"],job["interval"]])),config
 
 
+def retry_settings(app,binding,version):
+    config = request(app,binding,"config/downloadclient")
+    expected = {"id","downloadClientWorkingFolders","enableCompletedDownloadHandling",*RETRY_FIELDS}
+    if app=="radarr":
+        expected.add("checkForFinishedDownloadInterval")
+        if type(config.get("checkForFinishedDownloadInterval")) is not int:
+            raise ValueError
+    if (app not in RSS_APPS or version!=APPS[app][2] or config.keys()!=expected
+            or type(config["id"]) is not int or config["id"]!=1
+            or not isinstance(config["downloadClientWorkingFolders"],str)
+            or type(config["enableCompletedDownloadHandling"]) is not bool):
+        raise ValueError
+    values = validate({k:config[k] for k in RETRY_FIELDS},RETRY_FIELDS)
+    return dict(app=app,section="retries",binding=binding,version=version,values=values,supported=True,
+                observed=time.time(),source=digest([binding,version,config])),config
+
+
 def setting_rules(row):
     section = row.get("section")
+    if section=="retries":
+        return RETRY_FIELDS
     if section == "limits" and row["app"] == "radarr":
         return {**INDEXER_FIELDS["limits"], **RADARR_OPTIONS}
     if section:
@@ -258,6 +278,11 @@ def read(app, rows, details=False):
         if app=="lidarr":
             values.update(validate({k:config[k] for k in LIDARR_EXPAND},LIDARR_EXPAND))
     if details:
+        if app in RSS_APPS and version==APPS[app][2]:
+            try:
+                row["retries"],_ = retry_settings(app,binding,version)
+            except Exception:
+                pass
         try:
             row["tasks"] = tasks(app,binding)
             if app in RSS_APPS:
@@ -393,7 +418,7 @@ def registry(db, rows, docker=None):
         results.append(jellyfin_row())
     except Exception:
         results.append(dict(app="jellyfin",unavailable=True))
-    for row in results + [r[k] for r in results for k in INDEXER_FIELDS if k in r]:
+    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,"retries") if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue
         section = row.get("section")
@@ -404,7 +429,7 @@ def registry(db, rows, docker=None):
             row["outcome"] = last[2]
             if last[2] == "Verified" and not owner_changed(json.loads(last[1]),row):
                 row["restore"] = json.loads(last[1])["before"]
-        if section:
+        if section in INDEXER_FIELDS:
             other = other_indexer_change(db,row["app"],section)
             if other and other[2] in ("Pending","Recovery required") and row.get("outcome")!="Recovery required":
                 row.update(supported=False,blockedBy=other[0])
@@ -425,6 +450,9 @@ def verified_read(db, app, docker, section=None):
             return jellyfin_row(),None
         if app == "qbittorrent":
             row,config = transfer_row(db,docker(),docker)
+        elif section=="retries":
+            binding = endpoint(app,docker())
+            row,config = retry_settings(app,binding,identity(app,binding))
         elif section in INDEXER_FIELDS:
             binding = endpoint(app,docker())
             version = identity(app,binding)
@@ -490,7 +518,7 @@ def preview(db, draft, docker):
     if app=="jellyfin" and (action=="set" or "values" in draft):
         raise ValueError("Jellyfin supports tracking stored values only")
     section = draft.get("section")
-    if section is not None and (not isinstance(section,str) or section not in INDEXER_FIELDS or app not in RSS_APPS):
+    if section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,"retries") or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
     target = "media/"+app+("/"+section if section else "")
     current, config = verified_read(db,app,docker,section)
@@ -505,8 +533,8 @@ def preview(db, draft, docker):
     if action=="set" and app in APPS:
         fields = setting_rules(current)
         # Older group restores can omit app-specific preferences.
-        previous = INDEXER_FIELDS[section] if section else {**FIELDS,**current["formats"]}
-        if isinstance(values,dict) and (values.keys()==previous.keys() or (not section and values.keys()==FIELDS.keys())):
+        previous = INDEXER_FIELDS.get(section) if section else {**FIELDS,**current["formats"]}
+        if previous and isinstance(values,dict) and (values.keys()==previous.keys() or (not section and values.keys()==FIELDS.keys())):
             values = {**before,**values}
     after = validate(values,fields) if action == "set" else before
     if action == "set" and before == after:
@@ -524,6 +552,9 @@ def preview(db, draft, docker):
         plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
     elif app == "seerr":
         plan.update(path="/api/v1/settings/main")
+    elif section=="retries":
+        plan.update(section=section,path=f"/api/v{current['binding']['api']}/config/downloadclient/1",
+                    afterSource=digest([current["binding"],current["version"],{**config,**after}]))
     elif section:
         other = other_indexer_change(db,app,section)
         if action=="set" and other and other[2] in ("Pending","Recovery required"):
@@ -556,6 +587,8 @@ def write(db,app,binding,before,after,docker,expires=None,section=None):
         if expires and expires <= time.time():
             raise ValueError
         seerr.request(binding,"settings/main",key,changes)
+    elif section=="retries":
+        request(app,binding,"config/downloadclient/1",after)
     elif section in INDEXER_FIELDS:
         request(app,binding,"config/indexer/1",after)
     else:
@@ -602,7 +635,7 @@ def rollback_write(db,plan,binding,config,docker,group=False):
                     now["effective"] not in (config["rssSyncInterval"],desired["rssSyncInterval"])):
                 raise ValueError
         else:
-            now, observed = verified_read(db,app,docker)
+            now, observed = verified_read(db,app,docker,section)
         if now["source"] == plan["source"]:
             outcome = "Unchanged"
         elif now["binding"] == binding and digest(observed) == digest(desired):
@@ -707,7 +740,7 @@ def apply(db, approval, docker):
         with db:
             db.execute("BEGIN IMMEDIATE")
             last = control.latest(db,plan["target"])
-            if section:
+            if section in INDEXER_FIELDS:
                 other = other_indexer_change(db,app,section)
                 if (other[0] if other else 0) != plan["relatedRevision"]:
                     raise ValueError("Related indexer settings changed. Preview again.")

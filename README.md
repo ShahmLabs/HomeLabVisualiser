@@ -1,5 +1,7 @@
 # Homelab Visualizer 0.101
 
+**Media apps → Retries** edits failed download retries in Sonarr, Radarr or Lidarr, including the separate setting for interactive search selections. Preview one application at a time. For example, `homelab_preview(target="media/sonarr/retries", values={"autoRedownloadFailedFromInteractiveSearch":false})` prepares a change. The working folders, completed download handling and polling interval are preserved. Restoring the settings cannot undo searches or replacement downloads.
+
 **Backups · Blocked** in the navigation means the last full scan found a capacity limit on new local copies. Open Backups for a fresh check and the reason. MCP status includes `backupCapacity` on current scans. This estimate checks file metadata, database size and free space. Archive integrity still requires **Check archive**.
 
 **Monitors → Maintenance** shows monitors with direct Kuma rule assignments. **Inspect** lists each assigned rule and stored dates for one-time windows. An enabled rule may be outside its scheduled window. The State column reports the latest heartbeat. Select **Show all** to return. MCP exposes these assignments via `homelab_components(source="Kuma", kind="monitor", query="maintenanceRules")`. If the optional query fails or exceeds 5,000 links, assignments are unavailable and heartbeat collection continues.

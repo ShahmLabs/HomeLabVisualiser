@@ -1281,6 +1281,8 @@ partial class Dashboard {
             case "hideRequested":return "Hide requested titles";
             case "hideAvailable":return "Hide available titles";
             case "rssSyncInterval":return "RSS interval (minutes)";
+            case "autoRedownloadFailed":return "Retry failed downloads";
+            case "autoRedownloadFailedFromInteractiveSearch":return "Retry interactive search selections";
             case "minimumAge":return "Minimum Usenet age (min)";
             case "retention":return "Usenet retention (days)";
             case "maximumSize":return "Max release size (MB)";
@@ -1431,6 +1433,7 @@ partial class Dashboard {
             if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
+            if(n.Str("section")=="retries") caption=AppName(n.Str("app"))+" · Failed downloads";
             values=n.Map("values"); previous=n.Map("restore");
             foreach(var p in values) {
                 labels[p.Key]=LabelFor(p.Key);
@@ -1449,6 +1452,7 @@ partial class Dashboard {
             impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 values.ContainsKey("availabilityDelay")?"A negative offset starts searches earlier, a positive one later. Set an age or size limit to zero to disable it.":
                 n.Str("section")=="limits"?LimitsImpact:
+                n.Str("section")=="retries"?"Applies to all users. Retries can trigger new searches and replacement downloads.":
                 n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":
                 n.Str("app")=="lidarr"?"Display and release expansion defaults apply to all Lidarr users.":
                 n.Map("formats").Count>0?"Applies to all users. Examples show 4 March 2025 at 17:30.":
@@ -2223,6 +2227,8 @@ partial class Dashboard {
             impact="Shorter intervals can start a sync immediately. Longer intervals may delay detection. Restoring the schedule cannot undo downloads or indexer requests.";
         if(route=="media" && plan.Str("section")=="limits" && !tracking)
             impact="All listed release settings will be tracked. Restoring settings cannot undo downloads.";
+        if(route=="media" && plan.Str("section")=="retries" && !tracking)
+            impact="Applies to all users. Restoring retry settings cannot undo searches or replacement downloads.";
         var expiry=plan.Map("historyExpiry");
         if(expiry.Count>0) {
             var counts=expiry.Map("rows");

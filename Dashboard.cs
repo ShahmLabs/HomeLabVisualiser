@@ -329,7 +329,11 @@ partial class Dashboard : Form {
         tray.BalloonTipClicked+=delegate { showLog(notifications.notifiedIncident); };
         tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
-        inputs.Click+=delegate { ComposeInputs(); };
+        inputs.Click+=delegate {
+            if(page!="Media apps") { ComposeInputs(); return; }
+            var row=Selected;
+            if(row!=null) Edit(new Entry{id=row.id,record=row.record.Map("retries"),cells=row.cells},"media");
+        };
         searchPath.Click+=delegate { ReviewPath(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
@@ -556,7 +560,7 @@ partial class Dashboard : Form {
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
         if(page=="Windows") width=Math.Min(right,D(239));
-        if((page=="Containers" || page=="Monitors" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
+        if((page=="Containers" || page=="Monitors" || page=="Incidents" || page=="Overview" || page=="Media apps") && right-width<D(125)) width=right;
             if((page=="Environment" && showOwners || ScopedInventory) && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
@@ -1393,6 +1397,7 @@ partial class Dashboard : Form {
         impact.Visible=page=="Containers" || serviceList;
         impact.Enabled=r!=null && !disconnected && Fresh(serviceList?"Windows":"Docker");
         views.Visible=page=="Inventory";
+        inputs.Text=page=="Media apps"?"Retries":"Inputs";
         inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         searchPath.Visible=page=="Windows";
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
@@ -1508,6 +1513,7 @@ partial class Dashboard : Form {
             Arrange();
         }
         if(page=="Media apps") {
+            inputs.Visible=r!=null && r.record.Map("retries").Yes("supported");
             environment.Text="Release limits";
             environment.Visible=r!=null && r.record.Map("limits").Yes("supported");
             if(r!=null && !r.record.Yes("supported")) primary.Text=r.record.Yes("trackingOnly")?"Review values":"Inspect";

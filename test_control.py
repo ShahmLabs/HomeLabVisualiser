@@ -1105,6 +1105,12 @@ class MediaSettings(unittest.TestCase):
         self.draft = dict(action="set",app="sonarr",values=dict(row["values"],theme="dark"),source=row["source"],revision=0)
 
     def respond(self,app,binding,path,body=None):
+        if path.startswith("config/downloadclient"):
+            if body:
+                self.assertEqual(path,"config/downloadclient/1")
+                self.writes.append(body)
+                self.download = body.copy()
+            return self.download.copy()
         if path == "system/task":
             return [dict(taskName="RssSync",id=11,interval=self.interval,
                          lastExecution="2026-12-13T10:00:00Z",nextExecution="2026-12-13T12:00:00Z")]
@@ -1299,6 +1305,24 @@ class MediaSettings(unittest.TestCase):
             media.apply(self.db,preview(),docker)
         self.assertEqual(self.writes,["sonarr","lidarr","lidarr","sonarr"])
         self.assertEqual({app:c["rssSyncInterval"] for app,c in configs.items()},intervals)
+
+    def test_download_retries_preserve_unrelated_fields_and_reject_changed_source(self):
+        self.download = dict(id=1,downloadClientWorkingFolders="private",enableCompletedDownloadHandling=True,
+                             autoRedownloadFailed=True,autoRedownloadFailedFromInteractiveSearch=True)
+        row,_ = media.verified_read(self.db,"sonarr",self.docker,"retries")
+        draft = dict(self.draft,section="retries",source=row["source"],values=dict(row["values"],autoRedownloadFailed=False))
+        approval = media.preview(self.db,draft,self.docker)
+        self.assertNotIn("private",json.dumps(approval))
+        self.download["enableCompletedDownloadHandling"] = False
+        with self.assertRaises(ValueError):
+            media.apply(self.db,approval,self.docker)
+        self.assertFalse(self.writes)
+        self.download["enableCompletedDownloadHandling"] = True
+        with patch("media.check_errors",side_effect=[ValueError,None]):
+            with self.assertRaisesRegex(ValueError,"Rolled back"):
+                media.apply(self.db,approval,self.docker)
+        self.assertEqual([w["autoRedownloadFailed"] for w in self.writes],[False,True])
+        self.assertTrue(all(w["downloadClientWorkingFolders"]=="private" for w in self.writes))
 
     def test_rss_interval_checks_scheduler_and_restores_only_matching_config(self):
         self.interval = 120

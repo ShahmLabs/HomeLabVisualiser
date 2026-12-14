@@ -156,6 +156,8 @@ Open Environment for one row per container and variable, or per Windows scope an
 
 Select a container in Environment to compare its image defaults, highest recognized declarations and values at creation. Search **Overrides image** across owners for readable differences, including settings that match the file. A matching image value can also have been set explicitly. **Added at creation** identifies a key absent from the image. **Image only** identifies a key absent from the container. These comparisons cannot establish what a running application uses internally.
 
+Select an editable key that differs from the image and choose **Edit draft**. **Use image** copies just the named key into the form. Preview shows the proposed pin. The pin is a literal value and will not follow later image updates. Cancel discards the edit.
+
 The first Environment request reads up to 128 distinct Docker image IDs with the same non-secret allowlist as the container inventory. The last successful batch is cached in memory by immutable ID. If inspection fails, the image column is omitted and Inspect shows Unavailable. The API returns imageIds by container, imageDefault on covered rows and imageComparison separately from file status.
 
 Declared is the highest recognized declaration or Windows scope value. Observed refers to Docker's creation environment, the new-process environment for supported Windows settings, or key presence in the inventory process. A dash indicates missing evidence. Dots mark masked values. Name only indicates masked Windows presence. No declaration means none was found in the inspected sources. Partial means a source was skipped. Not compared keeps protected values opaque. File-only and interpolation candidates do not prove runtime use.

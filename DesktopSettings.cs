@@ -717,6 +717,17 @@ partial class Dashboard {
                     }
                     Profiles(form,r.id.Split('/')[1],pinned,n.Map("observed"),load);
                 };
+                if(page=="Environment" && controls.ContainsKey(focus) && !n.Yes("sourceChanged")) {
+                    var field=extra.Rows("rows").FirstOrDefault(v=>v.Str("target")==r.id && v.Str("uid")==n.Str("uid") &&
+                        v.Str("key")==focus && v.Str("access")=="Draft" && v.Str("imageComparison")=="Overrides image");
+                    if(field!=null && options[focus].Contains(field.Get("imageDefault"))) {
+                        string value=field.Str("imageDefault");
+                        Command(form,"Use image "+focus+" ("+value+")",303,108,260).Click+=delegate {
+                            load(new Obj{{focus,value}});
+                            controls[focus].Focus();
+                        };
+                    }
+                }
             }
             if(previous.Count!=0 && canSet) {
                 restore=Command(form,"Load previous",22,y+33,132);

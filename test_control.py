@@ -472,6 +472,25 @@ class ComposeOverrides(unittest.TestCase):
         self.assertIsNone(compose.pocketrisu_scripts(self.row))
         self.run.assert_not_called()
 
+    def test_volume_check_is_bound_to_the_reviewed_save_mount_and_container(self):
+        self.row[1:3] = ["/local-pocketrisu","sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee"]
+        self.row[6:8] = ["pocketrisu","pocketrisu"]
+        save = dict(Type="volume",Destination="/app/save",Name="other")
+        self.row[11] = [save,dict(Destination="/app/scene-memory.cjs"),dict(Destination="/app/webview-scroll.cjs")]
+        request = dict(uid="container:id")
+        with patch.object(compose,"pocketrisu_scripts",return_value=True):
+            with self.assertRaises(ValueError):
+                compose.check_save_volume(request,self.docker)
+            self.run.assert_not_called()
+            save["Name"] = "pocketrisu_risuai-save"
+            self.run.return_value = SimpleNamespace(returncode=0,stdout='"Unverified"')
+            self.assertEqual(compose.check_save_volume(request,self.docker)["status"],"Unverified")
+            args = self.run.call_args.args[0]
+            self.assertEqual(args[args.index("--volumes-from")+1],"id:ro")
+            self.assertIn("--network=none",args)
+            self.assertIn("--read-only",args)
+            self.assertIn("--rm",args)
+
     def test_read_only_kuma_review_exposes_network_gap_without_enabling_drafts(self):
         path = compose.REVIEW_PROJECTS["local-monitoring"]
         self.row[6:8] = ["local-monitoring","uptime-kuma"]

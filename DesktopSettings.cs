@@ -2160,12 +2160,13 @@ partial class Dashboard {
         var copy=Command(sheet,"Copy review",22,463,123); copy.Enabled=false; copy.BringToFront();
         var template=Command(sheet,"Docker template",155,463,154); template.Enabled=false; template.BringToFront();
         template.Visible=!draft.Yes("inspect");
+        var volume=Command(sheet,"Check save data",155,463,154); volume.Visible=false; volume.BringToFront();
         var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
         var recheck=Command(sheet,"Recheck",464,463,112); recheck.Enabled=false; recheck.BringToFront();
         recheck.AccessibleName="Refresh maintenance and compare Docker again";
         Obj report=null;
         EventHandler refresh=async delegate(object sender,EventArgs args) {
-            recheck.Enabled=copy.Enabled=template.Enabled=save.Visible=false;
+            recheck.Enabled=copy.Enabled=template.Enabled=save.Visible=volume.Visible=false;
             copy.Text="Copy review";
             foreach(var table in sheet.Controls.OfType<Table>()) table.Rows.Clear();
             try {
@@ -2227,6 +2228,7 @@ partial class Dashboard {
                             storage.Str("archives")+" found    ·    "+(storage.Str("storage")=="Container only"?
                             "Folder removed on recreation":"Mounted folder"));
                         show("Save data",(storage.Yes("saveVolume")?"Named volume":"Volume unverified")+"    ·    Restore unverified");
+                        volume.Visible=draft.Yes("inspect") && storage.Yes("saveVolume") && checks.Yes("Mounted scripts");
                         if(storage.Num("temporary")>0) show("Temporary files","Check for an active backup before restarting.");
                     }
                     if(checks.ContainsKey("Mounted scripts")) show("Mounted scripts",checks.Yes("Mounted scripts")?
@@ -2317,6 +2319,26 @@ partial class Dashboard {
             }
         };
         sheet.Shown+=refresh; recheck.Click+=refresh;
+        volume.Click+=async delegate {
+            volume.Enabled=recheck.Enabled=copy.Enabled=false;
+            var context=sheet.Controls["Context"];
+            var evidence=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Save data").Cells[1];
+            evidence.Value="Named volume    ·    Restore unverified";
+            context.Text="Checking a temporary copy of the save volume in memory…";
+            try {
+                var result=await Api("compose/check-save",new {uid=report.Str("uid")});
+                if(sheet.IsDisposed) return;
+                string detail=result.Str("status")=="Passed"
+                    ?result.Str("files")+" files verified    ·    "+Capacity(result.Get("bytes"))+"    ·    "+result.Str("databases")+" databases passed"
+                    :result.Str("status")+"    ·    Check for active writes and retry.";
+                context.Text=detail;
+                evidence.Value="Memory copy    ·    "+result.Str("status")+"    ·    "+When(result.Get("checked"))+"    ·    Restore unverified";
+            } catch(Exception ex) {
+                if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Save volume check unavailable.";
+            } finally {
+                if(!sheet.IsDisposed) volume.Enabled=recheck.Enabled=copy.Enabled=true;
+            }
+        };
         copy.Click+=delegate {
             var text=new StringBuilder(report.Str("target")).Append("    ").AppendLine(When(report.Get("checked")));
             foreach(var table in sheet.Controls.OfType<Table>().OrderBy(t=>t.TabIndex)) {

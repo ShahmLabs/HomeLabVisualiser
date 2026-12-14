@@ -1104,6 +1104,15 @@ def compose_checks(model):
 
 
 @mcp.tool(annotations=LOCAL)
+def homelab_check_pocketrisu(component_id: str) -> dict[str,Any]:
+    """Check the local-pocketrisu save volume using its current container ID from homelab_components. Runs a disposable offline checker on a memory copy. Verifies file hashes and SQLite quick checks. No durable backup or application restore."""
+    for uid,node in api("topology")["sources"].get("Docker",{}).get("nodes",{}).items():
+        if node["kind"]=="container" and node["name"]=="local-pocketrisu" and reference(uid)==component_id:
+            return api("compose/check-save",dict(uid=uid))
+    raise ToolError("Select the current local-pocketrisu container.")
+
+
+@mcp.tool(annotations=LOCAL)
 def homelab_compose_review(target: str, values: dict[str,str | None] | None=None, refresh_maintenance: bool=False) -> dict[str,Any]:
     """Compare Docker to the deployment map for one Compose target or 'all'. Choose any inspectable target. Omit values for readOnly services. networkChanges lists map-only and Docker-only attachments. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. Optional values amend a draft for review only. Null inherits. No staging or deployment."""
     if target=="all":

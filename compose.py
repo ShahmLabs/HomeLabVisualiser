@@ -1,4 +1,4 @@
-"""Versioned, non-secret Compose overrides. Never run lifecycle commands."""
+"""Versioned, non-secret Compose overrides. Never change a managed workload."""
 import hashlib
 import json
 import os
@@ -678,6 +678,43 @@ console.log(JSON.stringify([count,pending]));
     except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
         pass
     return result
+
+
+VOLUME_CHECK = threading.Lock()
+CHECK_IMAGE = "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
+
+
+def check_save_volume(request,docker):
+    if set(request)!={"uid"} or not VOLUME_CHECK.acquire(blocking=False):
+        raise ValueError("Select one container and wait for any active volume check.")
+    try:
+        row = next((r for r in docker() if "container:"+r[0]==request["uid"]),None)
+        if (not row or row[1]!="/local-pocketrisu" or row[4]!="running" or row[17] is not False or
+                row[6:8]!=["pocketrisu","pocketrisu"] or
+                row[2]!="sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee" or
+                len(row[11])!=3 or not any(m["Destination"]=="/app/save" and m["Type"]=="volume"
+                    and m.get("Name")=="pocketrisu_risuai-save" for m in row[11]) or not pocketrisu_scripts(row)):
+            raise ValueError("PocketRisu identity, scripts or save volume changed. Review again.")
+        command = [DOCKER,"--context","desktop-linux","run","--rm","-i","--pull=never","--network=none",
+                   "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=16",
+                   "--memory=448m","--memory-swap=448m","--cpus=0.5","--log-driver=none",
+                   "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m","--volumes-from",row[0]+":ro",
+                   CHECK_IMAGE,"python","-IB","-"]
+        try:
+            run = subprocess.run(command,input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
+                capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)
+            result = json.loads(run.stdout) if not run.returncode else None
+        except (OSError,subprocess.SubprocessError,ValueError):
+            result = None
+        if not result:
+            raise ValueError("Isolated checker unavailable. Verify the local Python image and Docker capacity.")
+        if not any(r[0]==row[0] and r[4]=="running" and r[13:15]==row[13:15] for r in docker()):
+            raise ValueError("PocketRisu changed during verification. Review again.")
+        if not isinstance(result,dict) or any(type(result.get(k)) is not int for k in ("files","bytes","databases")):
+            return dict(status="Database check failed" if result=="Database check failed" else "Unverified",checked=time.time())
+        return dict(status="Passed",checked=time.time(),files=result["files"],bytes=result["bytes"],databases=result["databases"])
+    finally:
+        VOLUME_CHECK.release()
 
 
 def pocketrisu_scripts(row):

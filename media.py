@@ -292,6 +292,7 @@ def jellyfin_row():
             or info.get("StartupWizardCompleted") is not True or not re.fullmatch("[0-9a-f]{32}",info.get("Id",""))):
         raise ValueError
     return dict(app="jellyfin",version=info["Version"],supported=False,trackingOnly=True,
+                binding=dict(service=digest([info["Id"],str(JELLYFIN_CONFIG)])),
                 observed=time.time(),source=digest([info["Id"],info["Version"],str(JELLYFIN_CONFIG),stamp]),
                 stored=stored,values=stored)
 
@@ -337,15 +338,16 @@ def registry(db, rows, docker=None):
         row["revision"] = last[0] if last else 0
         if last:
             row["outcome"] = last[2]
-            if last[2] == "Verified":
+            if last[2] == "Verified" and not owner_changed(json.loads(last[1]),row):
                 row["restore"] = json.loads(last[1])["before"]
         if section:
             other = other_indexer_change(db,row["app"],section)
             if other and other[2] in ("Pending","Recovery required") and row.get("outcome")!="Recovery required":
                 row.update(supported=False,blockedBy=other[0])
-        desired = desired_values(db,target)
-        if desired is not None:
-            row.update(desired=desired, drift=desired != row["values"])
+        saved = control.tracked_plan(db,target)
+        if saved:
+            row.update(desired=saved["after"], drift=saved["after"] != row["values"],
+                       sourceChanged=owner_changed(saved,row))
     return dict(apps=results)
 
 
@@ -376,6 +378,17 @@ def instance(row):
     return digest([row.get(key) for key in ("binding","version","connection","alternative","task")])
 
 
+def owner_fingerprint(row):
+    # Credential rotation and transfer mode changes do not replace the service.
+    return digest([row.get(key) for key in ("binding","version","task")])
+
+
+def owner_changed(saved,row):
+    if "ownerFingerprint" in saved:
+        return saved["ownerFingerprint"] != owner_fingerprint(row)
+    return saved.get("instance") != instance(row)
+
+
 def preview(db, draft, docker):
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
@@ -401,9 +414,10 @@ def preview(db, draft, docker):
         raise ValueError("Refresh the API connection before planning changes")
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
                 before=before, after=after, source=current["source"], version=current["version"],instance=instance(current),
-                expires=int(time.time())+300, nonce=secrets.token_hex(12))
+                ownerFingerprint=owner_fingerprint(current),expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    saved = control.tracked_plan(db,target)
     if app=="jellyfin":
-        baseline = desired_values(db,target) or {}
+        baseline = saved["after"] if saved else {}
         plan.update(path=str(JELLYFIN_CONFIG),before=baseline,after=before if action=="adopt" else {},trackingOnly=True)
     elif app == "qbittorrent":
         plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
@@ -417,7 +431,7 @@ def preview(db, draft, docker):
                     path=f"/api/v{current['binding']['api']}/config/indexer/1")
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
-    control.review_tracking(db,plan,last)
+    control.review_tracking(db,plan,last,bool(saved and owner_changed(saved,current)))
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
 
 

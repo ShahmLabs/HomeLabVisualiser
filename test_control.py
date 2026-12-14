@@ -371,6 +371,8 @@ class WindowsPreferences(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Stale"):
             control.apply(self.db,request)
         self.assertEqual(self.machine.call_count,2)
+        with patch.dict(task,binding="B"*64), self.assertRaisesRegex(ValueError,"Tracked source changed"):
+            control.startup_preview(self.db,dict(draft,version=2,binding=task["binding"]))
         self.machine.side_effect = control.BrokerUncertain("timeout")
         with self.assertRaisesRegex(ValueError,"Recovery required"):
             control.apply(self.db,control.startup_preview(self.db,dict(draft,version=2)))
@@ -420,6 +422,9 @@ class TransferSettings(unittest.TestCase):
         change["revision"] = control.latest(db,"media/qbittorrent")[0]
         approved = media.preview(db,change,docker)
         self.assertEqual(media.apply(db,approved,docker)["outcome"],"Verified")
+        renewed = dict(row,connection=dict(row["connection"],version=2),alternative=not row["alternative"])
+        self.assertFalse(media.owner_changed(approved["plan"],renewed))
+        self.assertNotEqual(media.instance(renewed),approved["plan"]["instance"])
         self.assertEqual(saved["dl_limit"],100)
         self.assertNotIn(key.encode(),db.serialize())
 
@@ -684,6 +689,19 @@ class MediaSettings(unittest.TestCase):
         self.container[0]="replacement"
         with self.assertRaisesRegex(ValueError,"identity"):
             restore_preview(self.db,receipt,self.docker)
+        row = self.media.read("sonarr",self.docker())[0]
+        update = dict(self.draft,source=row["source"],revision=1,values=dict(row["values"],theme="auto"))
+        with patch.object(media,"seerr_row",side_effect=OSError),patch.object(media,"transfer_row",side_effect=OSError):
+            app = next(a for a in media.registry(self.db,self.docker())["apps"] if a["app"]=="sonarr")
+        self.assertTrue(app["sourceChanged"])
+        self.assertNotIn("restore",app)
+        with self.assertRaisesRegex(ValueError,"Tracked source changed"):
+            self.media.preview(self.db,update,self.docker)
+        adopt = self.media.preview(self.db,dict(update,action="adopt"),self.docker)
+        self.assertTrue(adopt["plan"]["tracking"]["sourceChanged"])
+        self.media.apply(self.db,adopt,self.docker)
+        self.assertEqual(len(self.writes),1)
+        self.media.preview(self.db,dict(update,revision=2),self.docker)
 
     def test_tracking_reviews_media_baseline_without_contacting_the_write_endpoint(self):
         observed = dict(self.draft,action="adopt")

@@ -153,6 +153,7 @@ def ram_status(snapshot, uid, policy, limit, running):
 
 def read(db, docker, snapshot, variables_only=False):
     rows, editors, missing = [], {}, []
+    media_sources = {}
 
     def field(adapter, target, key, owner, scope, source, impact, editor, **values):
         row = dict(adapter=adapter, target=target, key=key, owner=owner, scope=scope,
@@ -167,7 +168,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged"),
-                "media": ("app","section","supported","source","revision","values","trackingOnly","version"),
+                "media": ("app","section","supported","source","revision","values","trackingOnly","version","sourceChanged"),
             }[adapter]
             editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","drift","restore") if k in editor}
         rows.append(row)
@@ -257,6 +258,7 @@ def read(db, docker, snapshot, variables_only=False):
                     name = item["app"]
                     section = item.get("section")
                     target = "media/"+name+("/"+section if section else "")
+                    media_sources[target] = item
                     version = item["binding"]["api"]
                     source = f"/api/v{version}/config/" + ("indexer" if section else "ui")
                     rules = media.INDEXER_FIELDS.get(section,media.FIELDS)
@@ -335,11 +337,22 @@ def read(db, docker, snapshot, variables_only=False):
                 row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
         elif adapter != "compose":
             if target not in history:
-                history[target] = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
-                                                ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
+                last = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
+                                     ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
+                history[target] = None
+                if last:
+                    verified = json.loads(last[0])
+                    if adapter=="media":
+                        same = target in media_sources and not media.owner_changed(verified,media_sources[target])
+                    elif adapter=="startup":
+                        same = verified.get("binding") == editor.get("binding")
+                    else:
+                        same = True
+                    if same:
+                        history[target] = verified["after"],last[1]
             last = history[target]
             if last:
-                applied = json.loads(last[0])["after"]
+                applied = last[0]
                 if adapter != "media" or row["key"] in applied:
                     row.update(lastApplied=applied[row["key"]] if adapter=="media" else applied,appliedAt=last[1])
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else

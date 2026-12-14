@@ -116,17 +116,19 @@ def tracked_values(plan):
     return {"enabled" if plan["scope"] == "startup" else plan["key"]:plan["after"]}
 
 
-def review_tracking(db, plan, last):
+def review_tracking(db, plan, last, source_changed=False):
     if plan["action"] == "set":
+        if source_changed:
+            raise ValueError("Tracked source changed. Adopt the current settings or stop tracking before editing.")
         return
     prior = tracked_plan(db,plan["target"])
     before,after = tracked_values(prior),tracked_values(plan)
     change = dict(before=before,after=after)
     if last and last[2] == "Recovery required":
         change["recoveryReceipt"] = last[0]
-    elif prior and any(prior.get(k) != plan.get(k) for k in ("binding","instance")):
+    if source_changed:
         change["sourceChanged"] = True
-    elif before == after:
+    if before == after and not source_changed and "recoveryReceipt" not in change:
         raise ValueError("No tracking change to review")
     plan["tracking"] = change
 
@@ -380,7 +382,7 @@ def startup_preview(db, draft, state=None):
     plan = {k: row[k] for k in ("target","version","key","name","binding","path","publisher","delay")}
     plan.update(scope="startup", action=action, before=before, after=after,
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
-    review_tracking(db,plan,last)
+    review_tracking(db,plan,last,row.get("sourceChanged",False))
     return dict(plan=plan, fingerprint=sign({"windows":plan}))
 
 

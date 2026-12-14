@@ -311,23 +311,24 @@ partial class Dashboard {
         if(item.Str("app")!="jellyfin" || item.Map("values").Count==0) { footer.Text="Refresh Jellyfin and try again."; return; }
         var stored=item.Map("values");
         var prior=item.Map("desired");
+        bool changed=item.Yes("sourceChanged");
         bool drift=prior.Count!=0 && stored.Any(p=>!Object.Equals(p.Value,prior.Get(p.Key)));
         using(var f=Details("Stored preferences","Jellyfin "+item.Str("version"),"Windows service    ·    Stored in system.xml    ·    Runtime values unverified",
-            prior.Count==0?"Not tracked":drift?"Drift":"Matches")) {
+            changed?"Source changed":prior.Count==0?"Not tracked":drift?"Drift":"Matches")) {
             var table=DetailPage(f,"Preferences","Setting","Stored","Tracked");
             foreach(var p in stored.OrderByDescending(p=>prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key)))) {
                 int i=table.Rows.Add(LabelFor(p.Key),JellyfinValue(p.Key,p.Value),JellyfinValue(p.Key,prior.Get(p.Key)));
                 if(prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key))) table.Rows[i].Cells[1].Style.ForeColor=Amber;
             }
-            var track=Command(f,drift?"Update baseline":"Track changes",22,463,156);
+            var track=Command(f,changed || drift?"Update baseline":"Track changes",22,463,156);
             var stop=Command(f,"Stop tracking",188,463,141);
             track.BringToFront(); stop.BringToFront(); Accent(track);
-            track.Enabled=prior.Count==0 || drift || item.Str("outcome")=="Recovery required";
+            track.Enabled=prior.Count==0 || changed || drift || item.Str("outcome")=="Recovery required";
             stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
             if(!track.Enabled && stop.Visible) stop.Left=track.Left;
             track.Visible=track.Enabled;
             var note=Caption("Tracking affects only the local registry.",Small,Hint); note.BackColor=Paper;
-            note.SetBounds(D(drift?338:197),D(453),D(drift?246:388),D(55)); f.Controls.Add(note); note.BringToFront();
+            note.SetBounds(D(changed || drift?338:197),D(453),D(changed || drift?246:388),D(55)); f.Controls.Add(note); note.BringToFront();
             EventHandler plan=async delegate(object sender,EventArgs e) {
                 bool remove=sender==stop;
                 track.Enabled=stop.Enabled=false;
@@ -623,6 +624,7 @@ partial class Dashboard {
             impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
         } else {
             if(!n.Yes("supported")) return;
+            if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
             values=n.Map("values"); previous=n.Map("restore");
             foreach(var p in values) {
@@ -728,7 +730,7 @@ partial class Dashboard {
                 foreach(var c in controls.Values) c.Enabled=editing;
                 note.Text=editing || desired?impact:option=="external"?
                     "Remove this target’s desired state. The application and its settings stay unchanged.":
-                    (access=="Adopt only"?"Recovery required. Check History first. ":!canSet?"Editing unavailable. ":"")+"Track the observed values below. Only the local registry changes.";
+                    (access=="Adopt only"?"Recovery required. Check History first. ":n.Yes("sourceChanged")?"Tracked source changed. ":!canSet?"Editing unavailable. ":"")+"Track the observed values below. Only the local registry changes.";
                 error.Text="";
             };
             if(track) {

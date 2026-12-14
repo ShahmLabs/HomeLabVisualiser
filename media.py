@@ -612,14 +612,12 @@ def wait_for_interval(app,binding,task,minutes):
 def check_updates():
     # WUD opens these existing files with FileShare.None during updates.
     for key in ("Coordinator","Managed update"):
-        path = maintenance.LOCKS[key]
-        if maintenance.presence(path)!="Present":
-            raise ValueError(f"WUD {key.lower()} lock unavailable. Check maintenance and preview again.")
-        try:
-            with path.open("rb"):
-                pass
-        except OSError:
-            raise ValueError(f"WUD {key.lower()} lock busy or unreadable. Preview again after maintenance.") from None
+        state = maintenance.lock_status(maintenance.LOCKS[key])
+        if state!="Readable":
+            advice = {"Sharing conflict":"Wait for the file to be released.",
+                      "Access denied":"Check read permissions with the owner.",
+                      "Absent":"Check the WUD installation."}.get(state,"Check maintenance.")
+            raise ValueError(f"WUD {key.lower()} lock · {state}. {advice} Preview again.")
 
 
 def rollback_write(db,plan,binding,config,docker,group=False):

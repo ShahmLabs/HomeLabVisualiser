@@ -1,6 +1,7 @@
 """Read-only deployment policy and maintenance evidence. Never acquire coordinator locks."""
 from contextlib import closing
 from datetime import datetime
+import _winapi
 import hashlib
 import itertools
 import json
@@ -93,6 +94,19 @@ def presence(path):
         return "Present" if path.resolve(strict=True) == path and path.is_file() else "Unknown"
     except READ_ERRORS:
         return "Unknown"
+
+
+def lock_status(path):
+    state = presence(path)
+    if state!="Present":
+        return state
+    try:
+        # Share read, write and delete. Only test the open, never read or change lock contents.
+        handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,7,0,_winapi.OPEN_EXISTING,0,0)
+        _winapi.CloseHandle(handle)
+        return "Readable"
+    except OSError as exc:
+        return {2:"Absent",3:"Absent",5:"Access denied",32:"Sharing conflict"}.get(getattr(exc,"winerror",None),"Unknown")
 
 
 def attempts(root):
@@ -418,7 +432,7 @@ def review(snapshot, docker):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance review is already in progress.")
     try:
-        report = dict(checked=time.time(),markers=markers(),locks={k:presence(p) for k,p in LOCKS.items()},
+        report = dict(checked=time.time(),markers=markers(),locks={k:lock_status(p) for k,p in LOCKS.items()},
                       tasks=task_evidence(snapshot))
         try:
             runner = read_config(V19/"Invoke-WUDV19Automatic.ps1")[1]

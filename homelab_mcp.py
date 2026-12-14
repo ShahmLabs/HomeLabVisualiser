@@ -76,7 +76,8 @@ def api(route, body=None):
                           "Review application health errors before changing multiple apps.",
                           "Media settings or health changed, or the review expired.",
                           "A media receipt changed. Review the group again.") or re.fullmatch(
-                    r"WUD (coordinator|managed update) lock (unavailable\. Check maintenance and preview again|busy or unreadable\. Preview again after maintenance)\.",reason) or re.fullmatch(
+                    r"WUD (coordinator|managed update) lock · (Sharing conflict|Access denied|Absent|Unknown)\. "
+                    r"(Wait for the file to be released|Check read permissions with the owner|Check the WUD installation|Check maintenance)\. Preview again\.",reason) or re.fullmatch(
                     r"Stopped at (?:sonarr|radarr|lidarr|prowlarr)\. History · #\d+ (?:Recovery required|Unchanged|Rolled back|Cancelled before write)"
                     r"(?:, #\d+ (?:Recovery required|Unchanged|Rolled back|Cancelled before write)){1,3}",reason):
                 raise ToolError(reason)
@@ -749,10 +750,10 @@ def homelab_sync_check() -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_maintenance(run: bool=False, query: str="", offset: int=0) -> dict[str,Any]:
-    """Read the last maintenance review or request a fresh one. Recovery evidence never authorizes deployments."""
+    """Read the last maintenance review or request a fresh one. Lock file access is sampled at checked. A sharing conflict cannot identify the holder. Recovery evidence never authorizes deployments."""
     report = api("maintenance",{"run":True} if run else None)
     rows = (fields(r,"name policy state health receipt started runtime recovery archive database bytes") for r in report.get("rows",[]))
-    return dict(page(rows,query,offset,20),**fields(report,"checked finished runnerMatches baseline policyCount attempts unresolved"),
+    return dict(page(rows,query,offset,20),**fields(report,"checked finished runnerMatches baseline policyCount attempts unresolved locks"),
                 busyCount=len(report["tasks"]["busy"]) if "tasks" in report else None,
                 markers={k:v["state"] for k,v in report.get("markers",{}).items()})
 

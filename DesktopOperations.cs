@@ -183,7 +183,12 @@ partial class Dashboard {
                 var marker=(Obj)p.Value;
                 Row("marker/"+p.Key,marker,p.Key,marker.Str("state"),marker.Str("label","—"),stamp);
             }
-            foreach(var p in extra.Map("locks")) Row("lock/"+p.Key,extra,p.Key,Val(p.Value),"File presence only",stamp);
+            foreach(var p in extra.Map("locks")) {
+                string state=Val(p.Value);
+                Row("lock/"+p.Key,extra,p.Key,state,state=="Sharing conflict"?"File in use":
+                    state=="Access denied"?"Check permissions":state=="Readable"?"Read access at check":
+                    state=="Present"?"File presence only":"Check lock file",stamp);
+            }
             foreach(var p in extra.Map("gates")) {
                 var gate=(Obj)p.Value;
                 Row("gate/"+p.Key,gate,Brands.ContainsKey(p.Key)?Brands[p.Key]:Sentence(p.Key),gate.Get("closed")==null?"Unknown":gate.Yes("closed")?"Closed":"Open",
@@ -309,7 +314,7 @@ partial class Dashboard {
             var tasks=extra.Map("tasks");
             add("Windows scan",When(tasks.Get("windows"))); add("Broker scan",When(tasks.Get("broker")));
             add("Runner",tasks.Str("runner"));
-            add("Lock status","A marker alone does not establish an active lock or permission to deploy.");
+            add("Lock status","A sharing conflict cannot identify the holder. A readable file does not establish that maintenance is idle.");
         }
         if(n.Str("kind")=="task" && n.ContainsKey("schedule")) TaskSchedule(f,n);
         else if(n.ContainsKey("triggers")) {

@@ -1205,9 +1205,27 @@ class MediaSettings(unittest.TestCase):
         self.assertEqual(self.writes,["sonarr","prowlarr","prowlarr","sonarr"])
         self.assertEqual([c["theme"] for c in self.configs.values()],["auto","light"])
 
+    def test_maintenance_gate_distinguishes_sharing_conflict_from_missing_file(self):
+        import _winapi
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            path = Path(folder).resolve()/"update.lock"
+            with patch.dict(media.maintenance.LOCKS,{"Coordinator":path,"Managed update":path}):
+                with self.assertRaisesRegex(ValueError,"Absent"):
+                    media.check_updates()
+                path.touch()
+                handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,0,0,_winapi.OPEN_EXISTING,0,0)
+                try:
+                    with self.assertRaisesRegex(ValueError,"Sharing conflict"):
+                        media.check_updates()
+                finally:
+                    _winapi.CloseHandle(handle)
+                media.check_updates()
+
     def test_display_group_busy_maintenance_blocks_writes_and_unsafe_rollback(self):
         draft = self.display_group()
-        self.updates.side_effect = ValueError("WUD coordinator lock unavailable. Check maintenance and preview again.")
+        self.updates.side_effect = ValueError("WUD coordinator lock · Access denied. Check read permissions with the owner. Preview again.")
         blocked = media.preview(self.db,draft,self.docker)
         self.assertTrue(blocked["plan"]["previewOnly"])
         self.assertNotIn("fingerprint",blocked)

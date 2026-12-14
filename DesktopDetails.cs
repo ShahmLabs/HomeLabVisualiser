@@ -739,6 +739,10 @@ partial class Dashboard {
                     if(tracking) TrackingDiff(diff,n);
                     else if(n.Str("target")=="user/PATH") {
                         diff.Rows.Add("User PATH entries",before.Str("count"),after.Str("count"));
+                        if(n.ContainsKey("missingPosition")) {
+                            bool restore=before.Num("count")<after.Num("count");
+                            diff.Rows.Add("User entry "+n.Str("missingPosition"),restore?"Absent":"Missing folder",restore?"Missing folder":"Removed");
+                        }
                     } else if(n.Str("target").StartsWith("latency/")) {
                         diff.Rows.Add("Latency alert",LatencyRule(n.Get("before")),LatencyRule(n.Get("after")));
                     } else if(n.Str("target").StartsWith("ram/")) {

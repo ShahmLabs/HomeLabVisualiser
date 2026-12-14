@@ -331,10 +331,10 @@ def read(db, docker, snapshot, variables_only=False):
             row = field("awac","awac/residency",key,"AWAC",scope,origin,impact,None)
             row.update(evidence)
 
-        path = control.path_report(db,inspect=False)
+        path = control.path_report(db)
         row = field("path","user/PATH","PATH","Windows","User",r"HKCU\Environment",
-                    "Remove exact repeats in the user search path. New sessions only.",
-                    path if path["status"] in ("Duplicates","Recovery required") and path.get("matches") else None,
+                    "Remove exact repeats or one selected missing user folder. New sessions only.",
+                    path if path["status"] in ("Duplicates","Missing folder","Recovery required") and path.get("matches") else None,
                     stored=path.get("user",{}).get("count"),duplicates=len(path["duplicates"]),status=path["status"])
         if path.get("matches"):
             row["sessionEntries"] = path["machine"]["count"]+path["user"]["count"]
@@ -543,7 +543,7 @@ def read(db, docker, snapshot, variables_only=False):
                 row["status"] = "Matches" if row["desired"] == row.get("stored",row.get("effective")) else "Drift"
             else:
                 row["status"] = row.get("access","External")
-        row["review"] = row.get("trackingStatus") in ("Drift","Replaced","Unavailable") or row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates",
+        row["review"] = row.get("trackingStatus") in ("Drift","Replaced","Unavailable") or row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates","Missing folder",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
                                          "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale",
                                          "Unexpected","Memory hold")

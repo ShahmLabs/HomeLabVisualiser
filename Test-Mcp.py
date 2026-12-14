@@ -144,6 +144,13 @@ async def check(entry):
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
             path = await call("environment",view="path")
+            if path.get("missingPositions") and path["status"] in ("Duplicates","Missing folder"):
+                position = path["missingPositions"][0]
+                missing = await call("preview",target="user/PATH",values=dict(removeMissing=position,userDigest=path["user"]["digest"]))
+                assert missing["missingEntry"] and missing["positions"]==[dict(position=position)]
+                assert missing["after"]["count"]==path["user"]["count"]-1
+                assert (await call("apply",fingerprint=missing["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==missing
             if path["status"]=="Duplicates":
                 cleanup = await call("preview",target="user/PATH",values=dict(removeDuplicates=True))
                 assert cleanup["positions"]==path["duplicates"] and not cleanup["restoreEntries"]

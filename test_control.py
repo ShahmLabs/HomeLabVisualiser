@@ -472,6 +472,38 @@ class SearchPath(unittest.TestCase):
             control.apply(self.db,request)
         self.assertEqual(self.write.call_count,2)
 
+    def test_one_missing_folder_is_protected_and_rechecked_before_removal_and_restore(self):
+        folder = r"D:\Private Path\Tools"
+        self.user = self.original = r"C:\Existing;"+folder+r";C:\Other"
+        state = self.enterContext(patch.object(control,"path_folder",side_effect=lambda p:"Missing" if p==folder else "Folder"))
+        report = control.path_report(self.db)
+        self.assertEqual(report["missingPositions"],[2])
+        draft = dict(self.draft,user=report["user"],removeMissing=2)
+        for position in (True,1,3,4):
+            with self.assertRaisesRegex(ValueError,"unique missing"):
+                control.preview(self.db,dict(draft,removeMissing=position))
+        request = control.preview(self.db,draft)
+        self.assertNotIn("Private",str(request))
+        check = state.side_effect
+        state.side_effect = lambda p:"Linked"
+        with self.assertRaisesRegex(ValueError,"confirmed missing"):
+            control.apply(self.db,request)
+        self.write.assert_not_called()
+        state.side_effect = check
+        result = control.apply(self.db,request)
+        self.assertEqual(self.user,r"C:\Existing;C:\Other")
+        self.assertNotIn("Private",control.latest(self.db,"user/PATH")[1])
+        receipt = dict(id=result["id"],fingerprint=result["fingerprint"])
+        reverse = restore_preview(self.db,receipt,None)
+        self.assertEqual(control.receipts(self.db)[0]["missingPosition"],2)
+        self.assertNotIn("sealedEntry",str(reverse)+str(control.receipts(self.db)))
+        state.side_effect = lambda p:"Folder"
+        with self.assertRaisesRegex(ValueError,"confirmed missing"):
+            control.apply(self.db,reverse)
+        state.side_effect = check
+        self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
+        self.assertEqual(self.user,self.original)
+
     def test_reject_custom_edits_drift_and_unverified_write(self):
         with self.assertRaises(ValueError):
             control.preview(self.db,dict(self.draft,positions=[]))

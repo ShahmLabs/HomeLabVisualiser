@@ -136,13 +136,14 @@ def path_folder(folder):
 
 def path_report(db, *, inspect=True):
     last = latest(db,"user/PATH")
-    result = dict(target="user/PATH",version=last[0] if last else 0,observed=time.time(),rows=[],duplicates=[])
+    result = dict(target="user/PATH",version=last[0] if last else 0,observed=time.time(),rows=[],duplicates=[],missingPositions=[])
     try:
         machine,user = path_values()
         matches = fresh_environment(path_only=True)==machine+";"+user
     except (OSError,ValueError):
         return dict(result,status="Unavailable")
     result.update(machine=path_identity(machine),user=path_identity(user),matches=matches)
+    names = [p.rstrip("\\").casefold() for p in (machine+";"+user).split(";")]
     for scope,raw in (("machine",machine),("user",user)):
         seen = {}
         for index,folder in enumerate(raw.split(";"),1):
@@ -150,13 +151,17 @@ def path_report(db, *, inspect=True):
             row = dict(scope=scope,position=index)
             if inspect:
                 row["state"] = path_folder(folder)
+                if (scope=="user" and row["state"]=="Missing" and result["user"]["count"]>1
+                        and names.count(folder.rstrip("\\").casefold())==1):
+                    result["missingPositions"].append(index)
             if first!=index:
                 row["first"] = first
                 if scope=="user":
                     result["duplicates"].append(dict(position=index,first=first))
             result["rows"].append(row)
     result["status"] = (last[2] if last and last[2] in ("Recovery required","Pending") else
-                        "Unverified" if not matches else "Duplicates" if result["duplicates"] else "Current")
+                        "Unverified" if not matches else "Duplicates" if result["duplicates"] else
+                        "Missing folder" if result["missingPositions"] else "Current")
     return result
 
 
@@ -175,10 +180,35 @@ def edit_path(raw,positions,restore):
     return ";".join(parts)
 
 
+def missing_entry(raw,position,prior=None):
+    parts = raw.split(";")
+    if prior is None:
+        if not 1<=position<=len(parts) or len(parts)==1:
+            raise ValueError("Choose a missing user folder.")
+        folder = parts.pop(position-1)
+    else:
+        try:
+            saved = json.loads(protect_token(prior["sealedEntry"],decrypt=True))
+            folder = saved["folder"]
+            if (saved["nonce"]!=prior["nonce"] or saved["position"]!=position or not 1<=position<=len(parts)+1
+                    or not isinstance(folder,str) or ";" in folder):
+                raise ValueError
+            parts.insert(position-1,folder)
+            if path_identity(";".join(parts))!=prior["before"]:
+                raise ValueError
+        except (OSError,subprocess.SubprocessError,KeyError,ValueError,TypeError):
+            raise ValueError("The protected PATH rollback could not be verified.") from None
+    if path_folder(folder)!="Missing":
+        raise ValueError("Folder is no longer confirmed missing. Refresh PATH.")
+    return ";".join(parts),folder
+
+
 def path_preview(db,draft,prior=None):
-    if set(draft)!={"target","version","machine","user","action"} or draft["target"]!="user/PATH":
-        raise ValueError("PATH only supports removing exact duplicate user entries.")
-    report = path_report(db,inspect=False)
+    required = {"target","version","machine","user","action"}
+    if set(draft) not in (required,required|{"removeMissing"}) or draft["target"]!="user/PATH":
+        raise ValueError("Choose duplicate cleanup or one missing user folder.")
+    missing = "removeMissing" in draft or bool(prior and prior.get("missingEntry"))
+    report = path_report(db,inspect=missing)
     if (not report.get("matches") or type(draft.get("version")) is not int or draft["version"]!=report["version"]
             or draft.get("user")!=report["user"] or draft.get("machine")!=report["machine"]):
         raise ValueError("Refresh PATH. The registry and new session must match the review.")
@@ -187,20 +217,28 @@ def path_preview(db,draft,prior=None):
     check_recovery(last,action)
     adopting = action=="adopt" and report["status"]=="Recovery required"
     if not adopting and action!="set":
-        raise ValueError("Choose duplicate cleanup or review an interrupted change.")
+        raise ValueError("Choose PATH cleanup or review an interrupted change.")
     restore = prior is not None and not prior["restoreEntries"]
     positions = [] if adopting else prior["positions"] if prior else report["duplicates"]
+    if missing:
+        position = prior["positions"][0]["position"] if prior else draft["removeMissing"]
+        if (action!="set" or type(position) is not int or
+                not restore and position not in report["missingPositions"]):
+            raise ValueError("Choose one unique missing user folder from the latest review.")
+        positions = [dict(position=position)]
     if not adopting and not positions:
         raise ValueError("No exact duplicates in the user PATH.")
     machine,user = path_values()
     if path_identity(machine)!=report["machine"] or path_identity(user)!=report["user"]:
         raise ValueError("PATH changed. Refresh and review again.")
-    revised = edit_path(user,positions,restore)
+    revised = missing_entry(user,position,prior if restore else None)[0] if missing else edit_path(user,positions,restore)
     if prior and path_identity(revised)!=prior["before"]:
         raise ValueError("Could not reconstruct the previous PATH.")
     plan = dict(target="user/PATH",scope="path",action=action,key="Path",path=r"HKCU\Environment",
                 version=report["version"],machine=report["machine"],before=report["user"],after=path_identity(revised),
                 positions=positions,restoreEntries=restore,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if missing:
+        plan["missingEntry"] = True
     if adopting:
         review_tracking(db,plan,last)
     return dict(plan=plan,fingerprint=sign({"windows":plan}))
@@ -435,12 +473,14 @@ def receipts(db, target=None, receipt_id=None):
                                        END
                                    END, c.target,
                                    CASE WHEN target LIKE 'latency/%' THEN json_extract(plan,'$.name') END,
-                                   json_extract(plan,'$.batchSize'),NULL
+                                   json_extract(plan,'$.batchSize'),NULL,
+                                   CASE WHEN target='user/PATH' AND json_extract(plan,'$.missingEntry')
+                                        THEN json_extract(plan,'$.positions[0].position') END
                             FROM control_changes c
                             WHERE (:target IS NULL OR c.target=:target) AND (:receipt IS NULL OR c.id=:receipt)
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
-                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL,source
+                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL,source,NULL
                             FROM current_revisions LEFT JOIN archive_restores USING(revision)
                             WHERE (:target IS NULL OR :target='monitoring') AND (:receipt IS NULL OR revision=:receipt)
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
@@ -449,7 +489,8 @@ def receipts(db, target=None, receipt_id=None):
                  before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else old,
                  after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else new)
             | ({"archive":json.loads(source)} if source else {})
-            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size,source in changes]
+            | ({"missingPosition":position} if position else {})
+            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size,source,position in changes]
 
 
 def registry(db, include_session=False):
@@ -683,9 +724,25 @@ def finish(db, change_id, outcome):
 def apply_user(db, plan, fingerprint):
     items = plan.get("changes",[plan])
     path_edit = plan["scope"]=="path"
+    sealed = None
     if path_edit:
         machine,user = path_values()
-        revised = edit_path(user,plan["positions"],plan["restoreEntries"])
+        if plan.get("missingEntry"):
+            position = plan["positions"][0]["position"]
+            prior = None
+            if plan["restoreEntries"]:
+                last = latest(db,plan["target"])
+                if not last or last[0]!=plan["version"] or last[2]!="Verified":
+                    raise ValueError("PATH receipt changed. Review again.")
+                prior = json.loads(last[1])
+            revised,folder = missing_entry(user,position,prior)
+            if prior is None:
+                payload = json.dumps(dict(nonce=plan["nonce"],position=position,folder=folder))
+                sealed = protect_token(payload)
+                if not sealed or protect_token(sealed,decrypt=True)!=payload:
+                    raise ValueError("Could not protect the PATH rollback.")
+        else:
+            revised = edit_path(user,plan["positions"],plan["restoreEntries"])
         if (path_identity(machine)!=plan["machine"] or path_identity(user)!=plan["before"]
                 or path_identity(revised)!=plan["after"]):
             raise ValueError("PATH changed. Review again.")
@@ -699,6 +756,8 @@ def apply_user(db, plan, fingerprint):
             if not verify(item,item["before"]):
                 raise ValueError("Source or effective value changed since preview")
             saved, key = item, fingerprint
+            if sealed:
+                saved = dict(item,sealedEntry=sealed)
             if len(items)>1:
                 saved = dict(item,batch=fingerprint,batchSize=len(items))
                 key = sign({"batch":fingerprint,"target":item["target"]})
@@ -713,6 +772,8 @@ def apply_user(db, plan, fingerprint):
         for item in items:
             if plan["expires"] <= time.time() or not verify(item,item["before"]):
                 raise ValueError("Approval expired or source changed before write")
+            if path_edit and item.get("missingEntry") and path_folder(folder)!="Missing":
+                raise ValueError("Folder is no longer confirmed missing. Refresh PATH.")
             write_user(item["key"],revised if path_edit else item["after"])
             written.add(item["key"])
             if not verify(item,item["after"]):
@@ -727,7 +788,8 @@ def apply_user(db, plan, fingerprint):
             receipt["outcome"] = "Recovery required"
             try:
                 key = item["key"]
-                if path_edit and key in written and path_values()==(machine,revised):
+                if (path_edit and key in written and path_values()==(machine,revised)
+                        and (not item.get("missingEntry") or item["restoreEntries"] or path_folder(folder)=="Missing")):
                     write_user(key,user)
                 elif not path_edit and key in written and stored("user",key)==item["after"]:
                     write_user(key,item["before"])

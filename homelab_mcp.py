@@ -622,7 +622,7 @@ def homelab_environment(query: str="", view: Literal["variables","inputs","revie
             raise ToolError("PATH is a Windows report. Filter by scope or status using query.")
         report = api("windows/path")
         return dict(page(report["rows"],query,offset,limit),
-                    **fields(report,"target status observed matches version user machine duplicates"))
+                    **fields(report,"target status observed matches version user machine duplicates missingPositions"))
     index = api("environment")
     rows = []
     if view in ("files","deployment"):
@@ -759,7 +759,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive missingPosition") for r in data["receipts"]),"",offset,25)
 
 def archive_summary(row):
     result = row.get("result",{})
@@ -844,7 +844,9 @@ def remember(adapter, approval):
     if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
         view["impact"] += " Restart alerts count each container separately over 15 minutes. Zero disables them. Docker stays unchanged."
     if adapter=="path":
-        view.update(fields(plan,"machine positions restoreEntries"))
+        view.update(fields(plan,"machine positions restoreEntries missingEntry"))
+        if plan.get("missingEntry"):
+            view["impact"] = ("Restore" if plan["restoreEntries"] else "Remove")+" one missing user PATH entry. New sessions only. No files change. Restoring requires the same Windows profile and a still-missing folder."
     if adapter=="windows" and "changes" not in plan:
         view["stored"] = plan["source"]
         if plan["scope"]=="machine":
@@ -1148,17 +1150,26 @@ def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
     return remember("windows",api("windows/preview",dict(changes=changes)))
 
 
-def preview_path(action):
-    draft = dict(fields(api("windows/path"),"target version machine user"),action=action)
+def preview_path(action,values=None):
+    report = api("windows/path")
+    draft = dict(fields(report,"target version machine user"),action=action)
+    if values:
+        position = values["removeMissing"]
+        if (type(position) is not int or position not in report.get("missingPositions",[]) or
+                values["userDigest"]!=report["user"]["digest"]):
+            raise ToolError("Choose a current missingPositions entry and matching user.digest from the PATH report.")
+        draft["removeMissing"] = position
     return remember("path",api("windows/preview",draft))
 
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH pass only removeDuplicates=true to remove later exact user duplicates. Nothing applied."""
+    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH pass removeDuplicates=true or removeMissing=<one position> and userDigest=<user.digest> from homelab_environment(view="path"). Nothing applied."""
     if target=="user/PATH":
+        if set(values)=={"removeMissing","userDigest"}:
+            return preview_path("set",values)
         if set(values)!={"removeDuplicates"} or values["removeDuplicates"] is not True:
-            raise ToolError("PATH accepts removeDuplicates=true only.")
+            raise ToolError("Choose removeDuplicates=true or one removeMissing position with userDigest.")
         return preview_path("set")
     index = api("registry")
     rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft","Preview")}

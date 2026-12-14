@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.98
+# Homelab Visualizer 0.99
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -203,6 +203,8 @@ Verification checks two local endpoints separately from Docker health. A matchin
 **Needs review** groups a passing endpoint with its missing Docker probe. Choose **Show all** to see each result separately. When both checks are current, MCP includes the independent evidence under `endpoint` on the container row even when passing rows are filtered out.
 
 #### Docker health checks for owner review
+
+In **Compose → Review all**, inspect PocketRisu and choose **Export probe** to save a Compose override. MCP exposes the same JSON in `compose_review` as `probeDraft` for that individual service. The reviewed image, single runtime file and Compose hash must match, and the merged model must differ only by the health check. Runtime comparison does not verify the deployment map or Windows mount sources. Export never applies the draft.
 
 These are separate drafts for two different Compose projects. Each command passed inside its running container on December 14, 2026. The visualizer does not install them. Merge only the matching service's healthcheck into its owner's deployment source. Do not edit AWAC's generated relay override.
 

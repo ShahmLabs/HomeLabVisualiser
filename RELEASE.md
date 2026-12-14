@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.82
+# Homelab Visualizer 0.83
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.83 preview
+
+**Media apps → Bulk edit → Release limits** compares Usenet age, retention and maximum release size across Sonarr, Radarr and Lidarr. The native editor and MCP share a signed preview and a group restore. Blank fields in the editor preserve each app's existing limits. Use zero to disable a filter.
+
+Live MCP verification declined a three-app preview and confirmed all nine settings and History stayed unchanged. A second preview stopped when the WUD maintenance lock check failed. A later preview succeeded. Isolated tests applied and restored distinct limits, preserved schedules and rejected a restore after an RSS change. Production writes remain untested.
 
 ## 0.82 preview
 

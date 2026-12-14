@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.82
+# Homelab Visualizer 0.83
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -485,6 +485,10 @@ Applications can report issues independently of their container and uptime check
 
 Use **Release limits** on Sonarr, Radarr or Lidarr to set a minimum age for new Usenet releases in minutes, Usenet retention in days or a maximum release size in MB. Retention skips older releases. Zero disables the corresponding limit. Restoring a change made before 0.39 preserves the current retention. These are stored indexer settings. The app never initiates a download to test the limits. Review the changed fields and exact target before approval. A change affects future decisions. Restoring settings cannot undo downloads already initiated.
 
+Open **Media apps → Bulk edit → Release limits** to compare Sonarr, Radarr and Lidarr. Select the apps and enter the limits to share. A blank field preserves each app's current value. The dashboard omits unchanged apps. Review the differences and the limits and RSS revisions under **Plan details**. Applying tracks all three limits for each changed app.
+
+For MCP, `homelab_preview_media(targets=["media/sonarr/limits","media/radarr/limits"], values={"retention":30})` previews 30 days of Usenet retention on two apps. Include only targets that need a change. Use `homelab_preview` for one. Group approvals require current health and maintenance checks. If verification fails, the app attempts to undo matching writes in reverse order when safe. Review each receipt in History. Restoring any member previews the original values of the whole group.
+
 The limits and RSS editors have separate histories but update the same native resource. A new receipt in either invalidates a pending approval in the other. Both preserve unrelated fields, verify the full configuration and check scheduler identity and interval. An uncertain write blocks further changes to that indexer resource until the operator reconciles the affected section. Use History → Preview restore to review a compensating change.
 
 For Sonarr, Radarr and Lidarr, the RSS control affects polling of all enabled RSS indexers. It accepts whole minutes from 10 through 120. A shorter interval can cause a sync to become due immediately or increase requests. A longer interval can delay detection. The editor stays read-only if the app version, schema, scheduler identity or interval cannot be verified. Prowlarr job schedules are read-only.
@@ -552,7 +556,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/seerr/preview | Use -ConnectSeerr -Days 90 for a secure prompt or -DisconnectSeerr for removal. The API takes the connection version, action connect or disconnect, plus key and days for connect only |
 | POST /api/seerr/apply | Supply the exact reviewed preview via -Approve. Five minute expiry. Never put a key in a command argument |
 | POST /api/media/check-backup | Use `-Media -CheckMediaBackup @{app=$app.app;id=$app.backups[0].id}` with an app from `(.\Configure.ps1 -Media).apps`. The server resolves the selected copy against the current application, version and backup list. No file path is accepted |
-| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. For section "limits", use revision and source from the limits object and values containing both minimumAge and maximumSize as nonnegative 32-bit integers. CLI -MediaDraft accepts a hashtable |
+| POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. For section "limits", use revision and source from the limits object and values containing minimumAge, retention and maximumSize as nonnegative signed 32-bit integers. For a group send a changes array of distinct apps in one section, each with action set. CLI -MediaDraft accepts a hashtable |
 | POST /api/media/preview (group) | Send `changes` with two to four display drafts. Each includes app, source, revision, action `set` and the complete editable values. CLI `-MediaDraft` accepts the same structure. |
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
 | GET /api/activity | Docker stream state, checkpoint, recent events with delayMs, retained notices and AI counters. CLI -Activity |

@@ -22,7 +22,7 @@ At 02:28 the operator-approved repair `1EE1082AA4CAE040251C8ECB7C13B41F441147C52
 
 The installed `Sonarr-Kuma-Watch.ps1` SHA-256 is `9E6A11A359C5956265C37BFB270C9EFCDD0FF1A6DE2965BAF0919CCCE6BF7C64`. Its verified original is in the watcher's `Backups` folder as `Sonarr-Kuma-Watch-7D807B23AB4DAA69975D3747792ACA4DE7B50C2A44C4CFB70AB653F7531319BF.ps1.bak`. The filename embeds the original SHA-256. Check both hashes before restoring. This file is independent of WUD reversal.
 
-The 02:29:57 scheduled watch exited with code 0. Its log recorded a successful first-attempt Kuma push at 02:29:59 during the original grace period. Confirm a fresh worker scan and a return to normal separately.
+The 02:29:57 scheduled watch exited with code 0. Its log recorded a successful first-attempt Kuma push at 02:29:59 during the original grace period. The recovery worker ran at 02:33:05 and exited with code 0. At 02:33:59 the watcher reported Worker active on the first push and the saved phase returned to normal.
 
 ## Approval and verification
 

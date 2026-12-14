@@ -198,7 +198,8 @@ def workload_checks(sources):
                 else:
                     status, detail = "Unknown", health or "No Docker health probe"
                 observed = data["observed"]
-                identity = node
+                # Rolling evidence is added by the collector after Docker inspection.
+                identity = {k:v for k,v in node.items() if k!="restartWindow"}
             else:
                 status = {"up":"Passed","down":"Failed"}.get(node["state"],"Unknown")
                 detail = "Kuma heartbeat · "+node["state"]

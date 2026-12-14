@@ -25,6 +25,12 @@ class InventoryTests(unittest.TestCase):
         verification.run(self.db,root,snapshot,probes)
         report = verification.report(self.db,root,snapshot)
         self.assertEqual(report["checks"]["container:first"]["status"],"Unknown")
+        refreshed = self.collect(probes["Docker"])
+        self.assertIn("restartWindow",refreshed["sources"]["Docker"]["nodes"]["container:first"])
+        self.assertNotIn("invalid",verification.report(self.db,root,refreshed)["checks"]["container:first"])
+        row[13] += 1
+        restarted = self.collect(probes["Docker"])
+        self.assertEqual(verification.report(self.db,root,restarted)["checks"]["container:first"]["invalid"],"State or identity changed")
         with patch("verification.time.time",return_value=report["checked"]+901):
             self.assertEqual(verification.report(self.db,root,snapshot)["checks"]["database"]["invalid"],"Expired")
         row[0] = "replacement"

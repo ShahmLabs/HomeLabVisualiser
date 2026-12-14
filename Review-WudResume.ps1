@@ -84,10 +84,10 @@ function Test-ReviewedMobileHost($task) {
     $pins = @{
         'Mobile\awac-mobile-host.exe' = '6C1BB142F8D80E1FAA7332238ACE3A3354E6FBC0AFC30CC3674CE3D3A7B2731C'
         'Mobile\bridge.py' = 'B8F1C84CD45DE74732F8A4880646BB7BE044B67A511BC3C1BCDC8EAC075B56B9'
-        'Start-AWACController.ps1' = 'F09C2F1B8C142FD5720099CCCD96D3F1FFF266CB4DCB5002EDE943F1F95BCF72'
+        'Start-AWACController.ps1' = '06C7C559DA7D2CB6831ED489B672F1AD4B71A9646522B291E6880CF760F0F358'
         'state\production_host_acceptance.py' = 'E4A50EA935F92A3B9BC6B60639435B372E052830172EB266D4FC01AB14160C39'
-        'state\native-residency\code-rp-gemma4-12b-v1\residency_runtime.py' = '2D871F2DBDE8DC3A53D27B0872877EFAF064D44E2B8294EB47AE41BF1C748612'
-        'state\native-residency\code-rp-gemma4-12b-v1\residency_requests.py' = 'BCB4AA313CFE2FDBB3DC817D13ECD5E1B008F9E2B5ACB1BA280B97CEE75A837E'
+        'state\native-residency\code-rp-gemma4-12b-q5-v1\residency_runtime.py' = '2D871F2DBDE8DC3A53D27B0872877EFAF064D44E2B8294EB47AE41BF1C748612'
+        'state\native-residency\code-rp-gemma4-12b-q5-v1\residency_requests.py' = '3101D8BB918A49A8AC289334FBB77134F10294BF2227266CF4D37AAA2DDE56C5'
     }
     foreach ($name in $pins.Keys) {
         if ((Get-FileHash -LiteralPath "$base\$name" -ErrorAction Stop).Hash -cne $pins[$name]) { return $false }

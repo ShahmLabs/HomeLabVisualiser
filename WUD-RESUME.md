@@ -12,6 +12,8 @@ After release, existing schedules can process media, replace library files and r
 
 ## Approval and verification
 
+The December 15 read-only preview verified the running AWAC Mobile host, controller task and Q5 launcher. All 20 native modules matched the launcher's hashes. The Q5 request handler changes the default draft setting. The runtime module and the production host's managed-update lock remain unchanged. The controller reported stable RP placement and no training. These observations apply only to that preview. A new preview must verify live identities again.
+
 Run the repository's `Review-WudResume.ps1` in an elevated PowerShell 7.5 session for a read-only preview. Recheck AWAC placement, training and maintenance activity. Use the exact returned expiration and fingerprint for `-Expires` and `-Approve` only after explicit authorization. A changed source, identity or expired plan requires a new review.
 
 The script checks the live mobile host and a queued negative case before offering the plan. It requires an idle HEVC coordinator, the V19 runner lock and all four transaction locks. Abort on competing work. After a verified change, inspect **Check waits**, the new scheduled report and the next HEVC task result. A successful readiness check alone cannot confirm a deployment.

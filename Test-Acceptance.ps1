@@ -38,6 +38,13 @@ try {
         }
     }
     $settings = .\Configure.ps1 -Portable:$Portable
+    $archives = .\Configure.ps1 -Portable:$Portable -Backups
+    if ($archives.limits.revision -ne $settings.revision -or
+        $archives.limits.values.backupCount -ne $settings.values.backupCount -or
+        $archives.limits.values.backupMiB -ne $settings.values.backupMiB -or
+        ($archives.count -ge $settings.values.backupCount -and !$archives.blocked)) {
+        throw 'Local backup limits disagree with the settings registry'
+    }
     $windows = .\Configure.ps1 -Portable:$Portable -Windows
     $startup = .\Configure.ps1 -Portable:$Portable -Startup
     if ($startup.rows.Count -ne 2 -or $startup.broker -isnot [bool]) { throw 'Incomplete startup inspection' }

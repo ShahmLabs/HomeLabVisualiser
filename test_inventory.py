@@ -346,6 +346,36 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["failedRuns"],1)
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
 
+    def test_backup_limits_preserve_existing_archives_and_restore_from_history(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import control, settings, verification
+        from server import restore_preview
+        with TemporaryDirectory() as folder, patch("verification.installed",return_value=("Passed","",None)):
+            root = Path(folder).resolve() / "release"
+            for i in range(51):
+                (root.parent/f"verified-1.{i}.dpapi").touch()
+            def listing():
+                return verification.archives(self.db,root)
+            self.assertEqual(len(listing()["rows"]),51)
+            with self.assertRaisesRegex(ValueError,"count limit"):
+                verification.backup(self.db,root,dict(action="create"))
+            approval = settings.preview(self.db,dict(revision=0,values=dict(backupCount=60,backupMiB=32)))
+            settings.apply(self.db,approval)
+            self.assertIsNone(listing()["blocked"])
+            self.assertEqual(control.receipts(self.db)[0]["after"]["backupCount"],60)
+            prior = json.loads(self.db.execute("SELECT desired FROM monitoring_revisions").fetchone()[0])
+            self.assertNotIn("backupCount",prior)
+            self.assertEqual(settings.preview(self.db,dict(revision=1,values=dict(prior,pollSeconds=90)))["plan"]["values"]["backupCount"],60)
+            with (root.parent/"verified-1.0.dpapi").open("r+b") as archive:
+                archive.truncate(32*1024**2)
+            self.assertIn("storage limit",listing()["blocked"])
+            undo = restore_preview(self.db,dict(id=1,fingerprint=approval["fingerprint"]),None)
+            settings.apply(self.db,undo)
+            self.assertEqual(listing()["limits"]["values"],dict(backupCount=50,backupMiB=256))
+            self.assertEqual(listing()["count"],51)
+
     def test_archive_comparison_detects_changes_and_rejects_stale_evidence(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

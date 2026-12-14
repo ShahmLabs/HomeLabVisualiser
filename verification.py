@@ -49,6 +49,7 @@ def installed(root):
 
 
 ARCHIVE = re.compile(r"(?:(?:pre-release|verified)-\d+(?:\.\d+){1,3}(?:-rev\d+)?|homelab-\d{8}T\d{6}Z)\.dpapi")
+ARCHIVE_MAX = settings.BACKUPS["backupCount"]["max"]
 
 
 def archives(db,root):
@@ -75,14 +76,20 @@ def archives(db,root):
     rows.sort(key=lambda r:r["modified"],reverse=True)
     total = sum(r["size"] for r in rows)
     capacity = db.execute("PRAGMA page_count").fetchone()[0]*db.execute("PRAGMA page_size").fetchone()[0]
+    config = settings.read(db)
+    limits = {key:config["values"][key] for key in settings.BACKUPS}
+    count, budget = limits["backupCount"], limits["backupMiB"]*1024**2
     reason = None
     if capacity > 128*1024**2:
         reason = "Database exceeds the 128 MiB backup budget."
-    elif len(rows) >= 50 or total+capacity+4096 > 256*1024**2:
-        reason = "Local archive limit reached. Move verified copies to private storage first."
+    elif len(rows) >= count:
+        reason = "Backup count limit reached."
+    elif total+capacity+4096 > budget:
+        reason = "Next backup exceeds the storage limit."
     elif shutil.disk_usage(root.parent).free < capacity+64*1024**2:
         reason = "Insufficient free space for a local archive."
-    return dict(folder=str(root.parent),rows=rows[:50],count=len(rows),size=total,blocked=reason)
+    return dict(folder=str(root.parent),rows=rows[:ARCHIVE_MAX],count=len(rows),size=total,blocked=reason,
+                limits=dict(revision=config["revision"],schema=settings.BACKUPS,values=limits))
 
 
 def backup(db,root,request):
@@ -104,7 +111,8 @@ def backup(db,root,request):
         options = dict(capture_output=True,check=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         if create:
             try:
-                subprocess.run(args,**options)
+                remaining = listing["limits"]["values"]["backupMiB"]*1024**2-listing["size"]
+                subprocess.run([*args,"-MaxBytes",str(remaining)],**options)
             except (OSError,subprocess.SubprocessError):
                 raise ValueError("Backup failed. Check available space and the installation folder.") from None
         info = path.stat()
@@ -122,7 +130,7 @@ def backup(db,root,request):
             db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
                        (name,info.st_mtime_ns,info.st_size,time.time(),json.dumps(result)))
             db.execute("""DELETE FROM archive_checks WHERE name IN
-                (SELECT name FROM archive_checks ORDER BY checked DESC LIMIT -1 OFFSET 50)""")
+                (SELECT name FROM archive_checks ORDER BY checked DESC LIMIT -1 OFFSET ?)""",(ARCHIVE_MAX,))
         return dict(name=name,failed=bool(result.get("failed")))
     finally:
         control.LOCK.release()

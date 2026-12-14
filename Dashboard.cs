@@ -257,7 +257,8 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
-            if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
+            if(page=="Backups") Edit(new Entry{id="monitoring",record=extra.Map("limits"),cells=new[]{"Backup limits"}},"settings","backupCount");
+            else if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
             else if(page=="Settings" && showOwners) FilterVariables("",true);
             else if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
             else if(showOwners) FilterVariables("",true);
@@ -750,8 +751,12 @@ partial class Dashboard : Form {
             total+" of "+rows.Count+" recent changes"+(rows.Count==50?"    ·    Latest 50":"")+"    ·    Enter for details";
         if(page=="Backups") {
             footer.ForeColor=extra.Get("blocked")==null?Hint:Amber;
-            footer.Text=extra.Str("blocked",extra.Num("count")==0?"No local archives found.":
-                total+" of "+extra.Str("count")+" archives    ·    "+Capacity(extra.Get("size"))+" total    ·    Enter for details");
+            var limits=extra.Map("limits").Map("values");
+            string used=extra.Str("count")+" / "+limits.Str("backupCount")+" backups    ·    "+
+                (extra.Num("size")/1048576).ToString("0.#")+" / "+limits.Str("backupMiB")+" MiB";
+            string showing=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total:
+                total!=extra.Num("count")?total+" shown":"Enter for details";
+            footer.Text=used+"    ·    "+extra.Str("blocked",showing);
         }
         if(page=="Settings" || page=="Environment") {
             var missing=extra.Items("missing");
@@ -1001,6 +1006,10 @@ partial class Dashboard : Form {
         environment.Text=page=="Compose"?"Check impact":"Environment";
         environment.Visible=page=="Containers" || page=="Environment" || page=="Compose";
         environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        if(page=="Backups") {
+            environment.Visible=true; environment.Text="Limits";
+            environment.Enabled=extra.ContainsKey("limits");
+        }
         if(page=="Settings") {
             ownerList.Visible=!showOwners && (variableOwner!="" || allVariables || reviewOnly);
             subtitle.Visible=!ownerList.Visible;

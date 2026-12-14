@@ -441,7 +441,12 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path.endswith("/preview"):
                     result = settings.preview(db, request)
                 else:
-                    result = settings.apply(db, request)
+                    if not control.LOCK.acquire(blocking=False):
+                        raise ValueError("Wait for the current operation before changing visualizer settings.")
+                    try:
+                        result = settings.apply(db, request)
+                    finally:
+                        control.LOCK.release()
                     reload_settings.set()
         except (ValueError, RecursionError) as exc:
             return self.respond(json.dumps({"error": str(exc)}).encode(), status=400)

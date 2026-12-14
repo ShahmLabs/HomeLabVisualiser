@@ -352,7 +352,7 @@ partial class Dashboard {
                 show("Integrity",row.cells[3]);
                 show("Last check",row.cells[5]);
                 if(row.cells[4]=="Recheck") show("Settings","Check this archive again to compare settings.");
-                if(result.ContainsKey("revision")) show("Monitoring revision",result.Str("revision"));
+                if(result.ContainsKey("revision")) show("Settings revision",result.Str("revision"));
                 show("Restore test","No restore result recorded for this archive.");
                 if(n.Map("coverage").Count>0) {
                     var coverage=DetailPage(f,"Settings","Compared with the local database","Result");

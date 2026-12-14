@@ -136,6 +136,7 @@ partial class Dashboard {
         return rule.Str("threshold")+"% · "+rule.Str("required")+(rule.Num("required")==1?" sample":" samples");
     }
     static string ReceiptName(string target) {
+        if(target=="Monitoring") return "Visualizer settings";
         var parts=target.Split('/');
         if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
         if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
@@ -163,6 +164,7 @@ partial class Dashboard {
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key")=="pollSeconds") return v+" s";
             if(n.Str("key")=="networkMinutes") return (int)v==0?"Every scan":v+" min";
+            if(n.Str("key")=="backupMiB") return v+" MiB";
             if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
         }
         if(n.Str("adapter")=="windows") return WindowsValue(v);
@@ -290,10 +292,10 @@ partial class Dashboard {
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
-                ComposeName(plan.Str("target")):route=="settings"?"monitoring preferences":
+                ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
-                route=="settings"?"Reloads local monitoring preferences and alert thresholds.":
+                route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
                 route=="startup"?"Changes the next sign-in. Requires Windows broker confirmation.":
                 route=="windows"?"Updates the Windows environment for new processes.":
@@ -540,6 +542,8 @@ partial class Dashboard {
             case "oomKilled":return "Out of memory kill";
             case "pollSeconds":return "Seconds between scans";
             case "networkMinutes":return "Network minimum gap (min)";
+            case "backupCount":return "Maximum local backups";
+            case "backupMiB":return "Backup storage (MiB)";
             case "diskFreePercent":return "Free disk warning (%)";
             case "cpuPercent":return "Host CPU warning (%)";
             case "memoryPercent":return "Host memory warning (%)";
@@ -574,13 +578,18 @@ partial class Dashboard {
         string caption=r.cells[0], impact="";
         bool omitNull=false;
         if(route=="settings") {
-            caption="Monitoring preferences"; values=n.Map("values"); previous=n.Map("previous");
+            bool backups=focus.StartsWith("backup");
+            caption=backups?"Backup limits":"Monitoring preferences";
             foreach(var p in n.Map("schema")) {
+                if(p.Key.StartsWith("backup")!=backups) continue;
+                values[p.Key]=n.Map("values").Get(p.Key);
+                if(n.Map("previous").ContainsKey(p.Key)) previous[p.Key]=n.Map("previous").Get(p.Key);
                 var rule=(Obj)p.Value;
                 labels[p.Key]=rule.Str("label"); bounds[p.Key]=new[]{(int)rule.Num("min"),(int)rule.Num("max")};
             }
             draft["revision"]=n.Get("revision");
-            impact="A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
+            impact=backups?"Limits apply to new backups. Lowering a limit pauses creation if there is no room. Existing files stay in place.":
+                "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
         } else if(route=="ram") {
             bool registry=n.ContainsKey("after");
             var policy=registry?n:Stats.Map("pressure").Map(r.id);
@@ -1003,6 +1012,7 @@ partial class Dashboard {
         bool connection=plan.Str("scope")=="connection";
         string heading=connection?AppName(caption)+" connection":caption;
         string target=plan.Str("target",plan.Items("changes").Length+" Compose services");
+        if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         using(var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last())) {
             var changes=DetailPage(review,tracking?"Tracking":"Changes",

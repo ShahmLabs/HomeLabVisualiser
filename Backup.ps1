@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Path,
     [Parameter(ParameterSetName='Backup')][switch]$Portable,
+    [Parameter(ParameterSetName='Backup')][long]$MaxBytes = 129MB,
     [Parameter(ParameterSetName='Check',Mandatory)][switch]$VerifyOnly,
     [Parameter(ParameterSetName='Check')][switch]$AsJson,
     [Parameter(ParameterSetName='Restore',Mandatory)][string]$RestoreDirectory
@@ -85,6 +86,7 @@ $encoded = & $python -I -c $script $PSCmdlet.ParameterSetName $db
 if ($LASTEXITCODE) { throw 'Snapshot verification failed.' }
 if ($RestoreDirectory) { Get-Item -LiteralPath $db; return }
 $encrypted = [Security.Cryptography.ProtectedData]::Protect([Convert]::FromBase64String($encoded),$null,$scope)
+if ($encrypted.LongLength -gt $MaxBytes) { throw 'Encrypted backup exceeds remaining storage.' }
 $stream = [IO.File]::Open($archive,'CreateNew','Write')
 try { $stream.Write($encrypted) } finally { $stream.Dispose() }
 Get-Item -LiteralPath $archive

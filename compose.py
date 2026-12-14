@@ -12,7 +12,7 @@ import time
 import control
 import maintenance
 from discovery import DOCKER, image_defaults
-from environment import ROOTS, OVERRIDES, PREFERENCES, file_identity, preferences, yaml_document
+from environment import ROOTS, OVERRIDES, PHOTO_OPTIONS, PHOTO_WORKERS, PREFERENCES, container_preferences, file_identity, yaml_document
 from network import read_config
 from settings import sign
 
@@ -122,7 +122,7 @@ def bindings(rows):
     for target, row in targets.items():
         if not row or not row[15] or row[4] != "running":
             continue
-        values = preferences(row[12],row[18])
+        values = container_preferences(row)
         if not values:
             continue
         paths = [Path(p) for p in row[15].split(",")]
@@ -664,11 +664,59 @@ def service_links(rows, row, model):
     return links
 
 
+# The complete configuration stays inside PhotoPrism. No parameters come from the draft.
+PHOTO_CONFIG = r"""/opt/photoprism/bin/photoprism config --tsv 2>/dev/null |
+/usr/bin/awk -F '\t' 'NF==2 && (($1=="index-workers" && $2~/^[1-9][0-9]? \(configured\)$/) ||
+    ($1=="log-level" && $2~/^(info|warning|error)$/) ||
+    (($1=="debug" || $1=="trace") && $2~/^(true|false)$/)) {print $1 "\t" $2}'"""
+
+
+def photo_config(row,item,model):
+    observed = item["observed"]
+    keys = sorted(observed.keys() & PHOTO_OPTIONS.keys())
+    if not keys:
+        return None
+    report = dict(status="Unavailable",values={},differences=[],unknown=keys)
+    storage = [m for m in row[11] if m.get("Destination")=="/photoprism/storage"]
+    if (not re.fullmatch("[0-9a-f]{64}",row[0]) or row[17] is not False or row[5]!="healthy"
+            or model.get("checks",{}).get("Local image ID") is not True
+            or len(storage)!=1 or storage[0].get("Type")!="bind"
+            or Path(storage[0].get("Source",""))!=Path("D:/Docker/Volumes/photoprism")):
+        return report
+    try:
+        output = subprocess.run([DOCKER,"--context","desktop-linux","exec","-e","BASH_ENV=",row[0],
+            "/bin/bash","--noprofile","--norc","-o","pipefail","-c",PHOTO_CONFIG],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            encoding="ascii",timeout=8,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        lines = output.stdout.splitlines()
+        options = dict(line.split("\t") for line in lines)
+        if len(options)!=len(lines):
+            return report
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return report
+    values = {}
+    for key in keys:
+        if key in PHOTO_WORKERS:
+            match = re.fullmatch(r"([1-9][0-9]?) \(configured\)",options.get("index-workers",""))
+            value = match[1] if match else None
+        else:
+            if options.get("debug")!="false" or options.get("trace")!="false":
+                continue
+            value = options.get("log-level")
+        if value in PHOTO_OPTIONS[key]:
+            values[key] = value
+    different = [k for k,v in values.items() if observed[k]!=v]
+    unknown = [k for k in keys if k not in values]
+    return dict(status="Differs" if different else "Partial" if unknown and values else "Unavailable" if unknown else "Matches",
+                values=values,differences=different,unknown=unknown)
+
+
 def review(db,draft,docker):
     rows = docker()
     target,values,item = checked_service(draft,registry(db,rows))
     row = next(r for r in rows if "container:"+r[0] == item["uid"])
     model = safe_comparison(row,item,values)
+    native = photo_config(row,item,model)
     export = None
     if values and model.get("changed"):
         validate_override(target,values)
@@ -696,6 +744,10 @@ def review(db,draft,docker):
                   model=model,status=comparison_status(model),deployable=False,override=export,aliasDraft=alias_export,template=template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if native:
+        report["applicationConfig"] = native
+        if native["status"]!="Matches":
+            report["restrictions"].append("Check PhotoPrism configuration overrides before changing Docker preferences.")
     if report["fileChain"]!="Same files":
         report["restrictions"].append("Confirm deployment file order with the stack owner.")
     if report["status"]!="Matches":

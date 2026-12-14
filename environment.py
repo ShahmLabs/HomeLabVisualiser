@@ -14,11 +14,15 @@ OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
              Path("D:/Docker/Maintenance/Container-Renames/overrides"))
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?:(:?[-+?])[^{}$\r\n]*)?\}")
+PHOTO_WORKERS = ("PHOTOPRISM_INDEX_WORKERS","PHOTOPRISM_WORKERS")
+PHOTO_OPTIONS = {**dict.fromkeys(PHOTO_WORKERS,("auto",*map(str,range(1,17)))),
+                 "PHOTOPRISM_LOG_LEVEL":("info","warning","error")}
 PREFERENCES = {
     "TZ": ("Asia/Amman", "UTC", "Etc/UTC"),
     "LANG": ("C", "C.UTF-8", "en_US.UTF-8"),
     "S6_VERBOSITY": ("0", "1", "2", "3"),
     "AIO_LOG_LEVEL": ("warn", "info", "error"),
+    **PHOTO_OPTIONS,
 }
 
 
@@ -30,6 +34,19 @@ def preferences(keys, matches):
         key, _, value = entry.partition("=")
         if keys.count(key) == 1 and value in PREFERENCES.get(key, ()):
             values[key] = value
+    return values
+
+
+def container_preferences(row):
+    values = preferences(row[12],row[18])
+    if not values.keys() & PHOTO_OPTIONS.keys():
+        return values
+    if (row[1]!="/photoprism" or row[7]!="photoprism"
+            or not re.fullmatch(r"photoprism/photoprism(?::[\w.-]+|@sha256:[a-f0-9]{64})?",row[3] or "")):
+        return {k:v for k,v in values.items() if k not in PHOTO_OPTIONS}
+    if sum(row[12].count(k) for k in PHOTO_WORKERS)>1:
+        for key in PHOTO_WORKERS:
+            values.pop(key,None)
     return values
 
 

@@ -8,7 +8,7 @@ import time
 import compose
 import control
 from discovery import image_defaults
-from environment import KEY, PREFERENCES
+from environment import KEY, PHOTO_WORKERS, PREFERENCES
 import local_ai
 from network import fresh
 import media
@@ -382,8 +382,13 @@ def read(db, docker, snapshot, variables_only=False):
                     if key not in PREFERENCES:
                         continue
                     state = "Unavailable" if key not in observed else "Staged" if key in staged else "No draft"
+                    impact = "Local draft only. Deployment requires recreation by the stack owner."
+                    if key in PHOTO_WORKERS:
+                        impact += " Indexing concurrency can affect CPU and memory. Check PhotoPrism config."
+                    elif key=="PHOTOPRISM_LOG_LEVEL":
+                        impact += " Filters application logs. Check PhotoPrism config."
                     row = field("compose",target,key,target[8:],"Compose",item.get("files",[]),
-                                "Local draft only. Deployment requires recreation by the stack owner.",
+                                impact,
                                 item if key in observed else None,choices=PREFERENCES[key],status=state,
                                 containerUid=item.get("uid"))
                     if key in observed:

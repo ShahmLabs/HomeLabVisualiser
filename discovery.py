@@ -9,7 +9,7 @@ import socket
 import sys
 import time
 
-from environment import PREFERENCES, compare_settings, compose_inventory, preferences
+from environment import PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
 import local_ai
 import network
 from probe import run
@@ -532,7 +532,7 @@ def graph(source, rows):
                          destination=mount["Destination"], writable=mount["RW"])
     entries, gaps, files = compose_inventory([r for r in rows if len(r) > 15])
     skipped = sum(sum(reasons.values()) for reasons in gaps.values())
-    values = {"container:"+r[0]: preferences(r[12], r[18]) for r in rows if len(r) > 18}
+    values = {"container:"+r[0]: container_preferences(r) for r in rows if len(r) > 18}
     compare_settings(entries,nodes,values)
     return dict(nodes=nodes, edges=edges, observed=time.time(), environment=entries, skipped=skipped,
                 preferences=values, choices=PREFERENCES, gaps=gaps, environmentFiles=files)

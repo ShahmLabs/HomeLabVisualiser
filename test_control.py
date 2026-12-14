@@ -34,6 +34,35 @@ class ComposeOverrides(unittest.TestCase):
         source = compose.bindings(self.docker())[self.target]["source"]
         self.draft = dict(target=self.target,source=source,version=0,values={"TZ":"Asia/Amman"})
 
+    def test_photo_options_require_the_service_and_unambiguous_worker_key(self):
+        self.row[12][:0] = ["PHOTOPRISM_WORKERS","PHOTOPRISM_LOG_LEVEL"]
+        self.row[18][:0] = ["PHOTOPRISM_WORKERS=2","PHOTOPRISM_LOG_LEVEL=info"]
+        self.assertEqual(compose.container_preferences(self.row),{"TZ":"UTC"})
+        self.row[1],self.row[3],self.row[7] = "/photoprism","photoprism/photoprism:latest","photoprism"
+        self.assertEqual(compose.container_preferences(self.row)["PHOTOPRISM_WORKERS"],"2")
+        self.row[12].append("PHOTOPRISM_INDEX_WORKERS")
+        self.row[18].append("PHOTOPRISM_INDEX_WORKERS=3")
+        self.assertEqual(compose.container_preferences(self.row),{"TZ":"UTC","PHOTOPRISM_LOG_LEVEL":"info"})
+
+    def test_photo_config_separates_configured_values_from_docker(self):
+        self.row[0],self.row[5] = "a"*64,"healthy"
+        self.row[11] = [dict(Destination="/photoprism/storage",Type="bind",Source="D:/Docker/Volumes/photoprism")]
+        item = dict(observed={"PHOTOPRISM_WORKERS":"2","PHOTOPRISM_LOG_LEVEL":"info","TZ":"UTC"})
+        model = {"checks":{"Local image ID":False}}
+        self.assertEqual(compose.photo_config(self.row,item,model)["status"],"Unavailable")
+        self.run.assert_not_called()
+        model["checks"]["Local image ID"] = True
+        self.run.return_value.stdout = "index-workers\t3 (configured)\nlog-level\tinfo\ndebug\tfalse\ntrace\tfalse\n"
+        report = compose.photo_config(self.row,item,model)
+        self.assertEqual(report["differences"],["PHOTOPRISM_WORKERS"])
+        self.assertEqual(report["values"]["PHOTOPRISM_WORKERS"],"3")
+        self.run.return_value.stdout = "index-workers\t2 (configured)\nlog-level\tprivate\ndebug\ttrue\ntrace\tfalse\n"
+        report = compose.photo_config(self.row,item,model)
+        self.assertEqual(report["status"],"Partial")
+        self.assertNotIn("private",str(report))
+        self.run.side_effect = OSError("private")
+        self.assertEqual(compose.photo_config(self.row,item,model)["status"],"Unavailable")
+
     def test_stage_clear_and_detect_drift(self):
         request = compose.preview(self.db,self.draft,self.docker)
         result = compose.apply(self.db,request,self.docker)

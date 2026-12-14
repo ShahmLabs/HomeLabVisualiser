@@ -846,7 +846,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
         api("maintenance",{"run":True})
     report = api("compose/review",draft)
     model = report["model"]
-    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable restrictions links linksCompared steps maintenance recoveryEvidence")
+    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig")
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
                   aliasDraftVerified=bool(report.get("aliasDraft")),
                   runtimeFileIds=[reference(p) for p in report["files"]],
@@ -1018,6 +1018,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
         review = api("compose/review",draft)
         view = remember(adapter,approval)
         view["comparison"] = fields(review["model"],"checks mapped changed siblings reason")
+        if "applicationConfig" in review:
+            view["applicationConfig"] = review["applicationConfig"]
         return view
     return remember(adapter,approval)
 

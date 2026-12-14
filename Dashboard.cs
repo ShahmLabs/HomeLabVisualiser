@@ -1089,7 +1089,8 @@ partial class Dashboard : Form {
                 int count=n.Map("desired").Count;
                 string policy=n.Str("policy");
                 string values=String.Join("  ·  ",n.Map("observed").OrderByDescending(v=>v.Key=="TZ").Select(v=>
-                    (v.Key=="S6_VERBOSITY"?"s6":v.Key=="AIO_LOG_LEVEL"?"Log":v.Key)+" "+v.Value));
+                    (v.Key=="S6_VERBOSITY"?"s6":v.Key=="AIO_LOG_LEVEL" || v.Key=="PHOTOPRISM_LOG_LEVEL"?"Log":
+                     v.Key.StartsWith("PHOTOPRISM_")?"Workers":v.Key)+" "+v.Value));
                 Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,
                     n.Yes("sourceChanged")?"Review":count==0?"Inherit":count==1?"1 key":count+" keys",
                     policy=="AutomaticRequestedNotEnabled"?"Auto off":policy=="CustomSourcePending"?"Source pending":Words(policy),

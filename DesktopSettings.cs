@@ -807,6 +807,8 @@ partial class Dashboard {
             case "LANG":return "Language and locale";
             case "S6_VERBOSITY":return "s6 log verbosity";
             case "AIO_LOG_LEVEL":return "AIO log level";
+            case "PHOTOPRISM_WORKERS":case "PHOTOPRISM_INDEX_WORKERS":return "Indexing workers";
+            case "PHOTOPRISM_LOG_LEVEL":return "Log level";
             case "MinResumePct":return "Resume from";
             case "MaxResumePct":return "Mark watched after";
             case "MinResumeDurationSeconds":return "Minimum item duration";
@@ -987,7 +989,7 @@ partial class Dashboard {
             caption=ComposeName(r.id);
             omitNull=true;
             foreach(var p in n.Map("observed")) {
-                labels[p.Key]=p.Key+"   ·   Docker "+Val(p.Value);
+                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+Val(p.Value);
                 options[p.Key]=new object[]{null}.Concat(Sources.Map("Docker").Map("choices").Items(p.Key)).ToArray();
                 values[p.Key]=n.Map("desired").Get(p.Key);
                 if(n.ContainsKey("previous")) previous[p.Key]=n.Map("previous").Get(p.Key);
@@ -1064,7 +1066,7 @@ partial class Dashboard {
                 var range=bounds[k];
                 input=new NumericUpDown {Minimum=range[0],Maximum=range[1],Value=Convert.ToDecimal(p.Value)};
             }
-            input.AccessibleName=labels[k]; input.SetBounds(D(344),D(y),D(220),D(29));
+            input.AccessibleName=route=="compose"?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(344),D(y),D(220),D(29));
             controls[k]=input; form.Controls.Add(input); y+=step;
         }
         var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
@@ -1355,6 +1357,7 @@ partial class Dashboard {
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 var model=report.Map("model");
                 var checks=model.Map("checks");
+                var appConfig=report.Map("applicationConfig");
                 var history=model.Map("historical");
                 var last=report.Map("maintenance");
                 sheet.Controls["Context"].Text="Docker    ·    "+Sentence(report.Str("health"))+"    ·    Checked "+When(report.Get("checked"));
@@ -1365,6 +1368,13 @@ partial class Dashboard {
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
                 }
                 if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
+                if(appConfig.Count>0) {
+                    if(!prefs.Columns.Contains("PhotoPrism")) prefs.Columns.Add("PhotoPrism","PhotoPrism");
+                    show("PhotoPrism config",appConfig.Str("status")=="Matches"?"Matches Docker for the checked fields.":
+                        appConfig.Str("status")+"    ·    Review Preferences before changing Docker.");
+                    if(report.Map("values").Keys.Any(k=>k.StartsWith("PHOTOPRISM_")))
+                        show("After recreation","Check options.yml for overrides and verify the app configuration again.");
+                }
                 if(checks.Count>0) {
                     var failed=checks.Where(p=>false.Equals(p.Value)).Select(p=>p.Key);
                     show("Differences",failed.Any()?String.Join(", ",failed):"None in verified checks");
@@ -1412,7 +1422,13 @@ partial class Dashboard {
                 foreach(var p in report.Map("observed")) {
                     string mapped=model.Map("mapped").Str(p.Key,"Unknown");
                     if(model.Map("inherited").ContainsKey(p.Key)) mapped="Image · "+model.Map("inherited").Str(p.Key);
-                    int i=prefs.Rows.Add(p.Key,p.Value,mapped,report.Map("values").Str(p.Key,mapped));
+                    int i=prefs.Rows.Add(LabelFor(p.Key),p.Value,mapped,report.Map("values").Str(p.Key,mapped));
+                    prefs.Rows[i].Cells[0].ToolTipText=p.Key;
+                    if(appConfig.Count>0) {
+                        var cell=prefs.Rows[i].Cells[4];
+                        cell.Value=appConfig.Map("values").Str(p.Key,appConfig.Items("unknown").Contains(p.Key)?"Unknown":"—");
+                        if(appConfig.Items("differences").Contains(p.Key)) cell.Style.ForeColor=Amber;
+                    }
                     if(model.Items("changed").Contains(p.Key)) prefs.Rows[i].Cells[3].Style.ForeColor=Amber;
                 }
                 if(checks.Count>0) {

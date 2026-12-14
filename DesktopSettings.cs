@@ -29,6 +29,7 @@ partial class Dashboard {
     }
     string OwnerTitle(string id,Obj field) {
         if(id=="latency") return "Latency alerts";
+        if(id=="watch") return "Service alerts";
         if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
         if(id=="settings") return "Homelab Visualizer";
         if(id=="awac") return "AWAC";
@@ -179,6 +180,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
+        if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
         if(target=="assistant") return "Local assistant";
@@ -659,6 +661,18 @@ partial class Dashboard {
         };
         return f;
     }
+    const string WatchImpact="Alert when a Windows scan reports this service name stopped, paused or missing. No service or startup settings change.";
+    bool Watched(string id) { return Sources.Map("Windows").Map("serviceWatches").ContainsKey(id); }
+    async void PreviewServiceWatch(string id,bool? enabled=null) {
+        int token=generation;
+        try {
+            var approval=await Api("watch/preview",new {target="watch/"+id.Substring(8),enabled=enabled??!Watched(id)});
+            if(IsDisposed || token!=generation) return;
+            if(await Confirm(this,"Windows service alert","watch",approval,WatchImpact)) Reload(true);
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
+        }
+    }
     async void PreviewRestore(Obj receipt) {
         string route=receipt.Str("restore");
         if(route=="") return;
@@ -673,11 +687,12 @@ partial class Dashboard {
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="assistant"?"assistant preferences":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
+                route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="assistant"?AssistantImpact:
                 route=="latency"?LatencyImpact:
+                route=="watch"?WatchImpact:
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
                 route=="startup"?StartupImpact(plan):
                 route=="path"?PathImpact:
@@ -1212,6 +1227,7 @@ partial class Dashboard {
             case "Settings":
                 var field=row.record;
                 string target=field.Str("target"),route=field.Str("adapter");
+                if(route=="watch") { PreviewServiceWatch("service:"+field.Str("owner"),false); break; }
                 if(route=="path" || (page=="Environment" && variableOwner=="windows" && field.Str("key")=="PATH")) {
                     ReviewPath(); break;
                 }
@@ -2215,6 +2231,7 @@ partial class Dashboard {
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ramGroup?plan.Items("changes").Length+" containers":ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
+        if(route=="watch") target=plan.Str("name");
         if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
@@ -2333,6 +2350,8 @@ partial class Dashboard {
                 changes.Rows.Add("User entry "+p.Str("position"),plan.Yes("restoreEntries")?"Absent":description,
                     plan.Yes("restoreEntries")?description:"Removed");
             }
+        } else if(route=="watch") {
+            changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
         } else if(route=="startup") {
             impact=StartupImpact(plan);
             changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));

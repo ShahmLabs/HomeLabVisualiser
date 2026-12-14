@@ -349,6 +349,12 @@ def latency_monitors():
     return graph("Kuma",kuma(latest_only=True))["nodes"]
 
 
+def watch_nodes():
+    snapshot = json.loads(latest)
+    source = snapshot.get("sources",{}).get("Windows",{})
+    return source.get("nodes",{}) if network.fresh(snapshot,source) else {}
+
+
 def restore_preview(db,request,docker):
     # A receipt identifies the change. Never take the old values or write target from the client.
     receipt_id = request.get("id")
@@ -363,6 +369,8 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="watch":
+        return control.watch_preview(db,dict(target=plan["target"],enabled=bool(plan["before"])),watch_nodes())
     if route=="path":
         return control.path_preview(db,dict(target=plan["target"],version=version,action="set",
                                             machine=plan["machine"],user=plan["after"]),plan)
@@ -467,6 +475,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
+                             "/api/watch/preview", "/api/watch/apply",
                              "/api/startup/preview", "/api/maintenance", "/api/history", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
@@ -533,6 +542,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.preview(db,request)
                 elif self.path == "/api/assistant/apply":
                     result = local_ai.apply(db,request)
+                elif self.path == "/api/watch/preview":
+                    result = control.watch_preview(db,request,watch_nodes())
+                elif self.path == "/api/watch/apply":
+                    result = control.watch_apply(db,request,watch_nodes())
+                    reload_settings.set()
                 elif self.path == "/api/latency/preview":
                     result = control.latency_preview(db,request,latency_monitors())
                 elif self.path == "/api/latency/apply":

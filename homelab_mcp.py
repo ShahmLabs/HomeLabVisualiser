@@ -359,6 +359,7 @@ def inventory(snap):
                              freshness=status,observed=source.get("observed"))
             if n["kind"]=="service":
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
+                rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow gpuRequest"))
                 if status=="Current" and uid in samples:
@@ -889,6 +890,7 @@ IMPACT = {
     "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
     "settings":"Local collector and archive limits. Check the next scan and stored settings.",
     "ram":"Local warning only. Container limits are unchanged.",
+    "watch":"Local Windows service alert by service name. Flags stopped, paused or missing services on a successful scan. No service changes.",
     "latency":"Local alert for slow sampled heartbeats. No Kuma changes or extra probes.",
     "compose":"Local override draft only. No files deployed or services restarted.",
     "media":"Live application preferences. Affects all users of this instance.",
@@ -1286,7 +1288,11 @@ def preview_path(action,values=None):
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH pass removeDuplicates=true or removeMissing=<one position> and userDigest=<user.digest> from homelab_environment(view="path"). Nothing applied."""
+    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH pass removeDuplicates=true or removeMissing=<one position> and userDigest=<user.digest> from homelab_environment(view="path"). Nothing applied."""
+    if target.startswith("watch/"):
+        if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
+            raise ToolError("Use enabled=true or false with the service watchTarget from homelab_components.")
+        return remember("watch",api("watch/preview",dict(target=target,enabled=values["enabled"])))
     if target=="user/PATH":
         if set(values)=={"removeMissing","userDigest"}:
             return preview_path("set",values)

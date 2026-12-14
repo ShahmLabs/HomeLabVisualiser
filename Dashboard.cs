@@ -436,6 +436,9 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
+            if(page=="Inventory" && row!=null && row.record.Str("kind")=="service") {
+                PreviewServiceWatch(row.id); return;
+            }
             if(page=="Monitors") {
                 reviewOnly=!reviewOnly; offset=0; sortField=null;
                 Populate(); Arrange(); return;
@@ -1245,7 +1248,7 @@ partial class Dashboard : Form {
             if(adapter=="ollama") status=n.Str("trackingStatus","Matches")!="Matches"?n.Str("trackingStatus"):
                 status=="Matches"?"Map matches":status=="Mismatch"?"Map differs":"Unverified";
             if(adapter=="compose" && n.Yes("review") && status!="Source changed") status=n.Str("trackingStatus",status);
-            Row(n.Str("target")+"/"+key,n,latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
+            Row(n.Str("target")+"/"+key,n,adapter=="watch"?n.Str("owner"):latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,status,n.Str("access"));
         }
         grid.Columns[5].Visible=!monitoring && !assistant && (!latency || entries.Any(n=>n.Str("access")!="Edit"));
@@ -1448,6 +1451,11 @@ partial class Dashboard : Form {
         environment.Text=page=="Compose"?"Check impact":page=="Windows"?"Compare scopes":"Environment";
         environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || page=="Windows";
         environment.Enabled=page=="Windows" || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        if(serviceList) {
+            environment.Visible=true;
+            environment.Enabled=impact.Enabled;
+            environment.Text=r!=null && Watched(r.id)?"Unwatch":"Watch";
+        }
         if(page=="Backups") {
             review.Visible=true; review.Text=variableOwner==""?"Other disk":"Data folder";
             environment.Visible=true; environment.Text="Limits";
@@ -1488,6 +1496,7 @@ partial class Dashboard : Form {
         }
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="ollama")
             primary.Text=r.record.Str("access")=="Tracking only"?"Compare":"Inspect";
+        if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="watch") primary.Text="Unwatch";
         secondary.Visible=secondary.Text!="";
         if(page=="Inventory") {
             if(serviceList) brief.Visible=false;

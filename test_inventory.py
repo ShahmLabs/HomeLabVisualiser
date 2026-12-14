@@ -469,6 +469,38 @@ class InventoryTests(unittest.TestCase):
         proxy["edges"].append(dict(a="p",b="container:d",relation="proxies to"))
         self.assertNotIn("possibleTarget",report()[0])
 
+    def test_service_watch_opens_recovers_and_restores_without_changing_windows(self):
+        import control
+        from server import restore_preview
+        from unittest.mock import patch
+        def collect(state):
+            data = dict(resources=dict(total=100,free=20,cpu=1),service=[dict(Name="Store",state="Running")])
+            if state:
+                data["service"].append(dict(Name="Worker",state=state))
+            return json.loads(scan(self.db,{"Windows":lambda:data}))
+        first = collect("Stopped")
+        self.assertFalse(first["incidents"])
+        nodes = first["sources"]["Windows"]["nodes"]
+        request = control.watch_preview(self.db,dict(target="watch/Worker",enabled=True),nodes)
+        with self.assertRaises(ValueError):
+            control.watch_apply(self.db,request,{})
+        receipt = control.watch_apply(self.db,request,nodes)
+        with self.assertRaises(ValueError):
+            control.watch_apply(self.db,request,nodes)
+        self.assertEqual(collect("Stopped")["incidents"][0]["symptom"],"Windows service stopped")
+        def unavailable():
+            raise OSError("Windows inventory unavailable")
+        failed = json.loads(scan(self.db,{"Windows":unavailable}))
+        self.assertIsNone(next(i for i in failed["incidents"] if i["uid"]=="service:Worker")["ended"])
+        self.assertIsNone(next(i for i in collect("Start Pending")["incidents"] if i["uid"]=="service:Worker")["ended"])
+        self.assertEqual(next(i for i in collect("Running")["incidents"] if i["uid"]=="service:Worker")["outcome"],"Recovered")
+        missing = collect(None)
+        self.assertIn("missing",missing["incidents"][0]["symptom"])
+        with patch("server.watch_nodes",return_value={}):
+            undo = restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),None)
+        control.watch_apply(self.db,undo,{})
+        self.assertEqual(collect(None)["incidents"][0]["outcome"],"Monitoring disabled")
+
     def test_windows_service_links_are_case_insensitive_and_keep_partial_coverage(self):
         rows = dict(resources=dict(total=100,free=20,cpu=1),
                     service=[dict(Name="Worker",state="Running"),dict(Name="Store",state="Stopped")])

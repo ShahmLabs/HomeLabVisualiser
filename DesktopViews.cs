@@ -184,7 +184,7 @@ partial class Dashboard {
         }
         if(kind=="task" || kind=="monitor") grid.Columns[grid.Columns.Count-1].FillWeight=126;
         var entries=nodes.Where(p=>kind=="" || (((Obj)p.Value).Str("kind")==kind && owners.Str(p.Key)==viewFilter.Str("provider")));
-        foreach(var p in entries.OrderBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>kind=="service"?ComponentName((Obj)p.Value):((Obj)p.Value).Str("name"))) {
+        foreach(var p in entries.OrderByDescending(p=>kind=="service" && Watched(p.Key)).ThenBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>kind=="service"?ComponentName((Obj)p.Value):((Obj)p.Value).Str("name"))) {
             var n=(Obj)p.Value;
             string id=p.Key,label=ComponentName(n),state=Sentence(health?ViewState(id):State(id));
             switch(kind) {
@@ -195,7 +195,7 @@ partial class Dashboard {
                     Row(id,n,label,n.Str("pid","—"),n.Get("workingSet")==null?"—":(n.Num("workingSet")/1048576).ToString("0.0"));
                     break;
                 case "service":
-                    Row(id,n,label,state,StartupMode(n),n.Num("pid")>0?n.Str("pid"):"—",n.Str("requires","—"),n.Str("dependents","—"),
+                    Row(id,n,Watched(id)?label+" · Watched":label,state,StartupMode(n),n.Num("pid")>0?n.Str("pid"):"—",n.Str("requires","—"),n.Str("dependents","—"),
                         !Fresh("Windows")?"Stale":n.Str("serviceCoverage")=="Observed"?"—":n.Str("serviceCoverage","Unknown"));
                     break;
                 case "task": Row(id,n,label,state,SchedulerResult(n),DateLabel(n.Str("nextRun"))); break;

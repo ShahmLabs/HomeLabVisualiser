@@ -260,6 +260,17 @@ def record(db, source, current, settings, old, docker=None):
         readings = []
         if source == "Windows":
             host_alerts(db,current,old,settings,observations)
+            watches = current["serviceWatches"] = control.service_watches(db)
+            for uid in old.get("serviceWatches",{}).keys()-watches.keys():
+                db.execute("""UPDATE incidents SET ended=?,outcome='Monitoring disabled'
+                              WHERE source='Windows' AND uid=? AND ended IS NULL""",(now,uid))
+            for uid in watches:
+                service = current["nodes"].get(uid)
+                if not service:
+                    observations[uid] = (uid[8:],"Service missing from Windows inventory")
+                elif service.get("state") in ("Running","Stopped","Paused"):
+                    symptom = None if service["state"]=="Running" else "Windows service "+service["state"].lower()
+                    observations[uid] = (service.get("display") or service["name"],symptom)
         if source == "Stats":
             ram_alerts(db,current,old,settings,observations,docker)
         if source == "Docker":

@@ -260,6 +260,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "settings": ("values","schema","previous","revision"),
                 "assistant": ("values","version","choices","digests"),
                 "latency": ("uid","version","after","binding","canEnable"),
+                "watch": ("uid","version"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
@@ -343,6 +344,18 @@ def read(db, docker, snapshot, variables_only=False):
                     stored=path.get("user",{}).get("count"),duplicates=len(path["duplicates"]),status=path["status"])
         if path.get("matches"):
             row["sessionEntries"] = path["machine"]["count"]+path["user"]["count"]
+
+        windows = snapshot.get("sources",{}).get("Windows",{})
+        for uid,version in control.service_watches(db).items():
+            service = windows.get("nodes",{}).get(uid)
+            state = service.get("state","Unknown") if service else "Missing"
+            status = ("Stale" if not fresh(snapshot,windows) else
+                      "Awaiting scan" if windows.get("serviceWatches",{}).get(uid)!=version else
+                      "Alert" if state in ("Stopped","Paused","Missing") else state)
+            row = field("watch","watch/"+uid[8:],"enabled",uid[8:],"Windows service","inventory.sqlite",
+                        "Local outage alert by service name. No Windows changes.",dict(uid=uid,version=version),
+                        stored=True,serviceState=state,status=status)
+            row["observedAt"] = windows.get("observed")
 
         kuma = snapshot.get("sources",{}).get("Kuma",{})
         current = fresh(snapshot,kuma)

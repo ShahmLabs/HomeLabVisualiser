@@ -451,6 +451,46 @@ def save_alerts(db,plan,fingerprint,now):
     return receipts
 
 
+def service_watches(db):
+    return {"service:"+target[6:]:version for target,version in db.execute("""
+        SELECT target,id FROM control_changes WHERE outcome='Saved' AND id IN (
+            SELECT max(id) FROM control_changes WHERE target LIKE 'watch/%' GROUP BY target)""")}
+
+
+def watch_preview(db,draft,nodes):
+    target,enabled = draft.get("target"),draft.get("enabled")
+    if (draft.keys()!={"target","enabled"} or type(enabled) is not bool or not isinstance(target,str)
+            or not re.fullmatch(r"watch/[^/\\\x00-\x1f]{1,256}",target)):
+        raise ValueError("Select a Windows service and an alert state.")
+    name = target[6:]
+    node = nodes.get("service:"+name,{})
+    if enabled and (node.get("kind")!="service" or node.get("name")!=name):
+        raise ValueError("Choose a service from a current Windows scan.")
+    last = latest(db,target)
+    before = "On" if last and last[2]=="Saved" else None
+    if bool(before)==enabled:
+        raise ValueError("Service alert already matches. Refresh Inventory.")
+    plan = dict(scope="watch",target=target,name=name,version=last[0] if last else 0,
+                before=before,after="On" if enabled else None,expires=int(time.time())+300)
+    return dict(plan=plan,fingerprint=sign({"watch":plan}))
+
+
+def watch_apply(db,approval,nodes):
+    plan,fingerprint = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or fingerprint!=sign({"watch":plan}) or plan["expires"]<=time.time():
+        raise ValueError("Invalid or expired service alert approval.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        draft = dict(target=plan["target"],enabled=bool(plan["after"]))
+        checked = watch_preview(db,draft,nodes)["plan"]
+        if dict(checked,expires=plan["expires"])!=plan or plan["expires"]<=time.time():
+            raise ValueError("Service alert changed. Preview again.")
+        receipt = save_alerts(db,plan,fingerprint,time.time())[0]
+        if latest(db,plan["target"])!=(receipt["id"],json.dumps(plan),receipt["outcome"]):
+            raise ValueError("Service alert readback failed.")
+    return receipt
+
+
 def latency_rules(db):
     rules = {}
     for version,approved,body in db.execute("""SELECT id,approved,plan FROM control_changes WHERE id IN (
@@ -532,6 +572,7 @@ def receipts(db, target=None, receipt_id=None):
                                        CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
                                             WHEN target LIKE 'latency/%' AND outcome IN ('Saved','Disabled') THEN 'latency'
+                                            WHEN target LIKE 'watch/%' AND outcome IN ('Saved','Disabled') THEN 'watch'
                                             WHEN target='user/PATH' AND outcome='Verified' THEN 'path'
                                             WHEN target LIKE 'ram/%' AND outcome IN ('Saved','Disabled') THEN 'ram'
                                             WHEN outcome='Verified' AND json_extract(plan,'$.action')='set' THEN

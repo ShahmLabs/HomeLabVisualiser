@@ -229,6 +229,7 @@ partial class Dashboard {
                 break;
             case "service":
                 show("Service name",node.Str("name"));
+                show("Outage alert",Watched(id)?"On":"Off");
                 show("Startup",StartupMode(node));
                 if(node.Num("pid")>0) show("Process ID",node.Str("pid"));
                 if(node.Get("requires")!=null) {
@@ -589,6 +590,7 @@ partial class Dashboard {
                 if(n.Get("ended")==null && n.Get("acknowledged")==null)
                     action("Acknowledge",132,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
                 IncidentEvidence(f,n,show,action);
+                if(id.StartsWith("service:") && Watched(id)) action("Unwatch",106,()=>PreviewServiceWatch(id));
                 var last=IncidentRun(n,node);
                 if(last!=null) {
                     show("Run start",When(last.Num("start")/1000));
@@ -732,6 +734,7 @@ partial class Dashboard {
                         show(n.Str("status")=="Default"?"Default":"Stored",SettingValue(n,"stored"));
                     if(n.ContainsKey("desired") && SettingValue(n,"effective")!=SettingValue(n,"desired") &&
                         SettingValue(n,"stored")!=SettingValue(n,"desired")) show(n.Str("adapter")=="compose"?"Staged":"Desired",SettingValue(n,"desired"));
+                    if(n.Str("adapter")=="watch") show("Windows service",n.Str("owner")+"    ·    "+n.Str("serviceState"));
                     if(n.Str("adapter")=="ram") {
                         show("RAM cap",RamCap(n.Get("limit")));
                         if(n.Str("status")=="Cap changed") show("Saved cap",RamCap(n.Map("stored").Get("limit")));
@@ -895,6 +898,7 @@ partial class Dashboard {
                     action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));
+                if(kind=="service" && !incident && Fresh("Windows")) action(Watched(id)?"Unwatch":"Watch",106,()=>PreviewServiceWatch(id));
                 if(!incident && (kind=="model" || id=="controller:AWAC"))
                     action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {

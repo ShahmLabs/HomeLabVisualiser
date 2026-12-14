@@ -114,10 +114,12 @@ class DeclarationError extends Error {}
 if (typeof process !== 'undefined' && process.argv[2] === '--desktop') {
   const {readFileSync} = await import('node:fs')
   const request = JSON.parse(readFileSync(0,'utf8'))
-  if (request.action === 'environment') {
+  if (request.action === 'environment' || request.action === 'inputs') {
     const {text,keys,emptyKeys,observed,choices} = request
     try {
-      process.stdout.write(JSON.stringify({rows:environmentDraft(text,keys,emptyKeys,observed,choices)}))
+      const result = request.action === 'inputs' ? inputReview(text,request.uid,request.links) :
+        {rows:environmentDraft(text,keys,emptyKeys,observed,choices)}
+      process.stdout.write(JSON.stringify(result))
     } catch (error) {
       if (!(error instanceof DeclarationError)) throw error
       process.stdout.write(JSON.stringify({error:error.message}))
@@ -252,6 +254,29 @@ export function exportGraph(nodes, ids, edges, format, anonymous) {
     tables.map(([title,cols,rows]) => '<h2>'+title+'</h2><table border="1" cellpadding="6"><tr>'+
       cols.map(k => '<th>'+k+'</th>').join('')+'</tr>'+
       rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')
+}
+
+// Never evaluate expressions or consult the process environment for a proposed project file.
+export function inputReview(text, uid, links) {
+  const file = new Map(environmentDraft(text,[]).map(row => [row.key,row]))
+  const rows = [], keys = new Set()
+  for (const link of links) {
+    if (!uid || link.uid !== uid || link.rank !== 'Highest observed') continue
+    if (![link.key,link.input].every(k => typeof k === 'string' && /^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(k)))
+      throw new DeclarationError('Unsupported input name')
+    keys.add(link.input)
+    const found = file.get(link.input)
+    const state = !found ? 'Missing' : found.refs.length ? 'Expression' :
+      found.state === 'Masked' ? 'Listed' : found.state
+    const required = link.rule === 'Must be nonempty' || link.rule === 'Must be set'
+    const review = required && (['Missing','Unset','Expression'].includes(state) ||
+      (state === 'Empty' && link.rule === 'Must be nonempty'))
+    rows.push({input:link.input,key:link.key,rule:link.rule,state,review})
+  }
+  if (!rows.length) throw new DeclarationError('No current declarations for this container')
+  const template = '# Compose inputs only. Uncomment and fill in the entries you need.\r\n' +
+    [...keys].sort().map(k => '# '+k+'=\r\n').join('')
+  return {rows,template}
 }
 
 export function environmentDraft(text, keys, emptyKeys, observed = {}, choices = {}) {

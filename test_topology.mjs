@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {project, simulate, exportGraph, environmentDraft, desktopGraph} from './topology.mjs'
+import {project, simulate, exportGraph, environmentDraft, inputReview, desktopGraph} from './topology.mjs'
 
 function analyze(edges, root, scenario = 'loss') {
   const nodes = Object.fromEntries(edges.flatMap(e => [e.a,e.b]).map(id =>
@@ -96,6 +96,19 @@ test('environment drafts stay masked and scoped, rejecting ambiguous references'
   assert.throws(() => environmentDraft('A=${B}\nB=${A}',[]), /cycle/)
   assert.throws(() => environmentDraft('A=${B}', ['B']), /Missing/)
   assert.throws(() => environmentDraft('TOKEN=x\nTOKEN=y',[]), /Duplicate/)
+})
+
+test('project input checks and blank templates stay scoped and never return values', () => {
+  const use = {uid:'a',key:'TARGET',input:'SOURCE',rule:'Must be nonempty',rank:'Highest observed'}
+  const links = [use,{...use,key:'SECOND',rule:'Must be set'},{...use,uid:'b',input:'OTHER'},
+    {...use,input:'OLD',rank:'Overridden'}]
+  const result = inputReview('SOURCE=\nUNRELATED=private','a',links)
+  assert.deepEqual(result.rows.map(r=>r.review),[true,false])
+  assert.equal(result.template.split('\r\n').slice(1).join(''),'# SOURCE=')
+  assert.equal(inputReview(result.template,'a',links).rows[0].state,'Missing')
+  const indirect = inputReview('SOURCE=${VALUE}\nVALUE=private','a',links)
+  assert.equal(indirect.rows[0].state,'Expression')
+  assert.doesNotMatch(JSON.stringify([result,indirect]),/private|UNRELATED|OTHER|OLD|VALUE/)
 })
 
 test('environment import returns only exact literal choices supported on this service', () => {

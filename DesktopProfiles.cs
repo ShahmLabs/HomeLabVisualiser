@@ -42,6 +42,8 @@ partial class Dashboard {
             f.Controls.AddRange(new Control[]{hint,table,status});
             var open=Command(f,"Show variable",21,388,148); Accent(open);
             var candidate=Command(f,"Show input",180,388,134);
+            var checkFile=Command(f,"Check file…",352,388,135);
+            var save=Command(f,"Save input template…",496,388,195);
             var close=Command(f,"Close",750,388,111); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
             Action update=delegate {
                 if(table.CurrentRow==null) return;
@@ -49,6 +51,7 @@ partial class Dashboard {
                 status.Text=(item.Str("scope")=="environment"?"Compose":"Env file")+"    ·    "+item.Str("rank")+
                     (item.Str("coverage")=="Observed"?"":"    ·    "+item.Str("coverage"))+"    ·    "+item.Str("key");
                 candidate.Visible=item.Str("input")!=item.Str("key") && item.Str("candidate")!="No entry" && item.Str("candidate")!="Unknown";
+                checkFile.Enabled=save.Enabled=item.Str("rank")=="Highest observed" && item.Str("coverage")=="Observed" && Fresh("Docker");
             };
             table.CurrentCellChanged+=delegate { update(); };
             f.Shown+=delegate { table.CurrentCell=table[0,0]; update(); table.Focus(); };
@@ -59,6 +62,48 @@ partial class Dashboard {
             };
             open.Click+=delegate { show("key"); };
             candidate.Click+=delegate { show("input"); };
+            EventHandler review=async delegate(object sender,EventArgs args) {
+                if(table.CurrentRow==null) return;
+                var selected=links[table.CurrentRow.Index];
+                string uid=selected.Str("uid"),owner=EnvironmentOwner(selected);
+                var source=extra.Rows("rows").FirstOrDefault(n=>n.Str("uid")==uid && n.Str("key")==selected.Str("key"));
+                if(disconnected || !nodes.ContainsKey(uid) || !Fresh("Docker") || selected.Str("coverage")!="Observed" ||
+                    Now-source.Num("observedAt")>2*snapshot.Map("effective").Num("pollSeconds")+30) {
+                    status.Text="Refresh Environment before checking inputs."; return;
+                }
+                try {
+                    string text="";
+                    if(sender==checkFile) using(var picker=new OpenFileDialog {Filter="Environment files|.env;*.env;.env.*;*.env.example|All files|*.*",
+                            RestoreDirectory=true,Title="Check project inputs for "+owner}) {
+                        if(picker.ShowDialog(f)!=DialogResult.OK) return;
+                        text=ReadEnvironmentFile(picker.FileName);
+                    }
+                    table.Enabled=checkFile.Enabled=save.Enabled=false;
+                    var result=await RunLocalModule(new {action="inputs",uid,text,links=links.Where(link=>link.Str("uid")==uid).ToArray()});
+                    if(!f.Visible) return;
+                    if(result.ContainsKey("error")) { status.Text=result.Str("error"); return; }
+                    if(sender==save) {
+                        string name=Regex.Replace(owner,@"[^A-Za-z0-9_-]+","-").Trim('-')+".inputs";
+                        if(SaveEnvironmentFile(f,name,".env.example","Input template",result.Str("template")))
+                            status.Text="Saved blank inputs for "+owner+".";
+                        return;
+                    }
+                    var rows=result.Rows("rows").ToArray();
+                    using(var report=Details("Local input check",owner,"Selected file only. Values and deployment sources stay unverified.",
+                            rows.Count(r=>r.Yes("review"))+" to review")) {
+                        var fields=DetailPage(report,"Inputs","Input","File","Rule","Variable");
+                        fields.Columns[1].FillWeight=75; fields.Columns[3].FillWeight=170;
+                        foreach(var row in rows.OrderByDescending(r=>r.Yes("review"))) {
+                            int i=fields.Rows.Add(row.Str("input"),row.Str("state"),row.Str("rule"),row.Str("key"));
+                            if(row.Yes("review")) fields.Rows[i].Cells[1].Style.ForeColor=Amber;
+                        }
+                        report.ShowDialog(f);
+                    }
+                } catch(InvalidDataException) { status.Text="Check the file size (256 KiB maximum) and Node.js."; }
+                catch(Exception) { status.Text="Check local file access, UTF-8 encoding and Node.js."; }
+                finally { if(f.Visible) table.Enabled=checkFile.Enabled=save.Enabled=true; }
+            };
+            checkFile.Click+=review; save.Click+=review;
             table.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) show("key"); };
             table.KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; show("key"); }
@@ -105,6 +150,13 @@ partial class Dashboard {
         menu.Show(secondary,0,secondary.Height);
     }
 
+    static string ReadEnvironmentFile(string path) {
+        using(var file=File.OpenRead(path)) {
+            if(file.Length>262144) throw new InvalidDataException();
+            using(var reader=new StreamReader(file,new UTF8Encoding(false,true),false))
+                return reader.ReadToEnd().TrimStart('\uFEFF');
+        }
+    }
     void ImportEnvironment(Form parent,string uid,Obj observed,Action<Obj> load) {
         using(var picker=new OpenFileDialog {Filter="Environment files|.env;*.env;.env.*;*.env.example|All files|*.*",
             RestoreDirectory=true,Title="Compare a local environment file"}) {
@@ -148,11 +200,8 @@ partial class Dashboard {
                     try {
                         if(disconnected || node.Count==0 || !Fresh("Docker")) { summary.Text="Refresh Docker before comparing."; return; }
                         string text;
-                        using(var file=File.OpenRead(picker.FileName)) {
-                            if(file.Length>262144) { summary.Text="Choose a file no larger than 256 KiB."; return; }
-                            using(var reader=new StreamReader(file,new UTF8Encoding(false,true),false))
-                                text=reader.ReadToEnd().TrimStart('\uFEFF');
-                        }
+                        try { text=ReadEnvironmentFile(picker.FileName); }
+                        catch(InvalidDataException) { summary.Text="Choose a file no larger than 256 KiB."; return; }
                         var result=await RunLocalModule(new {action="environment",text,keys=node.Items("environment"),
                             emptyKeys=node.Items("emptyKeys"),observed,choices=Sources.Map("Docker").Map("choices")});
                         if(!f.Visible) return;

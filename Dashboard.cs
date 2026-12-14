@@ -585,13 +585,13 @@ partial class Dashboard : Form {
             var data=await Api("topology",null,force);
             if(IsDisposed) return;
             if(data!=null) {
-                CheckAlerts(data);
-                if(WindowState==FormWindowState.Minimized) return;
                 snapshot=data; nodes=new Obj(); owners=new Obj();
                 foreach(var source in Sources) foreach(var item in (source.Value as Obj).Map("nodes")) {
                     if(item.Key.StartsWith("host:") && source.Key!="Windows" && owners.Str(item.Key)=="Windows") continue;
                     nodes[item.Key]=item.Value; owners[item.Key]=source.Key;
                 }
+                CheckAlerts(data);
+                if(WindowState==FormWindowState.Minimized) return;
             }
             disconnected=false;
             if(Sources.Count==0) { status.Text="Waiting for first scan…"; return; }

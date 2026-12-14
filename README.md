@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.118
+# Homelab Visualizer 0.119
 
 Select the WUD incident on **Overview** and choose **Check waits**. The same tab is available in incident details. This checks only recognized tasks from the latest report against the reviewed runner’s five-minute wait rule. **Would wait** means running or queued at the displayed observation time. **Idle at check** cannot clear an update. Unverified runners and missing or ambiguous task readings show **Unknown**. Use `homelab_maintenance(waits_only=True)` for this check without scanning recovery archives. Select the WhisperSubs incident for direct access to **Check sync**.
 
@@ -633,6 +633,10 @@ Track changes records the reviewed values locally. Update baseline accepts a new
     .\Configure.ps1 -MediaDraft @{app='jellyfin';action='adopt';revision=$row.revision;source=$row.source}
 
 ### Media jobs and backups
+
+**Media apps → Bulk edit → Import reserve** compares Sonarr, Radarr and Lidarr. Select one or more apps and enter the minimum MB to keep free for imports. A higher reserve can prevent imports. The free-space column shows the lowest reading across accessible library folders, or Unknown if any reading is unavailable. Folders may share storage. The editor requires disk checks to be enabled and a positive reserve. Settings also lists each app separately. The app checks the entire media management configuration for drift and changes only the reserve. History restores the setting and cannot reverse imports.
+
+MCP exposes the same readings through `homelab_media()`. For example, `homelab_preview_media(targets=["media/sonarr/imports","media/radarr/imports"], values={"minimumFreeSpaceWhenImporting":2048})` previews a shared reserve. Use `homelab_preview` for a single target.
 
 In Media apps, select Sonarr, Radarr, Lidarr or Prowlarr and open Health & jobs. When an application reports a problem, Health opens first. It lists the category and severity, along with the last and next scheduled health check when available. Clear means the API returned an empty list. Unknown means the list could not be verified. A dash means there is no reading. The Jobs tab shows the last and next scheduled run and interval. A listed run alone cannot establish success. On Backups, choose a scheduled copy and click Check backup. Results apply to the selected archive at the time shown. The app never extracts files to disk or opens the live application database.
 

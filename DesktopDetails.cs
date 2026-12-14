@@ -405,10 +405,14 @@ partial class Dashboard {
                 show("Modified",row.cells[1]);
                 show("Size",Capacity(n.Get("size")));
                 show("Integrity",row.cells[3]);
-                show("Last check",row.cells[5]);
+                show("Last check",ArchiveTime(n.Get("checked")));
                 if(row.cells[4]=="Recheck") show("Settings","Check this archive again to compare settings.");
                 if(result.ContainsKey("revision")) show("Settings revision",result.Str("revision"));
-                show("Restore test","No restore result recorded for this archive.");
+                var startup=result.Map("startup");
+                show("Database startup",startup.Count==0?"Check the archive to test this release in memory.":
+                    startup.Str("status")=="Failed"?"Failed during "+startup.Str("stage"):
+                    startup.Str("sources")+" saved collectors    ·    "+startup.Str("recovery")+" pending recoveries");
+                if(startup.Count>0) show("Scope","Isolated database only. Application runtimes and credentials are untested.");
                 if(n.Map("coverage").Count>0) {
                     var coverage=DetailPage(f,"Settings","Compared with the local database","Result");
                     foreach(var p in n.Map("coverage").OrderBy(p=>p.Value.ToString()=="Matches"))
@@ -418,6 +422,7 @@ partial class Dashboard {
                 Fact(evidence,"Archive",row.id);
                 Fact(evidence,"Directory",extra.Str("folder"));
                 Fact(evidence,"SHA-256",result.Str("sha256"));
+                Fact(evidence,"Tested with",startup.Str("release"));
                 foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":
                     p.Key=="control_changes"?"Change receipts":Sentence(p.Key),Val(p.Value));
                 action("Check archive",143,()=>Run("backups",new {action="verify",name=row.id}));

@@ -573,15 +573,15 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
 def archive_summary(row):
     result = row.get("result",{})
     return dict(fields(row,"name modified size checked coverage"),failed=bool(result.get("failed")) if "checked" in row else None,
-                **fields(result,"revision sha256"))
+                **fields(result,"revision sha256 startup"))
 
 
 @mcp.tool(annotations=READ)
 def homelab_backups(offset: int=0) -> dict[str,Any]:
-    """Local encrypted archive capacity and last checked coverage against current settings."""
+    """Local encrypted archives, current-release database startup checks and capacity. Preview suggestedLimits with homelab_preview(target="monitoring",values=...)."""
     data = api("backups")
     rows = (archive_summary(r) for r in data["rows"])
-    return dict(page(rows,"",offset,20),**fields(data,"count size blocked"),limits=data["limits"]["values"])
+    return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits"),limits=data["limits"]["values"])
 
 
 def run_backup(request):
@@ -607,7 +607,7 @@ async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_check_backup(name: str) -> dict[str,Any]:
-    """Verify a listed encrypted archive locally and record the result. Never extracts or restores it."""
+    """Verify an encrypted archive and rehearse database startup in memory. Check startup.status separately from integrity. No live restoration."""
     if not any(row["name"]==name for row in api("backups")["rows"]):
         raise ToolError("Choose an existing archive from homelab_backups.")
     return run_backup(dict(action="verify",name=name))

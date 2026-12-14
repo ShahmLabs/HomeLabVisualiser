@@ -51,6 +51,7 @@ if sys.argv[1] == 'Check':
         sys.exit('Unsupported archive')
     # sqlite3_deserialize requires rollback mode on the isolated, self-contained image.
     copy.deserialize(raw[:18]+b'\1\1'+raw[20:])
+    del raw
     copy.execute('PRAGMA query_only=ON')
 else:
     db = sqlite3.connect(Path(sys.argv[2]).as_uri()+'?mode=ro',uri=True,timeout=5)
@@ -70,7 +71,9 @@ if sys.argv[1] == 'Check':
     revision = copy.execute('SELECT coalesce(max(revision),0) FROM settings').fetchone()[0]
     counts = {name:copy.execute('SELECT count(*) FROM '+name).fetchone()[0]
               for name in ('snapshot','incidents','views','control_changes','profiles') if name in tables}
-    print(json.dumps(dict(revision=int(revision),counts=counts,marks=recovery_marks(copy))))
+    from verification import rehearse
+    marks = recovery_marks(copy)
+    print(json.dumps(dict(revision=int(revision),counts=counts,marks=marks,startup=rehearse(copy))))
 elif sys.argv[1] == 'Backup':
     print(base64.b64encode(copy.serialize()).decode('ascii'))
 '@

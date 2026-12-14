@@ -53,7 +53,11 @@ if path.is_file():
     if 'archive_checks' in tables:
         row = db.execute('SELECT checked,result FROM archive_checks ORDER BY checked DESC LIMIT 1').fetchone()
         if row:
-            report['lastBackupCheck'] = dict(at=row[0],passed=not json.loads(row[1]).get('failed',False))
+            check = json.loads(row[1])
+            report['lastBackupCheck'] = dict(at=row[0],passed=not check.get('failed',False))
+            startup = check.get('startup',{})
+            if startup.get('release')==report.get('release') and startup.get('status') in ('Passed','Review','Failed'):
+                report['lastBackupCheck']['databaseStartup'] = startup['status']
     if 'maintenance_review' in tables:
         row = db.execute('SELECT body FROM maintenance_review WHERE id=1').fetchone()
         if row:

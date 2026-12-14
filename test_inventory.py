@@ -378,11 +378,13 @@ class InventoryTests(unittest.TestCase):
             def listing():
                 return verification.archives(self.db,root)
             self.assertEqual(len(listing()["rows"]),51)
+            self.assertEqual(listing()["suggestedLimits"],dict(backupCount=52,backupMiB=256))
             with self.assertRaisesRegex(ValueError,"count limit"):
                 verification.backup(self.db,root,dict(action="create"))
             approval = settings.preview(self.db,dict(revision=0,values=dict(backupCount=60,backupMiB=32)))
             settings.apply(self.db,approval)
             self.assertIsNone(listing()["blocked"])
+            self.assertIsNone(listing()["suggestedLimits"])
             self.assertEqual(control.receipts(self.db)[0]["after"]["backupCount"],60)
             prior = json.loads(self.db.execute("SELECT desired FROM monitoring_revisions").fetchone()[0])
             self.assertNotIn("backupCount",prior)
@@ -390,10 +392,25 @@ class InventoryTests(unittest.TestCase):
             with (root.parent/"verified-1.0.dpapi").open("r+b") as archive:
                 archive.truncate(32*1024**2)
             self.assertIn("storage limit",listing()["blocked"])
+            self.assertEqual(listing()["suggestedLimits"],dict(backupCount=60,backupMiB=33))
             undo = restore_preview(self.db,dict(id=1,fingerprint=approval["fingerprint"]),None)
             settings.apply(self.db,undo)
             self.assertEqual(listing()["limits"]["values"],dict(backupCount=50,backupMiB=256))
             self.assertEqual(listing()["count"],51)
+
+    def test_rehearsal_checks_cached_inventory_and_reconciles_only_the_copy(self):
+        import verification
+        self.collect(lambda:[])
+        with self.db:
+            self.db.execute("INSERT INTO control_changes(target,outcome) VALUES('user/NO_COLOR','Pending')")
+        restored = sqlite3.connect(":memory:")
+        self.addCleanup(restored.close)
+        self.db.backup(restored)
+        restored.execute("PRAGMA query_only=ON")
+        self.assertEqual(verification.rehearse(restored),dict(status="Review",sources=1,recovery=1))
+        self.assertEqual(self.db.execute("SELECT outcome FROM control_changes").fetchone()[0],"Pending")
+        restored.execute("UPDATE snapshot SET body='private'")
+        self.assertEqual(verification.rehearse(restored),dict(status="Failed",stage="Saved inventory"))
 
     def test_archive_comparison_detects_changes_and_rejects_stale_evidence(self):
         from pathlib import Path
@@ -411,6 +428,8 @@ class InventoryTests(unittest.TestCase):
                                 (path.name,path.stat().st_mtime_ns,0,123,json.dumps(result)))
             record({"revision":1})
             self.assertNotIn("coverage",read())
+            record({"startup":dict(release="older",status="Passed")})
+            self.assertNotIn("startup",read()["result"])
             self.db.execute("INSERT INTO views VALUES('private','original')")
             self.db.executemany("INSERT INTO control_changes(id,outcome) VALUES(?,?)",[(1,"Pending"),(2,"Verified")])
             marks = settings.recovery_marks(self.db)

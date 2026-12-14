@@ -286,6 +286,7 @@ partial class Dashboard : Form {
         };
         primary.Click+=delegate {
             if(page=="Verification") Run("verification",new {run=true});
+            else if(page=="Backups" && extra.Get("suggestedLimits")!=null) PreviewBackupLimits();
             else if(page=="Backups") Run("backups",new {action="create"});
             else if(page=="Environment" && !showOwners && Selected!=null) Inspect(Selected);
             else OpenRow();
@@ -1070,7 +1071,7 @@ partial class Dashboard : Form {
                 Row(p.Key,n,DisplayName(n.Str("name")),n.Str("invalid",n.Str("status")),n.Str("detail"));
             }
         } else if(page=="Backups") {
-            Columns("Local recovery","Archive","Modified","MiB","Integrity","Settings","Last check");
+            Columns("Local recovery","Archive","Modified","MiB","Integrity","Settings","DB startup");
             grid.Columns[0].FillWeight=119; grid.Columns[2].FillWeight=59;
             grid.Columns[1].FillWeight=grid.Columns[5].FillWeight=129;
             foreach(var n in extra.Rows("rows")) {
@@ -1081,7 +1082,7 @@ partial class Dashboard : Form {
                 string state=!checkedFile || failed?"—":coverage.Count==0?"Recheck":
                     coverage.ContainsValue("Differs")?"Differs":coverage.ContainsValue("Unknown")?"Partial":"Matches";
                 Row(n.Str("name"),n,type,ArchiveTime(n.Get("modified")),(n.Num("size")/1048576).ToString("0.00"),
-                    !checkedFile?"Unchecked":failed?"Failed":"Verified",state,ArchiveTime(n.Get("checked")));
+                    !checkedFile?"Unchecked":failed?"Failed":"Verified",state,n.Map("result").Map("startup").Str("status","—"));
             }
         }
         Filter(); Arrange();
@@ -1114,11 +1115,12 @@ partial class Dashboard : Form {
         }
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
-        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?"Create backup":
+        bool increase=page=="Backups" && extra.Get("suggestedLimits")!=null;
+        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
-        primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && extra.Get("blocked")==null:r!=null || page=="Verification";
+        primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && (increase || extra.Get("blocked")==null):r!=null || page=="Verification";
         if(page=="Startup" && r!=null) {
             var item=r.record;
             primary.Text=item.Yes("unavailable")?"Inspect":!item.Yes("idle") || item.Yes("sourceChanged") ||

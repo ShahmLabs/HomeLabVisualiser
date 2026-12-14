@@ -107,6 +107,11 @@ async def check(entry):
                 assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
                 assert json.loads(prompts[-1].split("\n",1)[1])==group
             history = (await call("settings",target="monitoring",query="historyHours"))["rows"][0]
+            if archives.get("suggestedLimits"):
+                capacity = await call("preview",target="monitoring",values=archives["suggestedLimits"])
+                assert capacity["values"]==dict(capacity["before"],**archives["suggestedLimits"])
+                assert (await call("apply",fingerprint=capacity["fingerprint"]))["applied"] is False
+                assert (await call("backups"))["limits"]==archives["limits"]
             assert set(history["retained"])=={"samples","heartbeats"}
             limits = await call("preview",target="monitoring",values={"historyHours":1 if history["stored"]!=1 else 24})
             assert "heartbeats" in limits["historyExpiry"]["rows"]

@@ -52,6 +52,42 @@ ARCHIVE = re.compile(r"(?:(?:pre-release|verified)-\d+(?:\.\d+){1,3}(?:-rev\d+)?
 ARCHIVE_MAX = settings.BACKUPS["backupCount"]["max"]
 
 
+def rehearse(db):
+    """Run database startup on the decrypted in-memory image, without any live collectors."""
+    from server import initialize, cached_snapshot, profiles
+    if any(path for _,_,path in db.execute("PRAGMA database_list")):
+        raise ValueError("Restore checks require an isolated memory database")
+    db.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED,0)
+    db.execute("PRAGMA temp_store=MEMORY")
+    db.execute("PRAGMA query_only=OFF")
+    stage = "Schema"
+    try:
+        initialize(db)
+        stage = "Recovery journal"
+        control.reconcile(db)
+        if db.execute("SELECT 1 FROM control_changes WHERE outcome='Pending' LIMIT 1").fetchone():
+            raise ValueError
+        recovery = db.execute("""SELECT count(*) FROM control_changes c
+            WHERE outcome='Recovery required' AND id=(SELECT max(id) FROM control_changes WHERE target=c.target)""").fetchone()[0]
+        stage = "Settings"
+        settings.read(db)
+        profiles(db)
+        for body, in db.execute("SELECT body FROM views"):
+            if not isinstance(json.loads(body),dict):
+                raise ValueError
+        stage = "Saved inventory"
+        restored = json.loads(cached_snapshot(db))["sources"]
+        if not all(source.get("pending") is True for source in restored.values()):
+            raise ValueError
+        stage = "Integrity after startup"
+        if db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
+            raise ValueError
+        return dict(status="Review" if recovery or not restored else "Passed",
+                    sources=len(restored),recovery=recovery)
+    except (sqlite3.Error,ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError,RecursionError):
+        return dict(status="Failed",stage=stage)
+
+
 def archives(db,root):
     if installed(root)[0] != "Passed":
         raise ValueError("Recovery requires an active installation with matching files")
@@ -67,6 +103,8 @@ def archives(db,root):
         prior = checks.get(path.name)
         if prior and prior[:2] == (info.st_mtime_ns,info.st_size):
             result = prior[3]
+            if result.get("startup",{}).get("release") != root.name:
+                result.pop("startup",None)
             saved = result.pop("marks",{})
             row.update(checked=prior[2],result=result)
             if not result.get("failed") and saved:
@@ -79,16 +117,20 @@ def archives(db,root):
     config = settings.read(db)
     limits = {key:config["values"][key] for key in settings.BACKUPS}
     count, budget = limits["backupCount"], limits["backupMiB"]*1024**2
+    estimate = capacity+4096
+    suggested = None
     reason = None
     if capacity > 128*1024**2:
         reason = "Database exceeds the 128 MiB backup budget."
-    elif len(rows) >= count:
-        reason = "Backup count limit reached."
-    elif total+capacity+4096 > budget:
-        reason = "Next backup exceeds the storage limit."
-    elif shutil.disk_usage(root.parent).free < capacity+64*1024**2:
+    elif shutil.disk_usage(root.parent).free < estimate+64*1024**2:
         reason = "Insufficient free space for a local archive."
+    elif len(rows)>=count or total+estimate>budget:
+        reason = "Backup count limit reached." if len(rows)>=count else "Next backup exceeds the storage limit."
+        needed = dict(backupCount=max(count,len(rows)+1),backupMiB=max(limits["backupMiB"],(total+estimate+1048575)//1048576))
+        if all(v<=settings.BACKUPS[k]["max"] for k,v in needed.items()):
+            suggested = needed
     return dict(folder=str(root.parent),rows=rows[:ARCHIVE_MAX],count=len(rows),size=total,blocked=reason,
+                estimatedBytes=estimate,suggestedLimits=suggested,
                 limits=dict(revision=config["revision"],schema=settings.BACKUPS,values=limits))
 
 
@@ -124,6 +166,7 @@ def backup(db,root,request):
             with path.open("rb") as file:
                 if hashlib.file_digest(file,"sha256").hexdigest().upper() != result["sha256"]:
                     raise ValueError
+            result["startup"]["release"] = root.name
         except (OSError,subprocess.SubprocessError,ValueError,KeyError):
             result = dict(failed=True)
         with db:

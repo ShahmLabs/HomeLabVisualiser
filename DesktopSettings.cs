@@ -339,6 +339,18 @@ partial class Dashboard {
             if(page=="Startup" && !IsDisposed) LoadSection();
         }
     }
+    async void PreviewBackupLimits() {
+        int token=generation;
+        primary.Enabled=false;
+        string impact="Allow one more backup, estimated at "+Capacity(extra.Get("estimatedBytes"))+". Approval changes limits only. Existing files stay in place.";
+        try {
+            var approval=await Api("settings/preview",new {revision=extra.Map("limits").Get("revision"),values=extra.Map("suggestedLimits")});
+            if(IsDisposed || token!=generation) return;
+            if(await Confirm(this,"Backup limits","settings",approval,impact)) Navigate("Backups");
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
+        } finally { if(!IsDisposed && token==generation) Actions(); }
+    }
     async void PreviewRestore(Obj receipt) {
         string route=receipt.Str("restore");
         if(route=="") return;

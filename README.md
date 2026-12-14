@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.144
+# Homelab Visualizer 0.145
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -338,6 +338,8 @@ Use **homelab_components** with kind `dns` or `proxy`, then pass the ID to **hom
 Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 
 ## Windows automation and WSL
+
+For **SHAHM Maintenance - Updates**, open the current incident and select **Packages** for failed WinGet package IDs and codes. MCP exposes the same list as `upgradeFailures` on the matching `homelab_task_runs` row. The collector checks local Updates reports up to 128 KiB created in the first seconds of the run. Attribution requires a unique match by time and a matching failure total. Missing evidence leaves the scheduler result alone. An elevation conflict requires a standard user session for user-scoped packages.
 
 Open Operations → Scheduled tasks to search task names, principals, run levels, result codes and trigger text. Upcoming sorts future scheduled times. Event log only means the definition is missing from the local inventory. Scheduler results and execution events can refer to different runs. Select a name or event outcome for its evidence.
 

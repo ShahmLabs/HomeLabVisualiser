@@ -210,13 +210,13 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=WRITE)
-async def homelab_request_admin_session(ctx: Context) -> dict[str,Any]:
-    """Only on explicit operator request, ask for confirmation and Windows UAC to start one 60-minute local broker. Never renew or retry automatically. Each change requires its own preview and approval."""
+async def homelab_request_admin_session(ctx: Context, minutes: Literal[60,240,480]=60) -> dict[str,Any]:
+    """Only on explicit operator request, ask for confirmation and Windows UAC to start a local broker for one, four or eight hours. Never renew or retry automatically. Each change requires its own preview and approval."""
     status = homelab_admin_status()
     if not status["canRequest"]:
         return dict(status,requested=False)
     deadline = time.monotonic()+120
-    details = dict(minutes=60,scriptSha256=status["scriptSha256"],broker=status["installed"],
+    details = dict(minutes=minutes,scriptSha256=status["scriptSha256"],broker=status["installed"],
                    permissions="Read protected schedules and review machine preferences and sign-in tasks.",
                    jellyfinDelay=status["installed"]=="Current",
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
@@ -230,7 +230,7 @@ async def homelab_request_admin_session(ctx: Context) -> dict[str,Any]:
         raise ToolError("The reviewed broker changed or confirmation expired. No session requested.")
     script = broker[0]
     try:
-        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -File "{script}" -Minutes 60',str(script.parent),7)
+        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -File "{script}" -Minutes {minutes}',str(script.parent),7)
     except OSError as exc:
         if exc.winerror==1223:
             return dict(requested=False,reason="Windows confirmation cancelled")

@@ -1,6 +1,41 @@
 [CmdletBinding(SupportsShouldProcess)]
-param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon)
+param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$BrokerOnly)
 $ErrorActionPreference = 'Stop'
+if ($BrokerOnly) {
+    if ($Portable -or $Rollback -or $StartAtLogon) { throw 'Use -BrokerOnly separately from the dashboard installation.' }
+    $hash = 'F4F3201A4B5005EC3C75923290B559CF8A61AE07F5134A528009DABB33EE1D71'
+    $source = Join-Path $PSScriptRoot 'WindowsBroker.ps1'
+    $folder = 'C:\Program Files\HomelabVisualizer'
+    $target = Join-Path $folder ('WindowsBroker-' + $hash.Substring(0,8) + '.ps1')
+    $bytes = [IO.File]::ReadAllBytes($source)
+    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $hash) {
+        throw 'The broker does not match the reviewed release.'
+    }
+    foreach ($path in 'C:\Program Files',$folder,$target) {
+        if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Unexpected link in broker installation path.'
+        }
+    }
+    if (!(Test-Path -LiteralPath $target)) {
+        if (!$PSCmdlet.ShouldProcess($target,"Install reviewed Windows broker $hash")) { return }
+        if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            throw 'Run the verified installer from an administrator PowerShell 7 session.'
+        }
+        [void][IO.Directory]::CreateDirectory($folder)
+        $staged = Join-Path $folder ([IO.Path]::GetRandomFileName())
+        $file = [IO.File]::Open($staged,'CreateNew','Write','None')
+        try {
+            try { $file.Write($bytes,0,$bytes.Length) } finally { $file.Dispose() }
+            if ((Get-FileHash -LiteralPath $staged).Hash -cne $hash) { throw 'Broker staging verification failed.' }
+            [IO.File]::Move($staged,$target)
+        } finally {
+            if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged }
+        }
+    }
+    if ((Get-FileHash -LiteralPath $target).Hash -cne $hash) { throw 'Broker checksum mismatch. No existing file was replaced.' }
+    Write-Output "Verified $target"
+    return
+}
 $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
 $python = (Get-Command python.exe).Source
 $pythonw = Join-Path (Split-Path $python) 'pythonw.exe'

@@ -381,59 +381,68 @@ partial class Dashboard {
     }
     void AdminSession() { AdminSession(null,false); }
     void AdminSession(Form owner,bool requireDelay) {
-        using(var f=Sheet("Windows administrator session",222)) {
-            var status=Caption("Checking session…",Section,Ink);
-            status.SetBounds(D(22),D(14),D(545),D(32));
-            var note=Caption("Windows will ask for administrator permission. Each machine or startup change still needs your confirmation.",TextFont,Hint);
-            note.SetBounds(D(22),D(49),D(545),D(54));
-            var detail=Caption("",Small,Hint);
-            detail.SetBounds(D(22),D(103),D(545),D(51));
-            f.Controls.AddRange(new Control[]{status,note,detail});
-            var close=Command(f,"Close",464,164,102); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
-            var start=Command(f,"Start 60 min session",22,164,196); start.Enabled=false;
-            Func<Task> check=async delegate {
-                try {
-                    var state=await Api("startup",null,true);
-                    if(f.IsDisposed || !f.Visible) return;
-                    bool online=state.Yes("broker");
-                    status.Text=online?"Admin session active":"Admin session offline";
-                    string broker=ReviewedBroker();
-                    start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
-                    if(online) note.Text="Each change still needs your confirmation. Close the broker console to end the session early.";
-                    else if(!start.Enabled) note.Text="A compatible broker is required before this session can start.";
-                    detail.Text=(online?!state.Yes("serviceBroker"):broker==BrokerPath(LegacyBrokerHash))?
-                        "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
-                        online?"You can read protected schedules and review supported Windows changes.":
-                        start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
-                        "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
-                } catch(Exception) {
-                    if(!f.IsDisposed) status.Text="Session unavailable. Check the collector and broker.";
+        using(var f=AdminSheet(requireDelay)) f.ShowDialog(owner??this);
+        if(owner==null && page=="Startup" && !IsDisposed) LoadSection();
+    }
+    Form AdminSheet(bool requireDelay) {
+        var f=Sheet("Windows administrator session",222);
+        var status=Caption("Checking session…",Section,Ink);
+        status.SetBounds(D(22),D(14),D(545),D(32));
+        var note=Caption("Windows will ask for administrator permission. Each machine or startup change still needs your confirmation.",TextFont,Hint);
+        note.SetBounds(D(22),D(49),D(545),D(54));
+        var detail=Caption("",Small,Hint);
+        detail.SetBounds(D(22),D(103),D(545),D(51));
+        f.Controls.AddRange(new Control[]{status,note,detail});
+        var close=Command(f,"Close",464,164,102); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
+        var duration=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Admin session duration"};
+        duration.Items.AddRange(new[]{"1 hour","4 hours","8 hours"}); duration.SelectedIndex=0; duration.Enabled=false;
+        duration.SetBounds(D(22),D(167),D(128),D(30)); f.Controls.Add(duration);
+        var start=Command(f,"Start session",160,164,152); start.Enabled=false;
+        Func<Task> check=async delegate {
+            try {
+                var state=await Api("startup",null,true);
+                if(f.IsDisposed || !f.Visible) return;
+                bool online=state.Yes("broker");
+                status.Text=online?"Admin session active":"Admin session offline";
+                string broker=ReviewedBroker();
+                duration.Enabled=start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
+                duration.Visible=start.Visible=!online;
+                if(online) note.Text="Each change still needs your confirmation. Close the broker console to end the session early.";
+                else if(!start.Enabled) note.Text="A compatible broker is required before this session can start.";
+                detail.Text=online && !state.Yes("serviceBroker") && broker==BrokerPath(BrokerHash)?
+                    "The current broker is installed. Start a new session after this one ends to enable Jellyfin boot delay.":
+                    (online?!state.Yes("serviceBroker"):broker==BrokerPath(LegacyBrokerHash))?
+                    "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
+                    online?"You can read protected schedules and review supported Windows changes.":
+                    start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
+                    "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
+            } catch(Exception) {
+                if(!f.IsDisposed) status.Text="Session unavailable. Check the collector and broker.";
+            }
+        };
+        f.Shown+=async delegate { await check(); };
+        start.Click+=async delegate {
+            duration.Enabled=start.Enabled=false;
+            try {
+                string broker=ReviewedBroker();
+                int minutes=new[]{60,240,480}[duration.SelectedIndex];
+                if(broker==null || requireDelay && broker!=BrokerPath(BrokerHash)) {
+                    detail.Text="The installed broker cannot start this session. Check the administrator installation."; return;
                 }
-            };
-            f.Shown+=async delegate { await check(); };
-            start.Click+=async delegate {
-                start.Enabled=false;
-                try {
-                    string broker=ReviewedBroker();
-                    if(broker==null || requireDelay && broker!=BrokerPath(BrokerHash)) {
-                        detail.Text="The installed broker cannot start this session. Check the administrator installation."; return;
-                    }
-                    using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                        FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
-                        UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
-                        Arguments="-NoLogo -NoProfile -File \""+broker+"\" -Minutes 60"
-                    })) {}
-                    status.Text="Waiting for the broker…"; detail.Text="";
-                    await Task.Delay(1500);
-                    if(!f.IsDisposed && f.Visible) await check();
-                } catch(System.ComponentModel.Win32Exception ex) {
-                    start.Enabled=true;
-                    detail.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not start the broker.";
-                } catch(Exception) { detail.Text="Check the installed broker and PowerShell permissions."; }
-            };
-            f.ShowDialog(owner??this);
-            if(owner==null && page=="Startup" && !IsDisposed) LoadSection();
-        }
+                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                    FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
+                    UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
+                    Arguments="-NoLogo -NoProfile -File \""+broker+"\" -Minutes "+minutes
+                })) {}
+                status.Text="Waiting for the broker…"; detail.Text="";
+                await Task.Delay(1500);
+                if(!f.IsDisposed && f.Visible) await check();
+            } catch(System.ComponentModel.Win32Exception ex) {
+                duration.Enabled=start.Enabled=true;
+                detail.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not start the broker.";
+            } catch(Exception) { detail.Text="Check the installed broker and PowerShell permissions."; }
+        };
+        return f;
     }
     async void EditRegistryLimits() {
         int token=generation;

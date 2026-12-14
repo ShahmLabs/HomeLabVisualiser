@@ -21,7 +21,8 @@ async def check(entry):
             await session.initialize()
             tools = {t.name:t for t in (await session.list_tools()).tools}
             assert set(tools["homelab_apply"].inputSchema["properties"])=={"fingerprint"}
-            assert not tools["homelab_request_admin_session"].inputSchema.get("properties")
+            duration = tools["homelab_request_admin_session"].inputSchema["properties"]
+            assert set(duration)=={"minutes"} and duration["minutes"]["enum"]==[60,240,480] and duration["minutes"]["default"]==60
 
             async def call(name,**args):
                 result = await session.call_tool("homelab_"+name,args)

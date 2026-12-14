@@ -64,6 +64,21 @@ class BriefTests(unittest.TestCase):
         events["error"] = "TimeoutError"
         self.assertNotIn("overlapped",str(ai.brief(self.snapshot,"execution:id")["facts"]))
 
+    def test_coordinator_uses_retained_timing_without_wait_target_names(self):
+        now = time.time()
+        report = dict(timeout=True,started=now-300,finished=now,waitingFor=["private"],
+                      scheduler=dict(result="2147942401",observed=now,correlation="secret"),
+                      overlaps={"private":dict(runs=6,holds=5,observed=now)})
+        node = dict(kind="coordinator",state="Preflight blocked",waitTimeouts=1,reportsChecked=1)
+        wud = dict(observed=now,nodes={"w":node},edges=[],automatic=[report])
+        self.snapshot["sources"]["WUD"] = wud
+        context = ai.brief(self.snapshot,"w")
+        self.assertIn("6 overlapping runs",str(context["facts"]))
+        self.assertIn("2147942401",str(context["facts"]))
+        self.assertNotRegex(json.dumps(context),"private|secret")
+        wud["automaticUnavailable"] = True
+        self.assertNotIn("overlapping",str(ai.brief(self.snapshot,"w")["facts"]))
+
     def test_environment_review_shares_only_scoped_counts(self):
         item = dict(uid="a",path="private",comparison={"secret":dict(result="Differs",current="private")},
                     scope="environment",references={"hidden":"private","overridden":"secret"},shadowed=["overridden"])
@@ -111,23 +126,41 @@ class BriefTests(unittest.TestCase):
         with patch.object(ai, "request", side_effect=self.gateway) as gateway:
             self.assertEqual(self.explain()["answer"], ["E1"])
             self.assertTrue(self.explain()["cached"])
+            self.resident["residency_epoch"] += 1
+            self.assertFalse(self.explain()["cached"])
             self.query["refresh"] = True
             self.assertFalse(self.explain()["cached"])
             self.snapshot["sources"]["Windows"]["pending"] = True
             with self.assertRaisesRegex(ValueError, "stale"):
                 self.explain()
-            self.assertEqual(sum(c.args[1] == "chat" for c in gateway.call_args_list), 2)
+            self.assertEqual(sum(c.args[1] == "chat" for c in gateway.call_args_list), 3)
+
+    def test_admission_requires_idle_committed_profile(self):
+        import discovery
+        status = dict(target="rp",profile="rp",residency="loaded",desired=True,briefHold=None,stable=True)
+        def check(**change):
+            with patch.object(discovery,"run",return_value=json.dumps(dict(status,**change))):
+                return discovery.admission()["availableForBrief"]
+        self.assertTrue(check())
+        self.assertTrue(check(profile="rp-intel"))
+        self.assertTrue(check(profile="large",target="large"))
+        self.assertTrue(check(profile="normal",target="normal",desired=False,residency="unloaded"))
+        for value in (dict(briefHold="Gateway"),dict(stable=False),dict(profile="large"),dict(desired=False),
+                      dict(residency="loading"),dict(profile=None),dict(target="new",profile="new")):
+            self.assertFalse(check(**value))
 
     def test_fail_closed_on_contention_timeout_or_invalid_metadata(self):
         with patch.object(ai, "request", side_effect=self.gateway) as gateway:
             with self.assertRaisesRegex(ValueError, "Deferred"):
                 self.explain(False)
+            with self.assertRaisesRegex(ValueError, "gateway is busy"):
+                ai.explain(self.snapshot,self.query,lambda:dict(availableForBrief=False,briefHold="Gateway"))
             self.resident["residency_epoch"] = None
             with self.assertRaisesRegex(ValueError, "Deferred"):
                 self.explain()
             self.assertFalse(any(c.args[1] == "chat" for c in gateway.call_args_list))
         with patch.object(ai, "request", side_effect=TimeoutError("private")):
-            with self.assertRaisesRegex(ValueError, "^Deferred"):
+            with self.assertRaisesRegex(ValueError, "^Deferred. The gateway model list could not be verified.$"):
                 self.explain()
         with ai.LOCK, self.assertRaisesRegex(ValueError, "in progress"):
             self.explain()

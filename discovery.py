@@ -532,16 +532,14 @@ residency = data.get('Native residency') or {}
 workloads = {k: data.get(k) == 'Open | 0 ticket(s)'
              for k in ('WhisperSubs', 'HEVC encoding', 'PhotoPrism', 'Nextcloud')}
 maintenance = 'Kuma: Maintenance inactive' in data.get('Monitoring', '')
-idle = (data.get('Controller health') == 'Ready flag set'
-        and data.get('Transition') == 'Committed normal'
-        and data.get('AI availability') == 'Enabled'
-        and data.get('Ollama', '').startswith('Gateway Open | 0 active | not drained |')
-        and all(workloads.values())
-        and data.get('Training lease') == 'None recorded'
-        and maintenance
-        and residency.get('state') == 'unloaded' and residency.get('desired') is False)
+hold = next((reason for ready,reason in (
+    (data.get('Controller health') == 'Ready flag set' and data.get('Transition') == 'Committed normal'
+     and data.get('AI availability') == 'Enabled', 'Controller'),
+    (data.get('Training lease') == 'None recorded' and maintenance, 'Maintenance'),
+    (data.get('Ollama', '').startswith('Gateway Open | 0 active | not drained |'), 'Gateway'),
+    (all(workloads.values()), 'Workload')) if not ready), None)
 summary = {}
-if (idle and 'admission' in sys.argv) or 'review' in sys.argv:
+if (not hold and 'admission' in sys.argv) or 'review' in sys.argv:
     status = client('AWAC-Production', {'action':'status'}, timeout=3)
     storage = client('AWAC-Production', {'action':'native-storage-status'}, timeout=3)
     control, state = status['result'], storage['result']
@@ -556,13 +554,19 @@ if (idle and 'admission' in sys.argv) or 'review' in sys.argv:
                 closed = gate['drained'] or not gate['admitting']
             if type(closed) is bool and type(gate.get('active')) is int and 0 <= gate['active'] < 1000000:
                 summary[name] = dict(active=gate['active'],closed=closed)
-    idle = (idle and status['ok'] is True and storage['ok'] is True
+    idle = (status['ok'] is True and storage['ok'] is True
             and control['mode'] == state['mode'] == 'normal' and control['ready'] is True
             and control['fault'] is False and control['target'] is None and state['fenced'] is False
             and state['gateway'] == {'admitting': True, 'active': 0, 'drained': False}
             and {'hevc','whisper','photoprism'} <= gates.keys()
             and all(gate == {'closed': False, 'active': 0} for gate in gates.values()))
-print(json.dumps({'availableForBrief': idle, 'state': data['Controller health'], 'gates': summary,
+    if not idle and not hold:
+        hold = 'Admission'
+print(json.dumps({'briefHold': hold, 'state': data['Controller health'], 'gates': summary,
+                  'desired': residency.get('desired'), 'target': residency.get('target'),
+                  'stable': (residency.get('can_change') is True and not residency.get('pressure_hold')
+                             and not residency.get('stage') and not residency.get('blocker')
+                             and not residency.get('rp_frontend_cleanup_pending')),
                   'workloads': [k + (' · idle / open' if v else ' · busy, closed or unknown') for k,v in workloads.items()],
                   'maintenance': 'Kuma inactive' if maintenance else 'Active or unknown',
                   'training': 'None recorded' if data.get('Training lease') == 'None recorded' else 'Reserved or unknown',
@@ -572,8 +576,23 @@ print(json.dumps({'availableForBrief': idle, 'state': data['Controller health'],
 """
 
 
+def awac(*args):
+    status = json.loads(run(sys.executable, "-I", "-c", AWAC, *args))
+    # AWAC also routes the small model in committed dual-runner profiles.
+    desired, target = status.pop("desired"), status.pop("target")
+    profile, state = status.get("profile"), status.get("residency")
+    stable = status.pop("stable") and (
+        (state=="unloaded" and desired is False and target==profile=="normal") or
+        (state=="loaded" and desired is True and (
+            (target=="rp" and profile in ("rp","rp-intel")) or target==profile=="large")))
+    if not stable and not status["briefHold"]:
+        status["briefHold"] = "Placement"
+    status["availableForBrief"] = status["briefHold"] is None
+    return status
+
+
 def admission():
-    return json.loads(run(sys.executable, "-I", "-c", AWAC, "admission"))
+    return awac("admission")
 
 
 def task_events(anchor=None):
@@ -591,7 +610,7 @@ PROBES = {
     "Events": task_events,
     "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
     "Docker": docker,
-    "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
+    "AWAC": awac,
     "Kuma": kuma,
     "Ollama": local_ai.catalog,
     "Backups": backups,

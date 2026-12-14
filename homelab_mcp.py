@@ -50,7 +50,15 @@ def api(route, body=None):
         response = conn.getresponse()
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
-            if reason in ("Deferred. AWAC must be idle and the selected 4B model already resident.",
+            if reason in ("Deferred. The gateway model list could not be verified.",
+                          "Deferred. Refresh the selection. The 4B model changed or is no longer resident.",
+                          "Deferred. AWAC admission status is unavailable.",
+                          "Deferred. AWAC is not ready for normal inference.",
+                          "Deferred. Maintenance or training clearance is unconfirmed.",
+                          "Deferred. The gateway is busy or closed.",
+                          "Deferred. A workload is busy or its gate is closed.",
+                          "Deferred. Live AWAC admission checks did not clear.",
+                          "Deferred. AWAC could not confirm stable model placement.",
                           "Another local explanation is in progress",
                           "Evidence changed or stale. Reopen the component brief.",
                           "No RAM suggestion available for this selection.",
@@ -154,7 +162,10 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
         keys = "observed durationMs waitMs cpuMs" if status == "Current" and "waitMs" in source else "observed"
         result["collectors"][name] = dict(fields(source,keys),status=status)
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
-    result["awac"] = fields(controller,"state maintenance training workloads transition availability residency")
+    result["awac"] = fields(controller,"state maintenance training workloads transition availability residency profile")
+    if freshness(snap,"AWAC")=="Current":
+        result["awac"].update(fields(controller,"availableForBrief briefHold"))
+    result["localAI"] = dict(fields(activity["ai"],"verified deferred failed cacheHits"),busy=activity["busy"])
     for source,kind in (("Docker","container"),("Kuma","monitor")):
         result[kind+"s"] = dict(Counter(n.get("state","unknown") for n in sources.get(source,{}).get("nodes",{}).values()
                                         if n["kind"]==kind))
@@ -203,6 +214,8 @@ def inventory(snap):
                              freshness=status,observed=source.get("observed"))
             if n["kind"]=="service":
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
+            if n["kind"]=="model":
+                rows[uid].update(fields(n,"device epoch context"))
     return rows
 
 
@@ -389,22 +402,32 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
 
 
 @mcp.tool(annotations=LOCAL)
-def homelab_local_review(id: str, model_id: str,
-                         topic: Literal["health","dependencies","resources","configuration","operations","faster","lighter","ram"]="health") -> dict[str,Any]:
-    """On operator request only, rank component evidence with an eligible resident model from homelab_components. Requires idle AWAC. Proposals never apply."""
+def homelab_local_review(id: str, model_id: str="",
+                         topic: Literal["health","dependencies","resources","configuration","operations","faster","lighter","ram"]="health",
+                         endpoint: Literal["loopback","https"]="loopback", refresh: bool=False) -> dict[str,Any]:
+    """Omit model_id for local evidence only. On operator request, supply an eligible resident model ID to rank evidence through idle AWAC. refresh bypasses the ranking cache. Proposals never apply."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
-    model = next((n for k,n in snap["sources"].get("Ollama",{}).get("nodes",{}).items()
-                  if reference(k)==model_id and n.get("eligible")),None)
-    if not uid or not model or freshness(snap,"Ollama")!="Current":
-        raise ToolError("Refresh the component and eligible resident model selection.")
+    if not uid:
+        raise ToolError("Refresh the component selection.")
     brief = api("brief",{"id":uid})
-    answer = api("explain",dict(id=uid,model=model["name"],digest=model["digest"],endpoint="loopback",
-                                 topic=topic,fingerprint=brief["fingerprint"]))
+    if model_id:
+        model = next((n for k,n in snap["sources"].get("Ollama",{}).get("nodes",{}).items()
+                      if reference(k)==model_id and n.get("eligible")),None)
+        if not model or freshness(snap,"Ollama")!="Current":
+            raise ToolError("Refresh the eligible resident model selection.")
+        answer = api("explain",dict(id=uid,model=model["name"],digest=model["digest"],endpoint=endpoint,
+                                     topic=topic,refresh=refresh,fingerprint=brief["fingerprint"]))
+        refs = answer["answer"]
+        result = dict(fields(answer,"proposal cached created"),modelId=model_id,endpoint=endpoint)
+    else:
+        area = {"ram":"resources","lighter":"monitoring","faster":"monitoring"}.get(topic,topic)
+        refs = [k for k,p in brief["provenance"].items() if k=="E1" or p["area"]==area]
+        result = {}
     evidence = [dict(ref=k,fact=brief["facts"][k],check=brief["checks"][k],source=brief["provenance"][k])
-                for k in answer["answer"]]
-    return dict(fields(answer,"proposal cached created"),topic=topic,evidence=evidence)
+                for k in refs]
+    return dict(result,topic=topic,ranked=bool(model_id),current=brief["current"],evidence=evidence)
 
 
 @mcp.tool(annotations=READ)

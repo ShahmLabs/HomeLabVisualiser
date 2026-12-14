@@ -48,6 +48,8 @@ async def check(entry):
             service = next((r for r in services["rows"] if r["current"] and "requires service" in r["relations"]),None)
             if service:
                 component = service["component"]
+                brief = await call("local_review",id=component["id"],topic="dependencies")
+                assert not brief["ranked"] and brief["evidence"][0]["ref"]=="E1" and "proposal" not in brief
                 trace = await call("impact",component_id=component["id"],kind="service",limit=5)
                 assert trace["direct"]>=component["dependents"]>0
                 assert all(h["conditional"] and h["evidence"]=="configured" for h in trace["rows"])

@@ -25,6 +25,14 @@ TOPICS = {
 LOCK = threading.Lock()
 CACHE = OrderedDict()
 USAGE = Counter()
+HOLDS = {
+    "Controller":"AWAC is not ready for normal inference.",
+    "Maintenance":"Maintenance or training clearance is unconfirmed.",
+    "Gateway":"The gateway is busy or closed.",
+    "Workload":"A workload is busy or its gate is closed.",
+    "Admission":"Live AWAC admission checks did not clear.",
+    "Placement":"AWAC could not confirm stable model placement.",
+}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -156,7 +164,7 @@ def brief(snapshot, uid):
             add(f"Gateway-reported VRAM allocation: {node['allocatedVRAM'] / 2**20:.0f} MiB.",
                 "Compare allocation with AWAC placement. Allocation does not establish active GPU use.", area="resources")
     if kind == "controller":
-        add("Ready for an optional brief at sample time: " + ("yes" if node.get("availableForBrief") else "no"),
+        add("AWAC idle with stable placement at sample time: " + ("yes" if node.get("availableForBrief") else "no"),
             "Review AWAC admission, workload contention and maintenance status.")
     if kind == "disk" and type(node.get("Size")) is int and node["Size"] > 0 and type(node.get("FreeSpace")) is int:
         add(f"Free disk space: {100 * node['FreeSpace'] / node['Size']:.1f}%",
@@ -198,9 +206,24 @@ def brief(snapshot, uid):
         add(f"Static try blocks: {int(node['tryBlocks'])}.",
             "Review failure propagation and retries. A try block does not verify recovery.", area="operations")
     events = sources.get("Events")
-    if kind == "coordinator" and available:
+    if kind == "coordinator" and available and not source.get("automaticUnavailable"):
         add(f"Maintenance waits timed out in {int(node['waitTimeouts'])} of {int(node['reportsChecked'])} reports.",
             "Review the coordinator reports and current maintenance owners. Earlier waits do not prove a current lock.", area="operations")
+        report = next(iter(source.get("automatic",[])),{})
+        if report.get("timeout"):
+            duration = round(report["finished"]-report["started"])
+            add(f"Latest report records a maintenance timeout. Report duration: {duration} seconds.",
+                "Review the wait targets in WUD updates. Duration covers the whole report.",
+                area="operations",observed=report["finished"])
+            scheduler = report.get("scheduler",{})
+            if re.fullmatch(r"-?\d{1,10}",str(scheduler.get("result"))):
+                add(f"One retained scheduler run enclosed this report. Action result: {int(scheduler['result'])}.",
+                    "Compare the run timeline with the report. Timing alone cannot identify the invocation.",
+                    "Events","operations",scheduler["observed"])
+            for match in report.get("overlaps",{}).values():
+                add(f"A reported wait target had {int(match['runs'])} overlapping runs and {int(match['holds'])} log holds in the report window.",
+                    "Check the wait task timeline. Overlap does not prove which target delayed the update.",
+                    "Events","operations",match["observed"])
     if kind in ("task","execution") and events and fresh(snapshot, events):
         runs = events["runs"].get(node["name"], [])
         if runs:
@@ -336,21 +359,28 @@ def explain(snapshot, query, telemetry):
         USAGE["deferred"] += 1
         raise ValueError("Another local explanation is in progress")
     try:
+        reason = "The gateway model list could not be verified."
         try:
             current = catalog(endpoint)
             selected = next((m for m in current if m["name"] == model and m["eligible"]), None)
             if not selected or selected["digest"] != query.get("digest"):
+                reason = "Refresh the selection. The 4B model changed or is no longer resident."
                 raise ValueError("Model unavailable")
-            key = (context["fingerprint"], topic, model, selected["digest"], endpoint)
+            placement = tuple(sorted((m["name"],m["digest"],m["device"],m["epoch"],m["context"])
+                                     for m in current if m["state"]=="resident"))
+            key = (context["fingerprint"], topic, model, placement, endpoint)
             cached = CACHE.get(key)
             if cached and time.monotonic()-cached[0] < 600 and query.get("refresh") is not True:
                 USAGE["cacheHits"] += 1
                 return dict(**cached[1], cached=True, created=cached[2])
-            if telemetry().get("availableForBrief") is not True:
+            reason = "AWAC admission status is unavailable."
+            status = telemetry()
+            if status.get("availableForBrief") is not True:
+                reason = HOLDS.get(status.get("briefHold"),reason)
                 raise ValueError("Busy")
         except Exception:
             USAGE["deferred"] += 1
-            raise ValueError("Deferred. AWAC must be idle and the selected 4B model already resident.") from None
+            raise ValueError("Deferred. "+reason) from None
         try:
             answer = generate(model, topic, context, endpoint, poll)
             if [m for m in current if m["state"] == "resident"] != [

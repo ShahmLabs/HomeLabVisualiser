@@ -10,6 +10,14 @@ The per-user collector has the current account's Docker permissions and binds to
 
 ## 0.127 preview
 
+### Live WhisperSubs sync repair
+
+The scheduled Kuma maintenance task timed out reading AWAC as SYSTEM. The existing AWAC operator passed both status and telemetry reads. An approved Windows task change switched only the principal to that operator using S4U with the existing highest run level. The minute trigger, action and access control list were preserved. AWAC stayed online and its operator list was unchanged. This host repair is separate from installation.
+
+Two consecutive scheduled runs logged verified maintenance passes for monitors 110 and 111. Check sync reported a zero exit code and the expected maintenance state. Its account check only recognizes SYSTEM, so it reports the operator as unknown. Verify the principal in Task Scheduler and use the latest completed run and matching log entry to distinguish recovery from retained timeouts.
+
+### Inventory
+
 Inventory supports exact port searches, separate TCP and UDP columns, and UDP port details. In one live comparison all 159 stable UDP bindings matched Windows netstat, including 11 scoped IPv6 bindings. Three paired network scans had median elapsed times of 1,694 ms with CIM and 1,303 ms with the native UDP table. Median CPU time was 1,188 ms in both samples.
 
 ## 0.126 preview

@@ -8,7 +8,7 @@ import time
 import compose
 import control
 from discovery import image_defaults
-from environment import KEY, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
+from environment import KEY, OLLAMA_READINGS, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
 import local_ai
 from network import fresh
 import media
@@ -67,8 +67,9 @@ def environment(snapshot, index):
     docker = sources.get("Docker",{})
     images = {e["a"]:e["b"][6:] for e in docker.get("edges",[])
               if e["relation"]=="uses image" and re.fullmatch(r"image:sha256:[0-9a-f]{64}",e["b"])}
+    ollama_ids = tuple(sorted({images[uid] for uid,key in ollama if uid in images and "Docker" not in missing}))
     try:
-        defaults = image_defaults(tuple(sorted(set(images.values()))[:128]))
+        defaults = image_defaults(tuple(sorted(set(images.values()))[:128]),ollama_ids)
     except (OSError, subprocess.SubprocessError, ValueError):
         defaults = {}
     files = {}
@@ -115,11 +116,16 @@ def environment(snapshot, index):
             choices = PREFERENCES.get(key,())
             observed = ("Absent" if key not in runtime else "Empty" if key in empty else
                         known[key] if known.get(key) in choices else "Masked")
+            reading = ollama.get((uid,key)) if "Docker" not in missing else None
+            if reading:
+                observed = reading["creation"]
             row = dict(uid=uid,key=key,owner=node["name"],observed=observed,observedAt=docker.get("observed"),access="Read only",
                        source=top["scope"] if top else "Docker" if key in runtime else ".env candidate",
                        declarations=entries,gaps=gaps)
             if image is not None:
                 baseline = image.get(key,"Absent")
+                if not reading and key in OLLAMA_READINGS and baseline in OLLAMA_READINGS[key]:
+                    baseline = "Masked"
                 row["imageDefault"] = baseline
                 if key in image:
                     row["imageComparison"] = ("Image only" if observed=="Absent" else
@@ -154,9 +160,8 @@ def environment(snapshot, index):
             else:
                 status = "Masked"
             row.update(status=status,review=status in ("Partial","Stale","Differs","File only","Unresolved"))
-            reading = ollama.get((uid,key))
-            if reading and status!="Stale":
-                row.update(observed=reading["creation"],mapStatus=reading["status"],mapped=reading["mapped"],
+            if reading:
+                row.update(mapStatus=reading["status"],mapped=reading["mapped"],
                            adapter="ollama",target=reading["target"],access=reading["access"],
                            mappedFile=reading["mappedFile"],fileChain=reading["fileChain"],comparisonAt=reading["observedAt"])
                 if reading["status"]=="Mismatch":

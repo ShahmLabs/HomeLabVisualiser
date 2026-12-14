@@ -339,6 +339,8 @@ Scheduled script discovery permits literal local paths under D:/Docker/Automatio
 
 Use `homelab_settings(target="ollama/ollama")` or `ollama/ollama-cpu`. Pass the same target to `homelab_preview_tracking` with `adopt` or `external`. In `homelab_environment`, `mapStatus` compares the current map and Docker values separately from `status` for files listed in container labels. Different file lists or an inaccessible override leave the actual deployment source uncertain. The comparison reads bounded mapped files and never substitutes them for missing label sources.
 
+For a recognized Ollama container, Environment compares supported values against the immutable image, deployment map and Docker creation settings. A matching image value does not establish where it came from. An omitted map entry remains unverified even when the image matches. Other containers sharing the image keep Ollama-specific values masked.
+
 The [Ollama keep-alive setting](https://docs.ollama.com/faq) can be overridden by a request. Creation values alone cannot establish live model behavior. Check **Settings → AWAC** for controller and gateway evidence.
 
 Open Environment for one row per container and variable, or per Windows scope and variable. The table combines the last scan with live adapter checks. Use Review to see incomplete coverage, differing values and stale evidence. Filter by multiple terms such as `radarr tz`, use `=TZ` for an exact key or `@local-radarr` for an exact owner. Inspect shows the declaration chain, coverage and scan time. Same key and Same owner reset the filter. Enter opens the available editor or the evidence when read-only. Edit draft stages Compose preferences locally after review. Open a container and use **Files** to compare or export.

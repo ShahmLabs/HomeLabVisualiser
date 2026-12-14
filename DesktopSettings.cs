@@ -110,12 +110,17 @@ partial class Dashboard {
             bool single=variableOwner!="" && entries.Length>0;
             bool container=single && entries[0].ContainsKey("uid");
             bool image=container && entries[0].ContainsKey("imageDefault");
-            Columns("All variables","Variable","Owner",image?"Image default":"Source","Declared",container?"At creation":"Observed","Status");
+            bool mapped=container && entries.Any(n=>n.ContainsKey("mapStatus"));
+            Columns("All variables","Variable","Owner",image?"Image default":"Source",mapped?"Configured":"Declared",container?"At creation":"Observed","Status");
             grid.Columns[0].FillWeight=178; grid.Columns[1].FillWeight=122;
             grid.Columns[2].FillWeight=103; grid.Columns[5].FillWeight=112;
             grid.Columns[2].Visible=image || !container || entries.Any(n=>n.Str("source")!="Docker");
-            grid.Columns[3].Visible=!single || entries.Any(n=>n.ContainsKey("declared"));
-            if(container) grid.Columns[5].MinimumWidth=D(143);
+            grid.Columns[3].Visible=mapped || !single || entries.Any(n=>n.ContainsKey("declared"));
+            if(container) grid.Columns[5].MinimumWidth=D(mapped?126:143);
+            if(mapped) {
+                grid.Columns[0].FillWeight=228;
+                grid.Columns[2].FillWeight=grid.Columns[3].FillWeight=grid.Columns[4].FillWeight=120;
+            }
             if(single && entries.All(n=>n.Str("status")=="Partial"))
                 ownerNote="Partial coverage    ·    "+String.Join(", ",entries[0].Map("gaps").Keys.Select(SourceStatus));
             grid.Columns[5].Visible=ownerNote=="";
@@ -126,8 +131,10 @@ partial class Dashboard {
                 if(status=="Candidate") status="Project .env";
                 if(image && status=="Matches") status="Matches file";
                 if(image && status=="Differs") status="Differs from file";
+                string declared=mapped && n.ContainsKey("mapStatus")?
+                    (n.Str("mapped")=="No declaration"?"—":SettingValue(n,"mapped")):SettingValue(n,"declared");
                 Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,
-                    SettingValue(n,"declared"),SettingValue(n,"observed"),status=="Masked"?"Not compared":status);
+                    declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status);
             }
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";

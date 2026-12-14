@@ -293,6 +293,29 @@ class SettingsTests(unittest.TestCase):
                 settings.apply(self.db,second["rollback"])
 
 class EnvironmentTests(unittest.TestCase):
+    def test_ollama_image_defaults_stay_scoped_when_another_container_shares_the_image(self):
+        import discovery
+        import registry
+        from time import time
+        image = "sha256:"+"a"*64
+        key = "NVIDIA_VISIBLE_DEVICES"
+        nodes = {uid:dict(kind="container",name=uid,environment=[key]) for uid in ("ollama","other")}
+        docker = dict(nodes=nodes,observed=time(),edges=[dict(a=uid,b="image:"+image,relation="uses image") for uid in nodes])
+        snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
+        reading = dict(adapter="ollama",containerUid="ollama",key=key,creation="all",status="Unverified",
+                       mapped="No declaration",target="ollama/ollama",access="Tracking only",mappedFile=None,
+                       fileChain="Same files",observedAt=time())
+        index = dict(missing=[],editors={},rows=[reading],broker=False)
+        output = '"'+image+'",["'+key+'",null],[null],["'+key+'=all",null]'
+        self.addCleanup(discovery.image_defaults.cache_clear)
+        with patch("discovery.run",return_value=output):
+            rows = {r["uid"]:r for r in registry.environment(snapshot,index)["rows"]}
+            self.assertEqual(rows["ollama"]["imageComparison"],"Matches image")
+            self.assertEqual(rows["ollama"]["mapStatus"],"Unverified")
+            self.assertEqual(rows["other"]["imageDefault"],"Masked")
+            docker["pending"] = True
+            self.assertTrue(all(r["imageDefault"]=="Masked" for r in registry.environment(snapshot,index)["rows"]))
+
     def test_image_defaults_are_scoped_masked_and_separate_from_file_comparisons(self):
         import discovery
         import registry

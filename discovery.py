@@ -24,8 +24,8 @@ ENV_EMPTY = """[{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if eq . 
 matches = " ".join(f'(eq . "{key}={value}")' for key, choices in PREFERENCES.items() for value in choices)
 ENV_SELECTION = "{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}"
 ollama_matches = " ".join(f'(eq . "{key}={value}")' for key,choices in OLLAMA_READINGS.items() for value in choices)
-OLLAMA_VALUES = ('{{if eq .Name "/ollama" "/ollama-cpu"}}{{range .Config.Env}}{{if or '+
-                 ollama_matches+'}}{{json .}},{{end}}{{end}}{{end}}')
+OLLAMA_SELECTION = "{{range .Config.Env}}{{if or " + ollama_matches + "}}{{json .}},{{end}}{{end}}"
+OLLAMA_VALUES = '{{if eq .Name "/ollama" "/ollama-cpu"}}'+OLLAMA_SELECTION+'{{end}}'
 FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},""" + ENV_NAMES
 FORMAT += """,{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Config.Labels "com.docker.compose.project.config_files")}},""" + ENV_EMPTY
 FORMAT += """,{{json .HostConfig.Privileged}},[""" + ENV_SELECTION + OLLAMA_VALUES + "null]"
@@ -61,11 +61,14 @@ def docker():
 
 
 @lru_cache(maxsize=1)
-def image_defaults(ids):
+def image_defaults(ids, ollama_ids=()):
     """Read only the immutable images in the current Environment view."""
     if not ids:
         return {}
-    fmt = ",".join(("{{json .Id}}", ENV_NAMES, ENV_EMPTY, "["+ENV_SELECTION+"null]"))
+    selection = ENV_SELECTION
+    if ollama_ids:
+        selection += "{{if eq .Id "+" ".join(map(json.dumps,ollama_ids))+"}}"+OLLAMA_SELECTION+"{{end}}"
+    fmt = ",".join(("{{json .Id}}", ENV_NAMES, ENV_EMPTY, "["+selection+"null]"))
     output = run(DOCKER, "--context", "desktop-linux", "image", "inspect", "--format", fmt, *ids)
     defaults = {}
     for line in output.splitlines():
@@ -73,6 +76,8 @@ def image_defaults(ids):
         if image not in ids:
             continue
         known = preferences(keys, matches)
+        if image in ollama_ids:
+            known.update(preferences(keys,matches,OLLAMA_READINGS))
         defaults[image] = {
             key: known.get(key, "Empty" if key in empty and keys.count(key)==1 else "Masked")
             for key in keys if key and re.fullmatch(r"[\w.-]{1,128}", key)

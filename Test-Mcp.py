@@ -24,11 +24,21 @@ async def check(entry):
 
             async def call(name,**args):
                 result = await session.call_tool("homelab_"+name,args)
+                if result.isError and name=="preview_media":
+                    for reason in ("WUD maintenance busy or unavailable.","Cannot verify update activity.",
+                                   "Review application health errors before changing multiple apps."):
+                        if any(reason in getattr(c,"text","") for c in result.content):
+                            raise AssertionError(name+" · "+reason)
                 assert not result.isError, name
                 return result.structuredContent
 
             status = await call("status")
             assert status["collectors"]
+            if status["collectors"]["Kuma"]["status"]=="Current" and status["monitors"]:
+                issues = sum(count for key in ("monitors","groups") for state,count in status[key].items() if state!="up")
+                assert status["kumaAllUp"] is (issues==0) and len(status["kumaReview"])==min(issues,10)
+            else:
+                assert status["kumaAllUp"] is None
             residency = (await call("settings",target="awac/residency"))["rows"]
             assert residency and residency[0]["key"]=="awacProfile"
             assert all(r["access"]=="Read only" and "desired" not in r for r in residency)

@@ -467,6 +467,32 @@ partial class Dashboard {
         double stamp=Convert.ToDouble(seconds);
         return stamp>0 && stamp<253402300799?DateTimeOffset.FromUnixTimeSeconds((long)stamp).LocalDateTime.ToString("yyyy-MM-dd HH:mm"):"—";
     }
+    static string ReadingAge(double seconds) {
+        if(seconds<0) return "—";
+        if(seconds<60) return (int)seconds+" s";
+        if(seconds<3600) return (int)(seconds/60)+" min";
+        if(seconds<86400) return (seconds/3600).ToString("0.#")+" h";
+        return (seconds/86400).ToString("0.#")+" d";
+    }
+    void ArchiveInventory(Form f,Table summary,Obj archive) {
+        var startup=archive.Map("result").Map("startup");
+        var rows=startup.Rows("inventory").ToArray();
+        if(rows.Length==0) return;
+        var saved=rows.Where(r=>r.ContainsKey("observed")).ToArray();
+        var checkedAt=archive.Num("checked");
+        string range=saved.Length==0?"No dated readings":saved.Length+" of "+rows.Length+" dated    ·    Oldest at check "+
+            ReadingAge(checkedAt-saved[0].Num("observed"));
+        Fact(summary,"Inventory",range);
+        var inventory=DetailPage(f,"Inventory","Collector","Saved reading","Age at check","Source report");
+        inventory.Columns[0].FillWeight=92; inventory.Columns[1].FillWeight=135;
+        inventory.Columns[2].FillWeight=90; inventory.Columns[3].FillWeight=135;
+        foreach(var row in rows) {
+            bool dated=row.ContainsKey("observed");
+            int i=inventory.Rows.Add(row.Str("source"),dated?ArchiveTime(row.Get("observed")):row.Str("status"),
+                dated?ReadingAge(checkedAt-row.Num("observed")):"—",ArchiveTime(row.Get("reported")));
+            if(!dated) inventory.Rows[i].Cells[1].Style.ForeColor=Amber;
+        }
+    }
     void Inspect(Entry row) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
@@ -477,6 +503,10 @@ partial class Dashboard {
         string name=component?ComponentName(node):row.cells[0],context=Board==""?page:Board,state="";
         if(incident) { context=n.Str("source")+"    ·    "+n.Str("evidenceKind","Last observed")+" "+row.cells[3]; state=row.cells[2]; }
         else if(page=="Verification") { context=n.Str("source")+"    ·    "+When(n.Get("observed")); state=row.cells[2]; }
+        else if(page=="Backups") {
+            context=(variableOwner==""?"Local backup":extra.Map("disk").Str("drive")+" recovery copy")+"    ·    "+row.cells[1]+"    ·    "+Capacity(n.Get("size"));
+            state=n.Map("result").Map("startup").Str("status")=="Failed"?"Startup failed":row.cells[3];
+        }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
@@ -544,17 +574,18 @@ partial class Dashboard {
                 if(secondary.Visible) action(secondary.Text,132,More);
             } else if(page=="Backups") {
                 var result=n.Map("result");
-                show("Modified",row.cells[1]);
-                show("Size",Capacity(n.Get("size")));
-                show("Integrity",row.cells[3]);
                 show("Last check",ArchiveTime(n.Get("checked")));
+                ArchiveInventory(f,summary,n);
                 if(row.cells[4]=="Recheck") show("Settings","Check this archive again to compare settings.");
                 if(result.ContainsKey("revision")) show("Settings revision",result.Str("revision"));
                 var startup=result.Map("startup");
-                show("Database startup",startup.Count==0?"Check the archive to test this release in memory.":
+                show("Database startup",result.Yes("failed")?"Unavailable. Archive verification failed.":
+                    startup.Count==0?"Check archive to test this release in memory.":
                     startup.Str("status")=="Failed"?"Failed during "+startup.Str("stage"):
                     startup.Str("sources")+" saved collectors    ·    "+startup.Str("recovery")+" pending recoveries");
                 if(startup.Count>0) show("Scope","Isolated database only. Application runtimes and credentials are untested.");
+                if(startup.ContainsKey("checkMs"))
+                    show("Isolated check",(startup.Num("checkMs")/1000).ToString("0.##")+" s    ·    Decryption, database checks and file hash");
                 if(n.Map("coverage").Count>0) {
                     var coverage=DetailPage(f,"Settings","Compared with the local database","Result");
                     foreach(var p in n.Map("coverage").OrderBy(p=>p.Value.ToString()=="Matches"))

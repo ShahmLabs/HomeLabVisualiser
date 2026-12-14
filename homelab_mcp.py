@@ -775,10 +775,18 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     data = api("history",{"target":target} if target else None)
     return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive missingPosition") for r in data["receipts"]),"",offset,25)
 
-def archive_summary(row):
+def archive_summary(row, *, details=False):
     result = row.get("result",{})
-    return dict(fields(row,"name modified size checked coverage"),failed=bool(result.get("failed")) if "checked" in row else None,
-                **fields(result,"revision sha256 startup fingerprint"))
+    summary = dict(fields(row,"name modified size checked coverage"),failed=bool(result.get("failed")) if "checked" in row else None,
+                   **fields(result,"revision sha256 startup fingerprint"))
+    if "inventory" in result.get("startup",{}):
+        startup = summary["startup"] = result["startup"].copy()
+        saved = [item["observed"] for item in startup["inventory"] if "observed" in item]
+        startup.update(oldestObserved=min(saved,default=None),newestObserved=max(saved,default=None),
+                       unknownObservations=len(startup["inventory"])-len(saved))
+        if not details:
+            startup.pop("inventory")
+    return summary
 
 
 @mcp.tool(annotations=READ)
@@ -793,7 +801,7 @@ def backup_listing(disk):
 
 @mcp.tool(annotations=READ)
 def homelab_backups(offset: int=0, disk: str="") -> dict[str,Any]:
-    """Encrypted archives, current-release database startup checks and capacity. Defaults to the data folder. Use a homelab_recovery_disks id to select a separate disk."""
+    """Encrypted archives, current-release database startup checks and capacity. oldestObserved and newestObserved date saved collector reads, excluding unknownObservations. Use homelab_check_backup for each source. Defaults to the data folder. Use a homelab_recovery_disks id to select a separate disk."""
     data = backup_listing(disk)
     rows = (archive_summary(r) for r in data["rows"])
     return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits disk"),limits=data["limits"]["values"])
@@ -803,7 +811,7 @@ def run_backup(request):
     result = api("backups",request)
     listing = backup_listing(request.get("disk"))
     row = next((r for r in listing["rows"] if r["name"]==result["name"]),None)
-    summary = archive_summary(row) if row else None
+    summary = archive_summary(row,details=True) if row else None
     if not summary or summary["failed"]!=result["failed"] or summary.get("sha256")!=result.get("sha256"):
         raise ToolError("Archive changed or unavailable after the operation. Check homelab_backups before retrying.")
     return dict(summary,currentRevision=listing["limits"]["revision"],**fields(row,"preferences"))
@@ -824,7 +832,7 @@ async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_check_backup(name: str, disk: str="") -> dict[str,Any]:
-    """Verify an encrypted archive and rehearse startup in memory. Optional disk is a homelab_recovery_disks id. Use the same disk with homelab_preview_backup for preferences."""
+    """Verify an encrypted archive and rehearse startup in memory. startup.inventory lists archived collector reads (observed) and underlying report times (reported) in Unix seconds. checkMs times this isolated check only. Optional disk is a homelab_recovery_disks id. Use the same disk with homelab_preview_backup for preferences."""
     return run_backup(dict(action="verify",name=name,**({"disk":disk} if disk else {})))
 
 

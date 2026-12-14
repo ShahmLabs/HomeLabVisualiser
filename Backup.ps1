@@ -129,7 +129,7 @@ if ($VerifyOnly) {
     if ($LASTEXITCODE) { throw 'Archive verification failed.' }
     $summary = $result | ConvertFrom-Json -AsHashtable
     $summary.sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encrypted))
-    if ($AsJson) { return $summary | ConvertTo-Json -Compress }
+    if ($AsJson) { return $summary | ConvertTo-Json -Depth 5 -Compress }
     return [pscustomobject]$summary
 }
 $encoded = & $python -I -c $script $PSCmdlet.ParameterSetName $db

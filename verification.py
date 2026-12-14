@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import control
-from discovery import graph, PS
+from discovery import graph, PS, PROBES
 import media
 import network
 import settings
@@ -83,11 +83,24 @@ def rehearse(db):
         restored = json.loads(cached_snapshot(db))["sources"]
         if not all(source.get("pending") is True for source in restored.values()):
             raise ValueError
+        now = time.time()
+        inventory = []
+        for name in PROBES:
+            source = restored.get(name,{})
+            row = dict(source=name,status="Undated" if name in restored else "Missing")
+            for key in ("observed","reported"):
+                stamp = source.get(key)
+                if type(stamp) in (int,float) and 0 < stamp <= now:
+                    row[key] = stamp
+            if "observed" in row:
+                row["status"] = "Saved"
+            inventory.append(row)
+        inventory.sort(key=lambda row:(row.get("observed",0),row["source"]))
         stage = "Integrity after startup"
         if db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
             raise ValueError
         result = dict(status="Review" if recovery or not restored else "Passed",
-                      sources=len(restored),recovery=recovery)
+                      sources=len(restored),recovery=recovery,inventory=inventory)
         if result["status"]=="Passed":
             result["preferences"] = {k:config["values"][k] for k in config.get("storedKeys",[])}
         return result
@@ -240,9 +253,11 @@ def backup(db,root,request):
         if info.st_size > 129*1024**2 or path.resolve(strict=True) != path:
             raise ValueError("Unsupported archive size or location")
         try:
+            started = time.monotonic()
             reply = subprocess.run([*args,"-VerifyOnly","-AsJson"],**options)
             result = json.loads(reply.stdout)
             check_archive_digest(path,result["sha256"])
+            result["startup"]["checkMs"] = round((time.monotonic()-started)*1000)
             result["startup"]["release"] = root.name
         except (OSError,subprocess.SubprocessError,ValueError,KeyError):
             result = dict(failed=True)

@@ -134,7 +134,9 @@ The collector serves API responses only. Earlier browser assets remain in the so
 
 ## Monitoring
 
-Overview → Resources or Operations → Container resources compares current Docker stats with configured limits. Sort by RAM percentage, reported bytes used, CPU, PID count, cap or peak RAM. Use No RAM cap only to find containers sharing the Docker host limit. Select a name for charts and dependencies. RAM used / limit is the rounded Docker stats reading. Its denominator can be smaller than the configured cap. RAM + swap is the combined configured ceiling. Network and block counters show totals. Peaks summarize observed percentages over the last hour, which may span gaps or changes to limits.
+**Operations → Container resources** opens with the largest RAM users first. Select a header to sort by CPU, RAM used, percentage, hourly peak, configured cap or alert threshold. Reserved appears when a container has a memory reservation. Filter for `Uncapped` to find containers sharing the Docker host limit. Inspect a row for Docker's usage and limit, PID count and transfer totals. The Docker limit can be smaller than the configured cap. Peaks summarize sampled percentages over the last hour, which may span gaps or changes to limits.
+
+MCP container records include `resources` when Docker inventory and stats are current. The timestamp belongs to the stats sample. `usedBytes` converts Docker's rounded display value. A zero `capBytes` indicates no configured container cap.
 
 Select a running container and choose **RAM alert**, or search for RAM alert in Settings. Choose 1–100% and 1–10 consecutive samples. The approval binds the container, cap and rule revision. High readings open a Stats incident. It clears below the threshold minus five points, with a floor of 1%. Missing samples reset a pending streak. A failed collector cannot prove recovery. A changed cap pauses that rule and a new container ID needs its own rule. Use Load previous for the same cap or set 0 to disable, then preview and approve. The container itself stays unchanged.
 

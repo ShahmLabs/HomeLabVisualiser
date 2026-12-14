@@ -93,7 +93,9 @@ def docker_stats():
         item = json.loads(line)
         if item["CPUPerc"] == "--" or item["MemPerc"] == "--":
             continue
+        used = re.match(r"^(\d+(?:\.\d+)?)(B|KiB|MiB|GiB|TiB)\s*/",item["MemUsage"])
         samples["container:" + item["ID"]] = {
+            "usedBytes": round(float(used[1])*1024**("B","KiB","MiB","GiB","TiB").index(used[2])) if used else None,
             "cpu": float(item["CPUPerc"].removesuffix("%")),
             "memory": float(item["MemPerc"].removesuffix("%")),
             "pids": int(item["PIDs"]) if str(item.get("PIDs")).isdigit() else None,

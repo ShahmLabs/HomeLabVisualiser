@@ -222,7 +222,15 @@ partial class Dashboard {
             grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=174;
             grid.Columns[2].FillWeight=60; grid.Columns[4].FillWeight=133; grid.Columns[5].FillWeight=110;
         } else if(Board=="Service reliability") Columns("","Container","Score","Running","Stable","Probe","Dependencies");
-        else if(Board=="Container resources") Columns("","Container","CPU","RAM","RAM cap","Reserved","RAM alert");
+        else if(Board=="Container resources") {
+            Columns("","Container","CPU","RAM used","RAM %","Peak 1h","RAM cap","Reserved","Alert");
+            if(sortField==null) { sortField="RAM used"; reverse=true; }
+            grid.Columns[0].FillWeight=194;
+            grid.Columns[2].FillWeight=112;
+            grid.Columns[7].FillWeight=68;
+            grid.Columns[5].FillWeight=92;
+            grid.Columns[6].Visible=Fresh("Docker") && nodes.Values.OfType<Obj>().Any(n=>n.Str("kind")=="container" && n.Map("limits").Num("reservation")>0);
+        }
         else if(Board=="Storage and backups") Columns("","Storage","Kind","Capacity","Free","State","Restore test");
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
         else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
@@ -264,9 +272,13 @@ partial class Dashboard {
             } else if(Board=="Container resources" && kind=="container") {
                 var sample=Fresh("Stats") && Fresh("Docker")?Stats.Map("samples").Map(p.id):null;
                 var rule=Stats.Map("pressure").Map(p.id).Map("after");
-                var limits=n.Map("limits");
-                Row(p.id,n,name,Percent(sample,"cpu"),Percent(sample,"memory"),limits.Str("memory")=="0"?"Uncapped":Capacity(limits.Get("memory")),
-                    Capacity(limits.Get("reservation")),sample==null?"Unknown":rule.Count==0?"Off":
+                var limits=Fresh("Docker")?n.Map("limits"):null;
+                double peak=snapshot.Map("trends").Items(p.id).OfType<object[]>()
+                    .Where(t=>t.Length==3 && t[2]!=null && Convert.ToDouble(t[0])>=Now-3600)
+                    .Select(t=>Convert.ToDouble(t[2])).DefaultIfEmpty(-1).Max();
+                Row(p.id,n,name,Percent(sample,"cpu"),Capacity(sample.Get("usedBytes")),Percent(sample,"memory"),
+                    peak<0?"—":peak.ToString("0.##")+"%",limits.Str("memory")=="0"?"Uncapped":Capacity(limits.Get("memory")),
+                    Capacity(limits.Get("reservation")),sample==null || sample.Count==0?"Unknown":rule.Count==0?"Off":
                     rule.Num("limit")!=limits.Num("memory")?"Paused":Percent(rule,"threshold"));
             }
         }

@@ -398,10 +398,11 @@ partial class Dashboard : Form {
             if(e.ColumnIndex<0) return;
             string field=grid.Columns[e.ColumnIndex].Name;
             reverse=field==sortField?!reverse:field.Contains("%") || (page=="Inventory" && (field=="Count" || field=="Memory (MiB)")) ||
-                Board=="Collectors" && (field=="CPU" || field=="Run time" || field=="Wait");
+                Board=="Collectors" && (field=="CPU" || field=="Run time" || field=="Wait") ||
+                Board=="Container resources" && e.ColumnIndex>0;
             sortField=field;
             offset=0;
-            Filter(fromTop:page=="Inventory");
+            Filter(fromTop:page=="Inventory" || Board=="Container resources");
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
             if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex==4) { ComposeTracking(visible[e.RowIndex]); return; }
@@ -985,6 +986,16 @@ partial class Dashboard : Form {
                     Sources.Map(owners.Str(r.id)).Num("observed");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
             }
+            else if(Board=="Container resources" && i>0) {
+                Func<Entry,double> key=r=>{
+                    if(col.Name=="RAM used") return Stats.Map("samples").Map(r.id).Num("usedBytes");
+                    if(col.Name=="RAM cap" || col.Name=="Reserved") return r.record.Map("limits").Num(col.Name=="RAM cap"?"memory":"reservation");
+                    double value;
+                    return Double.TryParse(r.cells[i].TrimEnd('%'),out value)?value:-1;
+                };
+                var ranked=query.OrderBy(r=>r.cells[i]=="—" || r.cells[i]=="Unknown");
+                query=reverse?ranked.ThenByDescending(key):ranked.ThenBy(key);
+            }
             else if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="CPU" || col.Name=="Wait")) {
                 string field=col.Name=="Wait"?"waitMs":col.Name=="CPU"?"cpuMs":"durationMs";
                 Func<Entry,double> key=r=>r.cells[i]=="—"?-1:r.record.Num(field);
@@ -1089,6 +1100,8 @@ partial class Dashboard : Form {
             footer.Text=extra.Count==0?"No saved review. Choose Check maintenance.":(old?"Historical":"Last review")+"   ·   "+When(extra.Get("checked"))+"   ·   "+extra.Str("baseline");
         }
         if(Board=="Service reliability") footer.Text="Passing samples / total samples    ·    Score averages available checks    ·    —  Insufficient evidence";
+        if(Board=="Container resources") footer.Text=total+" containers    ·    "+(Fresh("Stats") && Fresh("Docker")?
+            "Docker stats "+When(Stats.Get("observed")):"Current stats unavailable")+"    ·    Peak is sampled RAM % over the past hour";
         if(Board=="Dependencies" && rows.Count>0)
             footer.Text=total+" of "+rows.Count+" dependencies    ·    Shared resources, Compose requirements and proxy upstreams";
         if(Board=="Docker activity") {

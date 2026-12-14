@@ -234,6 +234,16 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(outcomes(),["Recovered","Counter reset","Evidence interrupted","Closed after threshold change"])
         self.assertEqual(self.db.execute("SELECT count(*) FROM incidents WHERE source='Docker' AND ended IS NULL").fetchone()[0],1)
 
+    def test_container_memory_converts_usage_independently_of_limit(self):
+        import discovery
+        from unittest.mock import patch
+        readings = ["1.5GiB / 2GiB","512MiB / 9.7GiB","-- / 2GiB"]
+        output = "\n".join(json.dumps(dict(ID=str(i),MemUsage=usage,CPUPerc="1%",MemPerc="20%",
+                                         PIDs="1",NetIO="",BlockIO="")) for i,usage in enumerate(readings))
+        with patch.object(discovery,"run",return_value=output):
+            samples = discovery.docker_stats()
+        self.assertEqual([s["usedBytes"] for s in samples.values()],[1536*1024**2,512*1024**2,None])
+
     def test_stats_gap_does_not_duplicate_a_stale_sample(self):
         samples = {"container:id": {"cpu": 220, "memory": 95}}
         snapshot = json.loads(scan(self.db, {"Stats": lambda: samples}))

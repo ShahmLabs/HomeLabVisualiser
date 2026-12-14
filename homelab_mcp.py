@@ -346,6 +346,8 @@ def component_label(node):
 
 def inventory(snap):
     rows = {}
+    stats = snap["sources"].get("Stats",{})
+    samples = stats.get("samples",{}) if freshness(snap,"Stats")=="Current" else {}
     for name,source in snap["sources"].items():
         status = freshness(snap,name)
         for uid,n in source.get("nodes",{}).items():
@@ -357,6 +359,11 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow gpuRequest"))
+                if status=="Current" and uid in samples:
+                    sample = samples[uid]
+                    rows[uid]["resources"] = dict(observed=stats["observed"],cpuPercent=sample.get("cpu"),
+                        memoryPercent=sample.get("memory"),usedBytes=sample.get("usedBytes"),pids=sample.get("pids"),
+                        capBytes=n.get("limits",{}).get("memory"),reservedBytes=n.get("limits",{}).get("reservation"))
             if n["kind"] in ("monitor","group"):
                 rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules"))
                 rows[uid]["assignmentsAvailable"] = source.get("assignmentsAvailable",False)

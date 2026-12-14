@@ -169,6 +169,8 @@ partial class Dashboard {
                 if(Fresh("Docker") && Fresh("Stats") && sample.Count>0) {
                     show("CPU",Percent(sample,"cpu"));
                     show("Memory",Units(sample.Str("usage"))+"    ("+Percent(sample,"memory")+")");
+                    show("Configured cap",RamCap(node.Map("limits").Get("memory")));
+                    if(node.Map("limits").Num("reservation")>0) show("Reserved",Capacity(node.Map("limits").Get("reservation")));
                 }
                 show("Started",DateLabel(node.Str("started")));
                 show("Restarts",node.Str("restarts"));

@@ -4,6 +4,7 @@ param(
     [Parameter(ParameterSetName='Start',Mandatory)][switch]$Start,
     [Parameter(ParameterSetName='Stop',Mandatory)][switch]$Stop,
     [Parameter(ParameterSetName='Inventory',Mandatory)][switch]$Topology,
+    [Parameter(ParameterSetName='Read')][switch]$Activity,
     [Parameter(ParameterSetName='Inventory')][ValidateNotNull()][hashtable]$Trend,
     [Parameter(ParameterSetName='Read')][ValidateNotNullOrEmpty()][string]$Brief,
     [Parameter(ParameterSetName='Read')][hashtable]$Explain,
@@ -79,6 +80,10 @@ if ($Stop) {
 }
 if ($Topology -and $null -ne $Trend) { return Invoke-VisualizerApi 'trend' $Trend }
 if ($Topology) { return Invoke-VisualizerApi 'topology' }
+if ($Activity) {
+    if ($Brief -or $null -ne $Explain) { throw 'Use -Activity separately from -Brief and -Explain.' }
+    return Invoke-VisualizerApi 'activity'
+}
 if ($Explain) {
     if (!$Brief -or $Explain.ContainsKey('id')) { throw 'Supply the component ID via -Brief.' }
     return Invoke-VisualizerApi 'explain' (@{id=$Brief} + $Explain)

@@ -109,6 +109,12 @@ try {
     elseif ($seerr.values.hideAvailable -isnot [bool] -or $seerr.values.hideRequested -isnot [bool] -or
             $seerr.hideBlocklisted -isnot [bool] -or !$seerr.connection.state) { throw 'Incomplete Seerr registry' }
     $inventory = .\Configure.ps1 -Portable:$Portable -Topology
+    $stream = .\Configure.ps1 -Portable:$Portable -Activity
+    if (!$stream.status -or $null -eq $stream.notices -or $stream.notices.Count -gt 50 -or
+        $null -eq $stream.events -or $stream.events.Count -gt 50 -or
+        @($stream.events | Where-Object { $null -eq $_.delayMs -or !$_.received -or !$_.sequence }).Count) {
+        throw 'Incomplete Docker stream evidence'
+    }
     $index = .\Configure.ps1 -Portable:$Portable -Registry
     foreach ($app in $intervals) {
         $limits = $app.limits
@@ -226,6 +232,7 @@ try {
     }
     [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
+        DockerStream=$stream.status; DockerEvents=$stream.events.Count; StreamNotices=$stream.notices.Count
         Monitors=$kuma.Count; ChartChecks=$chartChecks; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
         WudReportEntries=@($wud.nodes.psobject.Properties.Value | Where-Object kind -eq update).Count
         AutomaticReports=$wud.automatic.Count

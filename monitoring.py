@@ -58,6 +58,11 @@ def initialize(db):
             sequence INTEGER PRIMARY KEY AUTOINCREMENT, nanos INTEGER, uid TEXT, action TEXT, received REAL,
             UNIQUE(nanos,uid,action)
         );
+        CREATE TABLE IF NOT EXISTS docker_notices(
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT, observed REAL, last_seen REAL,
+            reason TEXT, occurrences INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS docker_checkpoint(id INTEGER PRIMARY KEY, observed INTEGER);
     """)
 
 
@@ -67,9 +72,12 @@ def docker_event(db, line):
     if not match:
         raise ValueError("Unexpected lifecycle event")
     nanos, identity, action = match.groups()
+    received = time.time()
+    if int(nanos) > min(2**63-1,(received+5)*1e9):
+        raise ValueError("Docker clock ahead")
     with db:
         inserted = db.execute("""INSERT OR IGNORE INTO docker_events(nanos,uid,action,received)
-                                 VALUES(?,?,?,?)""", (int(nanos), "container:"+identity, action, time.time()))
+                                 VALUES(?,?,?,?)""", (int(nanos), "container:"+identity, action, received))
         if not inserted.rowcount:
             return False
         db.execute("DELETE FROM docker_events WHERE sequence <= (SELECT sequence FROM docker_events ORDER BY sequence DESC LIMIT 1 OFFSET 500)")
@@ -77,8 +85,39 @@ def docker_event(db, line):
 
 
 def recent_activity(db):
-    return [dict(sequence=seq, observed=nanos/1e9, uid=uid, action=action, received=received)
+    return [dict(sequence=seq, observed=nanos/1e9, uid=uid, action=action, received=received,
+                 delayMs=round(1000*(received-nanos/1e9)))
             for seq,nanos,uid,action,received in db.execute("SELECT * FROM docker_events ORDER BY sequence DESC LIMIT 50")]
+
+
+def docker_notice(db, reason):
+    # Never retain rejected output. Count repeated attempts, including replay, in a one-minute window.
+    now = time.time()
+    with db:
+        repeat = db.execute("""UPDATE docker_notices SET occurrences=occurrences+1,last_seen=?
+                               WHERE reason=? AND observed BETWEEN ? AND ?""",(now,reason,now-60,now))
+        if repeat.rowcount:
+            return False
+        db.execute("INSERT INTO docker_notices(observed,last_seen,reason,occurrences) VALUES(?,?,?,1)",(now,now,reason))
+        db.execute("DELETE FROM docker_notices WHERE sequence <= (SELECT max(sequence)-50 FROM docker_notices)")
+    return True
+
+
+def docker_activity(db):
+    notices = [dict(sequence=seq,observed=start,lastSeen=end,reason=reason,occurrences=count)
+               for seq,start,end,reason,count in db.execute("SELECT * FROM docker_notices ORDER BY last_seen DESC,sequence DESC")]
+    checkpoint = db.execute("SELECT observed FROM docker_checkpoint WHERE id=1").fetchone()
+    return dict(events=recent_activity(db),notices=notices,checkpoint=checkpoint[0] if checkpoint else None)
+
+
+def docker_resume(db, now):
+    prior = db.execute("SELECT observed FROM docker_checkpoint WHERE id=1").fetchone()
+    if prior:
+        if prior[0] < now-300:
+            docker_notice(db,"Checkpoint outside replay window")
+        elif prior[0] > now+5:
+            docker_notice(db,"Host clock moved back")
+    return now-300
 
 
 def pressure_state(value,threshold,required,prior,contiguous):

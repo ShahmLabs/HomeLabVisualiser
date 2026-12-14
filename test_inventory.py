@@ -515,8 +515,9 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(forecast(rows)["estimate"], 79)
 
     def test_docker_stream_replay_and_partial_reconciliation(self):
+        from time import time_ns
         from monitoring import docker_event, recent_activity
-        line = "1797180413000000000 " + "a"*64 + " health_status: healthy"
+        line = str(time_ns()) + " " + "a"*64 + " health_status: healthy"
         self.assertTrue(docker_event(self.db, line))
         self.assertFalse(docker_event(self.db, line))
         self.assertEqual(len(recent_activity(self.db)), 1)
@@ -526,3 +527,29 @@ class InventoryTests(unittest.TestCase):
         updated = json.loads(scan(self.db, {"Docker": lambda: []}, initial))
         self.assertEqual(initial["sources"]["Stats"], updated["sources"]["Stats"])
         self.assertEqual(initial["trends"], updated["trends"])
+
+    def test_rejected_docker_records_do_not_block_or_expose_the_following_event(self):
+        from io import BytesIO
+        from time import time_ns
+        from monitoring import docker_activity
+        from server import consume_docker, docker_changed
+        self.addCleanup(docker_changed.clear)
+        event = (" "+"a"*64+" start\n").encode()
+        valid = str(time_ns()-3_000_000_000).encode()+event
+        data = b"private\xff\nprivate\n"+b"x"*256+valid+b"9999999999999999999"+event+valid+valid
+        consume_docker(self.db,BytesIO(data))
+        result = docker_activity(self.db)
+        self.assertTrue(docker_changed.is_set())
+        self.assertEqual(len(result["events"]),1)
+        self.assertGreaterEqual(result["events"][0]["delayMs"],3000)
+        self.assertEqual({r["reason"]:r["occurrences"] for r in result["notices"]},
+                         {"Docker clock ahead":1,"Oversized event":1,"Invalid event":2})
+        self.assertNotIn("private",json.dumps(result))
+
+    def test_docker_checkpoint_outside_replay_does_not_skip_the_available_window(self):
+        from monitoring import docker_activity, docker_resume
+        self.db.execute("INSERT INTO docker_checkpoint VALUES(1,1000)")
+        self.assertEqual(docker_resume(self.db,1300),1000)
+        self.assertEqual(docker_activity(self.db)["notices"],[])
+        self.assertEqual(docker_resume(self.db,1400),1100)
+        self.assertEqual(docker_activity(self.db)["notices"][0]["reason"],"Checkpoint outside replay window")

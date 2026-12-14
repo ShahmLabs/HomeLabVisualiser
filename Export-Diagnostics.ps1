@@ -39,6 +39,13 @@ if path.is_file():
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     report['counts'] = {name:db.execute('SELECT count(*) FROM '+name).fetchone()[0]
                         for name in ('samples','heartbeats','settings','incidents','changes','events','hourly','acknowledgments','views','profiles','docker_events') if name in tables}
+    if 'docker_notices' in tables:
+        report['dockerStream'] = dict(retainedNotices=db.execute("SELECT count(*) FROM docker_notices").fetchone()[0],
+            lastNotice=db.execute("SELECT max(last_seen) FROM docker_notices").fetchone()[0],
+            attempts={reason:count for reason,count in db.execute("SELECT reason,sum(occurrences) FROM docker_notices GROUP BY reason")
+                      if reason in ("Stream interrupted","Invalid event","Oversized event","Docker clock ahead",
+                                    "Checkpoint outside replay window","Host clock moved back")},
+            lastReceipt=db.execute("SELECT max(received) FROM docker_events").fetchone()[0])
     if 'control_changes' in tables:
         report['controlChanges'] = dict(db.execute("SELECT outcome, count(*) FROM control_changes GROUP BY outcome"))
     if 'connections' in tables:

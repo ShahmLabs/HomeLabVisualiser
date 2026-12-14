@@ -29,7 +29,7 @@ import settings
 import verification
 from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, kuma, task_events
 from environment import profiles, save_profile
-from monitoring import acknowledge, docker_event, history, incident_context, initialize, recent_activity, record, task_runs, trend
+from monitoring import acknowledge, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -40,7 +40,6 @@ stopping = threading.Event()
 docker_changed = threading.Event()
 stream = None
 stream_status = "Starting"
-activity = []
 TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
@@ -184,39 +183,69 @@ def etag(body):
     return 'W/"' + hashlib.sha256(body).hexdigest() + '"'
 
 
+def consume_docker(db, pipe):
+    while not stopping.is_set():
+        line = pipe.readline(256)
+        if not line:
+            return
+        if len(line)==256:
+            while line and not line.endswith(b"\n") and not stopping.is_set():
+                line = pipe.readline(256)
+            changed = docker_notice(db,"Oversized event")
+        else:
+            try:
+                changed = docker_event(db,line.decode("ascii"))
+            except ValueError as exc:
+                changed = docker_notice(db,"Docker clock ahead" if str(exc)=="Docker clock ahead" else "Invalid event")
+        if changed:
+            docker_changed.set()
+
+
 def watch_docker():
-    global stream, stream_status, activity
+    global stream, stream_status
     args = [DOCKER, "--context", "desktop-linux", "events", "--filter", "type=container",
             "--format", "{{.TimeNano}} {{.Actor.ID}} {{.Action}}"]
     for action in ("create", "destroy", "start", "stop", "die", "restart", "pause", "unpause", "rename", "health_status"):
         args.extend(["--filter", "event="+action])
+    resume = None
     while not stopping.is_set():
         try:
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
-                activity = recent_activity(db)
-                since = int(max(time.time()-300, activity[0]["observed"] if activity else time.time()-300))
-                until = int(time.time())+300
+                now = int(time.time())
+                since = docker_resume(db,now) if resume is None else max(now-300,min(resume,now))
+                until = now+300
                 with subprocess.Popen([*args, "--since", str(since), "--until", str(until)], stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as process:
                     stream = process
+                    watchdog = threading.Timer(315,process.terminate)
+                    watchdog.start()
                     try:
                         stream_status = "Listening"
-                        while not stopping.is_set():
-                            line = process.stdout.readline(256)
-                            if not line:
-                                break
-                            if docker_event(db, line.decode("ascii")):
-                                activity = recent_activity(db)
-                                docker_changed.set()
+                        consume_docker(db,process.stdout)
+                        if not stopping.is_set():
+                            process.wait(timeout=2)
                     finally:
+                        watchdog.cancel()
                         if process.poll() is None:
                             process.terminate()
                         stream = None
-                if process.returncode == 0 and time.time() >= until-1:
+                if stopping.is_set() or (process.returncode == 0 and time.time() >= until-1):
+                    with db:
+                        db.execute("REPLACE INTO docker_checkpoint VALUES(1,?)",(min(int(time.time()),until),))
+                    resume = until-1
                     continue
-        except (OSError, ValueError, sqlite3.Error):
+        except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired):
             pass
+        if stopping.is_set():
+            return
         stream_status = "Disconnected · possible event gap"
+        resume = 0
+        try:
+            with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                if docker_notice(db,"Stream interrupted"):
+                    docker_changed.set()
+        except sqlite3.Error:
+            pass
         stopping.wait(15)
 
 
@@ -466,9 +495,6 @@ class Handler(BaseHTTPRequestHandler):
                          "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
             if not self.authorized():
                 return self.send_error(401)
-            if self.path == "/api/activity":
-                return self.respond(json.dumps(dict(status=stream_status, events=activity,
-                                                   ai=dict(local_ai.USAGE), busy=local_ai.LOCK.locked())).encode())
             if self.path == "/api/schedules":
                 try:
                     return self.respond(json.dumps(control.maintenance_schedules()).encode())
@@ -486,6 +512,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                    if self.path == "/api/activity":
+                        return self.respond(json.dumps(dict(docker_activity(db),status=stream_status,
+                            ai=dict(local_ai.USAGE),busy=local_ai.LOCK.locked())).encode())
                     if self.path in ("/api/registry","/api/environment"):
                         index = registry.read(db, PROBES["Docker"], json.loads(latest), self.path=="/api/environment")
                         return self.respond(json.dumps(index).encode())

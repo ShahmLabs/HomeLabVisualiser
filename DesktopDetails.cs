@@ -282,6 +282,8 @@ partial class Dashboard {
             if(incident) {
                 show("Issue",n.Str("symptom"));
                 show("Opened",When(n.Get("opened")));
+                double until=notifications.Until(AlertSession.Check(n));
+                if(until>Now) show("Notifications","Check muted until "+When(until));
                 if(n.Get("acknowledged")!=null) show("Acknowledged",When(n.Get("acknowledged")));
                 if(n.Get("ended")!=null) show("Closed",When(n.Get("ended")));
                 if(n.Get("ended")==null && n.Get("acknowledged")==null)

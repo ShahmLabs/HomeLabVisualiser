@@ -69,11 +69,9 @@ partial class Dashboard : Form {
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
         views = ActionButton("Views"), alerts=ActionButton("Alerts off");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
-    readonly Dictionary<string,double> cooldowns=new Dictionary<string,double>();
-    HashSet<string> openIds;
-    string alertScope="";
-    int quietMinutes=5;
-    double mutedUntil;
+    AlertSession notifications=new AlertSession();
+    double nextResume;
+    string notifiedIncident="";
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
     readonly List<Entry> rows = new List<Entry>();
@@ -189,13 +187,13 @@ partial class Dashboard : Form {
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
         tray.Icon=Icon;
-        EventHandler showLog=delegate {
+        Action<string> showLog=delegate(string selection) {
             if(!Enabled) return;
             if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
-            Activate(); Navigate("Incidents");
+            Activate(); Navigate("Incidents",selectId:selection);
         };
-        tray.BalloonTipClicked+=showLog;
-        tray.DoubleClick+=showLog;
+        tray.BalloonTipClicked+=delegate { showLog(notifiedIncident); };
+        tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
@@ -299,7 +297,7 @@ partial class Dashboard : Form {
             Navigate("Overview"); timer.Start();
         };
         timer.Tick+=delegate {
-            if(mutedUntil>0 && Now>=mutedUntil) { mutedUntil=0; AlertLabel(); }
+            if(nextResume>0 && Now>=nextResume) AlertLabel();
             if(WindowState!=FormWindowState.Minimized || tray.Visible) Reload(false);
         };
         Resize+=delegate {
@@ -454,8 +452,64 @@ partial class Dashboard : Form {
             footer.Text=ex is ApiError?ex.Message:"Cannot read "+page+". Check the local collector and refresh.";
         }
     }
+    sealed class AlertSession {
+        public string scope="";
+        public int quietMinutes=5;
+        public readonly Dictionary<string,double> mutes=new Dictionary<string,double>();
+        readonly Dictionary<string,double> cooldowns=new Dictionary<string,double>();
+        readonly Dictionary<string,double> deferred=new Dictionary<string,double>();
+        HashSet<string> openIds;
+        public static string Check(Obj row) { return row.Str("source")+"/"+row.Str("uid"); }
+        static string Id(Obj row) { return row.Str("id")+"/"+row.Str("opened"); }
+        public double Until(string key) {
+            double value;
+            return mutes.TryGetValue(key,out value)?value:0;
+        }
+        public List<Obj> Changes(Obj data,double now) {
+            var changes=new List<Obj>();
+            if(scope=="" || data.Get("incidents")==null || data.Get("effective")==null || data.Get("collectorError")!=null) return changes;
+            var previous=openIds;
+            var items=data.Rows("incidents").ToArray();
+            openIds=new HashSet<string>(items.Where(i=>i.Get("ended")==null).Select(Id));
+            if(previous==null) return changes;
+            foreach(var key in cooldowns.Where(p=>now-p.Value>=quietMinutes*60).Select(p=>p.Key).ToArray()) cooldowns.Remove(key);
+            foreach(var row in items) {
+                string source=row.Str("source"),id=Id(row);
+                if(scope!="All" && scope!=source) continue;
+                bool recovered=row.Str("outcome")=="Recovered" && previous.Contains(id);
+                if(!recovered && !openIds.Contains(id)) continue;
+                string check=Check(row);
+                double until=Math.Max(Until(""),Until(check));
+                var monitor=source=="Kuma" && row.Str("uid").StartsWith("monitor:")?
+                    data.Map("sources").Map("Kuma").Map("nodes").Map(row.Str("uid")):null;
+                double observed=monitor!=null?monitor.Num("heartbeat"):row.Num(recovered?"ended":"last_seen");
+                if(now<until || observed<until) {
+                    if(!recovered) deferred[id]=Math.Min(now,until);
+                    continue;
+                }
+                if(!recovered && monitor!=null && monitor.Str("state")!="down") {
+                    if(!previous.Contains(id) || monitor.Str("state")=="maintenance") deferred[id]=now;
+                    continue;
+                }
+                double delayed;
+                bool reminder=deferred.TryGetValue(id,out delayed);
+                if(reminder && (recovered || observed<delayed || row.Num("last_seen")<delayed)) continue;
+                if(!recovered && (row.Get("acknowledged")!=null || (previous.Contains(id) && !reminder))) continue;
+                string key=check+"/"+recovered;
+                if(cooldowns.ContainsKey(key)) continue;
+                cooldowns[key]=now; deferred.Remove(id); changes.Add(row);
+            }
+            foreach(string id in deferred.Keys.Where(k=>!openIds.Contains(k)).ToArray()) deferred.Remove(id);
+            foreach(string key in mutes.Keys.Where(k=>mutes[k]<=now).ToArray()) mutes.Remove(key);
+            return changes;
+        }
+    }
     void AlertLabel() {
-        alerts.Text=alertScope==""?"Alerts off":mutedUntil>Now?"Muted":alertScope=="All"?"Alerts on":alertScope+" alerts";
+        double now=Now;
+        nextResume=notifications.mutes.Values.Where(t=>t>now).DefaultIfEmpty().Min();
+        string scope=notifications.scope;
+        alerts.Text=scope==""?"Alerts off":notifications.Until("")>now?"Muted":scope=="All"?"Alerts on":scope+" alerts";
+        if(page=="Incidents") Populate();
         Arrange();
     }
     void AlertMenu() {
@@ -463,50 +517,61 @@ partial class Dashboard : Form {
         menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
         menu.Items.Add("While this window is open").Enabled=false;
         foreach(string scope in new[]{"","All","Kuma","Docker","Windows","Stats","Events","WUD"}) {
-            var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==alertScope};
+            var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==notifications.scope};
             option.Click+=delegate {
-                alertScope=scope; mutedUntil=0; cooldowns.Clear(); openIds=null;
+                if(scope==notifications.scope) return;
+                notifications=new AlertSession {scope=scope,quietMinutes=notifications.quietMinutes};
                 tray.Visible=scope!=""; AlertLabel(); CheckAlerts(snapshot);
             };
             menu.Items.Add(option);
         }
         menu.Items.Add(new ToolStripSeparator());
-        var cooldown=new ToolStripMenuItem("Cooldown   "+quietMinutes+" min");
+        var cooldown=new ToolStripMenuItem("Cooldown   "+notifications.quietMinutes+" min");
         foreach(int minutes in new[]{1,5,15}) {
-            var option=new ToolStripMenuItem(minutes+" min") { Checked=minutes==quietMinutes };
-            option.Click+=delegate { quietMinutes=minutes; };
+            var option=new ToolStripMenuItem(minutes+" min") { Checked=minutes==notifications.quietMinutes };
+            option.Click+=delegate { notifications.quietMinutes=minutes; };
             cooldown.DropDownItems.Add(option);
         }
         menu.Items.Add(cooldown);
-        var mute=menu.Items.Add(mutedUntil>Now?"Unmute now":"Mute for 1 hour");
+        var item=Selected;
+        if(item!=null && (notifications.scope=="All" || notifications.scope==item.record.Str("source"))) {
+            string key=AlertSession.Check(item.record);
+            var selected=new ToolStripMenuItem(item.record.Str("source")+" · "+item.cells[0].Replace("&","&&"));
+            foreach(int minutes in new[]{15,60,240}) {
+                var duration=selected.DropDownItems.Add(minutes==15?"Mute for 15 minutes":minutes==60?"Mute for 1 hour":"Mute for 4 hours");
+                duration.Click+=delegate { notifications.mutes[key]=Now+minutes*60; AlertLabel(); };
+            }
+            if(notifications.Until(key)>Now) {
+                var resume=selected.DropDownItems.Add("Resume now");
+                resume.Click+=delegate { notifications.mutes[key]=Now; AlertLabel(); };
+            }
+            menu.Items.Add(selected);
+        }
+        var active=notifications.mutes.Where(p=>p.Key!="" && p.Value>Now).ToArray();
+        if(active.Length>0) {
+            var resume=new ToolStripMenuItem("Resume muted check ("+active.Length+")");
+            foreach(var pair in active) {
+                var row=snapshot.Rows("incidents").FirstOrDefault(i=>AlertSession.Check(i)==pair.Key);
+                string label=row==null?pair.Key.Split('/')[0]:row.Str("source")+" · "+DisplayName(row.Str("name"));
+                var option=resume.DropDownItems.Add(label.Replace("&","&&")+"    until "+When(pair.Value));
+                option.Click+=delegate { notifications.mutes[pair.Key]=Now; AlertLabel(); };
+            }
+            menu.Items.Add(resume);
+        }
+        var mute=menu.Items.Add(notifications.Until("")>Now?"End global mute":"Mute all for 1 hour");
         mute.Enabled=tray.Visible;
-        mute.Click+=delegate { mutedUntil=mutedUntil>Now?0:Now+3600; AlertLabel(); };
+        mute.Click+=delegate { notifications.mutes[""]=notifications.Until("")>Now?Now:Now+3600; AlertLabel(); };
         var test=menu.Items.Add("Test notification");
-        test.Enabled=tray.Visible && mutedUntil<=Now;
-        test.Click+=delegate { tray.ShowBalloonTip(5000,"Homelab Visualizer","Test notification. Click to open Incidents.",ToolTipIcon.Info); };
+        test.Enabled=tray.Visible && notifications.Until("")<=Now;
+        test.Click+=delegate { notifiedIncident=""; tray.ShowBalloonTip(5000,"Homelab Visualizer","Test notification. Click to open Incidents.",ToolTipIcon.Info); };
         menu.Show(alerts,0,alerts.Height);
     }
     void CheckAlerts(Obj data) {
-        if(!tray.Visible || data.Get("incidents")==null || data.Get("effective")==null) return;
-        var previous=openIds;
-        var items=data.Rows("incidents");
-        openIds=new HashSet<string>(items.Where(i=>i.Get("ended")==null).Select(i=>i.Str("id")+"/"+i.Str("opened")));
-        double now=Now;
-        if(previous==null || mutedUntil>now) return;
-        foreach(var key in cooldowns.Where(p=>now-p.Value>=quietMinutes*60).Select(p=>p.Key).ToArray()) cooldowns.Remove(key);
-        var changes=new List<string>();
-        foreach(var item in items) {
-            string source=item.Str("source");
-            if(alertScope!="All" && source!=alertScope) continue;
-            string id=item.Str("id")+"/"+item.Str("opened");
-            bool recovered=item.Str("outcome")=="Recovered" && previous.Contains(id);
-            if(!recovered && (!openIds.Contains(id) || previous.Contains(id) || item.Get("acknowledged")!=null)) continue;
-            string key=source+"/"+item.Str("uid")+"/"+recovered;
-            if(cooldowns.ContainsKey(key)) continue;
-            cooldowns[key]=now; changes.Add(source+(recovered?" recovered":" opened"));
-        }
+        if(!tray.Visible) return;
+        var changes=notifications.Changes(data,Now);
         if(changes.Count>0) {
-            var lines=changes.GroupBy(s=>s).Select(g=>g.Key+" · "+g.Count());
+            notifiedIncident=changes.Count==1?changes[0].Str("id"):"";
+            var lines=changes.GroupBy(i=>i.Str("source")+(i.Get("ended")!=null?" recovered":" open")).Select(g=>g.Key+" · "+g.Count());
             tray.ShowBalloonTip(8000,"Homelab incidents",String.Join("   /   ",lines),ToolTipIcon.Info);
         }
     }
@@ -829,6 +894,7 @@ partial class Dashboard : Form {
             grid.Columns[2].FillWeight=113; grid.Columns[3].FillWeight=112;
             foreach(var i in page=="Overview"?open:snapshot.Rows("incidents")) {
                 string state=i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged");
+                if(i.Get("ended")==null && notifications.Until(AlertSession.Check(i))>Now) state="Muted";
                 if(i.Get("ended")==null && i.Str("source")=="Kuma" && Fresh("Kuma") && !disconnected &&
                     nodes.Map(i.Str("uid")).Str("state")=="maintenance") state="Maintenance";
                 Row(i.Str("id"),i,nodes.ContainsKey(i.Str("uid"))?ComponentName(nodes.Map(i.Str("uid"))):DisplayName(i.Str("name")).Replace("Custom - ",""),i.Str("symptom"),

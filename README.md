@@ -1,4 +1,6 @@
-# Homelab Visualizer 0.119
+# Homelab Visualizer 0.120
+
+Under **Verification → Run checks**, show all results and inspect **Windows shortcuts**. The collector compares the link targets, arguments and working folders with the current release. A missing optional registration is expected when startup was never configured. Windows may identify the link used to launch the collector. Invoking a Startup link manually can give the same result as signing in. This check cannot establish whether Task Manager or policy allows automatic launch. Use `homelab_verify(run=True, local_only=True)` to refresh verification and return the local checks. Diagnostics record the last result under `verificationAtRun.shortcuts`. The separate `startupConfigured` flag reflects the installation manifest.
 
 Select the WUD incident on **Overview** and choose **Check waits**. The same tab is available in incident details. This checks only recognized tasks from the latest report against the reviewed runner’s five-minute wait rule. **Would wait** means running or queued at the displayed observation time. **Idle at check** cannot clear an update. Unverified runners and missing or ambiguous task readings show **Unknown**. Use `homelab_maintenance(waits_only=True)` for this check without scanning recovery archives. Select the WhisperSubs incident for direct access to **Check sync**.
 

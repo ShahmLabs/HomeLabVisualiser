@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.89
+# Homelab Visualizer 0.90
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -478,6 +478,8 @@ Review the next sign-in effect, expiry, target and fingerprint. Request administ
 
 Choose **Media apps → Preferences** to change the clock and short or long date formats for all users of one application. Sonarr, Radarr and Lidarr support calendar headings. Radarr also supports movie runtime in minutes or hours and minutes. The examples use Tuesday, 4 March 2025 at 17:30 and a 75-minute movie. The choices come from the UI bundles of the supported versions. Custom formats stay masked and unchanged. The source fingerprint covers the whole UI configuration, including fields outside the editor. Restoring an older receipt preserves newer fields it never tracked.
 
+In **Lidarr → Preferences → Release types**, choose which albums, singles, EPs, broadcasts or other releases expand by default. Selecting a matching row in Settings opens that tab. Use `homelab_preview(target="media/lidarr", values={"expandEPByDefault":true})` for an MCP preview.
+
 In **Media apps → Bulk edit → Display preferences**, select Sonarr, Radarr, Lidarr or Prowlarr. Set shared display preferences and review each difference. Unchanged apps drop out of the preview. One remaining app uses its individual editor's approval path. All users of each selected application see changes after reloading.
 
 For a shared edit over MCP, use `homelab_preview_media(targets=["media/sonarr","media/radarr"], values={"theme":"dark"})`. Select two to four distinct targets with actual changes. Each must support every proposed value. Use **homelab_preview** for a single target.
@@ -513,7 +515,9 @@ Applications can report issues independently of their container and uptime check
 
 Use **Release limits** on Sonarr, Radarr or Lidarr to set a minimum age for new Usenet releases in minutes, Usenet retention in days or a maximum release size in MB. Retention skips older releases. Zero disables the corresponding limit. Restoring a change made before 0.39 preserves the current retention. These are stored indexer settings. The app never initiates a download to test the limits. Review the changed fields and exact target before approval. A change affects future decisions. Restoring settings cannot undo downloads already initiated.
 
-Open **Media apps → Bulk edit → Release limits** to compare Sonarr, Radarr and Lidarr. Select the apps and enter the limits to share. A blank field preserves each app's current value. The dashboard omits unchanged apps. Review the differences and the limits and RSS revisions under **Plan details**. Applying tracks all three limits for each changed app.
+Under **Radarr → Release limits**, set the [search offset](https://wiki.servarr.com/radarr/settings#indexers) relative to availability, prefer indexer flags or allow hardcoded subtitles. The visualizer accepts −365 to 365 days. Negative offsets start earlier, zero uses the availability date and positive offsets start later. Use `homelab_preview(target="media/radarr/limits", values={"availabilityDelay":-14})` to review a two-week advance. The existing subtitle tags stay private and unchanged.
+
+Open **Media apps → Bulk edit → Release limits** to compare Sonarr, Radarr and Lidarr. Select the apps and enter the limits to share. A blank field preserves each app's current value. The dashboard omits unchanged apps. Review the differences and the limits and RSS revisions under **Plan details**. Applying tracks the full release settings for each changed app. The bulk form keeps Radarr’s individual options unchanged.
 
 For MCP, `homelab_preview_media(targets=["media/sonarr/limits","media/radarr/limits"], values={"retention":30})` previews 30 days of Usenet retention on two apps. Include only targets that need a change. Use `homelab_preview` for one. Group approvals require current health and maintenance checks. If verification fails, the app attempts to undo matching writes in reverse order when safe. Review each receipt in History. Restoring any member previews the original values of the whole group.
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.89
+# Homelab Visualizer 0.90
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.90 preview
+
+Radarr release settings now include availability offset, indexer flags and hardcoded subtitles. Lidarr has a separate Release types tab for five expansion defaults. The native editor and MCP use the same typed values, approvals and recovery checks. Older receipts preserve preferences they did not track.
+
+Verified native tab selection and draft retention, version-matched live reads, and single and grouped MCP previews with approval declined. Isolated Radarr writes and restores preserved the subtitle tags. Live writes to both applications remain unverified.
 
 ## 0.89 preview
 

@@ -604,6 +604,50 @@ async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
     return {"removed":True,"id":id}
 
 
+def compose_checks(model):
+    checks = model.get("checks",{})
+    result = fields(model,"reason")
+    result["differences"] = [k for k,v in checks.items() if v is False]
+    result["unknown"] = [k for k,v in checks.items() if v is None]
+    result["matched"] = sum(v is True for v in checks.values())
+    if model.get("historical"):
+        result["earlierHashFields"] = model["historical"]["fields"]
+    return result
+
+
+@mcp.tool(annotations=READ)
+def homelab_compose_review(target: str, values: dict[str,str | None] | None=None) -> dict[str,Any]:
+    """Compare Docker to the deployment map for one Compose target from homelab_settings, or 'all' for a slower fleet survey. Optional changed keys amend the current draft for this check only. Null inherits. No staging, approval or deployment."""
+    if target=="all":
+        if values is not None:
+            raise ToolError("Review proposed values on a single service.")
+        report = api("compose/survey",{"run":True})
+        rows = [dict(fields(row,"target fileChain staged status"),**compose_checks(row["model"])) for row in report["rows"]]
+        return dict(checked=report["checked"],counts=dict(Counter(r["status"] for r in rows)),rows=rows)
+    index = api("registry")
+    editor = index["editors"].get(target)
+    choices = {r["key"]:r["choices"] for r in index["rows"] if r["target"]==target and r["access"]=="Draft"}
+    if not choices or not editor:
+        raise ToolError("Choose a current Compose service from homelab_settings.")
+    if any(k not in choices or v is not None and v not in choices[k] for k,v in (values or {}).items()):
+        raise ToolError("Use supported keys and exact non-secret choices for this service.")
+    stale = bool(editor.get("sourceChanged"))
+    proposed = {} if stale else editor.get("desired",{}).copy()
+    proposed.update(values or {})
+    draft = dict(target=target,source=editor["source"],version=editor.get("version",0),
+                 values={k:v for k,v in proposed.items() if v is not None})
+    report = api("compose/review",draft)
+    model = report["model"]
+    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable restrictions")
+    result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
+                  runtimeFileIds=[reference(p) for p in report["files"]],
+                  mappedFileIds=[reference(p) for p in report["mappedFiles"]],
+                  **fields(model,"checks mapped changed siblings"))
+    if "maintenance" in report:
+        result["maintenance"] = fields(report["maintenance"],"checked busy recovery archive")
+    return result
+
+
 @mcp.tool(annotations=READ)
 def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=None, profile_id: int | None=None) -> dict[str,Any]:
     """Preview one atomic local draft for 1-8 named Compose targets. Provide shared values OR a saved profile ID. Null removes a staged key. Profiles show skipped keys. No deployment."""

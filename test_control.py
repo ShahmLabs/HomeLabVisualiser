@@ -136,6 +136,7 @@ class ComposeOverrides(unittest.TestCase):
             report = compose.review(self.db,draft,self.docker)
         self.assertEqual(report["model"]["changed"],["TZ"])
         self.assertFalse(report["model"]["checks"]["Compose hash"])
+        self.assertNotEqual(report["status"],"Hash only")
         self.assertFalse(report["deployable"])
         self.assertEqual(json.loads(report["override"]),compose.document(target,draft["values"]))
         self.assertEqual([s for s in report["template"].splitlines() if not s.startswith("#")],["TZ=UTC"])
@@ -148,6 +149,7 @@ class ComposeOverrides(unittest.TestCase):
             stale = compose.survey(self.db,iter([self.docker(),[]]).__next__)["rows"][0]
         self.assertNotIn("draft",stale)
         self.assertNotIn("checks",stale["model"])
+        self.assertEqual(stale["status"],"Unverified")
         with patch("compose.project_config",side_effect=ValueError("private")):
             error = compose.review(self.db,draft,self.docker)
         self.assertIn("reason",error["model"])

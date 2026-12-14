@@ -76,6 +76,9 @@ async def check(entry):
             targets = [r["target"] for r in choices["rows"] if r["key"]=="TZ" and r["access"]=="Draft"
                        and r["status"]=="No draft"][:2]
             if len(targets)==2:
+                comparison = await call("compose_review",target=targets[0],values={"TZ":"UTC"})
+                assert comparison["deployable"] is False and comparison["values"]["TZ"]=="UTC"
+                assert not {"files","mappedFiles","override","template","source","image"} & comparison.keys()
                 preview = await call("preview_compose",targets=targets,values={"TZ":"UTC"})
                 assert (await call("apply",fingerprint=preview["fingerprint"]))["applied"] is False
                 shown = json.loads(prompts[-1].split("\n",1)[1])

@@ -864,70 +864,70 @@ partial class Dashboard {
     static string EarlierFields(Obj history) {
         return String.Join(", ",history.Items("fields").Cast<string>().Select(LabelFor));
     }
-    void ComposeSurvey() {
-        using(var sheet=Sheet("Compose · Docker and deployment files",570)) {
-            sheet.ClientSize=new Size(D(882),D(570));
-            var title=Caption("Checking running services against the deployment map…",Section,Ink);
-            title.SetBounds(D(18),D(7),D(845),D(38));
-            var table=ReviewTable("Compose comparisons");
-            table.SetBounds(D(18),D(48),D(846),D(383));
-            foreach(string label in new[]{"Service","Stack","Model checks","File order","Staged"}) table.Columns.Add(label,label);
-            table.Columns[0].FillWeight=175; table.Columns[1].FillWeight=164;
-            table.Columns[2].FillWeight=134; table.Columns[3].FillWeight=191; table.Columns[4].FillWeight=84;
-            var detail=Caption("",TextFont,Ink);
-            detail.SetBounds(D(18),D(435),D(846),D(68)); detail.BackColor=Paper; detail.Padding=new Padding(D(10),0,D(10),0);
-            sheet.Controls.AddRange(new Control[]{title,table,detail});
-            var check=Command(sheet,"Check impact",18,516,141); Accent(check); check.Enabled=false;
-            var close=Command(sheet,"Back",746,516,118); sheet.CancelButton=close; close.DialogResult=DialogResult.Cancel;
-            Action show=delegate {
-                var item=table.CurrentRow==null?null:table.CurrentRow.Tag as Obj;
-                check.Enabled=item!=null && item.ContainsKey("draft");
-                if(item==null) return;
-                var model=item.Map("model");
-                var checks=model.Map("checks");
-                var history=model.Map("historical");
-                var lines=new List<string>();
-                if(model.ContainsKey("reason")) lines.Add(model.Str("reason"));
-                foreach(var group in checks.Where(p=>!true.Equals(p.Value)).GroupBy(p=>p.Value==null))
-                    lines.Add((group.Key?"Unknown: ":"Differs: ")+String.Join(", ",group.Select(p=>p.Key)));
-                if(history.Count!=0) lines.Add("Recorded hash matches earlier settings: "+EarlierFields(history));
-                if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match. File order and staged preferences are compared separately.");
-                detail.Text=item.Str("target").Substring(8)+"    ·    "+String.Join("\r\n",lines);
-            };
-            table.CurrentCellChanged+=delegate { show(); };
-            check.Click+=delegate { ComposeReview(sheet,((Obj)table.CurrentRow.Tag).Map("draft")); };
-            table.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) check.PerformClick(); };
-            table.KeyDown+=delegate(object s,KeyEventArgs e) {
-                if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; check.PerformClick(); }
-            };
-            sheet.Shown+=async delegate {
-                try {
-                    var report=await Api("compose/survey",new {run=true});
-                    if(sheet.IsDisposed || !sheet.Visible) return;
-                    int matched=0,different=0,unknown=0;
-                    foreach(var item in report.Rows("rows")) {
-                        var checks=item.Map("model").Map("checks");
-                        var id=item.Str("target").Split('/');
-                        int count=checks.Count(p=>false.Equals(p.Value));
-                        string state;
-                        if(count>0) { different++; state=count==1?"1 difference":count+" differences"; }
-                        else if(checks.Count==0 || checks.Any(p=>p.Value==null)) { unknown++; state="Unverified"; }
-                        else { matched++; state="Matches"; }
-                        int i=table.Rows.Add(ServiceName(id[2]),ServiceName(id[1]),state,
-                            item.Str("fileChain"),item.Str("staged","—"));
-                        table.Rows[i].Tag=item;
-                        table.Rows[i].Cells[2].Style.ForeColor=count>0?Amber:state=="Matches"?Sea:Hint;
-                    }
-                    title.Text="Differences  "+different+"    ·    Matches  "+matched+"    ·    Unverified  "+unknown+"      "+When(report.Get("checked"));
-                    if(table.Rows.Count==0) detail.Text="No running services with supported Compose preferences.";
-                    else { show(); table.Focus(); }
-                } catch(Exception ex) {
-                    if(sheet.IsDisposed || !sheet.Visible) return;
-                    title.Text="Review unavailable"; detail.Text=ex is ApiError?ex.Message:"Check Docker and retry.";
+    Form ComposeSurvey() {
+        var sheet=Sheet("Compose · Docker and deployment files",570);
+        sheet.ClientSize=new Size(D(882),D(570));
+        var title=Caption("Checking running services against the deployment map…",Section,Ink);
+        title.SetBounds(D(18),D(7),D(845),D(38));
+        var table=ReviewTable("Compose comparisons");
+        table.SetBounds(D(18),D(48),D(846),D(383));
+        foreach(string label in new[]{"Service","Stack","Model checks","File order","Staged"}) table.Columns.Add(label,label);
+        table.Columns[0].FillWeight=175; table.Columns[1].FillWeight=164;
+        table.Columns[2].FillWeight=134; table.Columns[3].FillWeight=191; table.Columns[4].FillWeight=84;
+        var detail=Caption("",TextFont,Ink);
+        detail.SetBounds(D(18),D(435),D(846),D(68)); detail.BackColor=Paper; detail.Padding=new Padding(D(10),0,D(10),0);
+        sheet.Controls.AddRange(new Control[]{title,table,detail});
+        var check=Command(sheet,"Check impact",18,516,141); Accent(check); check.Enabled=false;
+        var close=Command(sheet,"Back",746,516,118); sheet.CancelButton=close; close.DialogResult=DialogResult.Cancel;
+        Action show=delegate {
+            var item=table.CurrentRow==null?null:table.CurrentRow.Tag as Obj;
+            check.Enabled=item!=null && item.ContainsKey("draft");
+            if(item==null) return;
+            var model=item.Map("model");
+            var checks=model.Map("checks");
+            var history=model.Map("historical");
+            var lines=new List<string>();
+            if(model.ContainsKey("reason")) lines.Add(model.Str("reason"));
+            if(item.Str("status")=="Hash only")
+                lines.Add("Compose hash differs. The other "+(checks.Count-1)+" checks match.");
+            else foreach(var group in checks.Where(p=>!true.Equals(p.Value)).GroupBy(p=>p.Value==null))
+                lines.Add((group.Key?"Unknown    ·    ":"Differs    ·    ")+String.Join(", ",group.Select(p=>p.Key)));
+            if(history.Count!=0) lines.Add("Earlier hash match    ·    "+EarlierFields(history));
+            if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match. File order and staged preferences are compared separately.");
+            detail.Text=item.Str("target").Substring(8)+"    ·    "+String.Join("\r\n",lines);
+        };
+        table.CurrentCellChanged+=delegate { show(); };
+        check.Click+=delegate { ComposeReview(sheet,((Obj)table.CurrentRow.Tag).Map("draft")); };
+        table.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) check.PerformClick(); };
+        table.KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; check.PerformClick(); }
+        };
+        sheet.Shown+=async delegate {
+            try {
+                var report=await Api("compose/survey",new {run=true});
+                if(sheet.IsDisposed || !sheet.Visible) return;
+                int matched=0,different=0,hashOnly=0,unknown=0;
+                foreach(var item in report.Rows("rows")) {
+                    var id=item.Str("target").Split('/');
+                    string state=item.Str("status","Unverified");
+                    if(state=="Hash only") hashOnly++;
+                    else if(state=="Differs") different++;
+                    else if(state=="Matches") matched++;
+                    else unknown++;
+                    int i=table.Rows.Add(ServiceName(id[2]),ServiceName(id[1]),state,
+                        item.Str("fileChain"),item.Str("staged","—"));
+                    table.Rows[i].Tag=item;
+                    table.Rows[i].Cells[2].Style.ForeColor=state=="Differs"?Amber:state=="Matches"?Sea:Hint;
                 }
-            };
-            sheet.ShowDialog(this);
-        }
+                title.Text="Differences  "+different+"    ·    Hash only  "+hashOnly+"    ·    Unverified  "+unknown+"    ·    Matches  "+matched+"      "+When(report.Get("checked"));
+                if(table.Rows.Count==0) detail.Text="No running services with supported Compose preferences.";
+                else { show(); table.Focus(); }
+            } catch(Exception ex) {
+                if(sheet.IsDisposed || !sheet.Visible) return;
+                title.Text="Review unavailable"; detail.Text=ex is ApiError?ex.Message:"Check Docker and retry.";
+            }
+        };
+        return sheet;
     }
     void SaveReview(Form sheet,Button save,Obj report,bool template) {
         string name=report.Str("target").Substring(8).Replace('/','.')+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss");

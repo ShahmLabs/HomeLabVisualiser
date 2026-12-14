@@ -296,7 +296,7 @@ partial class Dashboard : Form {
                 else Navigate("Inventory");
                 return;
             }
-            if(page=="Compose") { ComposeSurvey(); return; }
+            if(page=="Compose") { using(var sheet=ComposeSurvey()) sheet.ShowDialog(this); return; }
             if(page=="Environment" && variableOwner!="") {
                 expandedKeys=!expandedKeys; offset=0; Filter(); return;
             }

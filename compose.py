@@ -342,6 +342,17 @@ def safe_comparison(row,item,values,cache=None):
         return dict(reason="Cannot verify the mapped project. Check its file format and Compose configuration locally.")
 
 
+def comparison_status(model):
+    checks = model.get("checks",{})
+    failed = [k for k,v in checks.items() if v is False]
+    incomplete = not checks or "reason" in model or None in checks.values()
+    if failed == ["Compose hash"] and not incomplete:
+        return "Hash only"
+    if failed:
+        return "Differs"
+    return "Unverified" if incomplete else "Matches"
+
+
 survey_lock = threading.Lock()
 
 
@@ -367,8 +378,9 @@ def survey(db,docker):
             target = result["target"]
             item = services[target]
             if current.get(target) != item or live[item["uid"]] not in confirmed:
-                result.update(model=dict(reason="Service changed during review. Refresh and retry."),fileChain="Unknown")
+                result.update(model=dict(reason="Service changed during review. Refresh and retry."),fileChain="Unknown",status="Unverified")
                 continue
+            result["status"] = comparison_status(result["model"])
             result["draft"] = dict(target=target,version=item.get("version",0),source=item["source"],
                                    values={} if item.get("sourceChanged") else item.get("desired",{}))
             result["staged"] = ("Stale" if item.get("sourceChanged") else "Inherit" if not item.get("desired")
@@ -397,7 +409,7 @@ def review(db,draft,docker):
                   policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
-                  model=model,deployable=False,override=export,template=template,
+                  model=model,status=comparison_status(model),deployable=False,override=export,template=template,
                   restrictions=["No verified deployment route for this override. Rollback and disruptive change approval are required."])
     if model.get("changed"):
         report["steps"] = [

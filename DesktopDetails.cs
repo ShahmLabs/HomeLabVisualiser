@@ -760,7 +760,8 @@ partial class Dashboard {
                 show("User",WindowsValue(n.Get("user"),n.Str("key")));
                 show("New session",WindowsValue(n.Get("session"),n.Str("key"))+"    ·    "+When(n.Get("observedAt")));
                 show("Inventory process",n.Str("probe")+"    ·    "+When(n.Get("probeAt")));
-                if(n.Yes("typed")) {
+                if(IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
+                else if(n.Yes("typed")) {
                     foreach(var field in extra.Rows("rows").Where(r=>r.Str("adapter")=="windows" && r.Str("key")==n.Str("key"))) {
                         if(field.Str("scope")=="User") show("Source",field.Str("precedence"));
                         if(field.Str("access")=="Read only") continue;
@@ -848,7 +849,9 @@ partial class Dashboard {
                     show("Tracked",LimitValue(n.Str("key"),n.Str("tracked","—")));
                     show("Service baseline",n.Str("trackingStatus"));
                 }
-                if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));
+                if(env && IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
+                else if(env && HasVariableSources(n)) action("Source files",135,()=>ShowEnvironmentSources(n.Str("uid")));
+                else if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));
                 else if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
                     action(n.Str("adapter")=="ollama"?"Compare":n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
                 if(env) {

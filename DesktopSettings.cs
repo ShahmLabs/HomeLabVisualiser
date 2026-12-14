@@ -1409,6 +1409,14 @@ partial class Dashboard {
             return form;
         }
     }
+    static bool IsWindowsPath(Obj field) {
+        return !field.ContainsKey("uid") && field.Str("owner")=="Windows" &&
+            field.Str("key").Equals("PATH",StringComparison.OrdinalIgnoreCase);
+    }
+    bool HasVariableSources(Obj field) {
+        return field.Str("access","Read only")=="Read only" && field.ContainsKey("uid") &&
+            extra.Rows("files").Any(file=>file.Str("uid")==field.Str("uid"));
+    }
     void OpenRow() { OpenEntry(Selected); }
     void OpenEntry(Entry row) {
         if(row==null) return;
@@ -1427,7 +1435,7 @@ partial class Dashboard {
                 string target=field.Str("target"),route=field.Str("adapter");
                 if(route=="deploy") { ManageStack(field.Str("uid"),field); break; }
                 if(route=="watch") { PreviewServiceWatch("service:"+field.Str("owner"),false); break; }
-                if(route=="path" || (page=="Environment" && variableOwner=="windows" && field.Str("key")=="PATH")) {
+                if(route=="path" || (page=="Environment" && IsWindowsPath(field))) {
                     ReviewPath(); break;
                 }
                 var editor=extra.Map("editors").Map(target);

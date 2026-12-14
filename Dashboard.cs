@@ -482,6 +482,7 @@ partial class Dashboard : Form {
             else if(page=="Windows") Navigate("Environment",ownerId:"windows",files:true,
                 selectId:row==null?"":"windows/"+row.record.Str("key"));
             else if(showOwners) FilterVariables("",true);
+            else if(page=="Environment" && row!=null && HasVariableSources(row.record)) ShowEnvironmentSources(row.record.Str("uid"));
             else if(page=="Environment") OpenRow();
             else if(page=="Compose" && row!=null) {
                 var n=row.record;
@@ -1620,8 +1621,10 @@ partial class Dashboard : Form {
             bool scoped=variableOwner.StartsWith("container:");
             secondary.Text=showOwners && extra.Items("files").Length>0?"Source files":scoped?"Files ▾":compareFiles?"Variables":variableOwner=="windows"?"Compare scopes":"Compare files";
             environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":access=="Preview"?"Preview":CompareWindows?"Edit user":"Edit";
-            if(scoped && rows.All(item=>item.record.Str("access","Read only")=="Read only")) environment.Visible=false;
-            environment.Enabled=showOwners || access!="Read only";
+            if(!showOwners && r!=null && IsWindowsPath(r.record)) environment.Text="Review PATH";
+            else if(!showOwners && r!=null && HasVariableSources(r.record)) environment.Text="Source files";
+            else if(!showOwners && access=="Read only") environment.Visible=false;
+            environment.Enabled=environment.Visible;
             secondary.Enabled=scoped?environmentMatches!=null:variableOwner=="windows"?extra.ContainsKey("windowsScopes"):
                 compareFiles || variableOwner=="" || rows.Any(item=>item.record.Items("declarations").Length>0);
             ownerList.Visible=!showOwners && (variableOwner!="" || allVariables || compareFiles);

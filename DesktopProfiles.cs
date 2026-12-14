@@ -182,17 +182,17 @@ partial class Dashboard {
             return f;
         }
     }
-    void ShowEnvironmentSources() {
-        using(var form=EnvironmentSources()) if(form!=null) form.ShowDialog(this);
+    void ShowEnvironmentSources(string uid=null) {
+        using(var form=EnvironmentSources(uid??variableOwner)) if(form!=null) form.ShowDialog(this);
     }
-    Form EnvironmentSources() {
-        var files=extra.Rows("files").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner)
+    Form EnvironmentSources(string owner) {
+        var files=extra.Rows("files").Where(n=>owner=="" || n.Str("uid")==owner)
             .OrderBy(EnvironmentOwner).ToArray();
         if(files.Length==0) return null;
         var gaps=files.Where(n=>n.Yes("review")).ToArray();
         string state=disconnected || !Fresh("Docker") || extra.Items("missing").Contains("Docker")?"Stale":gaps.Length>0?"Partial":"";
-        var deployment=extra.Rows("deployment").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner).ToArray();
-        var form=Details("Environment","Source files","Docker   ·   "+When(files[0].Get("observedAt")),state);
+        var deployment=extra.Rows("deployment").Where(n=>owner=="" || n.Str("uid")==owner).ToArray();
+        var form=Details("Environment","Source files",(owner==""?"Docker":EnvironmentOwner(files[0]))+"   ·   "+When(files[0].Get("observedAt")),state);
         var open=Command(form,"Show variables",22,463,154);
         open.BringToFront();
         Func<Table> active=()=>form.Controls.OfType<Table>().FirstOrDefault(t=>t.Visible);
@@ -212,7 +212,7 @@ partial class Dashboard {
             table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
             table.Columns[0].FillWeight=150; table.Columns[1].FillWeight=109;
             table.Columns[2].FillWeight=254; table.Columns[3].FillWeight=61; table.Columns[4].FillWeight=120;
-            table.Columns[0].Visible=variableOwner=="";
+            table.Columns[0].Visible=owner=="";
             foreach(var item in group) {
                 string name=item.Num("count")>1?item.Str("count")+" files":item.Str("name","—");
                 string result=SourceStatus(item.Str("status"));
@@ -230,7 +230,7 @@ partial class Dashboard {
                 if(table.CurrentRow!=null) table.CurrentRow.Selected=true;
             };
         }
-        if(deployment.Length>0) DeploymentMap(form,deployment,navigate);
+        if(deployment.Length>0) DeploymentMap(form,deployment,navigate,owner);
         if(state!="Stale" && deployment.Any(d=>d.ContainsKey("reviewTarget"))) {
             var inspect=Command(form,"Inspect project",355,463,165);
             inspect.Visible=false; inspect.BringToFront();
@@ -256,13 +256,13 @@ partial class Dashboard {
         };
         return form;
     }
-    void DeploymentMap(Form form,Obj[] owners,Action navigate) {
+    void DeploymentMap(Form form,Obj[] owners,Action navigate,string ownerId) {
         var table=DetailPage(form,"Deployment map","Container","First change","Docker files","Map files","Result");
         table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
         var compare=Command(form,"Compare layers",188,463,155);
         compare.Visible=false; compare.BringToFront();
-        bool scoped=variableOwner!="";
-        string selected=variableOwner;
+        bool scoped=ownerId!="";
+        string selected=ownerId;
         Action show=delegate {
             bool detail=selected!="";
             table.Rows.Clear();

@@ -1,5 +1,7 @@
+param([switch]$ReuseAnalysis)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$scriptCache = if ($ReuseAnalysis) { [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable } else { @{} }
 
 function Get-ScriptEvidence([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
@@ -18,6 +20,9 @@ function Get-ScriptEvidence([string]$Path) {
         $stream.ReadExactly($bytes)
     } finally { $stream.Dispose() }
     $result = @{sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)); analysis='Fingerprint only'}
+    if ($file.Extension -eq '.ps1' -and $scriptCache.Contains($result.sha256)) {
+        return $scriptCache[$result.sha256]
+    }
     $text = [Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff)
     if ($file.Extension -eq '.vbs') {
         $result.analysis = 'VBScript literal paths'

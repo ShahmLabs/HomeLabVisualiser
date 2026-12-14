@@ -91,25 +91,34 @@ ConvertTo-Json -InputObject $result -Compress
 """
 
 
+_certificate_metadata = {}
+
+
 def certificates(names):
-    leaves = {}
+    global _certificate_metadata
+    leaves, digests, decoded = {}, {}, {}
     for name in names:
         try:
-            text, _ = read_config(PROXY_DATA / "custom_ssl" / name / "fullchain.pem")
+            text, digest = read_config(PROXY_DATA / "custom_ssl" / name / "fullchain.pem")
         except (OSError, ValueError):
+            continue
+        digests[name] = digest
+        if digest in _certificate_metadata:
+            decoded[name] = _certificate_metadata[digest]
             continue
         match = re.search(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----", text)
         if match:
             leaves[name] = match[0]
-    if not leaves:
-        return {}
-    try:
-        result = subprocess.run([r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoProfile", "-Command",
-                                 DECODE_CERTS], input=json.dumps(leaves), check=True, encoding="utf8",
-                                timeout=10, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        return json.loads(result.stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return {}
+    if leaves:
+        try:
+            result = subprocess.run([r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoProfile", "-Command",
+                                     DECODE_CERTS], input=json.dumps(leaves), check=True, encoding="utf8",
+                                    timeout=10, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            decoded.update(json.loads(result.stdout))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    _certificate_metadata = {digests[name]: metadata for name, metadata in decoded.items()}
+    return decoded
 
 
 def proxies():

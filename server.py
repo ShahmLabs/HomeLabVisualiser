@@ -44,9 +44,10 @@ TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
 
-def observe(source, probe):
+def observe(source, probe, submitted):
     start = time.monotonic()
     result = graph(source, probe())
+    result["waitMs"] = round((start - submitted) * 1000)
     result["durationMs"] = round((time.monotonic() - start) * 1000)
     return result
 
@@ -74,8 +75,12 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
                                FROM snapshot WHERE source='Kuma'""").fetchone()
         if cursor and all(type(n) is int and n>0 for n in cursor):
             probes = dict(probes, Kuma=partial(kuma,cursor))
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
+    # Serialize the three PowerShell inventory jobs without occupying another worker while they wait.
+    with ThreadPoolExecutor(max_workers=1) as inventory, ThreadPoolExecutor(max_workers=2) as pool:
+        pending = {}
+        for source, probe in probes.items():
+            worker = inventory if source in ("Windows", "Network", "Events") else pool
+            pending[source] = worker.submit(observe, source, probe, time.monotonic())
     if prior is not None:
         for name, previous in prior["sources"].items():
             if name in probes:

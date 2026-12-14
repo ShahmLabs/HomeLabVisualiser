@@ -8,7 +8,6 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-import threading
 import time
 
 from environment import PREFERENCES, compare_settings, compose_inventory, preferences
@@ -31,19 +30,22 @@ FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
 
 
-_powershell = threading.Lock()
-
-
-def run(*args):
-    if args[0] == PS:
-        with _powershell:
-            return _capture(args)
-    return _capture(args)
-
-
-def _capture(args):
-    return subprocess.run(args, capture_output=True, check=True, timeout=20,
+def run(*args, input_text=None):
+    return subprocess.run(args, input=input_text, capture_output=True, check=True, timeout=20,
                           encoding="utf8", creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS).stdout
+
+
+_script_analysis = {}
+
+
+def windows():
+    global _script_analysis
+    rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
+                          input_text=json.dumps(_script_analysis)))
+    # Keep only derived facts from the last inventory. The collector rechecks paths and hashes every read.
+    _script_analysis = {s["sha256"]: {k:s[k] for k in ("sha256","analysis","commandCount","tryBlocks","operations")}
+                        for s in rows["scripts"].values() if s["analysis"] == "PowerShell AST"}
+    return rows
 
 
 def docker():
@@ -572,11 +574,11 @@ def task_events(anchor=None):
 
 
 PROBES = {
-    "Windows": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1")),
+    "Windows": windows,
     "Stats": docker_stats,
+    "Events": task_events,
     "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
     "Docker": docker,
-    "Events": task_events,
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Kuma": kuma,
     "Ollama": local_ai.catalog,

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.127
+# Homelab Visualizer 0.128
 
 In **Inventory**, search `port:5353` for exact local TCP and UDP port matches. Select **UDP endpoint** or **TCP listener** to compare addresses and sampled PIDs. Inspect a UDP row for the complete list. MCP returns up to 128 ports and the total count in `homelab_component`. Windows can report more than one owner of a shared UDP port. A binding alone does not establish reachability or continued process ownership.
 
@@ -10,7 +10,7 @@ Select a WUD timeout on **Overview** and choose **Check waits**. The same tab is
 
 Select a service under **Inventory → Service** and choose **Watch** to preview a local outage alert. A successful Windows scan opens an incident for a stopped, paused or missing service and clears it when running. Monitoring follows the exact service name. Review active alerts in **Settings → Service alerts** or undo a change in **History**. This never starts or stops a service.
 
-**Task account** uses the latest retained start event for the exact sync task. When Windows identifies SYSTEM, Check sync compares that identity with the on-disk AWAC operator list. It reports **Operator mismatch** only for the reviewed controller, pipe client and sync script hashes. The collector keeps a SYSTEM flag and never returns the operator list. MCP exposes the comparison as `task.operatorCheck`. The running controller may have loaded a different configuration. Have the AWAC owner verify the scheduled identity and the intended read-only integration before changing any permissions.
+**Task account** compares the latest Windows start for WhisperSubs with AWAC’s on-disk operator list. It recognizes SYSTEM and the collector user. Other identities stay unknown. The collector records flags without saving account names or SIDs. Check sync and MCP `task.operatorCheck` verify the launcher, controller, overlay, pipe client and sync script versions before reporting a match or mismatch. The running controller may have loaded a different configuration.
 
 **Media apps → Retries** edits failed download retries in Sonarr, Radarr or Lidarr, including the separate setting for interactive search selections. For a shared change, choose **Bulk edit → Failed downloads**. Leave a setting on its current or mixed selection to keep each app’s value. MCP accepts two or three `/retries` targets with `homelab_preview_media`. For example, `homelab_preview(target="media/sonarr/retries", values={"autoRedownloadFailedFromInteractiveSearch":false})` prepares a change. The working folders, completed download handling and polling interval are preserved. Restoring the settings cannot undo searches or replacement downloads.
 

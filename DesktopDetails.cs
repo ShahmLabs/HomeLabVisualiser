@@ -438,10 +438,10 @@ partial class Dashboard {
                 if(scope.Get("active")!=null) Fact(table,"Covered checks","GPU Worker Health and Chunk Proxy Health    ·    "+When(scope.Get("observed")));
                 Fact(table,"Windows task",task.Yes("current")?task.Str("outcome")+"    ·    "+When(task.Get("lastEvent")):"No current task evidence");
                 var account=task.Map("operatorCheck");
-                if(account.Str("account")=="SYSTEM") {
-                    Fact(table,"Task account","SYSTEM    ·    Last start "+When(account.Get("started"))+"    ·    "+account.Str("timedOutRuns")+" runs with timeouts");
+                if(account.ContainsKey("account")) {
+                    Fact(table,"Task account",account.Str("account")+"    ·    Last start "+When(account.Get("started"))+"    ·    Timeouts "+account.Str("timedOutRuns"));
                     Fact(table,"AWAC operators",account.Str("state")=="Operator mismatch"?
-                        "SYSTEM is absent from the on-disk list. Ask the AWAC owner to check sync access.":account.Str("state"));
+                        "Task account missing from the on-disk list":account.Str("state"));
                 }
                 if(task.Yes("current") && task.ContainsKey("passRuns") && task.Num("timed")>0)
                     Fact(table,"Sync log",task.Num("passRuns")==0?"No matching pass in the sampled log":

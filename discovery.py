@@ -8,6 +8,7 @@ import ntpath
 import re
 from pathlib import Path
 import socket
+from subprocess import SubprocessError
 import sys
 import time
 import xml.etree.ElementTree as XML
@@ -727,6 +728,17 @@ class TaskSignal:
             self.kernel.CloseHandle(self.signal)
 
 
+@lru_cache(maxsize=1)
+def collector_identity():
+    identity = run(PS,"-NoProfile","-NonInteractive","-Command",
+                   "$i=[Security.Principal.WindowsIdentity]::GetCurrent(); $i.Name; $i.User.Value",
+                   timeout=5).splitlines()
+    name,sid = identity
+    if not name or not re.fullmatch(r"S-1-5-21-(?:\d+-){3}\d+",sid):
+        raise ValueError("Unsupported collector account")
+    return name.casefold(),sid
+
+
 def task_event(xml):
     root = XML.fromstring(xml)
     system = root.find("{*}System")
@@ -742,9 +754,17 @@ def task_event(xml):
     row = dict(task=task,event=int(system.findtext("{*}EventID")),record=int(system.findtext("{*}EventRecordID")),
                run=fields.get("InstanceId") or fields.get("TaskInstanceId") or (activity.strip("{}").lower() if activity else None),
                result=fields.get("ResultCode"),at=int(created.timestamp())*1000+created.microsecond//1000)
-    if (row["event"]==100 and task.casefold()==SYNC_TASK.casefold() and
-            (fields.get("UserContext") or "").upper() in (r"NT AUTHORITY\SYSTEM","S-1-5-18")):
-        row["syncSystem"] = True
+    if row["event"]==100 and task.casefold()==SYNC_TASK.casefold():
+        context = (fields.get("UserContext") or "").casefold()
+        if context in (r"nt authority\system","s-1-5-18"):
+            row["syncSystem"] = True
+        elif context:
+            try:
+                name,sid = collector_identity()
+                if context in (name,sid.casefold()):
+                    row["syncUser"] = True
+            except (OSError,SubprocessError,ValueError):
+                pass
     return row
 
 

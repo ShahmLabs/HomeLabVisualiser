@@ -684,6 +684,8 @@ def task_runs(current, old, windows=None):
             run["start"] = event["at"]
             if task==SYNC_TASK.casefold() and event.get("syncSystem") is True:
                 run["syncSystem"] = True
+            elif task==SYNC_TASK.casefold() and event.get("syncUser") is True:
+                run["syncUser"] = True
         if code in TRIGGERS:
             run["trigger"] = TRIGGERS[code]
         if code in (101, 102, 111):

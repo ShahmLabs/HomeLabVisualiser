@@ -465,10 +465,12 @@ def sync_history(wud):
 
 def sync_operator_check(runs):
     latest = max((r for r in runs if "start" in r),key=lambda r:r["start"],default={})
-    if not latest.get("syncSystem"):
+    flag = "syncSystem" if latest.get("syncSystem") else "syncUser"
+    if not latest.get(flag):
         return dict(state="Account unknown")
-    result = dict(state="Policy unverified",account="SYSTEM",started=latest["start"]/1000,
-                  timedOutRuns=sum(r.get("syncSystem",False) and
+    result = dict(state="Policy unverified",account="SYSTEM" if flag=="syncSystem" else "Collector user",
+                  started=latest["start"]/1000,
+                  timedOutRuns=sum(r.get(flag,False) and
                       any(h["category"]=="Pipe read timeout" for h in r.get("holds",[])) for r in runs))
     root = discovery.SYNC_LOG.parents[2]
     try:
@@ -476,16 +478,19 @@ def sync_operator_check(runs):
         if not isinstance(operators,list) or not operators or not all(isinstance(s,str) and
                 re.fullmatch(r"S-1-5-(?:21-(?:\d+-){3}\d+|18)",s) for s in operators):
             return result
-        result["listedOnDisk"] = "S-1-5-18" in operators
+        sid = "S-1-5-18" if flag=="syncSystem" else discovery.collector_identity()[1]
+        result["listedOnDisk"] = sid in operators
         # Only interpret operator membership for reviewed versions of both ends of the sync.
         for path,expected in (
+            (root/"Start-AWACController.ps1","f09c2f1b8c142fd5720099cccd96d3f1fff266cb4dcb5002ede943f1f95bcf72"),
+            (root/"state/production_host_acceptance.py","e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),
             (root/"production_host.py","b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036"),
             (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7"),
             (discovery.SYNC_LOG.parent/"KumaSync.py","e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a")):
             if read_config(path)[1]!=expected:
                 return result
         result["state"] = "Listed on disk" if result["listedOnDisk"] else "Operator mismatch"
-    except READ_ERRORS:
+    except (*READ_ERRORS,subprocess.SubprocessError):
         pass
     return result
 

@@ -771,7 +771,7 @@ def homelab_update_reports() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_sync_check() -> dict[str,Any]:
-    """Compare the Kuma GPU maintenance switch and exact two-monitor scope with AWAC readings. Separate reads cannot prove a task applied the setting. The name-based Kuma list is broader. task.operatorCheck compares SYSTEM start evidence to the on-disk operator list only. Live permissions remain unverified. history summarizes current and rotated log samples. waitCategories counts WUD attempts naming this task by overlapping hold type. One attempt can count in several categories. Timing cannot prove cause. Times are Unix seconds."""
+    """Compare the Kuma GPU maintenance switch and exact two-monitor scope with AWAC readings. Separate reads cannot prove a task applied the setting. The name-based Kuma list is broader. task.operatorCheck compares SYSTEM or collector user start evidence to the on-disk operator list only. Live permissions remain unverified. history summarizes current and rotated log samples. waitCategories counts WUD attempts naming this task by overlapping hold type. One attempt can count in several categories. Timing cannot prove cause. Times are Unix seconds."""
     return api("maintenance",{"check":"whispersubs"})
 
 

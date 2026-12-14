@@ -629,6 +629,15 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(result["nodes"]["execution:"+task.lower()]["review"])
         import maintenance
         self.assertEqual(maintenance.sync_operator_check(result["runs"][task]),{"state":"Account unknown"})
+        events[0]["syncUser"] = True
+        sid = "S-1-5-21-1-2-3-1001"
+        with patch.object(discovery,"collector_identity",return_value=("local",sid)), \
+             patch.object(maintenance,"read_config",return_value=(json.dumps({"operators":[sid]}),"changed")):
+            check = maintenance.sync_operator_check(collect()["runs"][task])
+        self.assertTrue(check["listedOnDisk"])
+        self.assertEqual(check["account"],"Collector user")
+        self.assertNotIn(sid,str(check))
+        del events[0]["syncUser"]
         events[0]["syncSystem"] = True
         with patch.object(maintenance,"read_config",return_value=('{"operators":["S-1-5-18"]}',"changed")):
             check = maintenance.sync_operator_check(collect()["runs"][task])

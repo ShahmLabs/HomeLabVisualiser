@@ -156,6 +156,11 @@ def environment(snapshot, index):
             draft = drafts.get((uid,key))
             if draft and draft.get("effective")==observed and status!="Stale":
                 row.update(adapter="compose",target=draft["target"],access="Draft")
+                for field in ("tracked","trackingStatus","replaced"):
+                    if field in draft:
+                        row[field] = draft[field]
+                if draft.get("trackingStatus") in ("Drift","Replaced"):
+                    row["review"] = True
                 if "desired" in draft:
                     row["desired"] = draft["desired"]
                 if draft["status"]=="Source changed":
@@ -372,7 +377,8 @@ def read(db, docker, snapshot, variables_only=False):
             for target,item in sorted(compose.registry(db,containers).items()):
                 staged = item.get("desired",{})
                 observed = item.get("observed",{})
-                for key in sorted(observed.keys() | staged.keys()):
+                tracked = item.get("tracked",{})
+                for key in sorted(observed.keys() | staged.keys() | tracked.keys()):
                     if key not in PREFERENCES:
                         continue
                     state = "Unavailable" if key not in observed else "Staged" if key in staged else "No draft"
@@ -384,6 +390,10 @@ def read(db, docker, snapshot, variables_only=False):
                         row["effective"] = observed[key]
                     if key in staged:
                         row["desired"] = staged[key]
+                    if key in tracked:
+                        row["tracked"] = tracked[key]
+                    if tracked:
+                        row.update(trackingStatus=item["trackingStatus"],replaced=item["replaced"])
         if not variables_only:
             for container in containers or []:
                 if len(container) <= 20 or type(container[20]) is not int:
@@ -491,7 +501,7 @@ def read(db, docker, snapshot, variables_only=False):
                 row["status"] = "Matches" if row["desired"] == row.get("stored",row.get("effective")) else "Drift"
             else:
                 row["status"] = row.get("access","External")
-        row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates",
+        row["review"] = row.get("trackingStatus") in ("Drift","Replaced","Unavailable") or row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
                                          "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale")
         if adapter == "settings":

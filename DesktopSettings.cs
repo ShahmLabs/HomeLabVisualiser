@@ -73,7 +73,7 @@ partial class Dashboard {
                 int compared=group.Count(n=>n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty"
                     || n.Str("status")=="Matches image" || n.Str("status")=="Overrides image");
                 int drafts=group.Count(n=>n.Str("access")=="Draft"), edits=group.Count(n=>n.Str("access")=="Edit");
-                var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
+                var issues=group.Where(n=>n.Yes("review")).Select(EnvironmentStatus).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
                 if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys.Select(SourceStatus));
                 string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":"Read only";
@@ -120,7 +120,7 @@ partial class Dashboard {
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review")).ThenBy(p=>p.Str("access")=="Read only").ThenBy(p=>p.Str("key")).ThenBy(p=>p.Str("owner"))) {
                 string key=n.Str("key"),source=n.Str("source");
                 string id=n.Str("uid",source)+"/"+key;
-                string status=n.Str("status");
+                string status=EnvironmentStatus(n);
                 if(status=="Candidate") status="Project .env";
                 if(image && status=="Matches") status="Matches file";
                 if(image && status=="Differs") status="Differs from file";
@@ -129,6 +129,10 @@ partial class Dashboard {
             }
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";
+    }
+    static string EnvironmentStatus(Obj row) {
+        string tracking=row.Str("trackingStatus");
+        return tracking=="Drift" || tracking=="Replaced"?tracking:row.Str("status");
     }
     bool CompareWindows { get { return page=="Environment" && variableOwner=="windows" && compareFiles; } }
     static string Words(string label) {
@@ -166,6 +170,7 @@ partial class Dashboard {
         var parts=target.Split('/');
         if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
         if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
+        if(parts.Length==3 && parts[0]=="environment") return ComposeName(target)+" · Tracking";
         if(parts.Length==2 && (parts[0]=="user" || parts[0]=="machine")) return LabelFor(parts[1])+" · "+Sentence(parts[0]);
         if(parts.Length>=2 && parts[0]=="media" && parts[1]!="")
             return AppName(parts[1])+(parts.Length==2?"":parts[2]=="limits"?" · Release limits":parts[2]=="rss"?" · RSS":" · "+Words(parts[2]));
@@ -899,6 +904,7 @@ partial class Dashboard {
                 "Existing processes keep their environment. User overrides take priority over machine settings.";
         } else if(route=="compose") {
             if(n.Get("uid")==null) { Inspect(r); return null; }
+            caption=ComposeName(r.id);
             omitNull=true;
             foreach(var p in n.Map("observed")) {
                 labels[p.Key]=p.Key+"   ·   Docker "+Val(p.Value);
@@ -907,6 +913,7 @@ partial class Dashboard {
                 if(n.ContainsKey("previous")) previous[p.Key]=n.Map("previous").Get(p.Key);
             }
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
+            if(n.ContainsKey("trackingVersion")) draft["trackingVersion"]=n.Get("trackingVersion");
             impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
         } else {
             if(!n.Yes("supported")) return null;
@@ -1366,7 +1373,7 @@ partial class Dashboard {
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         var changes=DetailPage(review,tracking?"Tracking":"Changes",
             userGroup?new[]{"Preference","Before","After","New session"}:
-            route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
+            route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
         exact.Columns[0].FillWeight=34;
         exact.Columns[1].DefaultCellStyle.Font=Small;
@@ -1417,6 +1424,7 @@ partial class Dashboard {
         }
         if(tracking) {
             TrackingDiff(changes,plan);
+            if(route=="compose") Fact(exact,"Container",plan.Str("uid").Replace("container:",""));
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";
         } else if(route=="path") {

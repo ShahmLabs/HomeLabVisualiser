@@ -480,7 +480,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]):
             continue
-        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if r.get("monitorUid"):
@@ -543,7 +543,7 @@ def homelab_environment(query: str="", view: Literal["variables","inputs","revie
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired target gaps"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired tracked trackingStatus replaced target gaps"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 
@@ -714,6 +714,10 @@ def remember(adapter, approval):
         view["rollback"] = "Restoring any member reverses the entire batch. All members must still match."
     if "tracking" in plan:
         view["impact"] = "Only the visualizer's desired state changes. No runtime settings are written."
+        if adapter=="compose":
+            view["impact"] = "Only local tracking of Docker creation values changes. No override drafts, files or containers change."
+            if plan.get("uid"):
+                view["componentId"] = reference(plan["uid"])
         view["rollback"] = "Tracking has no automatic restore. Review the prior desired state in History."
         view.pop("path",None)
     if len(pending)>=8:
@@ -860,8 +864,24 @@ def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=Non
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_tracking(target: str, action: Literal["adopt","external"]) -> dict[str,Any]:
-    """Preview adopting observed settings or stopping tracking (external) for an entire Windows, startup or media target. This changes only the local registry."""
+def homelab_preview_tracking(target: str, action: Literal["adopt","external","stage_tracked"]) -> dict[str,Any]:
+    """Preview adopting or stopping local tracking for Windows, startup, media or compose/project/service. Compose tracks supported Docker creation values separately from drafts. For Compose only, stage_tracked previews a local override of changed keys using the saved baseline. Nothing deployed."""
+    if target.startswith("compose/"):
+        current = api("compose").get(target)
+        if not current:
+            raise ToolError("Select a current Compose service from homelab_settings.")
+        if action=="stage_tracked":
+            observed,tracked = current.get("observed",{}),current.get("tracked",{})
+            if current.get("sourceChanged") or not tracked or not tracked.keys()<=observed.keys():
+                raise ToolError("Review the draft source and missing tracked keys before staging.")
+            values = {k:v for k,v in tracked.items() if v!=observed[k]}
+            draft = compose_draft(target,current,values)
+            draft["trackingVersion"] = current["trackingVersion"]
+        else:
+            draft = dict(target=target,action=action,source=current.get("source"),trackingVersion=current.get("trackingVersion",0))
+        return remember("compose",api("compose/preview",draft))
+    if action=="stage_tracked":
+        raise ToolError("Only Compose services support local override drafts.")
     if target=="user/PATH" and action=="adopt":
         return preview_path(action)
     index = api("registry")

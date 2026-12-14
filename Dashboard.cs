@@ -228,6 +228,14 @@ partial class Dashboard : Form {
         grid.DefaultCellStyle=new DataGridViewCellStyle {Font=TextFont,BackColor=Color.White,ForeColor=Ink,
             SelectionBackColor=Color.FromArgb(216,239,237),SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
         grid.VirtualMode=true; grid.AccessibleName="Records";
+        grid.CellToolTipTextNeeded+=delegate(object s,DataGridViewCellToolTipTextNeededEventArgs e) {
+            if(page!="Compose" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;
+            var row=visible[e.RowIndex];
+            if(e.ColumnIndex==0) e.ToolTipText=ComposeName(row.id);
+            if(e.ColumnIndex==1) e.ToolTipText=Val(row.record.Get("observed"));
+            if(e.ColumnIndex==2) e.ToolTipText=Val(row.record.Get("desired"));
+            if(e.ColumnIndex==3) e.ToolTipText=Words(row.record.Str("policy"));
+        };
         grid.CellValueNeeded+=delegate(object s, DataGridViewCellValueEventArgs e) {
             if(e.RowIndex<visible.Count && e.ColumnIndex<visible[e.RowIndex].cells.Length) e.Value=visible[e.RowIndex].cells[e.ColumnIndex];
         };
@@ -259,6 +267,7 @@ partial class Dashboard : Form {
             Filter(fromTop:page=="Inventory");
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex==4) { ComposeTracking(visible[e.RowIndex]); return; }
             if(showKinds && e.RowIndex>=0 && e.ColumnIndex==0) { OpenEntry(visible[e.RowIndex]); return; }
             if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Address") return;
             var url=Service(visible[e.RowIndex].id);
@@ -267,9 +276,15 @@ partial class Dashboard : Form {
             catch(ExternalException) { footer.Text="Clipboard busy. Try again."; }
         };
         grid.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) {
-            if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Address") OpenRow();
+            if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Address" && grid.Columns[e.ColumnIndex].Name!="Tracking") OpenRow();
         };
-        grid.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
+        grid.KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(e.KeyCode!=Keys.Enter) return;
+            e.SuppressKeyPress=true;
+            if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 && Selected!=null)
+                ComposeTracking(Selected);
+            else OpenRow();
+        };
         search.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
@@ -683,9 +698,9 @@ partial class Dashboard : Form {
         if(grid.Columns.Cast<DataGridViewColumn>().Select(c=>c.Name).SequenceEqual(names)) return;
         grid.RowCount=0; grid.Columns.Clear();
         for(int i=0;i<names.Length;i++) {
-            int index=names[i]=="Address" || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
-                Name=names[i],HeaderText=names[i],LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
-                LinkBehavior=LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
+            int index=names[i]=="Address" || names[i]=="Tracking" || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
+                Name=names[i],HeaderText=names[i],LinkColor=names[i]=="Tracking"?Sea:Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
+                LinkBehavior=names[i]=="Tracking"?LinkBehavior.AlwaysUnderline:LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
             var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;
             c.FillWeight=(i==0?205:80);
             if(names[i]=="Image" || names[i]=="Details" || names[i]=="Observed value" || names[i]=="Evidence") c.FillWeight=180;
@@ -960,8 +975,10 @@ partial class Dashboard : Form {
                 basis="Inherited"; field="effective";
             }
             if(latency) basis=n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms";
+            string status=n.Str("status");
+            if(adapter=="compose" && n.Yes("review") && status!="Source changed") status=n.Str("trackingStatus",status);
             Row(n.Str("target")+"/"+key,n,latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
-                SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
+                SettingValue(n,field),basis,status,n.Str("access"));
         }
         grid.Columns[5].Visible=!monitoring && !assistant && (!latency || entries.Any(n=>n.Str("access")!="Edit"));
         grid.Columns[3].Visible=!assistant && (!monitoring || entries.Any(n=>!n.ContainsKey("effective")));
@@ -1062,11 +1079,20 @@ partial class Dashboard : Form {
                     n.Yes("unavailable")?"Unavailable":n.Str("state",n.Yes("idle")?"Idle":"Busy"));
             }
         } else if(page=="Compose") {
-            Columns("Service drafts","Service / stack","Docker","Staged","Policy");
-            grid.Columns[0].FillWeight=162; grid.Columns[1].FillWeight=175; grid.Columns[2].FillWeight=75; grid.Columns[3].FillWeight=106;
-            foreach(var p in extra.OrderBy(v=>v.Key)) {
+            Columns("Service drafts","Service","Docker","Staged","Policy","Tracking");
+            grid.Columns[0].FillWeight=153; grid.Columns[1].FillWeight=201; grid.Columns[2].FillWeight=75; grid.Columns[3].FillWeight=116;
+            grid.Columns[4].MinimumWidth=D(103);
+            var services=extra.GroupBy(p=>ServiceName(p.Key.Split('/')[2])).OrderBy(g=>g.Key);
+            foreach(var group in services) foreach(var p in group) {
                 var n=p.Value as Obj;
-                Row(p.Key,n,ComposeName(p.Key),Val(n.Get("observed")),n.Yes("sourceChanged")?"Review required":n.Map("desired").Count==0?"Inherit":Val(n.Get("desired")),Words(n.Str("policy")));
+                int count=n.Map("desired").Count;
+                string policy=n.Str("policy");
+                string values=String.Join("  ·  ",n.Map("observed").OrderByDescending(v=>v.Key=="TZ").Select(v=>
+                    (v.Key=="S6_VERBOSITY"?"s6":v.Key=="AIO_LOG_LEVEL"?"Log":v.Key)+" "+v.Value));
+                Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,
+                    n.Yes("sourceChanged")?"Review":count==0?"Inherit":count==1?"1 key":count+" keys",
+                    policy=="AutomaticRequestedNotEnabled"?"Auto off":policy=="CustomSourcePending"?"Source pending":Words(policy),
+                    n.Str("trackingStatus",n.ContainsKey("uid")?"Track":"Unavailable"));
             }
         } else if(page=="Media apps") {
             Columns("Applications","Application","Version","Access","Queue","Health","RSS interval");

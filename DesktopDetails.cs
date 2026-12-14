@@ -471,7 +471,7 @@ partial class Dashboard {
                     if(!container || n.ContainsKey("declared"))
                         show(n.Str("source")=="environment"?"Compose":n.Str("source")=="env_file"?"Env file":"Declared",SettingValue(n,"declared"));
                     if(container) show("Image default",n.Str("imageDefault","Unavailable"));
-                    if(n.ContainsKey("desired")) show("Desired",SettingValue(n,"desired"));
+                    if(n.ContainsKey("desired")) show(container?"Staged":"Desired",SettingValue(n,"desired"));
                     if(n.ContainsKey("inputs")) show("Interpolation","The actual input source is unverified.");
                     else if(n.Str("status")=="Masked") show("Comparison","Both values must be readable to compare them.");
                     if(container) {
@@ -491,7 +491,7 @@ partial class Dashboard {
                     if(n.ContainsKey("stored") && (!n.ContainsKey("effective") || SettingValue(n,"effective")!=SettingValue(n,"stored")))
                         show(n.Str("status")=="Default"?"Default":"Stored",SettingValue(n,"stored"));
                     if(n.ContainsKey("desired") && SettingValue(n,"effective")!=SettingValue(n,"desired") &&
-                        SettingValue(n,"stored")!=SettingValue(n,"desired")) show("Desired",SettingValue(n,"desired"));
+                        SettingValue(n,"stored")!=SettingValue(n,"desired")) show(n.Str("adapter")=="compose"?"Staged":"Desired",SettingValue(n,"desired"));
                     if(n.Str("adapter")=="ram") {
                         show("RAM cap",RamCap(n.Get("limit")));
                         if(n.Str("status")=="Cap changed") show("Saved cap",RamCap(n.Map("stored").Get("limit")));
@@ -509,6 +509,10 @@ partial class Dashboard {
                         show("Model digest",n.Str("modelDigest"));
                     } else if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
+                }
+                if(n.ContainsKey("trackingStatus")) {
+                    show("Tracked",n.Str("tracked","—"));
+                    show("Service baseline",n.Str("trackingStatus"));
                 }
                 if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
                     action(n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));

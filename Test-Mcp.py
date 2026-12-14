@@ -180,6 +180,14 @@ async def check(entry):
                 checked = await call("check_media_backup",app=app,id=copy["id"])
                 assert checked["id"]==copy["id"] and checked["created"]==copy["time"] and checked["size"]==copy["size"]
             choices = await call("settings",query="compose",limit=50)
+            candidate = next((r for r in choices["rows"] if r["adapter"]=="compose" and r["access"]=="Draft"
+                              and "trackingStatus" not in r),None)
+            if candidate:
+                tracking = await call("preview_tracking",target=candidate["target"],action="adopt")
+                assert tracking["tracking"]["after"][candidate["key"]]==candidate["effective"]
+                assert tracking["componentId"]==candidate["componentId"] and "source" not in tracking
+                assert (await call("apply",fingerprint=tracking["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==tracking
             targets = [r["target"] for r in choices["rows"] if r["key"]=="TZ" and r["access"]=="Draft"
                        and r["status"]=="No draft"][:2]
             if len(targets)==2:

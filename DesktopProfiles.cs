@@ -10,6 +10,60 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
     List<Entry> environmentMatches;
+    void ComposeTracking(Entry row) {
+        using(var form=TrackingSheet(row)) {
+            var result=form.ShowDialog(this);
+            if(result==DialogResult.Retry) Edit(row,"compose",imported:row.record.Map("tracked")
+                .Where(p=>!Object.Equals(p.Value,row.record.Map("observed").Get(p.Key))).ToDictionary(p=>p.Key,p=>p.Value));
+            if(result==DialogResult.Yes) Navigate("History",ownerId:"environment/"+row.id.Substring(8));
+        }
+    }
+    Form TrackingSheet(Entry row) {
+        var item=row.record;
+        var observed=item.Map("observed"); var tracked=item.Map("tracked"); var staged=item.Map("desired");
+        string status=item.Str("trackingStatus",observed.Count==0?"Unavailable":"Not tracked");
+        string context=observed.Count==0?"No eligible running container":item.Yes("replaced")?
+            "Container replaced since tracking began":"Supported variables at container creation";
+        if(item.Yes("sourceChanged")) context+="   ·   Draft source changed";
+        var form=Details("Environment tracking",ComposeName(row.id),context,status);
+        var table=DetailPage(form,"Environment","Variable","Docker","Tracked","Staged");
+        foreach(string key in observed.Keys.Union(tracked.Keys).Union(staged.Keys).OrderBy(k=>k)) {
+            int i=table.Rows.Add(key,observed.Str(key,"—"),tracked.Str(key,"—"),staged.Str(key,"—"));
+            if(tracked.Count>0 && observed.Count>0 && tracked.Str(key)!=observed.Str(key))
+                table.Rows[i].Cells[1].Style.ForeColor=Amber;
+        }
+        int left=22;
+        Func<string,int,Button> add=(text,width)=>{
+            var button=Command(form,text,left,463,width); button.BringToFront();
+            left+=width+9;
+            return button;
+        };
+        EventHandler preview=async delegate(object sender,EventArgs e) {
+            string action=(string)((Button)sender).Tag;
+            form.Enabled=false;
+            try {
+                var approval=await Api("compose/preview",new {target=row.id,source=item.Get("source"),
+                    trackingVersion=item.Get("trackingVersion")??0,action=action});
+                if(form.IsDisposed || !form.Visible) return;
+                form.Enabled=true;
+                if(await Confirm(form,ComposeName(row.id),"compose",approval,"")) { form.Close(); Reload(true); }
+            } catch(Exception ex) {
+                if(!form.IsDisposed) form.Controls["Context"].Text=ex is ApiError?ex.Message:"Refresh the service and check History.";
+            } finally { if(!form.IsDisposed) form.Enabled=true; }
+        };
+        if(observed.Count>0 && status!="Matches") {
+            var track=add(tracked.Count==0?"Track values":"Update baseline",151);
+            track.Tag="adopt"; track.Click+=preview; Accent(track);
+        }
+        if(status=="Drift" && !item.Yes("sourceChanged") && tracked.Keys.All(k=>observed.ContainsKey(k))
+            && tracked.Any(p=>!Object.Equals(p.Value,observed.Get(p.Key))))
+            add("Load tracked",130).DialogResult=DialogResult.Retry;
+        if(tracked.Count>0) {
+            var stop=add("Stop tracking",135); stop.Tag="external"; stop.Click+=preview;
+        }
+        if(item.ContainsKey("trackingVersion")) add("History",91).DialogResult=DialogResult.Yes;
+        return form;
+    }
     void ComposeInputs() {
         var links=extra.Rows("inputs").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner)
             .OrderBy(n=>n.Str("rank")=="Overridden").ThenByDescending(n=>n.Str("rule").StartsWith("Must"))

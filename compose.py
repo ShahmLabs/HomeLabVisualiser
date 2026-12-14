@@ -183,6 +183,20 @@ def registry(db, rows):
             item["differences"] = [k for k,v in plan["after"].items() if item["observed"].get(k) != v]
             if not item["sourceChanged"]:
                 item["override"] = document(target,plan["after"])
+    tracked = db.execute("""SELECT target,id,plan FROM control_changes WHERE id IN (
+        SELECT max(id) FROM control_changes WHERE target LIKE 'environment/%' GROUP BY target)""")
+    for target, version, body in tracked:
+        plan = json.loads(body)
+        service = "compose/"+target.split("/",1)[1]
+        if not plan["after"] and service not in current:
+            continue
+        item = current.setdefault(service,{})
+        item["trackingVersion"] = version
+        if plan["after"]:
+            replaced = bool(item.get("uid") and plan["uid"]!=item["uid"])
+            status = ("Unavailable" if not item.get("uid") else "Drift" if item["observed"]!=plan["after"]
+                      else "Replaced" if replaced else "Matches")
+            item.update(tracked=plan["after"],trackingStatus=status,replaced=replaced)
     return current
 
 
@@ -617,6 +631,9 @@ def review(db,draft,docker):
 
 def change(draft, services):
     target,after,current = checked_service(draft,services)
+    tracking_version = current.get("trackingVersion",0)
+    if draft.get("trackingVersion",tracking_version)!=tracking_version:
+        raise ValueError("Tracking changed. Reload the service.")
     before = current.get("desired",{})
     if after == before and not (after and current.get("sourceChanged")):
         raise ValueError("No staging change to review")
@@ -624,11 +641,34 @@ def change(draft, services):
     return dict(target=target, scope="compose", uid=current["uid"], source=current["source"],
                 policy=current["policy"],baseline=current["baseline"],fileChain=current["owner"]["state"],
                 version=current.get("version",0), observed=current["observed"], before=before,
-                after=after)
+                after=after, trackingVersion=tracking_version)
+
+
+def tracking_change(draft, services):
+    service,action = draft.get("target"),draft.get("action")
+    current = services.get(service) if isinstance(service,str) else None
+    if (not current or draft.keys()!={"target","action","source","trackingVersion"} or
+            action not in ("adopt","external") or current.get("source")!=draft["source"] or
+            current.get("trackingVersion",0)!=draft["trackingVersion"]):
+        raise ValueError("Compose source or tracking changed. Refresh the service.")
+    before = current.get("tracked",{})
+    after = current.get("observed",{}) if action=="adopt" else {}
+    if action=="adopt" and not after:
+        raise ValueError("No supported Docker values available to track")
+    change = dict(before=before,after=after)
+    if current.get("replaced"):
+        change["sourceChanged"] = True
+    if before==after and not current.get("replaced"):
+        raise ValueError("No tracking change to review")
+    return dict(target="environment/"+service[8:],scope="environment",action=action,uid=current.get("uid"),
+                source=current.get("source"),version=draft["trackingVersion"],observed=current.get("observed"),
+                before=before,after=after,tracking=change)
 
 
 def preview(db, draft, docker):
-    if "changes" in draft:
+    if "action" in draft:
+        plan = tracking_change(draft,registry(db,docker()))
+    elif "changes" in draft:
         items = draft["changes"]
         if (draft.keys() != {"changes"} or not isinstance(items,list) or not 2 <= len(items) <= 8
                 or not all(isinstance(item,dict) and isinstance(item.get("target"),str) for item in items)
@@ -650,8 +690,10 @@ def apply(db, approval, docker):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("A change is already in progress")
     try:
-        for item in changes:
-            validate_override(item["target"],item["after"])
+        tracking = plan["scope"]=="environment"
+        if not tracking:
+            for item in changes:
+                validate_override(item["target"],item["after"])
         services = bindings(docker())
         receipts = []
         with db:
@@ -659,9 +701,13 @@ def apply(db, approval, docker):
             now = time.time()
             for item in changes:
                 target = item["target"]
-                current = services.get(target)
+                current = services.get("compose/"+target.split("/",1)[1] if tracking else target)
                 last = control.latest(db,target)
-                if (not current or current["source"] != item["source"] or plan["expires"] <= now
+                if not tracking:
+                    baseline = control.latest(db,"environment/"+target[8:])
+                    if (baseline[0] if baseline else 0)!=item.get("trackingVersion",0):
+                        raise ValueError("Stale Compose baseline. Preview again.")
+                if ((current or {}).get("source") != item["source"] or plan["expires"] <= now
                         or (last[0] if last else 0) != item["version"]):
                     raise ValueError("Stale or expired Compose plan")
                 key = fingerprint
@@ -669,6 +715,8 @@ def apply(db, approval, docker):
                     item = dict(item,batch=fingerprint,expires=plan["expires"])
                     key = sign({"batch":fingerprint,"target":target})
                 outcome = "Staged" if item["after"] else "Cleared"
+                if tracking:
+                    outcome = "Adopted" if item["after"] else "External"
                 uid = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
                     VALUES(?,?,?,?,?,?,?)""",(target,now,now,key,json.dumps(item),os.getlogin(),outcome)).lastrowid
                 saved = control.latest(db,target)

@@ -52,6 +52,48 @@ class ComposeOverrides(unittest.TestCase):
         self.assertEqual([r["outcome"] for r in receipts],["Cleared","Staged"])
         self.assertNotIn("private",str(receipts))
 
+    def test_tracking_is_independent_of_drafts_and_rechecks_the_container(self):
+        def service():
+            return compose.registry(self.db,self.docker())[self.target]
+        def preview(action="adopt"):
+            item = service()
+            return compose.preview(self.db,dict(target=self.target,action=action,source=item.get("source"),
+                                                trackingVersion=item.get("trackingVersion",0)),self.docker)
+        adopt = preview()
+        self.assertEqual(adopt["plan"]["after"],{"TZ":"UTC"})
+        self.assertNotIn("TOKEN",str(adopt))
+        self.row[0] = "new"
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,adopt,self.docker)
+        self.row[0] = "id"
+        pending = compose.preview(self.db,self.draft,self.docker)
+        compose.apply(self.db,adopt,self.docker)
+        with self.assertRaisesRegex(ValueError,"Stale Compose baseline"):
+            compose.apply(self.db,pending,self.docker)
+        self.assertEqual(service()["trackingStatus"],"Matches")
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            compose.apply(self.db,adopt,self.docker)
+        compose.apply(self.db,compose.preview(self.db,self.draft,self.docker),self.docker)
+        self.assertEqual(service()["tracked"],{"TZ":"UTC"})
+        self.assertEqual(service()["desired"],self.draft["values"])
+        self.row[0] = "new"
+        self.assertEqual(service()["trackingStatus"],"Replaced")
+        self.row[18] = ["TZ=Etc/UTC",None]
+        self.assertEqual(service()["trackingStatus"],"Drift")
+        updated = preview()
+        self.assertTrue(updated["plan"]["tracking"]["sourceChanged"])
+        compose.apply(self.db,updated,self.docker)
+        receipt = control.receipts(self.db,target="environment/stack/web")[0]
+        self.assertEqual(receipt["tracking"],updated["plan"]["tracking"])
+        self.assertEqual(service()["tracked"],{"TZ":"Etc/UTC"})
+        self.row[4] = "stopped"
+        self.assertEqual(service()["trackingStatus"],"Unavailable")
+        with self.assertRaisesRegex(ValueError,"No supported"):
+            preview()
+        compose.apply(self.db,preview("external"),self.docker)
+        self.assertNotIn("tracked",service())
+        self.assertEqual(service()["desired"],self.draft["values"])
+
     def test_batch_is_atomic_and_can_be_reversed(self):
         other = self.row.copy()
         other[0],other[1],other[7] = "worker-id","/worker","worker"

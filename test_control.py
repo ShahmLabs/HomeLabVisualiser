@@ -411,6 +411,26 @@ class ComposeOverrides(unittest.TestCase):
         self.row[15] = str(base)+",C:/Private/unknown.yaml"
         self.assertNotIn(target,compose.bindings(self.docker(),review=True))
 
+    def test_probe_export_requires_isolated_merge_and_passing_command(self):
+        row = ["id",None,None,None,None,None,"local-ai","awac-gateway"]
+        base = {"services":{"awac-gateway":{"image":"original"}}}
+        result = {}
+        with patch("compose.relay_model") as render, patch("compose.subprocess.run") as run:
+            def check(image,code):
+                run.return_value.returncode = code
+                render.side_effect = lambda r,p,probe: {"services":{"awac-gateway":dict(image=image,healthcheck=probe)}}
+                compose.check_probe(result,row,base,(),["python","-I","-B","-c","test"])
+            check("changed",0)
+            run.assert_not_called()
+            self.assertEqual(result["probeCheck"],"Merge unverified")
+            check("original",1)
+            self.assertEqual(result["probeCheck"],"Failed")
+            self.assertNotIn("probeDraft",result)
+            check("original",0)
+            service = json.loads(result["probeDraft"])["services"]["awac-gateway"]
+            self.assertEqual(set(service),{"healthcheck"})
+            self.assertEqual(service["healthcheck"]["test"][1:],run.call_args.args[0][5:])
+
     def test_save_volume_does_not_protect_pocketrisu_server_backups(self):
         self.row[11] = [dict(Type="volume",Name="pocketrisu_risuai-save",Destination="/app/save")]
         self.run.return_value = SimpleNamespace(returncode=0,stdout="[2,1]")

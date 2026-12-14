@@ -226,7 +226,11 @@ Verification checks two local endpoints separately from Docker health. A matchin
 
 #### Docker health checks for owner review
 
-In **Compose → Review all**, inspect PocketRisu and choose **Export probe** to save a Compose override. MCP exposes the same JSON in `compose_review` as `probeDraft` for that individual service. The reviewed image, single runtime file and Compose hash must match, and the merged model must differ only by the health check. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. This verifies content only. Mount identity, deployment ownership and save volume recovery remain unverified. Export never applies the draft.
+In **Compose → Review all**, inspect PocketRisu or AWAC Gateway. Individual review checks the proposed health check against the Compose model, then runs the exact command once inside the running container. **Export probe** becomes available only when the merge changes just the health check and the command succeeds. MCP returns the result in `probeCheck` and the override in `probeDraft`. A passing command does not install monitoring.
+
+For AWAC Gateway the visualizer reconstructs the reviewed relay settings in memory using the pinned image and Docker mount metadata. It compares the service hash to Docker’s creation label. Only individual review attempts this comparison. `relayHashReproduced` cannot prove the current contents of AWAC’s protected file. The app reads neither that file nor the mounted keys. The exported draft contains only the health check.
+
+PocketRisu requires the reviewed image, single runtime file and Compose hash. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. Mount identity, deployment ownership and save volume recovery remain unverified.
 
 Individual PocketRisu review also checks the expected save volume and server backup folder. A fixed Node command checks the path marker and counts archive and temporary filenames in `/app/backups` only. Custom paths and unreadable folders remain unknown. **Container only** means recreating the container removes that folder even if the save volume persists. The Deployment tab lists recovery steps. MCP returns `backupStorage` with the same evidence. Counts cannot establish integrity or restore success.
 
@@ -241,12 +245,14 @@ services:
       test:
         - CMD
         - python
+        - -I
         - -B
         - -c
         - >-
-          import json,sys,urllib.request as u;
-          r=u.urlopen('http://127.0.0.1:11434/api/tags',timeout=3);
-          sys.exit(0 if r.status==200 and isinstance(json.load(r)['models'],list) else 1)
+          import json,sys,http.client as h;
+          c=h.HTTPConnection('127.0.0.1',11434,timeout=3);c.request('GET','/api/tags');
+          r=c.getresponse();body=r.read(1048577);
+          sys.exit(0 if r.status==200 and len(body)<=1048576 and isinstance(json.loads(body)['models'],list) else 1)
       interval: 60s
       timeout: 5s
       retries: 3

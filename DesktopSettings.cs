@@ -2028,7 +2028,7 @@ partial class Dashboard {
                 var history=model.Map("historical");
                 var last=report.Map("maintenance");
                 var storage=model.Map("backupStorage");
-                string health=storage.Count>0?"No health check":Sentence(report.Str("health"));
+                string health=storage.Count>0 || model.ContainsKey("probeCheck")?"No health check":Sentence(report.Str("health"));
                 sheet.Controls["Context"].Text="Docker    ·    "+health+"    ·    Checked "+When(report.Get("checked"));
                 sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
                 Action<string,string> show=(label,value)=>Fact(summary,label,value);
@@ -2076,7 +2076,9 @@ partial class Dashboard {
                     if(checks.ContainsKey("Mounted scripts")) show("Mounted scripts",checks.Yes("Mounted scripts")?
                         "Both match Windows":
                         "Blocked until both scripts match their Windows files.");
-                    if(report.Get("probeDraft")!=null) show("HTTP probe","Check the home page every 60 s. Export for owner review. Requires recreation.");
+                    if(model.ContainsKey("probeCheck")) show("Probe test",model.Str("probeCheck")+"    ·    "+
+                        (model.Yes("relayHashReproduced")?"Gateway model list":"PocketRisu home page"));
+                    if(report.Get("probeDraft")!=null) show("HTTP probe","Every 60 s after deployment. Export for owner review. Requires recreation.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
                 }
                 show("File order",report.Str("fileChain"));

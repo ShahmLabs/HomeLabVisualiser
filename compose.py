@@ -703,6 +703,69 @@ def pocketrisu_scripts(row):
         return None
 
 
+def relay_model(row,paths,probe=None):
+    """Reproduce the running gateway service hash without reading AWAC files or key material."""
+    project,service = row[6:8]
+    first = REVIEW_PROJECTS["local-ai"]
+    relay = Path("C:/Program Files/AWAC/state/native-residency/compose.native-relay-image.yaml")
+    if ((project,service)!=("local-ai","awac-gateway") or paths!=(first,first.with_name("compose.stability.yaml"))
+            or tuple(Path(p) for p in row[15].split(","))!=(*paths,relay)
+            or row[2]!="sha256:b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c"
+            or row[3]!=row[2] or not re.fullmatch("[a-f0-9]{64}",row[19] or "")):
+        return None
+    bind = next((m["Source"] for m in row[11] if m["Type"]=="bind" and not m["RW"]
+                 and m["Destination"]=="/run/awac-key"),"")
+    if not re.fullmatch(r"D:/Docker/Maintenance/AWAC-Docker-\d{8}-\d{6}-\d{3}/key\.bin",bind):
+        return None
+    overlay = f"""services:
+  awac-gateway:
+    image: {row[2]}
+    command: [python, /awac/production_gateway.py, --native-port, '11437', --native-key-file, /run/native-relay/key]
+    volumes: !override
+      - type: bind
+        source: {bind}
+        target: /run/awac-key
+        read_only: true
+        bind: {{create_host_path: false}}
+      - type: volume
+        source: awac-native-relay-key
+        target: /run/native-relay
+        read_only: true
+        volume: {{nocopy: true}}
+"""
+    if probe:
+        overlay += "    healthcheck: "+json.dumps(probe)+"\n"
+    overlay += "volumes:\n  awac-native-relay-key: {external: true, name: awac-native-relay-key-v1}\n"
+    if not probe and project_config(project,paths,overlay,hashes=True).get(service)!=row[19]:
+        return None
+    return project_config(project,paths,overlay)
+
+
+def check_probe(result,row,base,paths,command):
+    project,service = row[6:8]
+    probe = dict(test=["CMD",*command],interval="60s",timeout="5s",retries=3,start_period="60s")
+    draft = {"services":{service:{"healthcheck":probe}}}
+    result["probeCheck"] = "Merge unverified"
+    try:
+        merged = (relay_model(row,paths,probe) if service=="awac-gateway" else project_config(project,paths,draft))
+        if (not merged or "healthcheck" in base["services"][service]
+                or merged["services"][service].pop("healthcheck",None)!=probe or merged!=base):
+            return
+        result["probeCheck"] = "Unavailable"
+        run = subprocess.run([DOCKER,"--context","desktop-linux","exec",row[0],*command],
+                             timeout=6,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        if run.returncode==0:
+            result["probeCheck"] = "Passed"
+            result["probeDraft"] = json.dumps(draft,indent=2)+"\n"
+        elif run.returncode==1:
+            result["probeCheck"] = "Failed"
+    except subprocess.TimeoutExpired:
+        result["probeCheck"] = "Timed out"
+    except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+        pass
+
+
 def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
     if project in YAML_STACKS:
@@ -723,6 +786,15 @@ def compare_project(row,item,values,cache=None):
         if paths not in cache:
             cache[paths] = read_project(project,paths)
         base,hashes,unresolved = cache[paths]
+    relay = None
+    if (cache is None and service=="awac-gateway" and item["owner"]["state"]=="Project only"
+            and not unresolved and not values and not row[5] and row[4]=="running"):
+        try:
+            relay = relay_model(row,paths[:2])
+        except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+            pass
+        if relay:
+            base,hashes = relay,{service:row[19]}
     project_input = None
     # Use the project input only for a hash comparison. Model and override renders stay uninterpolated.
     if (project=="local-webui" and service=="open-webui" and unresolved==1 and set(base["services"])=={service}
@@ -770,6 +842,14 @@ def compare_project(row,item,values,cache=None):
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
                 result["aliasDraft"] = None
     notes = []
+    if relay:
+        result["relayHashReproduced"] = True
+        if all(v is True for v in checks.values()):
+            test = ("import json,sys,http.client as h;"
+                    "c=h.HTTPConnection('127.0.0.1',11434,timeout=3);c.request('GET','/api/tags');"
+                    "r=c.getresponse();body=r.read(1048577);"
+                    "sys.exit(0 if r.status==200 and len(body)<=1048576 and isinstance(json.loads(body)['models'],list) else 1)")
+            check_probe(result,row,base,paths[:2],["python","-I","-B","-c",test])
     if runtime:
         notes.append("Compared with the running project's file. No deployment map entry.")
         if (cache is None and not unresolved and not row[5] and not values and service=="pocketrisu"
@@ -782,14 +862,8 @@ def compare_project(row,item,values,cache=None):
             test = ("fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
                     ".then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1)) "
                     ".catch(()=>process.exit(1))")
-            probe = dict(test=["CMD","node","-e",test],interval="60s",timeout="5s",retries=3,start_period="60s")
-            draft = {"services":{service:{"healthcheck":probe}}}
-            try:
-                merged = project_config(project,paths,draft)
-                if checks["Mounted scripts"] and merged["services"][service].pop("healthcheck",None)==probe and merged==base:
-                    result["probeDraft"] = json.dumps(draft,indent=2)+"\n"
-            except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
-                notes.append("Could not validate the HTTP probe draft.")
+            if checks["Mounted scripts"]:
+                check_probe(result,row,base,paths,["node","-e",test])
     if unresolved and not hashes:
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:
@@ -807,7 +881,9 @@ def safe_comparison(row,item,values,cache=None):
     try:
         model = compare_project(row,item,values,cache)
         state = item["owner"]["state"]
-        if state in ("Project only","External override"):
+        if model.get("relayHashReproduced"):
+            model["reason"] = "Reconstructed relay matches the running Compose hash. AWAC's protected file was not read."
+        elif state in ("Project only","External override"):
             note = ("The map lists Ollama only. Comparing the gateway with the local-ai project without the AWAC override."
                     if state=="Project only" else "The external override is unchecked. Comparing Docker with the mapped project only.")
             model["reason"] = (note+" "+model.get("reason","")).strip()
@@ -1050,7 +1126,13 @@ def review(db,draft,docker):
         report["restrictions"].append("Service health is not confirmed.")
     if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):
         report["restrictions"].append("Review differences in direct Compose dependencies.")
-    if "backupStorage" in model:
+    if model.get("relayHashReproduced"):
+        report["steps"] = [
+            "Confirm the live file chain with AWAC. The reconstructed hash does not verify the protected file on disk.",
+            "Have the owner preserve the relay image, original configuration and mount bindings. Do not edit generated files.",
+            "Schedule a gateway interruption only after checking active clients and AWAC maintenance clearance.",
+            "After approved deployment, verify Docker health, the model list and AWAC routing. On failure restore the original relay through AWAC."]
+    elif "backupStorage" in model:
         storage = model["backupStorage"]
         if storage["storage"]=="Container only":
             report["restrictions"].append("Recreation discards the container's backup folder. Keep a verified export outside Docker.")

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.87
+# Homelab Visualizer 0.88
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -440,9 +440,17 @@ Choose **Windows → Compare scopes** to see one row per variable. Machine and U
 
 **Windows → PATH** shows findings first. User and Machine show search order within each scope. Linked folders are reported without following the link. The dashboard reads names locally after checking each scope's fingerprint. Use `homelab_environment(view="path")` or `.\Configure.ps1 -Windows -SearchPath` for positions, counts and folder status without names.
 
-**Preview cleanup** or `homelab_preview(target="user/PATH", values={"removeDuplicates":true})` retains the first copy of each exact user entry. Machine entries, case variants and unique missing folders stay in place. Review requires plain absolute drive paths in both REG_SZ values, at most 128 entries each. Edits require the combined PATH to match a fresh Windows environment. Open a new sign-in session for the change to take effect. History can reconstruct the previous order from duplicate positions if both fingerprints still match. Restoration requires a separate approval.
+**Deduplicate** or `homelab_preview(target="user/PATH", values={"removeDuplicates":true})` retains the first copy of each exact user entry. Machine entries, case variants and unique missing folders stay in place. Review requires plain absolute drive paths in both REG_SZ values, at most 128 entries each. Edits require the combined PATH to match a fresh Windows environment. Open a new sign-in session for the change to take effect. History can reconstruct the previous order from duplicate positions if both fingerprints still match. Restoration requires a separate approval.
+
+To remove a single missing user folder, select its row and choose **Remove entry**. Check the position and local folder in Plan details. Machine entries, duplicates, links, unchecked folders and the last remaining user entry are ineligible. The collector verifies the folder is still missing before writing. No files change. The receipt protects the removed name with Windows DPAPI. Restoration from History requires the same Windows profile, unchanged PATH values and a still-missing folder.
+
+For MCP, choose one number from `homelab_environment(view="path")` under `missingPositions`. Use that number and the report's `user.digest` in `homelab_preview(target="user/PATH", values={"removeMissing":position,"userDigest":digest})`. Review and approve the exact preview separately. Folder names and the encrypted rollback data stay out of MCP.
 
 **Windows → User settings** opens the supported preferences for your account. Choose **Inherit** to remove an override. The preview includes changed fields only. With MCP, use `homelab_preview_windows(values={"PYTHONUTF8":"1","PYTHONUNBUFFERED":"1"})` with changed keys only. Use null to remove a user override. Machine settings, unsupported values and preferences awaiting recovery cannot be included.
+
+**Export .env** saves the explicit selections in the editor to a new file, including unsaved edits. Inherited preferences are omitted. **Import .env** loads supported overrides into the draft and leaves omitted fields alone. Use UTF-8 up to 256 KiB, one assignment such as `PYTHONUTF8=1` per line. Blank lines and whole-line # comments are allowed. Names are case-insensitive. Quoting, expressions, empty values, repeated names and unrelated variables reject the entire file. Review the draft before approving changes.
+
+`homelab_windows_profile()` returns explicit overrides, inherited names and unavailable preferences separately. Pass the overrides to `homelab_preview_windows` to review a profile. Only differences enter the approval. MCP accepts typed choices and never reads a file path.
 
 Review the stored changes and the effect on a new session. One approval covers the group. Each setting gets its own History receipt. If verification fails, the collector tries to restore its writes in reverse order while the written values still match. A concurrent change can require manual recovery. **Preview restore** on any verified member reviews the whole group. All members must still match, including machine values and revisions.
 

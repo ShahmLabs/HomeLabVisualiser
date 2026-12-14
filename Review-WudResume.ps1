@@ -1,0 +1,187 @@
+#requires -Version 7.5
+[CmdletBinding()]
+param([string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10))
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = 'D:\Docker\Maintenance\WUD-Custom-Updates'
+$v19 = Join-Path $root 'V19-Automatic'
+$hevc = 'D:\Docker\Automation\Media-HEVC-Worker'
+$runner = 'Invoke-WUDV19Automatic.ps1'
+$check = 'Assert-WUDV16Readiness.ps1'
+$manifest = 'PackageHashes.json'
+$stop = 'coordinator-stop.request'
+$drain = 'maintenance-drain.request.json'
+$before = [ordered]@{
+    $runner = '8AB67148612FA8FD1D6C7261CAC796F6BBC0EC227B6C027A188BC91405E99C23'
+    $check = '223182E86F94D5885FDEDCBEDF981F41117276FDF5B5CA28E97C3EDC997FFCE8'
+    $manifest = '20ECB077F087F6782AC2F9E2409797FE7F9544E337324D3CBF5B71D3A33EA34E'
+}
+$holds = [ordered]@{
+    $stop = '883E6FC6D1F00E84D63708EA1D9979B8948CB5E6CAEC69E8D5F30D4823D38969'
+    $drain = 'B861430CF66058D3F95139B4CBC1D7959F0F8ED12C83256653813BF07AC3BF20'
+}
+$policy = '04F67D5B3816554257E254FB779B58C4C1BF88E3299283FB02EA81CC2F7453C4'
+function Assert-FileHash($path,$expected) {
+    if ((Get-Item -LiteralPath $path -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $path).Hash -cne $expected) { throw "Unexpected source: $path" }
+}
+function Get-TextHash([string]$text) {
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($text)))
+}
+function Assert-Sources {
+    foreach ($name in $before.Keys) { Assert-FileHash "$v19\$name" $before[$name] }
+    foreach ($name in $holds.Keys) { Assert-FileHash "$hevc\$name" $holds[$name] }
+    Assert-FileHash "$root\update-policy.json" $policy
+    Assert-FileHash "$hevc\BackgroundTasks\HEVC-Unattended-Coordinator.xml" 'A3F00CAEF092FD43303C8408E0F1CF44FAFF4C349CEE2153BC582872C8E1A21A'
+    Assert-FileHash "$hevc\Invoke-Media-HEVC-Unattended.ps1" '5CE9EF6E1A86A235D25AA60A6205BC601F893D49CF4D24B329C34378F39E801F'
+    Assert-FileHash "$hevc\Invoke-HEVC-Staging-Retention.ps1" 'E634BD0D5B7DD644D0F8206E511DFD3968426ABEDE83BC09958B9CE9CF04F1B0'
+    Assert-FileHash "$hevc\Invoke-Media-HEVC-Torrent-Cleanup.ps1" '32419EE79BF979EFD7D4A3B5DD35B03BA72AAFB07850C2EAB90B09B40DCDC544'
+    $pins = Get-Content -LiteralPath "$v19\$manifest" -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($name in $pins.Keys) { Assert-FileHash "$v19\$name" $pins[$name] }
+}
+Assert-Sources
+# This predicate is embedded in both phases, including the dispatcher's staged readiness copy.
+$predicate = @'
+function Test-ReviewedMobileHost($task) {
+    if ($task.TaskName -cne 'AWAC-Mobile-Web' -or $task.TaskPath -cne '\' -or $task.State -ne 'Running') { return $false }
+    $base = 'C:\Program Files\AWAC'
+    $exe = "$base\Mobile\awac-mobile-host.exe"
+    if (@($task.Actions).Count -ne 1 -or $task.Actions[0].Execute -ine $exe -or
+        $task.Actions[0].Arguments -or $task.Actions[0].WorkingDirectory -ine "$base\Mobile" -or
+        $task.Settings.MultipleInstances -ne 'IgnoreNew' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S') { return $false }
+    $running = @(Get-Process -Name awac-mobile-host -ErrorAction SilentlyContinue)
+    if ($running.Count -ne 1 -or $running[0].Path -ine $exe) { return $false }
+    $controller = Get-ScheduledTask -TaskPath '\' -TaskName 'Custom - AWAC - Controller' -ErrorAction Stop
+    if ($controller.State -ne 'Running' -or @($controller.Actions).Count -ne 1 -or
+        $controller.Actions[0].Execute -ine 'C:\Program Files\PowerShell\7\pwsh.exe' -or
+        $controller.Actions[0].Arguments -cne '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "C:\Program Files\AWAC\Start-AWACController.ps1"') { return $false }
+    $pins = @{
+        'Mobile\awac-mobile-host.exe' = '6C1BB142F8D80E1FAA7332238ACE3A3354E6FBC0AFC30CC3674CE3D3A7B2731C'
+        'Mobile\bridge.py' = 'B8F1C84CD45DE74732F8A4880646BB7BE044B67A511BC3C1BCDC8EAC075B56B9'
+        'Start-AWACController.ps1' = 'F09C2F1B8C142FD5720099CCCD96D3F1FFF266CB4DCB5002EDE943F1F95BCF72'
+        'state\production_host_acceptance.py' = 'E4A50EA935F92A3B9BC6B60639435B372E052830172EB266D4FC01AB14160C39'
+        'state\native-residency\code-rp-gemma4-12b-v1\residency_runtime.py' = '2D871F2DBDE8DC3A53D27B0872877EFAF064D44E2B8294EB47AE41BF1C748612'
+        'state\native-residency\code-rp-gemma4-12b-v1\residency_requests.py' = 'BCB4AA313CFE2FDBB3DC817D13ECD5E1B008F9E2B5ACB1BA280B97CEE75A837E'
+    }
+    foreach ($name in $pins.Keys) {
+        if ((Get-FileHash -LiteralPath "$base\$name" -ErrorAction Stop).Hash -cne $pins[$name]) { return $false }
+    }
+    return $true
+}
+'@
+$predicate = $predicate.Replace("`r",'')
+$next = @{}
+$after = [ordered]@{}
+$next[$manifest] = [IO.File]::ReadAllText("$v19\$manifest")
+foreach ($name in @($runner,$check)) {
+    $body = [IO.File]::ReadAllText("$v19\$name")
+    $anchor = '$maintenance = '
+    $match = '$_.TaskName -match '
+    foreach ($token in @($anchor,$match)) {
+        if ([regex]::Matches($body,[regex]::Escape($token)).Count -ne 1) { throw 'Unexpected WUD structure' }
+    }
+    $next[$name] = $body.Replace($anchor,$predicate + [char]10 + $anchor).Replace($match,'-not (Test-ReviewedMobileHost $_) -and ' + $match)
+    $null = [scriptblock]::Create($next[$name])
+    $after[$name] = Get-TextHash $next[$name]
+    $next[$manifest] = $next[$manifest].Replace($before[$name],$after[$name])
+}
+$after[$manifest] = Get-TextHash $next[$manifest]
+$pins = $next[$manifest] | ConvertFrom-Json -AsHashtable
+foreach ($name in @($runner,$check)) {
+    if ($pins[$name] -cne $after[$name]) { throw 'Invalid proposed package' }
+}
+. ([scriptblock]::Create($predicate))
+$mobile = Get-ScheduledTask -TaskName 'AWAC-Mobile-Web' -TaskPath '\'
+if (!(Test-ReviewedMobileHost $mobile)) { throw 'Mobile or controller identity not verified' }
+$mobile = [pscustomobject]@{TaskName='AWAC-Mobile-Web';TaskPath='\';State='Queued'}
+if (Test-ReviewedMobileHost $mobile) { throw 'Queued task must block' }
+$plan = [ordered]@{operation='Resume HEVC and recognize reviewed AWAC Mobile host in WUD V19';hevc=$hevc;archive=$holds
+    target=$v19;before=$before;after=$after;policy=$policy;script=(Get-FileHash -LiteralPath $PSCommandPath).Hash
+    actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;expires=$Expires.ToUnixTimeSeconds()}
+$id = Get-TextHash ($plan | ConvertTo-Json -Compress -Depth 4)
+$backup = "$root\Recovery-$id"
+if (!$Approve) { return [pscustomobject]@{Fingerprint=$id;Expires=$Expires.ToString('o');Backup=$backup;After=$after} }
+function Assert-Approval {
+    $remaining = ($Expires - [datetimeoffset]::UtcNow).TotalSeconds
+    if ($Approve -cne $id -or $remaining -le 0 -or $remaining -gt 600) { throw 'Wrong or expired plan' }
+}
+Assert-Approval
+$locks = @()
+$mutex = [Threading.Mutex]::new($false,'Local\MediaHEVCUnattendedController')
+$held = $false
+try {
+    $held = $mutex.WaitOne(0)
+    if (!$held) { throw 'HEVC coordinator busy' }
+    foreach ($path in @("$root\v19-automatic-runner.lock",'D:\Docker\Compose\wud\State\Registry-Recovery\recovery.lock',
+        "$root\manual-bridge\worker.lock","$root\coordinator.lock","$root\managed-update.lock")) {
+        $locks += [IO.File]::Open($path,'Open','ReadWrite','None')
+    }
+    Assert-Sources
+    if (Get-ScheduledTask | Where-Object { $_.State -in 'Running','Queued' -and
+        $_.TaskName -match 'HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)' }) { throw 'Maintenance busy' }
+    if (!(Test-ReviewedMobileHost (Get-ScheduledTask -TaskName 'AWAC-Mobile-Web' -TaskPath '\'))) { throw 'Mobile changed' }
+    $null = New-Item -ItemType Directory -Path $backup -ErrorAction Stop
+    $journal = "$backup\operation.log"
+    function Write-Record($message) {
+        Add-Content -LiteralPath $journal -Value "$([datetimeoffset]::UtcNow.ToString('o')) $id $message"
+    }
+    $plan | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$backup\plan.json"
+    foreach ($name in $before.Keys) {
+        [IO.File]::Copy("$v19\$name","$backup\$name")
+        Assert-FileHash "$backup\$name" $before[$name]
+        [IO.File]::WriteAllText("$backup\$name.new",$next[$name])
+        Assert-FileHash "$backup\$name.new" $after[$name]
+    }
+    foreach ($name in $holds.Keys) {
+        [IO.File]::Copy("$hevc\$name","$backup\$name")
+        Assert-FileHash "$backup\$name" $holds[$name]
+    }
+    Assert-Approval
+    Write-Record 'Backups verified'
+    try {
+        foreach ($name in $before.Keys) {
+            Assert-FileHash "$v19\$name" $before[$name]
+            [IO.File]::Replace("$backup\$name.new","$v19\$name","$backup\$name.original")
+            Assert-FileHash "$v19\$name" $after[$name]
+            Write-Record "Replaced $name"
+        }
+        foreach ($name in $holds.Keys) {
+            Assert-FileHash "$hevc\$name" $holds[$name]
+            [IO.File]::Move("$hevc\$name","$backup\$name.original")
+            Assert-FileHash "$backup\$name.original" $holds[$name]
+            Write-Record "Archived $name"
+        }
+        & "$v19\$check" -ManagedLock $locks[-1] -ExpectedPolicySHA256 $policy
+        foreach ($name in $before.Keys) { Assert-FileHash "$v19\$name" $after[$name] }
+        foreach ($name in $holds.Keys) { if (Test-Path -LiteralPath "$hevc\$name") { throw 'New hold detected' } }
+        Write-Record 'Verified locked readiness. No deployment requested.'
+        "Verified $id"
+    } catch {
+        $failure = $_
+        $failed = @()
+        foreach ($name in @($drain,$stop,$runner,$check,$manifest)) {
+            try {
+                $original = "$backup\$name.original"
+                if (!(Test-Path -LiteralPath $original)) { continue }
+                if ($holds.Contains($name)) {
+                    Assert-FileHash $original $holds[$name]
+                    [IO.File]::Move($original,"$hevc\$name")
+                    Assert-FileHash "$hevc\$name" $holds[$name]
+                } else {
+                    Assert-FileHash $original $before[$name]
+                    Assert-FileHash "$v19\$name" $after[$name]
+                    [IO.File]::Replace($original,"$v19\$name","$backup\$name.rejected")
+                    Assert-FileHash "$v19\$name" $before[$name]
+                }
+            } catch { $failed += $name }
+        }
+        if ($failed.Count) { Write-Record "Recovery required: $failed"; throw "Recovery required: $failed" }
+        Assert-Sources
+        Write-Record 'Rollback verified'
+        throw $failure
+    }
+} finally {
+    foreach ($lock in $locks) { $lock.Dispose() }
+    if ($held) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+}

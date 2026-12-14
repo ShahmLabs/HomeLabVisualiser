@@ -1238,6 +1238,16 @@ partial class Dashboard : Form {
         grid.Columns[3].Visible=!assistant && (!monitoring || entries.Any(n=>!n.ContainsKey("effective")));
         grid.Columns[2].HeaderText=assistant?"Selection":latency?"Alert rule":grid.Columns[3].Visible?"Value":"Effective value";
     }
+    string ContainerProbe(string id) {
+        if(!Fresh("Docker")) return "—";
+        var node=nodes.Map(id);
+        if(node.Get("health")!=null) return Sentence(node.Str("health"));
+        var endpoint=snapshot.Map("endpoints").Map(id);
+        if(endpoint.Count==0) return "No probe";
+        if(!Fresh(endpoint.Str("source"))) return "Stale";
+        if(endpoint.Str("status")=="Passed") return endpoint.Str("source")=="AWAC"?"HTTP OK":"API OK";
+        return endpoint.Str("status");
+    }
     void Populate() {
         rows.Clear();
         var docker=Sources.Map("Docker");
@@ -1262,11 +1272,11 @@ partial class Dashboard : Form {
             grid.Columns[2].MinimumWidth=D(77); grid.Columns[3].MinimumWidth=D(80);
             grid.Columns[4].MinimumWidth=D(61); grid.Columns[5].MinimumWidth=D(66);
             grid.Columns[6].MinimumWidth=D(75); grid.Columns[7].MinimumWidth=D(146);
-            foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy" &&
+            foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && ContainerProbe(p.Key)!="Review" && nodes.Map(p.Key).Str("health")!="unhealthy" &&
                 nodes.Map(p.Key).Map("restartWindow").Str("status")!="Alert").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var s=Fresh("Stats") && Fresh("Docker") ? Stats.Map("samples").Map(p.Key):null;
-                Row(p.Key,n,ComponentName(n),Service(p.Key)!=null?"Copy":"",Sentence(State(p.Key)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"—",
+                Row(p.Key,n,ComponentName(n),Service(p.Key)!=null?"Copy":"",Sentence(State(p.Key)),ContainerProbe(p.Key),
                     Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),
                     Regex.Replace(Units(s.Str("usage","—")),@" ([kKMGT]?i?B) / ([\d.]+) \1$"," / $2 $1"));
             }

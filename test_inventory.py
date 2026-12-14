@@ -62,11 +62,21 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(checks["container:ui"]["endpoint"]["status"],"Passed")
         self.assertTrue(checks[uid]["review"])
         self.assertNotIn("invalid",checks[uid])
+        def live(online):
+            return json.loads(scan(self.db,dict(probes,AWAC=lambda:dict(pocketRisuOnline=online))))
+        offline = live(False)
+        self.assertEqual(offline["endpoints"]["container:ui"]["status"],"Review")
+        self.assertIn("PocketRisu",offline["incidents"][0]["symptom"])
+        self.assertIsNone(live(None)["incidents"][0]["ended"])
+        online = live(True)
+        self.assertEqual(online["endpoints"]["container:ui"]["status"],"Passed")
+        self.assertEqual(online["incidents"][0]["outcome"],"Recovered")
         docker = snapshot["sources"]["Docker"]
         docker["observed"] -= 500
         self.assertEqual(results()[uid]["invalid"],"Docker observation stale")
         self.assertNotIn("endpoint",results()["container:ui"])
         ports["6001/tcp"][0]["HostIp"] = "0.0.0.0"
+        self.assertFalse(live(True)["endpoints"])
         snapshot["sources"]["Docker"] = graph("Docker",[row])
         self.assertIn("invalid",results()[uid])
         ports["6001/tcp"][0]["HostIp"] = "127.0.0.1"

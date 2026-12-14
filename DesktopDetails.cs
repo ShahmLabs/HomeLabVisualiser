@@ -162,7 +162,10 @@ partial class Dashboard {
         }
         switch(node.Str("kind")) {
             case "container":
-                show("Health check",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
+                show("Docker health",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
+                var endpoint=snapshot.Map("endpoints").Map(id);
+                if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",
+                    Fresh("Docker") && Fresh(endpoint.Str("source"))?endpoint.Str("detail"):"Stale");
                 if(node.ContainsKey("gpuRequest") && (node.Str("gpuRequest")!="None" || node.Str("name")=="ollama-cpu"))
                     show("Docker GPU request",Fresh("Docker")?node.Str("gpuRequest"):"Stale");
                 var sample=Stats.Map("samples").Map(id);

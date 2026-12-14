@@ -284,6 +284,8 @@ def record(db, source, current, settings, old, docker=None):
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
+            elif uid == "controller:AWAC" and type(node.get("pocketRisuOnline")) is bool:
+                symptom = None if node["pocketRisuOnline"] else "PocketRisu · HTTP readiness not confirmed"
             elif node["kind"] == "monitor" and node["state"] in ("down", "up"):
                 symptom = "Kuma reported DOWN" if node["state"] == "down" else None
             elif node["kind"] == "execution":

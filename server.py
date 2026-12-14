@@ -188,6 +188,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
     snapshot["backupCapacity"] = space
+    snapshot["endpoints"] = verification.endpoint_checks(sources)
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

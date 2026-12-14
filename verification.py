@@ -324,8 +324,11 @@ def backup(db,root,request):
         control.LOCK.release()
 
 
-def endpoint_checks(sources, checks):
+def endpoint_checks(sources):
     docker = sources.get("Docker",{})
+    if docker.get("error") or docker.get("pending"):
+        return {}
+    endpoints = {}
     for name,project,port,source,image in (
         ("awac-gateway","local-ai/awac-gateway",11434,"Ollama","b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c"),
         ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC","7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee")):
@@ -333,7 +336,7 @@ def endpoint_checks(sources, checks):
         if len(matches)!=1:
             continue
         uid,node = matches[0]
-        if uid not in checks or node["state"]!="running" or node.get("privileged") is not False:
+        if node["state"]!="running" or node.get("privileged") is not False:
             continue
         edges = docker["edges"]
         if ([e["a"] for e in edges if e["relation"]=="instantiated by" and e["b"]==uid]!=["compose:"+project]
@@ -359,8 +362,8 @@ def endpoint_checks(sources, checks):
                 online = data["nodes"].get("controller:AWAC",{}).get("pocketRisuOnline")
                 if type(online) is bool:
                     status,detail = ("Passed","HTTP responder online") if online else ("Review","HTTP readiness not confirmed")
-        checks["endpoint:"+uid] = dict(name=name,source=source,status=status,detail=detail,
-            observed=observed,container=uid,fingerprint=digest([checks[uid]["fingerprint"],status,detail]))
+        endpoints[uid] = dict(name=name,source=source,status=status,detail=detail,observed=observed)
+    return endpoints
 
 
 def dns_binding(docker, address):
@@ -473,7 +476,9 @@ def workload_checks(sources):
                 identity = {k:node.get(k) for k in ("name","check","intervalSeconds","state","hostHash","protocol","port")}
             checks[uid] = dict(name=node["name"],source=source,status=status,detail=detail,
                                observed=observed,fingerprint=digest([uid,identity]))
-    endpoint_checks(sources,checks)
+    for uid,row in endpoint_checks(sources).items():
+        checks["endpoint:"+uid] = dict(row,container=uid,
+            fingerprint=digest([checks[uid]["fingerprint"],row["status"],row["detail"]]))
     checks.update(certificate_checks(sources))
     return checks
 

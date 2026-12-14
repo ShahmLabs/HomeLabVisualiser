@@ -218,6 +218,8 @@ Verification checks two local endpoints separately from Docker health. A matchin
 
 **Needs review** groups a passing endpoint with its missing Docker probe. Choose **Show all** to see each result separately. When both checks are current, MCP includes the independent evidence under `endpoint` on the container row even when passing rows are filtered out.
 
+**Containers** shows **HTTP OK** for PocketRisu and **API OK** for the AWAC gateway when current endpoint checks pass without a Docker probe. Open a container to see both sources separately. Each scan reuses the existing collector readings. MCP returns current observations in `homelab_status.endpoints`. A negative PocketRisu reading opens an AWAC incident until a positive reading arrives. Collector failures are reported separately.
+
 #### Docker health checks for owner review
 
 In **Compose → Review all**, inspect PocketRisu and choose **Export probe** to save a Compose override. MCP exposes the same JSON in `compose_review` as `probeDraft` for that individual service. The reviewed image, single runtime file and Compose hash must match, and the merged model must differ only by the health check. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. This verifies content only. Mount identity, deployment ownership and save volume recovery remain unverified. Export never applies the draft.

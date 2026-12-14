@@ -894,7 +894,7 @@ def remember(adapter, approval):
     plan = approval["plan"]
     if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media","latency","ram"):
         raise ToolError("This adapter does not support multiple targets.")
-    view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
+    view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter pythonStartup limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
@@ -942,7 +942,7 @@ def remember(adapter, approval):
                 view["impact"] = "Display settings for all users. Reload each app. All listed display preferences will be tracked."
             view["impact"] += " On failure, stop and restore matching writes in reverse order when safe. Check History for recovery."
         elif adapter=="windows":
-            view["changes"] = [fields(c,"target path version before after source effectiveBefore effective originBefore originAfter") for c in plan["changes"]]
+            view["changes"] = [fields(c,"target path version before after source effectiveBefore effective originBefore originAfter pythonStartup") for c in plan["changes"]]
             view["impact"] = "Current user only. New sessions inherit these values. Failed verification triggers conditional rollback."
         else:
             view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]

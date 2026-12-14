@@ -653,6 +653,22 @@ class WindowsPreferences(unittest.TestCase):
             control.apply(self.db, request)
         self.write.assert_not_called()
 
+    def test_python_startup_failure_after_write_restores_user_value(self):
+        self.key = "PYTHONUNBUFFERED"
+        self.values["user"] = "0"
+        request = control.preview(self.db,dict(self.draft,target="user/"+self.key,observed="0",value="1"))
+        check = request["plan"]["pythonStartup"]
+        self.assertEqual((check["before"],check["after"]),("Off","On"))
+        probe = control.python_flag
+        def startup(key,value):
+            if self.values["user"]=="1":
+                raise ValueError("Startup check failed")
+            return probe(key,value)
+        with patch.object(control,"python_flag",side_effect=startup):
+            with self.assertRaisesRegex(ValueError,"Rolled back"):
+                control.apply(self.db,request)
+        self.assertEqual(self.values["user"],"0")
+
     def test_user_group_restore_and_conditional_recovery(self):
         settings.initialize_settings(self.db)
         values = {self.key:"false"}

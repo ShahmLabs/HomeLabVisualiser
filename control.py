@@ -9,6 +9,7 @@ import re
 import secrets
 import stat
 import subprocess
+import sys
 import threading
 import time
 import winreg
@@ -31,6 +32,14 @@ KEYS = {
     "NO_COLOR": ("Request plain terminal output", ("1",)),
 }
 MACHINE_KEYS = {"DOCKER_CLI_HINTS","POWERSHELL_TELEMETRY_OPTOUT","DOTNET_CLI_TELEMETRY_OPTOUT"}
+PYTHON_FLAGS = {
+    "PYTHONUTF8":"sys.flags.utf8_mode",
+    "PYTHONUNBUFFERED":"sys.stdout.write_through",
+    "PYTHONDONTWRITEBYTECODE":"sys.flags.dont_write_bytecode",
+    "PYTHONNOUSERSITE":"sys.flags.no_user_site",
+    "PYTHONSAFEPATH":"sys.flags.safe_path",
+    "PYTHONWARNDEFAULTENCODING":"sys.flags.warn_default_encoding",
+}
 MACHINE = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 SCOPES = {"user": (winreg.HKEY_CURRENT_USER, "Environment"), "machine": (winreg.HKEY_LOCAL_MACHINE, MACHINE)}
 LOCK = threading.Lock()
@@ -605,6 +614,24 @@ def preview(db, draft):
     return dict(plan=plan, fingerprint=sign({"windows": plan}))
 
 
+def python_flag(key,value):
+    # -S skips site hooks. Only pass the one validated setting, never the caller's Python search path.
+    env = {"SystemRoot":os.environ["SystemRoot"]}
+    if value is not None:
+        env[key] = value
+    command = "import sys;print(int("+PYTHON_FLAGS[key]+"))"
+    try:
+        result = subprocess.run([str(Path(sys.executable).with_name("python.exe")),"-S","-c",command],
+            cwd=sys.base_prefix,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=3,
+            creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise ValueError("Could not check Python startup for "+key) from exc
+    flag = result.stdout.strip()
+    if flag not in (b"0",b"1") or value is not None and flag.decode()!=value:
+        raise ValueError("Python startup did not confirm "+key)
+    return "On" if flag==b"1" else "Off"
+
+
 def preference_plan(db, draft, rows):
     target = draft.get("target")
     row = next((r for r in rows if r["target"] == target), None)
@@ -638,6 +665,9 @@ def preference_plan(db, draft, rows):
                 effectiveBefore=row["effective"], originBefore=row["effectiveSource"], originAfter=environment_source(expected),
                 path=("HKCU" if scope == "user" else "HKLM") + "\\" + SCOPES[scope][1],
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
+    if action=="set" and key in PYTHON_FLAGS:
+        plan["pythonStartup"] = dict(version=sys.version.split()[0],before=python_flag(key,row["effective"]),
+                                     after=python_flag(key,effective))
     review_tracking(db,plan,last)
     return plan
 
@@ -774,7 +804,13 @@ def verify(plan, value, require_broker=False):
     expected = {**plan["source"], scope: value}
     state = observe(key, fresh_environment())
     effective = expected["user"] if expected["user"] is not None else expected["machine"]
-    return all(state[s] == expected[s] for s in SCOPES) and state["effective"] == effective
+    if any(state[s] != expected[s] for s in SCOPES) or state["effective"] != effective:
+        return False
+    if key in PYTHON_FLAGS and plan["action"]=="set":
+        check = plan.get("pythonStartup",{})
+        phase = "before" if value==plan["before"] else "after"
+        return check.get("version")==sys.version.split()[0] and python_flag(key,effective)==check.get(phase)
+    return True
 
 
 def finish(db, change_id, outcome):

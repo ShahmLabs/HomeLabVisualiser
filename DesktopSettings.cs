@@ -2226,6 +2226,12 @@ partial class Dashboard {
             Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
             impact+=" Key expires "+When(plan.Get("deadline"))+".";
         }
+        if(route=="windows") {
+            foreach(var item in plan.Rows("changes").DefaultIfEmpty(plan)) {
+                var check=item.Map("pythonStartup");
+                if(check.Count>0) Fact(exact,"Python "+check.Str("version"),LabelFor(item.Str("key"))+"    ·    "+check.Str("before")+" → "+check.Str("after")+"    ·    Tested separately");
+            }
+        }
         if(userGroup) {
             changes.Columns[0].FillWeight=210;
             foreach(var item in plan.Rows("changes")) {
@@ -2303,6 +2309,8 @@ partial class Dashboard {
             changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before,plan.Str("key")),WindowsValue(after,plan.Str("key")));
             changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore"),plan.Str("key")),WindowsValue(plan.Get("effective"),plan.Str("key")));
             changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
+            var check=plan.Map("pythonStartup");
+            if(check.Count>0) changes.Rows.Add("Python "+check.Str("version")+" startup",check.Str("before"),check.Str("after"));
         } else if(route=="latency") {
             changes.Rows.Add("Latency alert",LatencyRule(before),LatencyRule(after));
             string oldKey=plan.Map("before").Str("binding"),newKey=plan.Map("after").Str("binding");

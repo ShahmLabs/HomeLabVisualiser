@@ -563,7 +563,9 @@ For MCP, choose one number from `homelab_environment(view="path")` under `missin
 
 Review the stored changes and the effect on a new session. One approval covers the group. Each setting gets its own History receipt. If verification fails, the collector tries to restore its writes in reverse order while the written values still match. A concurrent change can require manual recovery. **Preview restore** on any verified member reviews the whole group. All members must still match, including machine values and revisions.
 
-Windows → User settings also supports PYTHONNOUSERSITE to ignore user site packages, PYTHONSAFEPATH to skip automatic insertion of the script or current directory, and PYTHONWARNDEFAULTENCODING to request encoding warnings. The last two accept On or Inherit because even a nonempty zero can enable them. Check local imports in a new Python process after a change.
+Windows → User settings also supports PYTHONNOUSERSITE to ignore user site packages, PYTHONSAFEPATH to skip automatic insertion of the script or current directory, and PYTHONWARNDEFAULTENCODING to request encoding warnings. The last two accept On or Inherit because even a nonempty zero can enable them.
+
+For all six Python preferences the preview checks each flag separately with the collector's Python version, using only SystemRoot and that setting. The child interpreter skips site hooks. The signed plan includes the observed before and after behavior under `pythonStartup`. Apply checks the effective Windows value and repeats the startup check. A mismatch stops the change and triggers conditional rollback of any writes. Other Python installations, local imports and running applications remain untested.
 
 Offline Windows previews include **Admin session** and **Recheck**. Start a compatible session and recheck to request a fresh plan without losing edits. Blocked media group previews also offer **Recheck**. Each change still requires approval.
 

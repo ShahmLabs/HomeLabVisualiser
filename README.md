@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.150
+# Homelab Visualizer 0.151
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -782,6 +782,14 @@ To connect, enter an existing Seerr API key and a lifetime of 1–365 days. The 
 Only the encrypted key and its binding are saved in the connections table. The key is bound to this Windows account, service, container ID, image ID, port, version of the connection and expiry. The API, receipts, AI and diagnostics exclude it. An expired or changed binding requires reconnecting. To rotate, obtain the replacement from Seerr and preview a replacement here. An unsuccessful replacement keeps the previous connection. Preview disconnect removes the local reference after approval, even if Seerr is offline. To revoke access in Seerr, use Seerr's own key management. Disconnecting does not erase older encrypted backups. Uninstall retains the database. Review connections after restoring a backup.
 
 Configured means a current local reference matches this binding. Edits require a fresh authenticated check. An approved settings change posts only changed booleans to the fixed main settings route. Verification compares authenticated values with the public settings seen by clients. On disagreement, check History before retrying. The previous selections are available for a new approved rollback when the source is still supported. Neither connecting nor reading the public settings authorizes a change.
+
+## Saved Compose preferences
+
+Choose **Compose** and select a service. **Base file** compares supported literal preferences with the environment recorded when Docker created the container. A dash means no eligible comparison. Overrides and application-level settings can still differ.
+
+**Edit file** starts with saved values. Change a field, preview the differences and confirm the exact service name. The preview checks the merged model, including overrides. History can restore the file. **Edit draft** keeps proposed values locally. Neither action recreates the service.
+
+In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fileDiffers` where comparison is available. Use `review_only=true` in settings to include differences alongside other findings.
 
 ## Container restart policies
 

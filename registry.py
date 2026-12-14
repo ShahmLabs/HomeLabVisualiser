@@ -1,11 +1,13 @@
 """On-demand index of the typed preferences exposed by the local adapters."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import re
 import subprocess
 import time
 
 import compose
 import control
+from discovery import image_defaults
 from environment import KEY, PREFERENCES
 import media
 import qbittorrent
@@ -29,6 +31,12 @@ def environment(snapshot, index):
                 missing.append(name)
 
     docker = sources.get("Docker",{})
+    images = {e["a"]:e["b"][6:] for e in docker.get("edges",[])
+              if e["relation"]=="uses image" and re.fullmatch(r"image:sha256:[0-9a-f]{64}",e["b"])}
+    try:
+        defaults = image_defaults(tuple(sorted(set(images.values()))[:128]))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        defaults = {}
     files = {}
     for item in docker.get("environment",[]):
         files.setdefault(item["uid"],[]).append(item)
@@ -38,6 +46,7 @@ def environment(snapshot, index):
         runtime = set(node.get("environment",[]))
         empty = set(node.get("emptyKeys",[]))
         known = docker.get("preferences",{}).get(uid,{})
+        image = defaults.get(images.get(uid))
         gaps = docker.get("gaps",{}).get(uid,{})
         chain = {}
         for item in files.get(uid,[]):
@@ -54,7 +63,7 @@ def environment(snapshot, index):
                     if len(names)==1:
                         declaration["reference"] = names[0]
                 chain.setdefault(key,[]).append(declaration)
-        for key in sorted(runtime | chain.keys()):
+        for key in sorted(runtime | chain.keys() | (image or {}).keys()):
             entries = chain.get(key,[])
             top = next((e for e in entries if e["rank"]=="Highest observed"),None)
             choices = PREFERENCES.get(key,())
@@ -63,6 +72,17 @@ def environment(snapshot, index):
             row = dict(uid=uid,key=key,owner=node["name"],observed=observed,observedAt=docker.get("observed"),access="Read only",
                        source=top["scope"] if top else "Docker" if key in runtime else ".env candidate",
                        declarations=entries,gaps=gaps)
+            if image is not None:
+                baseline = image.get(key,"Absent")
+                row["imageDefault"] = baseline
+                if key in image:
+                    row["imageComparison"] = ("Image only" if observed=="Absent" else
+                        "Masked" if "Masked" in (baseline,observed) else
+                        "Matches image" if observed==baseline else "Overrides image")
+                    if not top:
+                        row["source"] = "Image key"
+                elif key in runtime:
+                    row["imageComparison"] = "Added at creation"
             if top:
                 row["declared"] = top["value"]
                 if "inputs" in top:
@@ -74,7 +94,7 @@ def environment(snapshot, index):
             elif gaps:
                 status = "Partial"
             elif not top:
-                status = "No declaration" if key in runtime else "Candidate"
+                status = row.get("imageComparison","No declaration" if key in runtime else "Candidate")
             elif top["value"] in ("null","unresolved"):
                 status = "Unresolved"
             elif top["value"]=="masked" and observed!="Absent":
@@ -124,7 +144,7 @@ def environment(snapshot, index):
                        observedAt=windows.get("observed"),status="Stale" if stale else "Name only",review=stale)
             row["observed" if scope=="process" else "declared"] = "Masked"
             rows.append(row)
-    return dict(rows=rows,missing=missing,editors=index["editors"],broker=index["broker"])
+    return dict(rows=rows,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images)
 
 
 def ram_status(snapshot, uid, policy, limit, running):

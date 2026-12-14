@@ -18,7 +18,8 @@ partial class Dashboard {
         string status=row.Str("status");
         if(status=="Name only") return true;
         if(row.Str("observed")!="Masked") return false;
-        return status=="No declaration" || (status=="Masked" && row.Str("declared")=="masked" && row.Items("declarations").Length==1);
+        return status=="No declaration" || status=="Added at creation" || (status=="Masked" &&
+            (row.Items("declarations").Length==0 || (row.Str("declared")=="masked" && row.Items("declarations").Length==1)));
     }
     static string SettingOwner(Obj field) {
         if(field.Str("containerUid")!="") return field.Str("containerUid");
@@ -63,7 +64,8 @@ partial class Dashboard {
             grid.Columns[2].MinimumWidth=D(97); grid.Columns[3].FillWeight=106; grid.Columns[4].FillWeight=165;
             foreach(var group in entries.GroupBy(n=>n.Str("uid","windows")).OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenBy(g=>EnvironmentOwner(g.First()))) {
                 var first=group.First();
-                int compared=group.Count(n=>n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty");
+                int compared=group.Count(n=>n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty"
+                    || n.Str("status")=="Matches image" || n.Str("status")=="Overrides image");
                 int drafts=group.Count(n=>n.Str("access")=="Draft"), edits=group.Count(n=>n.Str("access")=="Edit");
                 var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
@@ -88,22 +90,26 @@ partial class Dashboard {
                 }
             }
         } else {
-            Columns("All variables","Variable","Owner","Source","Declared","Observed","Status");
+            bool single=variableOwner!="" && entries.Length>0;
+            bool container=single && entries[0].ContainsKey("uid");
+            bool image=container && entries[0].ContainsKey("imageDefault");
+            Columns("All variables","Variable","Owner",image?"Image default":"Source","Declared",container?"At creation":"Observed","Status");
             grid.Columns[0].FillWeight=178; grid.Columns[1].FillWeight=122;
             grid.Columns[2].FillWeight=103; grid.Columns[5].FillWeight=112;
-            bool single=variableOwner!="" && entries.Length>0;
-            bool onlyDocker=single && entries.All(n=>n.Str("source")=="Docker");
-            grid.Columns[2].Visible=!onlyDocker;
+            grid.Columns[2].Visible=image || !container || entries.Any(n=>n.Str("source")!="Docker");
             grid.Columns[3].Visible=!single || entries.Any(n=>n.ContainsKey("declared"));
-            grid.Columns[4].HeaderText=onlyDocker?"Docker value":"Observed";
+            if(container) grid.Columns[5].MinimumWidth=D(143);
             if(single && entries.All(n=>n.Str("status")=="Partial"))
                 ownerNote="Partial coverage    ·    "+String.Join(", ",entries[0].Map("gaps").Keys);
             grid.Columns[5].Visible=ownerNote=="";
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review")).ThenBy(p=>p.Str("access")=="Read only").ThenBy(p=>p.Str("key")).ThenBy(p=>p.Str("owner"))) {
                 string key=n.Str("key"),source=n.Str("source");
                 string id=n.Str("uid",source)+"/"+key;
-                Row(id,n,key,EnvironmentOwner(n),source=="environment"?"Compose":source=="env_file"?"Env file":source,
-                    SettingValue(n,"declared"),SettingValue(n,"observed"),n.Str("status")=="Masked"?"Not compared":n.Str("status"));
+                string status=n.Str("status");
+                if(image && status=="Matches") status="Matches file";
+                if(image && status=="Differs") status="Differs from file";
+                Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,
+                    SettingValue(n,"declared"),SettingValue(n,"observed"),status=="Masked"?"Not compared":status);
             }
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";

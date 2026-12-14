@@ -18,8 +18,8 @@ partial class Dashboard {
         status.Name="State";
         status.TextAlign=ContentAlignment.MiddleRight;
         status.SetBounds(D(512),D(12),D(190),D(40));
-        if(new[]{"Running","Healthy","Up","Passed","Recovered","Current","Verified","Matches"}.Contains(state)) status.ForeColor=Sea;
-        if(new[]{"Open","Unhealthy","Down","Failed","Stale","Unavailable","Pending","Partial","Drift","Blocked","Unverified","Action needs review"}.Contains(state))
+        if(new[]{"Running","Healthy","Up","Passed","Recovered","Current","Verified","Matches","Matches file","Matches image"}.Contains(state)) status.ForeColor=Sea;
+        if(new[]{"Open","Unhealthy","Down","Failed","Stale","Unavailable","Pending","Partial","Drift","Blocked","Unverified","Action needs review","Differs","Differs from file"}.Contains(state))
             status.ForeColor=Amber;
         var divider=new Panel { BackColor=Line };
         divider.SetBounds(D(22),D(117),D(682),D(1));
@@ -369,13 +369,17 @@ partial class Dashboard {
             } else if(page=="Settings" || page=="Environment") {
                 bool env=page=="Environment";
                 if(env) {
-                    show("Observed",SettingValue(n,"observed"));
-                    show("Declared",SettingValue(n,"declared"));
+                    bool container=n.ContainsKey("uid");
+                    show(container?"At creation":"Observed",SettingValue(n,"observed"));
+                    if(!container || n.ContainsKey("declared"))
+                        show(n.Str("source")=="environment"?"Compose":n.Str("source")=="env_file"?"Env file":"Declared",SettingValue(n,"declared"));
+                    if(container) show("Image default",n.Str("imageDefault","Unavailable"));
                     if(n.ContainsKey("desired")) show("Desired",SettingValue(n,"desired"));
                     if(n.ContainsKey("inputs")) show("Interpolation","The actual input source is unverified.");
                     else if(n.Str("status")=="Masked") show("Comparison","Both values must be readable to compare them.");
-                    if(n.ContainsKey("uid")) {
-                        show("Observed at","Container creation");
+                    if(container) {
+                        if(n.Str("imageComparison")=="Matches image") show("Origin","A matching value can also be set explicitly.");
+                        if(n.Str("imageComparison")=="Overrides image") show("Origin","The container overrides the image default.");
                         if(n.Map("gaps").Count>0) show("Missing evidence",Val(n.Get("gaps")));
                         if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
                         if(n.Str("access")=="Draft") show("To apply","The stack owner must recreate the service.");
@@ -431,7 +435,14 @@ partial class Dashboard {
                 foreach(string key in new[]{"machine","user","process","precedence"})
                     if(n.ContainsKey(key)) Fact(origin,key=="process"?"Collector process":Sentence(key),Val(n.Get(key)));
                 if(n.ContainsKey("lastApplied")) Fact(origin,n.Str("adapter")=="ram"?"Last measured":"Last applied",SettingValue(n,"lastApplied")+"    ·    "+When(n.Get("appliedAt")));
-                if(n.ContainsKey("uid") && env) Fact(origin,"File priority","Compose environment overrides env files. Later entries within a source win. A project .env may supply interpolation values.");
+                if(n.ContainsKey("uid") && env) {
+                    Fact(origin,"File priority","Compose environment overrides env files. Both take priority over image defaults.");
+                    string image=extra.Map("imageIds").Str(n.Str("uid"));
+                    if(image.Length==71) {
+                        Fact(origin,"Short image ID",image.Substring(7,12));
+                        origin.Rows[origin.Rows.Count-1].Cells[1].ToolTipText=image;
+                    }
+                }
             } else {
                 if(component && Board=="") ComponentSummary(summary,id,node);
                 else {

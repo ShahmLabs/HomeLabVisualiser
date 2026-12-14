@@ -229,8 +229,11 @@ partial class Dashboard : Form {
             if(showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].record.Yes("review"))
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Maintenance review" && value=="open") return;
-            if(new[]{"healthy","up","running","passed","verified","current","matches"}.Contains(value)) e.CellStyle.ForeColor=Sea;
-            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved","cap changed","no sample","alert"}.Contains(value)) e.CellStyle.ForeColor=Amber;
+            if(page=="Environment" && value=="masked" && e.ColumnIndex>=2 && !showOwners) {
+                e.Value="•••"; e.CellStyle.ForeColor=Hint;
+            }
+            if(new[]{"healthy","up","running","passed","verified","current","matches","matches file","matches image"}.Contains(value)) e.CellStyle.ForeColor=Sea;
+            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","differs from file","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved","cap changed","no sample","alert"}.Contains(value)) e.CellStyle.ForeColor=Amber;
         };
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
@@ -671,6 +674,7 @@ partial class Dashboard : Form {
             var tokens=term.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
             query=query.Where(r=>{
                 string text=String.Join(" ",r.cells)+" "+(page=="Settings"?r.id:r.record.Str("access"))+" "+r.record.Str("owner")+" "+r.record.Str("label")+" "+r.record.Str("scope")+" "+r.record.Str("adapter");
+                if(page=="Environment") text+=" "+r.record.Str("imageComparison")+" "+r.record.Str("imageDefault");
                 return tokens.All(t=>text.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)

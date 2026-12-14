@@ -213,6 +213,38 @@ class SettingsTests(unittest.TestCase):
                 settings.apply(self.db,second["rollback"])
 
 class EnvironmentTests(unittest.TestCase):
+    def test_image_defaults_are_scoped_masked_and_separate_from_file_comparisons(self):
+        import discovery
+        import registry
+        from time import time
+        image = "sha256:"+"1"*64
+        uid = "container:one"
+        node = dict(kind="container",name="web",environment=["TZ","TOKEN","LANG","BLANK","EXTRA"],emptyKeys=["BLANK"])
+        source = dict(uid=uid,path="app.env",scope="env_file",keys={"TZ":"UTC"},shadowed=[])
+        docker = dict(nodes={uid:node},preferences={uid:{"TZ":"UTC"}},observed=time(),environment=[source],
+                      edges=[dict(a=uid,b="image:"+image,relation="uses image")])
+        snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
+        index = dict(missing=[],editors={},rows=[],broker=False)
+        def read():
+            return {r["key"]:r for r in registry.environment(snapshot,index)["rows"]}
+        self.addCleanup(discovery.image_defaults.cache_clear)
+        output = '"'+image+'",["TZ","TOKEN","LANG","LANG","BLANK","REMOVED",null],["BLANK",null],["TZ=Etc/UTC","LANG=C","TOKEN=private",null]'
+        with patch("discovery.run",return_value=output) as inspect:
+            rows = read()
+            self.assertEqual(rows["TZ"]["status"],"Matches")
+            self.assertEqual(rows["TZ"]["imageComparison"],"Overrides image")
+            self.assertEqual(rows["BLANK"]["status"],"Matches image")
+            self.assertEqual(rows["EXTRA"]["status"],"Added at creation")
+            self.assertEqual(rows["REMOVED"]["status"],"Image only")
+            self.assertEqual(rows["LANG"]["imageDefault"],"Masked")
+            self.assertEqual(rows["TOKEN"]["status"],"Masked")
+            self.assertNotIn("private",str(rows))
+            read()
+            inspect.assert_called_once()
+            docker["edges"][0]["b"]="image:sha256:"+"2"*64
+            inspect.side_effect=OSError
+            self.assertNotIn("imageDefault",read()["TZ"])
+
     def test_environment_rows_bind_to_owner_and_keep_uncertain_values_masked(self):
         import registry
         from time import time

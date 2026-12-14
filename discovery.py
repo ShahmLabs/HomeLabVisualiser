@@ -1,6 +1,7 @@
 import json
 from datetime import datetime
 import itertools
+from functools import lru_cache
 import ntpath
 import re
 from pathlib import Path
@@ -19,11 +20,13 @@ PS = r"C:\Program Files\PowerShell\7\pwsh.exe"
 DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 ROOT = Path(__file__).parent
 # Export only exact matches against known non-secret preferences.
-FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null],{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Config.Labels "com.docker.compose.project.config_files")}},[{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if eq . (printf "%s=" $key)}}{{json $key}},{{end}}{{end}}null],{{json .HostConfig.Privileged}}"""
-
-
+ENV_NAMES = """[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null]"""
+ENV_EMPTY = """[{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if eq . (printf "%s=" $key)}}{{json $key}},{{end}}{{end}}null]"""
 matches = " ".join(f'(eq . "{key}={value}")' for key, choices in PREFERENCES.items() for value in choices)
-FORMAT += ",[{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}null]"
+ENV_VALUES = "[{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}null]"
+FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},""" + ENV_NAMES
+FORMAT += """,{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Config.Labels "com.docker.compose.project.config_files")}},""" + ENV_EMPTY
+FORMAT += """,{{json .HostConfig.Privileged}},""" + ENV_VALUES
 FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},{{json .HostConfig.RestartPolicy.Name}}"""
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
 
@@ -50,6 +53,26 @@ def docker():
     rows = run(DOCKER, "--context", "desktop-linux", "inspect", "--type", "container",
                "--format", FORMAT, *ids)
     return [json.loads("[" + line + "]") for line in rows.splitlines()]
+
+
+@lru_cache(maxsize=1)
+def image_defaults(ids):
+    """Read only the immutable images in the current Environment view."""
+    if not ids:
+        return {}
+    fmt = ",".join(("{{json .Id}}", ENV_NAMES, ENV_EMPTY, ENV_VALUES))
+    output = run(DOCKER, "--context", "desktop-linux", "image", "inspect", "--format", fmt, *ids)
+    defaults = {}
+    for line in output.splitlines():
+        image, keys, empty, matches = json.loads("[" + line + "]")
+        if image not in ids:
+            continue
+        known = preferences(keys, matches)
+        defaults[image] = {
+            key: known.get(key, "Empty" if key in empty and keys.count(key)==1 else "Masked")
+            for key in keys if key and re.fullmatch(r"[\w.-]{1,128}", key)
+        }
+    return defaults
 
 
 def docker_stats():
@@ -446,7 +469,7 @@ def graph(source, rows):
             c = node("container", name.lstrip("/"), cid, state=state, health=health, tag=tag,
                      restarts=restarts, started=started, environment=sorted({key for key in keys if key and re.fullmatch(r"[\w.-]{1,128}", key)}))
             if len(row) > 15:
-                nodes[c].update(emptyKeys=sorted(k for k in row[16] if k in nodes[c]["environment"]),
+                nodes[c].update(emptyKeys=sorted(k for k in row[16] if k in nodes[c]["environment"] and keys.count(k)==1),
                                 privileged=row[17])
             if len(row) >= 30:
                 nodes[c].update(restartPolicy=row[22], oomKilled=row[28],

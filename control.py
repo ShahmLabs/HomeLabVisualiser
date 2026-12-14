@@ -31,6 +31,9 @@ KEYS = {
     "PYTHONSAFEPATH": ("Skip automatic Python path prepending", ("1",)),
     "PYTHONWARNDEFAULTENCODING": ("Warn on implicit text encoding", ("1",)),
     "PIP_REQUIRE_VIRTUALENV": ("Require a virtual environment for pip installs", ("0", "1")),
+    "PIP_TIMEOUT": ("pip socket timeout (seconds)", ("5", "10", "15", "30", "60", "120")),
+    "PIP_RETRIES": ("pip connection retries", ("0", "1", "2", "3", "5", "10")),
+    "PIP_PROGRESS_BAR": ("pip progress display", ("on", "off")),
     "NO_COLOR": ("Request plain terminal output", ("1",)),
 }
 MACHINE_KEYS = {"DOCKER_CLI_HINTS","POWERSHELL_TELEMETRY_OPTOUT","DOTNET_CLI_TELEMETRY_OPTOUT"}

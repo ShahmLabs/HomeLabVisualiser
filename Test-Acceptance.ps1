@@ -76,9 +76,9 @@ try {
     $eligible = @($compose.psobject.Properties | Where-Object { $_.Value.uid })
     if (!$eligible.Count) { Write-Warning 'No uniquely bound Compose preferences.' }
     $history = .\Configure.ps1 -Portable:$Portable -History
-    if ($windows.rows.Count -ne 18 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
+    if ($windows.rows.Count -ne 21 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
     foreach ($key in 'PYTHONDONTWRITEBYTECODE','PIP_REQUIRE_VIRTUALENV','NO_COLOR','PYTHONNOUSERSITE','PYTHONSAFEPATH','PYTHONWARNDEFAULTENCODING',
-                     'COMPOSE_PARALLEL_LIMIT','COMPOSE_PROGRESS','COMPOSE_ANSI','COMPOSE_MENU') {
+                     'PIP_TIMEOUT','PIP_RETRIES','PIP_PROGRESS_BAR','COMPOSE_PARALLEL_LIMIT','COMPOSE_PROGRESS','COMPOSE_ANSI','COMPOSE_MENU') {
         $setting = @($windows.rows | Where-Object key -eq $key)
         if ($setting.Count -ne 1 -or $setting[0].target -ne "user/$key") { throw 'Unexpected Windows preference scope' }
     }

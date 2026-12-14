@@ -170,8 +170,12 @@ partial class Dashboard {
         string s=value as string;
         return s=="masked" || s=="empty" || s=="null" || s=="unresolved"?Sentence(s):Val(value);
     }
+    static bool PlainPreference(string key) {
+        return key=="COMPOSE_PARALLEL_LIMIT" || key=="COMPOSE_PROGRESS" || key=="COMPOSE_ANSI" ||
+            key=="PIP_TIMEOUT" || key=="PIP_RETRIES" || key=="PIP_PROGRESS_BAR";
+    }
     static string WindowsValue(object value,string key="") {
-        if(key=="COMPOSE_PARALLEL_LIMIT" || key=="COMPOSE_PROGRESS") return Val(value);
+        if(PlainPreference(key)) return Val(value);
         string s=value as string;
         return s=="1" || s=="true"?"On":s=="0" || s=="false"?"Off":Val(value);
     }
@@ -1563,6 +1567,9 @@ partial class Dashboard {
             case "PYTHONNOUSERSITE":return "Python · Ignore user site packages";
             case "PYTHONSAFEPATH":return "Python · Skip script path insertion";
             case "PYTHONWARNDEFAULTENCODING":return "Python · Warn on implicit text encoding";
+            case "PIP_TIMEOUT":return "pip socket timeout (seconds)";
+            case "PIP_RETRIES":return "pip connection retries";
+            case "PIP_PROGRESS_BAR":return "pip progress display";
             case "PIP_REQUIRE_VIRTUALENV":return "Require a virtualenv for pip";
             case "NO_COLOR":return "Request plain terminal output";
             case "restartPolicy":return "Restart policy";
@@ -1801,7 +1808,7 @@ partial class Dashboard {
         bool lidarr=route=="media" && n.Str("app")=="lidarr" && values.Keys.Any(k=>k.StartsWith("expand"));
         Func<string,string> group=k=>lidarr?(k.StartsWith("expand")?"Release types":"Display"):
             k.StartsWith("COMPOSE_") || k.StartsWith("DOCKER_")?"Docker":
-            k.StartsWith("PYTHON") || k.StartsWith("PIP_")?"Python and pip":"Terminal and telemetry";
+            k.StartsWith("PYTHON")?"Python":k.StartsWith("PIP_")?"pip":"Terminal";
         var groups=values.Keys.GroupBy(group).ToList();
         bool grouped=lidarr || (userGroup && groups.Count>1);
         int rows=grouped?groups.Max(g=>g.Count()):values.Count;
@@ -1884,7 +1891,7 @@ partial class Dashboard {
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(route=="media" || route=="assistant"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
-                    route=="windows" && (preference=="COMPOSE_PARALLEL_LIMIT" || preference=="COMPOSE_PROGRESS" || preference=="COMPOSE_ANSI")?
+                    route=="windows" && PlainPreference(preference)?
                         (v==null?"Inherit":Val(v)):
                     route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
                     v==null && (omitNull || userGroup)?"Inherit":Val(v));

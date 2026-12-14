@@ -909,13 +909,15 @@ partial class Dashboard : Form {
     }
     void SettingRows() {
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || SettingOwner(n)==variableOwner).ToArray();
-        title.Text=variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
+        bool monitoring=variableOwner=="settings";
+        title.Text=monitoring?"Visualizer settings":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
         showOwners=GroupSettings;
         if(showOwners) { SettingOwners(entries); return; }
         Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
         grid.Columns[1].HeaderText=variableOwner==""?"Owner / scope":variableOwner=="startup"?"Application":"Scope";
-        grid.Columns[4].Visible=variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
-        grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=147;
+        grid.Columns[4].Visible=monitoring?entries.Any(n=>n.Str("status")!="Current"):
+            variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
+        grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=monitoring?85:147;
         grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
         grid.Columns[3].MinimumWidth=D(105);
         grid.Columns[5].MinimumWidth=D(109);
@@ -937,8 +939,7 @@ partial class Dashboard : Form {
             Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
         }
-        bool monitoring=variableOwner=="settings";
-        grid.Columns[1].Visible=grid.Columns[5].Visible=!monitoring;
+        grid.Columns[5].Visible=!monitoring;
         grid.Columns[3].Visible=!monitoring || entries.Any(n=>!n.ContainsKey("effective"));
         grid.Columns[2].HeaderText=grid.Columns[3].Visible?"Value":"Effective value";
     }

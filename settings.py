@@ -22,9 +22,16 @@ BACKUPS = {
     "backupCount": dict(label="Maximum local backups", default=50, min=1, max=200),
     "backupMiB": dict(label="Backup storage (MiB)", default=256, min=32, max=2048),
 }
+RETENTION = {
+    "historyHours": dict(label="Chart history (hours)", default=24, min=1, max=24),
+    "historyThousands": dict(label="Points per table (thousands)", default=0, min=0, max=1000),
+    "historyDays": dict(label="Hourly summaries (days)", default=7, min=1, max=30),
+    "historyIncidents": dict(label="Closed incidents", default=200, min=25, max=1000),
+    "historyChanges": dict(label="Inventory changes", default=500, min=25, max=500),
+}
 MONITORING = {**BASE, **ALERTS, **SCHEDULE}
-SCHEMA = {**MONITORING, **BACKUPS}
-LEGACY = (BASE.keys(), BASE.keys() | ALERTS.keys(), MONITORING.keys())
+SCHEMA = {**MONITORING, **BACKUPS, **RETENTION}
+LEGACY = (BASE.keys(), BASE.keys() | ALERTS.keys(), MONITORING.keys(), MONITORING.keys() | BACKUPS.keys())
 SIGNING_KEY = secrets.token_bytes(32)
 
 
@@ -59,6 +66,14 @@ def initialize_settings(db):
                json_patch(m.previous,coalesce(b.previous,'{}')) AS previous,
                json_patch(m.desired,coalesce(b.desired,'{}')) AS desired
         FROM monitoring_revisions m LEFT JOIN backup_settings b USING (revision)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS retention_settings(
+        revision INTEGER PRIMARY KEY, previous TEXT, desired TEXT
+    )""")
+    db.execute("""CREATE VIEW IF NOT EXISTS collector_revisions AS
+        SELECT revision,approved,fingerprint,actor,
+               json_patch(v.previous,coalesce(r.previous,'{}')) AS previous,
+               json_patch(v.desired,coalesce(r.desired,'{}')) AS desired
+        FROM visualizer_revisions v LEFT JOIN retention_settings r USING (revision)""")
 
 
 def recovery_marks(db):
@@ -77,6 +92,8 @@ def recovery_marks(db):
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "backup_settings" in tables and db.execute("SELECT 1 FROM backup_settings LIMIT 1").fetchone():
             queries["Backup limits"] = ("backup_settings","SELECT desired FROM backup_settings ORDER BY revision DESC LIMIT 1")
+        if "retention_settings" in tables and db.execute("SELECT 1 FROM retention_settings LIMIT 1").fetchone():
+            queries["History limits"] = ("retention_settings","SELECT desired FROM retention_settings ORDER BY revision DESC LIMIT 1")
         if "scan_settings" in tables:
             queries["Monitoring"] = ("settings","""SELECT s.revision,fingerprint,
                 CASE WHEN c.revision IS NULL THEN s.desired ELSE json_patch(s.desired,c.desired) END
@@ -109,7 +126,7 @@ def validate(values):
 
 def read(db):
     row = db.execute("""SELECT revision,approved,fingerprint,previous,desired,actor
-                        FROM visualizer_revisions ORDER BY revision DESC LIMIT 1""").fetchone()
+                        FROM collector_revisions ORDER BY revision DESC LIMIT 1""").fetchone()
     defaults = {k: rule["default"] for k, rule in SCHEMA.items()}
     if not row:
         return dict(revision=0, values=defaults)
@@ -118,17 +135,48 @@ def read(db):
         values = json.loads(body)
         return validate({**defaults, **values} if values.keys() in LEGACY else values)
     return dict(revision=revision, approved=approved, fingerprint=fingerprint, actor=actor,
-                previous=decode(previous), values=decode(desired))
+                previous=decode(previous), values=decode(desired),storedKeys=list(json.loads(desired)))
 
 
 def sign(plan):
     return hmac.new(SIGNING_KEY, json.dumps(plan, sort_keys=True).encode(), hashlib.sha256).hexdigest()
 
 
+def history_expiry(db, values, *, prune=False):
+    """Count and expire with the same predicates. Keep complete timestamp groups together."""
+    now = time.time()
+    counts = {}
+    def expire(table, condition, arg):
+        verb = "DELETE" if prune else "SELECT count(*)"
+        result = db.execute(f"{verb} FROM {table} WHERE {condition}", (arg,))
+        if not prune:
+            counts[table] = result.fetchone()[0]
+
+    limit = values["historyThousands"]*1000
+    for table in ("samples","heartbeats"):
+        cutoff = now - values["historyHours"]*3600
+        if limit:
+            overflow = db.execute(f"SELECT observed FROM {table} ORDER BY observed DESC LIMIT 1 OFFSET ?",(limit,)).fetchone()
+            if overflow and overflow[0]>=cutoff:
+                expire(table,"observed <= ?",overflow[0])
+                continue
+        expire(table,"observed < ?",cutoff)
+    expire("hourly","hour < ?",int(now//3600)-24*values["historyDays"])
+    expire("incidents","""id IN (SELECT id FROM incidents WHERE ended IS NOT NULL
+           ORDER BY ended DESC,id DESC LIMIT -1 OFFSET ?)""",values["historyIncidents"])
+    expire("events","sequence <= (SELECT sequence FROM events ORDER BY sequence DESC LIMIT 1 OFFSET ?)",values["historyChanges"])
+    expire("changes","rowid <= (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 1 OFFSET ?)",min(200,values["historyChanges"]))
+    if prune:
+        db.execute("DELETE FROM acknowledgments WHERE incident NOT IN (SELECT id FROM incidents)")
+    else:
+        return dict(estimatedAt=int(now),rows=counts,
+                    warning="Limits apply on the next scan. Restoring limits cannot recover expired history.")
+
+
 def preview(db, draft):
     current = read(db)
     values = draft.get("values")
-    if isinstance(values,dict) and (values.keys() in LEGACY or values.keys()==BACKUPS.keys()):
+    if isinstance(values,dict) and values.keys() in (*LEGACY,BACKUPS.keys(),RETENTION.keys()):
         values = {**current["values"], **values}
     validate(values)
     if draft.get("revision") != current["revision"]:
@@ -136,10 +184,14 @@ def preview(db, draft):
     if current["values"] == values:
         raise ValueError("No changes to preview")
     plan = dict(revision=current["revision"], before=current["values"], values=values,
-                target="inventory.sqlite / settings + alert_settings + scan_settings + backup_settings", expires=int(time.time()) + 300)
+                target="inventory.sqlite / settings + alert_settings + scan_settings + backup_settings + retention_settings", expires=int(time.time()) + 300)
+    if any(values[k]!=current["values"][k] for k in RETENTION):
+        plan["historyExpiry"] = history_expiry(db,values)
     fingerprint = sign(plan)
     rollback = dict(plan, revision=plan["revision"]+1, before=values, values=plan["before"],
                     requires=fingerprint)
+    if "historyExpiry" in plan:
+        rollback["historyExpiry"] = history_expiry(db,rollback["values"])
     return dict(plan=plan, fingerprint=fingerprint, rollback=dict(plan=rollback, fingerprint=sign(rollback)))
 
 
@@ -164,6 +216,7 @@ def apply(db, request):
         db.execute("INSERT INTO alert_settings VALUES(?,?,?)", (change.lastrowid,*pair(ALERTS)))
         db.execute("INSERT INTO scan_settings VALUES(?,?,?)", (change.lastrowid,*pair(SCHEDULE)))
         db.execute("INSERT INTO backup_settings VALUES(?,?,?)", (change.lastrowid,*pair(BACKUPS)))
+        db.execute("INSERT INTO retention_settings VALUES(?,?,?)", (change.lastrowid,*pair(RETENTION)))
         result = read(db)
         if result["values"] != values or result["fingerprint"] != request["fingerprint"]:
             raise ValueError("Settings verification failed. Transaction rolled back.")

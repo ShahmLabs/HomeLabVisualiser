@@ -242,8 +242,8 @@ def receipts(db, target=None, receipt_id=None):
                             WHERE (:target IS NULL OR c.target=:target) AND (:receipt IS NULL OR c.id=:receipt)
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
-                                   CASE WHEN revision=(SELECT max(revision) FROM visualizer_revisions) THEN 'settings' END,'monitoring'
-                            FROM visualizer_revisions
+                                   CASE WHEN revision=(SELECT max(revision) FROM collector_revisions) THEN 'settings' END,'monitoring'
+                            FROM collector_revisions
                             WHERE (:target IS NULL OR :target='monitoring') AND (:receipt IS NULL OR revision=:receipt)
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,

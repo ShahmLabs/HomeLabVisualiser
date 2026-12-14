@@ -456,8 +456,9 @@ partial class Dashboard {
                         if(n.ContainsKey("clearBelow")) show("Clears below",n.Str("clearBelow")+"%");
                     }
                     if(n.Str("adapter")=="windows") show("Precedence",n.Str("precedence"));
+                    foreach(var count in n.Map("retained")) show(HistoryLabel(count.Key),Convert.ToInt32(count.Value).ToString("N0")+" stored");
                     show("Effect",n.Str("impact"));
-                    if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max"));
+                    if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max")+(n.Str("key")=="historyThousands"?" thousand points":""));
                     if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }

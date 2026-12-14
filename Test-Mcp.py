@@ -72,6 +72,12 @@ async def check(entry):
             assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
+            history = (await call("settings",target="monitoring",query="historyHours"))["rows"][0]
+            assert set(history["retained"])=={"samples","heartbeats"}
+            limits = await call("preview",target="monitoring",values={"historyHours":1 if history["stored"]!=1 else 24})
+            assert "heartbeats" in limits["historyExpiry"]["rows"]
+            assert (await call("apply",fingerprint=limits["fingerprint"]))["applied"] is False
+            assert json.loads(prompts[-1].split("\n",1)[1])==limits
             choices = await call("settings",query="compose",limit=50)
             targets = [r["target"] for r in choices["rows"] if r["key"]=="TZ" and r["access"]=="Draft"
                        and r["status"]=="No draft"][:2]

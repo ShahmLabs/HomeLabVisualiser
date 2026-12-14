@@ -49,6 +49,56 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(restored["revision"], 2)
         self.assertEqual(restored["incidents"][0]["outcome"], "Closed after threshold change")
 
+    def test_history_limits_preview_expire_and_restore_without_recovering_deleted_rows(self):
+        import control
+        from server import cached_snapshot
+        now = 3600000
+        db = self.db
+        with patch("settings.time.time",return_value=now):
+            scan(db,{"Docker":lambda:[]})
+            with db:
+                db.execute("INSERT INTO samples VALUES(?,?,1,2)",(now-3601,"old"))
+                db.executemany("INSERT INTO heartbeats VALUES(?,?,1,'up')",
+                               [(uid,now-i) for uid in ("a","b","c") for i in range(334)])
+                db.execute("INSERT INTO hourly VALUES(?, 'old','cpu',1,1)",(now//3600-25,))
+                db.executemany("INSERT INTO incidents(id,source,uid,opened,ended) VALUES(?,'Stats',?,1,?)",
+                               [(i,str(i),i if i else None) for i in range(27)])
+                db.executemany("INSERT INTO acknowledgments VALUES(?,1,2)",[(0,),(1,),(26,)])
+                db.executemany("INSERT INTO events(observed) VALUES(?)",[(i,) for i in range(27)])
+            limits = dict(historyHours=1,historyThousands=1,historyDays=1,historyIncidents=25,historyChanges=25)
+            approval = settings.preview(db,dict(revision=0,values=limits))
+            self.assertEqual(approval["plan"]["historyExpiry"]["rows"],
+                             dict(samples=1,heartbeats=3,hourly=1,incidents=1,events=2,changes=0))
+            self.assertEqual(db.execute("SELECT count(*) FROM heartbeats").fetchone()[0],1002)
+            settings.apply(db,approval)
+            cached_snapshot(db)
+            self.assertEqual(db.execute("SELECT count(*) FROM incidents").fetchone()[0],27)
+            active = json.loads(scan(db,{"Docker":lambda:[]}))
+            self.assertEqual(active["effective"]["historyIncidents"],25)
+            self.assertEqual(len(active["incidents"]),26)
+            self.assertEqual(db.execute("SELECT incident FROM acknowledgments ORDER BY incident").fetchall(),[(0,),(26,)])
+            self.assertFalse(any(settings.history_expiry(db,active["effective"])["rows"].values()))
+            receipt = control.receipts(db)[0]
+            self.assertEqual(receipt["after"]["historyHours"],1)
+            undo = restore_preview(db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),None)
+            self.assertEqual(settings.apply(db,undo)["values"]["historyHours"],24)
+            self.assertEqual(db.execute("SELECT count(*) FROM heartbeats").fetchone()[0],999)
+
+    def test_scan_cannot_expire_rows_under_superseded_limits(self):
+        self.draft["values"]["historyHours"] = 1
+        approval = settings.preview(self.db,self.draft)
+        settings.apply(self.db,approval)
+        old = json.loads(self.db.execute("SELECT desired FROM visualizer_revisions").fetchone()[0])
+        old["pollSeconds"] = 100
+        self.assertEqual(settings.preview(self.db,dict(revision=1,values=old))["plan"]["values"]["historyHours"],1)
+        prior = json.loads(scan(self.db,{"Docker":lambda:[]}))
+        self.db.execute("INSERT INTO samples VALUES(unixepoch()-7200,'host:a',1,2)")
+        self.db.commit()
+        settings.apply(self.db,approval["rollback"])
+        scan(self.db,{"Docker":lambda:[]},prior)
+        self.assertEqual(settings.read(self.db)["revision"],2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM samples").fetchone()[0],1)
+
     def test_network_interval_preserves_observation_and_retries_failures(self):
         import control, network
         from unittest.mock import Mock

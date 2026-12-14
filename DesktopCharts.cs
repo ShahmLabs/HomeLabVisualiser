@@ -87,8 +87,17 @@ partial class Dashboard {
         if(uid==chartUid && chartSource==src && chartFresh==fresh) return;
         int request=++chartRequest;
         chartUid=uid; chartSource=src; chartFresh=fresh;
-        int seconds=windows[rangeIndex];
+        int historyHours=Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24);
+        int lastRange=historyHours==1?1:historyHours<=6?2:3;
+        rangeIndex=Math.Min(rangeIndex,lastRange);
+        int seconds=Math.Min(windows[rangeIndex],historyHours*3600);
         for(int i=0;i<4;i++) {
+            ranges[i].Enabled=i<=lastRange;
+            if(i>=2) {
+                int hours=i==lastRange?historyHours:windows[i]/3600;
+                ranges[i].Text=hours+"h";
+                ranges[i].AccessibleName="Show last "+hours+" hours";
+            }
             ranges[i].BackColor=i==rangeIndex?Sea:Color.White;
             ranges[i].ForeColor=i==rangeIndex?Color.White:Ink;
         }
@@ -112,7 +121,7 @@ partial class Dashboard {
         object[] rows=snapshot.Map("trends").Items(uid);
         if(Latency || seconds>3600) {
             try {
-                var data=await Api("trend",new {uid,seconds});
+                var data=await Api("trend",new {uid,seconds=windows[rangeIndex]});
                 if(IsDisposed || request!=chartRequest) return;
                 end=data.Num("end");
                 rows=data.Items("points");

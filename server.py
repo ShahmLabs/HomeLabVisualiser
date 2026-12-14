@@ -130,10 +130,12 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
                                (current["observed"], (after or before)["name"], change))
                     db.execute("INSERT INTO events(observed,source,uid,name,change) VALUES(?,?,?,?,?)",
                                (current["observed"], source, uid, (after or before)["name"], change))
-            db.execute("DELETE FROM events WHERE sequence <= (SELECT max(sequence)-500 FROM events)")
-            db.execute("DELETE FROM changes WHERE rowid NOT IN (SELECT rowid FROM changes ORDER BY rowid DESC LIMIT 200)")
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if config["revision"] == db.execute("SELECT coalesce(max(revision),0) FROM settings").fetchone()[0]:
+            settings.history_expiry(db,config["values"],prune=True)
     duration = prior["scanMs"] if prior is not None else round((time.monotonic() - start) * 1000)
     scanned_at = prior.get("scannedAt") if prior is not None else time.time()
     return encode_snapshot(db, sources, config, duration, scanned_at)

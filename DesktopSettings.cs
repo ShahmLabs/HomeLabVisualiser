@@ -159,6 +159,11 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(value is int) {
+            if(key=="historyHours") return value+" h";
+            if(key=="historyDays") return value+((int)value==1?" day":" days");
+            if(key=="historyThousands") return (int)value==0?"Time limit only":((int)value*1000).ToString("N0")+" points";
+        }
         if((key=="maximumSize" || key=="retention") && value is int && (int)value==0) return "Unlimited";
         if(key=="minimumAge" && value is int && (int)value==0) return "No delay";
         return Val(value);
@@ -174,6 +179,7 @@ partial class Dashboard {
         if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
             return Inv.DateTimeFormat.DayNames[(int)v];
         if(v is int && n.Str("adapter")=="settings") {
+            if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
             if(n.Str("key")=="pollSeconds") return v+" s";
             if(n.Str("key")=="networkMinutes") return (int)v==0?"Every scan":v+" min";
             if(n.Str("key")=="backupMiB") return v+" MiB";
@@ -596,6 +602,11 @@ partial class Dashboard {
             case "networkMinutes":return "Network minimum gap (min)";
             case "backupCount":return "Maximum local backups";
             case "backupMiB":return "Backup storage (MiB)";
+            case "historyHours":return "Chart history";
+            case "historyThousands":return "Reading limit per table";
+            case "historyDays":return "Hourly summaries";
+            case "historyIncidents":return "Closed incidents";
+            case "historyChanges":return "Inventory changes";
             case "diskFreePercent":return "Free disk warning (%)";
             case "cpuPercent":return "Host CPU warning (%)";
             case "memoryPercent":return "Host memory warning (%)";
@@ -631,10 +642,10 @@ partial class Dashboard {
         string caption=r.cells[0], impact="";
         bool omitNull=false;
         if(route=="settings") {
-            bool backups=focus.StartsWith("backup");
-            caption=backups?"Backup limits":"Monitoring preferences";
+            bool backups=focus.StartsWith("backup"), history=focus.StartsWith("history");
+            caption=backups?"Backup limits":history?"History limits":"Monitoring preferences";
             foreach(var p in n.Map("schema")) {
-                if(p.Key.StartsWith("backup")!=backups) continue;
+                if(p.Key.StartsWith("backup")!=backups || p.Key.StartsWith("history")!=history) continue;
                 values[p.Key]=n.Map("values").Get(p.Key);
                 if(n.Map("previous").ContainsKey(p.Key)) previous[p.Key]=n.Map("previous").Get(p.Key);
                 var rule=(Obj)p.Value;
@@ -642,6 +653,7 @@ partial class Dashboard {
             }
             draft["revision"]=n.Get("revision");
             impact=backups?"Limits apply to new backups. Lowering a limit pauses creation if there is no room. Existing files stay in place.":
+                history?"Points are capped separately for resource samples and monitor heartbeats. Set 0 to use the time limit alone.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
         } else if(route=="ram") {
             bool registry=n.ContainsKey("after");
@@ -1060,7 +1072,18 @@ partial class Dashboard {
             table.Rows.Add(key=="enabled"?"Start at sign-in":LabelFor(key),value(before,key),value(after,key));
         }
     }
-    async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
+    static string HistoryLabel(string key) {
+        switch(key) {
+            case "samples":return "Resource samples";
+            case "heartbeats":return "Monitor heartbeats";
+            case "hourly":return "Hourly summaries";
+            case "incidents":return "Closed incidents";
+            case "events":return "Inventory events";
+            case "changes":return "Recent changes";
+            default:return key;
+        }
+    }
+    Form ApprovalSheet(string caption,string route,Obj approval,string impact) {
         var plan=approval.Map("plan");
         if(route=="settings" && plan.Map("values").Num("networkMinutes")!=plan.Map("before").Num("networkMinutes"))
             impact="Network inventory runs on the first scan after the gap. Zero checks every scan. Cached listeners are not matched to new processes or Docker ports.";
@@ -1073,88 +1096,103 @@ partial class Dashboard {
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
-        using(var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last())) {
-            var changes=DetailPage(review,tracking?"Tracking":"Changes",
-                route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
-            var exact=DetailPage(review,"Plan details");
-            exact.Columns[0].FillWeight=34;
-            exact.Columns[1].DefaultCellStyle.Font=Small;
-            Fact(exact,"Target",plan.Str("target")); Fact(exact,tracking?"Read from":"Path",plan.Str("path"));
-            Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
-            if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
-            if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
-            if(route=="media") foreach(var report in plan.Rows("health"))
-                Fact(exact,report.Str("check"),Sentence(report.Str("level")));
-            if(plan.ContainsKey("revision")) Fact(exact,"Revision",plan.Str("revision"));
-            if(plan.ContainsKey("relatedRevision")) Fact(exact,plan.Str("section")=="rss"?"Limits revision":"RSS revision",plan.Str("relatedRevision"));
-            if(plan.ContainsKey("name")) Fact(exact,"Name",plan.Str("name"));
-            if(connection && plan.ContainsKey("deadline")) {
-                Fact(exact,"Key expiry",When(plan.Get("deadline")));
-                Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
-                impact+=" Key expires "+When(plan.Get("deadline"))+".";
-            }
-            if(route=="windows") {
-                Fact(exact,"Variable",plan.Str("key"));
-                Fact(exact,"Stored before",Val(before)); Fact(exact,"Stored after",Val(after));
-                Fact(exact,"User scope",Val(plan.Map("source").Get("user")));
-                Fact(exact,"Machine scope",Val(plan.Map("source").Get("machine")));
-                Fact(exact,"New session",Val(plan.Get("effective"))+" · "+plan.Str("originAfter"));
-                if(!tracking) impact=plan.Str("scope")=="machine" && plan.Str("originAfter")=="User"?
-                    "Your user override stays in effect. Other users without an override receive the machine setting at next sign-in.":
-                    "New sessions use the resulting value. Already running processes keep their environment.";
-            }
-            if(tracking) {
-                TrackingDiff(changes,plan);
-                impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
-                    "Use the observed settings as the new baseline for this target.";
-            } else if(route=="windows") {
-                changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
-                changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
-                changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
-            } else if(route=="ram") {
-                Fact(exact,"Current RAM cap",RamCap(plan.Get("limit")));
-                changes.Rows.Add("RAM alert",RamRule(before),RamRule(after));
-                if(before is Obj && !Object.Equals(plan.Map("before").Get("limit"),plan.Get("limit")))
-                    changes.Rows.Add("Bound RAM cap",RamCap(plan.Map("before").Get("limit")),after==null?"—":RamCap(plan.Get("limit")));
-            } else if(route=="compose") {
-                changes.Columns[0].FillWeight=200;
-                foreach(var item in plan.ContainsKey("changes")?plan.Rows("changes"):new[]{plan}) {
-                    string service=item.Str("target").Substring(8);
-                    Fact(exact,service,Words(item.Str("policy"))+"    ·    "+item.Str("baseline")+"\n"+item.Str("fileChain"));
-                    int count=changes.RowCount;
-                    foreach(string key in item.Map("before").Keys.Union(item.Map("after").Keys)) {
-                        string oldValue=item.Map("before").Str(key,"Inherit"),newValue=item.Map("after").Str(key,"Inherit");
-                        if(oldValue!=newValue) changes.Rows.Add(service+"\n"+key,oldValue,newValue,item.Map("observed").Str(key));
-                    }
-                    if(count==changes.RowCount) changes.Rows.Add(service,"Rebind",Val(item.Get("after")),Val(item.Get("observed")));
+        var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last());
+        var changes=DetailPage(review,tracking?"Tracking":"Changes",
+            route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
+        var exact=DetailPage(review,"Plan details");
+        exact.Columns[0].FillWeight=34;
+        exact.Columns[1].DefaultCellStyle.Font=Small;
+        Fact(exact,"Target",plan.Str("target")); Fact(exact,tracking?"Read from":"Path",plan.Str("path"));
+        Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
+        if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
+        if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
+        if(route=="media") foreach(var report in plan.Rows("health"))
+            Fact(exact,report.Str("check"),Sentence(report.Str("level")));
+        if(plan.ContainsKey("revision")) Fact(exact,"Revision",plan.Str("revision"));
+        if(plan.ContainsKey("relatedRevision")) Fact(exact,plan.Str("section")=="rss"?"Limits revision":"RSS revision",plan.Str("relatedRevision"));
+        if(plan.ContainsKey("name")) Fact(exact,"Name",plan.Str("name"));
+        if(connection && plan.ContainsKey("deadline")) {
+            Fact(exact,"Key expiry",When(plan.Get("deadline")));
+            Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
+            impact+=" Key expires "+When(plan.Get("deadline"))+".";
+        }
+        if(route=="windows") {
+            Fact(exact,"Variable",plan.Str("key"));
+            Fact(exact,"Stored before",Val(before)); Fact(exact,"Stored after",Val(after));
+            Fact(exact,"User scope",Val(plan.Map("source").Get("user")));
+            Fact(exact,"Machine scope",Val(plan.Map("source").Get("machine")));
+            Fact(exact,"New session",Val(plan.Get("effective"))+" · "+plan.Str("originAfter"));
+            if(!tracking) impact=plan.Str("scope")=="machine" && plan.Str("originAfter")=="User"?
+                "Your user override stays in effect. Other users without an override receive the machine setting at next sign-in.":
+                "New sessions use the resulting value. Already running processes keep their environment.";
+        }
+        if(tracking) {
+            TrackingDiff(changes,plan);
+            impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
+                "Use the observed settings as the new baseline for this target.";
+        } else if(route=="windows") {
+            changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
+            changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
+            changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
+        } else if(route=="ram") {
+            Fact(exact,"Current RAM cap",RamCap(plan.Get("limit")));
+            changes.Rows.Add("RAM alert",RamRule(before),RamRule(after));
+            if(before is Obj && !Object.Equals(plan.Map("before").Get("limit"),plan.Get("limit")))
+                changes.Rows.Add("Bound RAM cap",RamCap(plan.Map("before").Get("limit")),after==null?"—":RamCap(plan.Get("limit")));
+        } else if(route=="compose") {
+            changes.Columns[0].FillWeight=200;
+            foreach(var item in plan.ContainsKey("changes")?plan.Rows("changes"):new[]{plan}) {
+                string service=item.Str("target").Substring(8);
+                Fact(exact,service,Words(item.Str("policy"))+"    ·    "+item.Str("baseline")+"\n"+item.Str("fileChain"));
+                int count=changes.RowCount;
+                foreach(string key in item.Map("before").Keys.Union(item.Map("after").Keys)) {
+                    string oldValue=item.Map("before").Str(key,"Inherit"),newValue=item.Map("after").Str(key,"Inherit");
+                    if(oldValue!=newValue) changes.Rows.Add(service+"\n"+key,oldValue,newValue,item.Map("observed").Str(key));
                 }
-            } else if(before is Obj || after is Obj) {
-                var a=before as Obj??new Obj(); var b=after as Obj??new Obj();
-                foreach(string key in a.Keys.Union(b.Keys)) {
-                    if(Object.Equals(a.Get(key),b.Get(key))) continue;
-                    string prior=a.ContainsKey(key)?LimitValue(key,a.Get(key)):"—";
-                    string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
-                    changes.Rows.Add(LabelFor(key),prior,next);
-                }
-            } else changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
-            changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
-            changes.Height=D(222);
-            var note=Caption(impact,TextFont,Ink);
-            note.SetBounds(D(24),D(352),D(674),D(54));
-            var rollback=Caption(connection?"To restore a key, enter it again and approve a new connection.":
-                tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
-            rollback.SetBounds(D(24),D(403),D(674),D(32));
-            review.Controls.AddRange(new Control[]{note,rollback});
-            changes.VisibleChanged+=delegate { note.Visible=rollback.Visible=changes.Visible; };
-            var back=(Button)review.CancelButton; back.Text="Back";
-            var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
-            approve.Enabled=changes.RowCount>0;
-            approve.DialogResult=DialogResult.OK;
-            var copy=Command(review,"Copy fingerprint",22,463,170); copy.BringToFront();
-            copy.Click+=delegate {
-                try { Clipboard.SetText(approval.Str("fingerprint")); copy.Text="Copied"; }
-                catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
-            };
+                if(count==changes.RowCount) changes.Rows.Add(service,"Rebind",Val(item.Get("after")),Val(item.Get("observed")));
+            }
+        } else if(before is Obj || after is Obj) {
+            var a=before as Obj??new Obj(); var b=after as Obj??new Obj();
+            foreach(string key in a.Keys.Union(b.Keys)) {
+                if(Object.Equals(a.Get(key),b.Get(key))) continue;
+                string prior=a.ContainsKey(key)?LimitValue(key,a.Get(key)):"—";
+                string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
+                changes.Rows.Add(LabelFor(key),prior,next);
+            }
+        } else changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
+        changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
+        changes.Height=D(222);
+        var expiry=plan.Map("historyExpiry");
+        if(expiry.Count>0) {
+            var counts=expiry.Map("rows");
+            int total=counts.Sum(p=>Convert.ToInt32(p.Value));
+            impact=total==0?"No history is due to expire at the proposed limits right now.":
+                "About "+total.ToString("N0")+" rows would expire at these limits. See Expiry for the breakdown.";
+            var details=DetailPage(review,"Expiry","History","Estimated rows to expire");
+            foreach(var count in counts)
+                details.Rows.Add(HistoryLabel(count.Key),Convert.ToInt32(count.Value).ToString("N0"));
+        }
+        var note=Caption(impact,TextFont,Ink);
+        note.SetBounds(D(24),D(352),D(674),D(54));
+        var rollback=Caption(expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
+            tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
+        rollback.SetBounds(D(24),D(403),D(674),D(32));
+        review.Controls.AddRange(new Control[]{note,rollback});
+        changes.VisibleChanged+=delegate { note.Visible=rollback.Visible=changes.Visible; };
+        var back=(Button)review.CancelButton; back.Text="Back";
+        var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
+        approve.Enabled=changes.RowCount>0;
+        approve.DialogResult=DialogResult.OK;
+        var copy=Command(review,"Copy fingerprint",22,463,170); copy.BringToFront();
+        copy.Click+=delegate {
+            try { Clipboard.SetText(approval.Str("fingerprint")); copy.Text="Copied"; }
+            catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
+        };
+        return review;
+    }
+    async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
+        var plan=approval.Map("plan");
+        using(var review=ApprovalSheet(caption,route,approval,impact)) {
             if(review.ShowDialog(parent)!=DialogResult.OK) return false;
         }
         parent.Enabled=false;

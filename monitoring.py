@@ -214,18 +214,19 @@ def record(db, source, current, settings, old, docker=None):
             service_readings(db,current,old,settings,readings)
         if source == "Kuma":
             batch = current.pop("history",[])
+            earliest = now - settings["historyHours"]*3600
             current["historyRead"] = len(batch)
             # Newest first, at most one point per second. Historical observations never drive incidents.
             states = ("down","up","pending","maintenance")
             db.executemany("INSERT OR IGNORE INTO heartbeats VALUES(?,?,?,?)", (
                 ("monitor:"+str(mid), stamp, ping if status==1 else None, states[status])
-                for mid,stamp,status,ping in batch if now-86400 <= stamp <= now
+                for mid,stamp,status,ping in batch if earliest <= stamp <= now
             ))
             db.executemany("INSERT OR IGNORE INTO heartbeats VALUES(?,?,?,?)", (
                 (uid, node["heartbeat"], node.get("pingMs") if node["state"] == "up" else None, node["state"])
                 for uid, node in current["nodes"].items()
                 if node["kind"] == "monitor" and node["state"] in ("up", "down", "pending", "maintenance")
-                and now - 86400 <= node["heartbeat"] <= now
+                and earliest <= node["heartbeat"] <= now
             ))
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
@@ -473,14 +474,6 @@ def trend(db, request):
 
 def history(db):
     now = time.time()
-    with db:
-        db.execute("DELETE FROM samples WHERE observed < ?", (now - 86400,))
-        db.execute("DELETE FROM heartbeats WHERE observed < ?", (now - 86400,))
-        db.execute("DELETE FROM hourly WHERE hour < ?", (int(now//3600)-168,))
-        db.execute("""DELETE FROM incidents WHERE id IN (
-            SELECT id FROM incidents WHERE ended IS NOT NULL ORDER BY ended DESC LIMIT -1 OFFSET 200
-        )""")
-        db.execute("DELETE FROM acknowledgments WHERE incident NOT IN (SELECT id FROM incidents)")
     trends = {}
     for uid, observed, cpu, memory in db.execute(
             "SELECT uid, observed, cpu, memory FROM samples WHERE observed >= ? ORDER BY observed",

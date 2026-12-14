@@ -396,7 +396,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]):
             continue
-        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource")
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained")
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if not component_id or component_id==row.get("componentId"):
@@ -534,6 +534,9 @@ def remember(adapter, approval):
     view = fields(plan,"target scope action key name path app section health version revision expires before after values effectiveBefore effective originAfter limit policy baseline fileChain observed tracking")
     view.update(fingerprint=fingerprint,impact=IMPACT[adapter],
                 rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
+    if "historyExpiry" in plan:
+        view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
+                    rollback=plan["historyExpiry"]["warning"])
     if "changes" in plan:
         view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]
         view["rollback"] = "Restoring any member reverses the entire batch. All members must still match."

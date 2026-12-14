@@ -246,6 +246,14 @@ def read(db, docker, snapshot, variables_only=False):
     if not variables_only:
         config = settings.read(db)
         config["schema"] = settings.SCHEMA
+        retained = {}
+        if snapshot.get("effective"):
+            samples = dict(samples=db.execute("SELECT count(*) FROM samples").fetchone()[0],
+                           heartbeats=db.execute("SELECT count(*) FROM heartbeats").fetchone()[0])
+            retained = dict(historyHours=samples,historyThousands=samples,
+                            historyDays=dict(hourly=db.execute("SELECT count(*) FROM hourly").fetchone()[0]),
+                            historyIncidents=dict(incidents=db.execute("SELECT count(*) FROM incidents WHERE ended IS NOT NULL").fetchone()[0]),
+                            historyChanges=dict(events=db.execute("SELECT count(*) FROM events").fetchone()[0]))
         for key, rule in settings.SCHEMA.items():
             value = config["values"][key]
             current = (snapshot.get("effective") or {}).get(key)
@@ -255,8 +263,16 @@ def read(db, docker, snapshot, variables_only=False):
                 impact = "Limits new backups immediately. Existing archives are kept."
                 ready = True
                 current = value
-            row = field("settings","monitoring",key,"Visualizer","Backups" if key in settings.BACKUPS else "Monitoring","inventory.sqlite",
+            scope = "Backups" if key in settings.BACKUPS else "Monitoring"
+            if key in settings.RETENTION:
+                scope = "History"
+                impact = "The next scan expires older rows. Open incidents, receipts and backups are kept."
+                if key=="historyThousands":
+                    impact = "Separate limits for resource samples and monitor heartbeats. Zero uses the time limit alone."
+            row = field("settings","monitoring",key,"Visualizer",scope,"inventory.sqlite",
                         impact,config,stored=value,desired=value,status="Current" if ready else "Awaiting scan",**rule)
+            if key in retained:
+                row["retained"] = retained[key]
             if current is not None:
                 row["effective"] = current
 
@@ -408,7 +424,7 @@ def read(db, docker, snapshot, variables_only=False):
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
                                          "Cap changed","No sample","Stopped","Alert")
         if adapter == "settings":
-            if config.get("approved"):
+            if config.get("approved") and row["key"] in config["storedKeys"]:
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])
         elif adapter == "ram":
             if "sampledAt" in row:

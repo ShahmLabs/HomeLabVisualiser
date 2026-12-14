@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.115
+# Homelab Visualizer 0.116
 
 Select a service under **Inventory → Service** and choose **Watch** to preview a local outage alert. A successful Windows scan opens an incident for a stopped, paused or missing service and clears it when running. Monitoring follows the exact service name. Review active alerts in **Settings → Service alerts** or undo a change in **History**. This never starts or stops a service.
 

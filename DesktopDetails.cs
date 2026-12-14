@@ -302,7 +302,7 @@ partial class Dashboard {
         var node=nodes.Map(id);
         string kind=node.Str("kind"),source=owners.Str(id);
         string name=component?ComponentName(node):row.cells[0],context=Board==""?page:Board,state="";
-        if(incident) { context=n.Str("source")+"    ·    Last seen "+When(n.Get("last_seen")); state=row.cells[2]; }
+        if(incident) { context=n.Str("source")+"    ·    Last seen "+row.cells[3]; state=row.cells[2]; }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
             context=(variableOwner!="" && nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner))+"    ·    ":"")+
@@ -334,15 +334,15 @@ partial class Dashboard {
                 if(n.Get("ended")==null && n.Get("acknowledged")==null)
                     action("Acknowledge",132,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
                 IncidentEvidence(f,n,show,action);
-                if(kind=="execution" && n.Get("ended")==null && CurrentIncident(n)) {
-                    var last=Sources.Map("Events").Map("runs").Rows(node.Str("name")).FirstOrDefault(r=>r.Str("correlation")==node.Str("correlation"));
-                    if(last!=null) {
-                        show("Run start",When(last.Num("start")/1000));
-                        var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
-                        show("Hold reason",String.Join(", ",reasons));
-                        if(last.Get("durationMs")!=null) show("Duration",(last.Num("durationMs")/1000).ToString("0.##")+" s");
-                        if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
-                    }
+                var last=IncidentRun(n,node);
+                if(last!=null) {
+                    show("Run start",When(last.Num("start")/1000));
+                    var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
+                    show("Hold reason",String.Join(", ",reasons));
+                    if(last.Get("durationMs")!=null) show("Duration",(last.Num("durationMs")/1000).ToString("0.##")+" s");
+                    string error=RunError(last);
+                    if(error!="") show("Task result",TaskResult(error,true));
+                    else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
                 }
                 if(kind=="coordinator" && node.Get("waitingFor")!=null) show("Waiting for",Val(node.Get("waitingFor")));
             } else if(page=="Backups") {

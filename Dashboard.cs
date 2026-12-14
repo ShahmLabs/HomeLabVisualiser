@@ -810,8 +810,15 @@ partial class Dashboard : Form {
     static string ComponentName(Obj node) {
         string name=node.Str("name").Trim();
         if(node.Str("kind")=="monitor" || node.Str("kind")=="group") name=name.Replace(" | "," · ");
-        if(node.Str("kind")=="task" || node.Str("kind")=="execution")
+        if(node.Str("kind")=="task" || node.Str("kind")=="execution") {
             name=Regex.Replace(name,@"^\\?Custom - ","");
+            const string folder=@"\Microsoft\Windows\";
+            if(name.StartsWith(folder,StringComparison.OrdinalIgnoreCase)) {
+                name=name.Substring(folder.Length);
+                var parts=name.Split('\\');
+                if(parts.Length==2 && parts[1].StartsWith(parts[0]+" ",StringComparison.OrdinalIgnoreCase)) name=parts[1];
+            }
+        }
         if(name.StartsWith("sha256:") && name.Length==71) return "Image "+name.Substring(7,12);
         if(node.Str("kind")=="compose" && name.Split('/').Length==2) return ComposeName("compose/"+name);
         if(node.Str("kind")!="container") return DisplayName(name);
@@ -917,8 +924,16 @@ partial class Dashboard : Form {
                 if(i.Get("ended")==null && notifications.Until(AlertSession.Check(i))>Now) state="Muted";
                 if(i.Get("ended")==null && i.Str("source")=="Kuma" && Fresh("Kuma") && !disconnected &&
                     nodes.Map(i.Str("uid")).Str("state")=="maintenance") state="Maintenance";
-                Row(i.Str("id"),i,nodes.ContainsKey(i.Str("uid"))?ComponentName(nodes.Map(i.Str("uid"))):DisplayName(i.Str("name")).Replace("Custom - ",""),i.Str("symptom"),
-                    state,When(i.Get("last_seen")));
+                var node=nodes.Map(i.Str("uid"));
+                var run=IncidentRun(i,node);
+                string detail=i.Str("symptom");
+                if(run!=null) {
+                    string error=RunError(run);
+                    if(run.Items("holds").Length>0) detail="Sync hold · "+run.Rows("holds").Last().Str("category");
+                    else if(error!="") detail="Task result · "+TaskResult(error);
+                }
+                Row(i.Str("id"),i,node.Count>0?ComponentName(node):DisplayName(i.Str("name")).Replace("Custom - ",""),detail,
+                    state,When(run==null?i.Get("last_seen"):node.Get("lastEvent")));
             }
         } else if(page=="Inventory") {
             bool health=viewFilter.Str("health")!="";

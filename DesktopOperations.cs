@@ -18,6 +18,21 @@ partial class Dashboard {
         return DateTime.TryParse(value,Inv,System.Globalization.DateTimeStyles.AssumeLocal,out time) && time.Year>=1970?
             time.ToLocalTime().ToString("dd MMM  HH:mm:ss"):"—";
     }
+    Obj IncidentRun(Obj incident,Obj node) {
+        if(node.Str("kind")!="execution" || !CurrentIncident(incident)) return null;
+        return Sources.Map("Events").Map("runs").Rows(node.Str("name"))
+            .FirstOrDefault(r=>r.Str("correlation")==node.Str("correlation"));
+    }
+    static string TaskResult(string raw,bool explain=false) {
+        uint code;
+        if(!UInt32.TryParse(raw,out code) || (code & 0xffff0000)!=0x80070000 || (code & 65535)==0) return raw;
+        string hex="0x"+code.ToString("X8");
+        return explain?hex+"    ·    "+new System.ComponentModel.Win32Exception((int)(code & 65535)).Message:hex;
+    }
+    static string RunError(Obj run) {
+        return run.Rows("events").Where(e=>e.Get("result")!=null).Select(e=>e.Str("result"))
+            .LastOrDefault(v=>v!="" && v!="0")??"";
+    }
     static string Capacity(object value) {
         if(value==null) return "—";
         double bytes=Convert.ToDouble(value);
@@ -171,8 +186,11 @@ partial class Dashboard {
             events.Rows.Clear();
             if(picker.SelectedIndex<0) return;
             var run=choices[picker.SelectedIndex];
-            foreach(var e in run.Rows("events").Concat(run.Rows("holds")).OrderBy(e=>e.Num("at")))
-                events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),e.Str("result"));
+            foreach(var e in run.Rows("events").Concat(run.Rows("holds")).OrderBy(e=>e.Num("at"))) {
+                string raw=e.Str("result"),code=TaskResult(raw);
+                int i=events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),code);
+                if(raw!=code) events.Rows[i].Cells[3].ToolTipText=TaskResult(raw,true)+"\nEvent value  "+raw;
+            }
             events.ClearSelection();
         };
         Action list=delegate {

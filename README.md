@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.93
+# Homelab Visualizer 0.94
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -455,6 +455,8 @@ Choose **Windows → Compare scopes** to see one row per variable. Machine and U
 **Edit user** opens the preference for your account. DOCKER_CLI_HINTS, POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT also support machine scope. User-only preferences include PYTHONUTF8, PYTHONUNBUFFERED, PYTHONDONTWRITEBYTECODE, PIP_REQUIRE_VIRTUALENV and NO_COLOR. Set NO_COLOR to 1 to request plain output in compatible terminals, or remove the override. Requiring a virtual environment can prevent pip installs outside one.
 
 **Windows → PATH** shows findings first. User and Machine show search order within each scope. Linked folders are reported without following the link. The dashboard reads names locally after checking each scope's fingerprint. Use `homelab_environment(view="path")` or `.\Configure.ps1 -Windows -SearchPath` for positions, counts and folder status without names.
+
+**Tools** puts executables with multiple matches first. Read each group from top to bottom in stored order. Hover over a shortened folder or a skipped count for the details. Linked and unreadable locations can hide other matches. A file match alone cannot establish what a shell will run. Use `homelab_environment(view="tools", query="ffmpeg.exe")` or `.\Configure.ps1 -Windows -PathTools` for the same check. Omit the MCP query for all 18 tools.
 
 **Deduplicate** or `homelab_preview(target="user/PATH", values={"removeDuplicates":true})` retains the first copy of each exact user entry. Machine entries, case variants and unique missing folders stay in place. Review requires plain absolute drive paths in both REG_SZ values, at most 128 entries each. Edits require the combined PATH to match a fresh Windows environment. Open a new sign-in session for the change to take effect. History can reconstruct the previous order from duplicate positions if both fingerprints still match. Restoration requires a separate approval.
 

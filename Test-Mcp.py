@@ -144,12 +144,12 @@ async def check(entry):
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
             path = await call("environment",view="path")
-            tools = await call("environment",view="tools",query="pwsh.exe")
-            if tools["status"]!="Unavailable":
-                assert tools["total"]==1 and tools["rows"][0]["name"]=="pwsh.exe"
-                tool = tools["rows"][0]
+            path_tools = await call("environment",view="tools",query="pwsh.exe")
+            if path_tools["status"]!="Unavailable":
+                assert path_tools["total"]==1 and path_tools["rows"][0]["name"]=="pwsh.exe"
+                tool = path_tools["rows"][0]
                 for entry in tool["hits"]+tool["skipped"]:
-                    assert set(entry)=={"scope","position"} and 1<=entry["position"]<=tools[entry["scope"]]["count"]
+                    assert set(entry)=={"scope","position"} and 1<=entry["position"]<=path_tools[entry["scope"]]["count"]
                 assert not any(hit in tool["skipped"] for hit in tool["hits"])
             if path.get("missingPositions") and path["status"] in ("Duplicates","Missing folder"):
                 position = path["missingPositions"][0]

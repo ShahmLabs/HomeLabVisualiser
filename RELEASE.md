@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.37
+# Homelab Visualizer 0.38
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.38 preview
+
+Backups shows current usage and both limits. Choose Limits to preview a change without editing the scan schedule. Defaults stay at 50 files and 256 MiB. Lowering a limit keeps existing archives. New managed backups stop at either limit. The encrypted length is checked before writing.
+
+In an isolated installation, creating and restoring an encrypted backup succeeded. A smaller byte budget prevented the output file from being created. A separate fixture retained all 51 archives through limit changes and a restore from History.
+
+For current scheduler incidents with a matched run, Last seen refers to the last event of that run. Inspect shows the Windows message for a Win32 HRESULT. Timeline keeps the original decimal value in the result tooltip. An error description does not identify the failing file or establish root cause.
 
 ## 0.37 preview
 

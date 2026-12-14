@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.153 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.154 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -14,7 +14,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 | Item | Current evidence | Completion check |
 | --- | --- | --- |
 | SHAHM Maintenance - Updates | The December 15 01:00 run returned 1. The task runs at Highest. WinGet rejected eight user-scoped upgrades with 0x8A15007D in the matching Updates log. JetBrains Toolbox passed verification. | Separate user-scope updates from elevated work. Review the exact task changes before applying. Verify installed versions and the next scheduled run. |
-| WUD automatic updates | The last eight reports name AWAC Mobile Web. The AWAC readiness check also rejected an HEVC drain. Two hold files refer to the December 8 OpenCode acceptance run. | The [resume plan](WUD-RESUME.md) needs exact approval. Confirm a scheduled preflight and its report after the change. |
+| WUD automatic updates | December 15 at 02:22 Amman time, the [approved change](WUD-RESUME.md) archived both HEVC holds and updated the V19 package. All five originals and the new package were verified. AWAC and locked readiness passed. | Check the 06:00 HEVC coordinator result and the 07:12 WUD report. The previous blocked report remains historical evidence. |
 | Seerr, qBittorrent and Jellyfin | All three report disconnected. Jellyfin's public identity, service socket and stored preferences were verified. | Connect through native credential entry, verify live reads and test renewal before expiry. Confirm Jellyfin session counts and runtime values before considering a service restart. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The new restricted broker is installed. No startup setting was changed. | Verify the authorized delay change and rollback in a maintenance window. |
 | Docker health probes | Both probe commands passed. The December 15 encrypted PocketRisu copy on disk 1 contains 70 save files and four databases. The receipt hash matched the file. Both the creation check and a separate MCP check opened a restored database and served the patched UI with networking disabled and the live volume detached. | Verify sign-in separately. Obtain owner approval before either service recreation. Preserve AWAC control of its generated override. The copy requires the original Windows profile and pinned image. |

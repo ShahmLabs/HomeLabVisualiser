@@ -71,12 +71,12 @@ def api(route, body=None):
             raise ToolError("Local review unavailable. Refresh the model and component selection.")
         if route in ("media/preview","media/apply","history/preview") and response.status==400:
             reason = json.loads(response.read(4096)).get("error","")
-            if reason in ("Cannot verify update activity. Review WUD maintenance.",
-                          "WUD maintenance busy or unavailable. Review again later.",
+            if reason in ("Preview only. Check WUD maintenance and preview again.",
                           "Related indexer settings changed. Preview again.",
                           "Review application health errors before changing multiple apps.",
                           "Media settings or health changed, or the review expired.",
                           "A media receipt changed. Review the group again.") or re.fullmatch(
+                    r"WUD (coordinator|managed update) lock (unavailable\. Check maintenance and preview again|busy or unreadable\. Preview again after maintenance)\.",reason) or re.fullmatch(
                     r"Stopped at (?:sonarr|radarr|lidarr|prowlarr)\. History · #\d+ (?:Recovery required|Unchanged|Rolled back|Cancelled before write)"
                     r"(?:, #\d+ (?:Recovery required|Unchanged|Rolled back|Cancelled before write)){1,3}",reason):
                 raise ToolError(reason)
@@ -896,12 +896,7 @@ def remember(adapter, approval):
         view["setting"] = plan["setting"]
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
-    if plan.get("previewOnly"):
-        view.update(previewOnly=True,requires="Start the matching administrator broker and preview again.")
-        return view
-    fingerprint = approval["fingerprint"]
-    view.update(fingerprint=fingerprint,expires=plan["expires"],
-                rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
+    view["rollback"] = "Preview a restore from the resulting receipt. Recheck current state before approving."
     if adapter=="recovery":
         view.update(plan,rollback="No live settings change. The new file stays on disk for manual management.")
     if "historyExpiry" in plan:
@@ -932,6 +927,12 @@ def remember(adapter, approval):
                 view["componentId"] = reference(plan["uid"])
         view["rollback"] = "Tracking has no automatic restore. Review the prior desired state in History."
         view.pop("path",None)
+    if plan.get("previewOnly"):
+        view.pop("rollback",None)
+        view.update(previewOnly=True,requires=plan.get("requires","Start the matching administrator broker and preview again."))
+        return view
+    fingerprint = approval["fingerprint"]
+    view.update(fingerprint=fingerprint,expires=plan["expires"])
     if len(pending)>=8:
         pending.pop(next(iter(pending)))
     route = "windows" if adapter in ("startup","path") else adapter
@@ -1141,7 +1142,7 @@ def tracked_draft(adapter, editor, action):
 
 @mcp.tool(annotations=READ)
 def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
-    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. No writes."""
+    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
     if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
         raise ToolError("Choose two to four different apps and at least one shared setting.")
     indexer = any(all(t in (f"media/sonarr/{s}",f"media/radarr/{s}",f"media/lidarr/{s}") for t in targets)

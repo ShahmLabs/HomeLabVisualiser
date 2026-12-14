@@ -1172,7 +1172,17 @@ class MediaSettings(unittest.TestCase):
         self.assertEqual([c["theme"] for c in self.configs.values()],["auto","light"])
 
     def test_display_group_busy_maintenance_blocks_writes_and_unsafe_rollback(self):
-        approval = media.preview(self.db,self.display_group(),self.docker)
+        draft = self.display_group()
+        self.updates.side_effect = ValueError("WUD coordinator lock unavailable. Check maintenance and preview again.")
+        blocked = media.preview(self.db,draft,self.docker)
+        self.assertTrue(blocked["plan"]["previewOnly"])
+        self.assertNotIn("fingerprint",blocked)
+        self.assertEqual([i["after"]["theme"] for i in blocked["plan"]["changes"]],["dark","dark"])
+        self.updates.side_effect = None
+        with self.assertRaisesRegex(ValueError,"Preview only"):
+            media.apply(self.db,blocked,self.docker)
+        self.assertFalse(self.writes)
+        approval = media.preview(self.db,draft,self.docker)
         self.updates.side_effect = [None,None,None,ValueError(),ValueError()]
         with self.assertRaisesRegex(ValueError,"Recovery required.*Cancelled before write"):
             media.apply(self.db,approval,self.docker)

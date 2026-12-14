@@ -2206,7 +2206,7 @@ partial class Dashboard {
         }
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));
-        var rollback=Caption(plan.Yes("previewOnly")?"Start the matching administrator broker and preview again to approve this change.":
+        var rollback=Caption(plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup?"Restoring any receipt reverses the whole group with a new approval.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
@@ -2214,7 +2214,14 @@ partial class Dashboard {
         review.Controls.AddRange(new Control[]{note,rollback});
         changes.VisibleChanged+=delegate { note.Visible=rollback.Visible=changes.Visible; };
         var back=(Button)review.CancelButton; back.Text="Back";
-        if(plan.Yes("previewOnly")) return review;
+        if(plan.Yes("previewOnly")) {
+            rollback.ForeColor=Amber;
+            if(mediaGroup) {
+                note.Text="Approval unavailable. No settings have changed.";
+                Fact(exact,"Maintenance",plan.Str("requires"));
+            }
+            return review;
+        }
         var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
         approve.DialogResult=DialogResult.OK;

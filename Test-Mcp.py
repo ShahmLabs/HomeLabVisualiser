@@ -26,10 +26,9 @@ async def check(entry):
             async def call(name,**args):
                 result = await session.call_tool("homelab_"+name,args)
                 if result.isError and name=="preview_media":
-                    for reason in ("WUD maintenance busy or unavailable.","Cannot verify update activity.",
-                                   "Review application health errors before changing multiple apps."):
-                        if any(reason in getattr(c,"text","") for c in result.content):
-                            raise AssertionError(name+" · "+reason)
+                    reason = "Review application health errors before changing multiple apps."
+                    if any(reason in getattr(c,"text","") for c in result.content):
+                        raise AssertionError(name+" · "+reason)
                 assert not result.isError, name
                 return result.structuredContent
 
@@ -235,8 +234,12 @@ async def check(entry):
                 group = await call("preview_media",targets=targets,values={"theme":value})
                 assert [c["target"] for c in group["changes"]]==targets
                 assert all(c["after"]==dict(c["before"],theme=value) and "source" not in c for c in group["changes"])
-                assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
-                assert json.loads(prompts[-1].split("\n",1)[1])==group
+                if group.get("previewOnly"):
+                    assert group["requires"].startswith("WUD ") and "fingerprint" not in group and "expires" not in group
+                    print("WUD blocked group approval. Checked the read-only comparison.",flush=True)
+                else:
+                    assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
+                    assert json.loads(prompts[-1].split("\n",1)[1])==group
                 current = {r["target"]:r["stored"] for r in (await call("settings",query="theme"))["rows"] if r["key"]=="theme"}
                 assert all(current[c["target"]]==c["before"]["theme"] for c in group["changes"])
             selected = next((a for a in apps if a.get("supported") and a["backups"]),None)

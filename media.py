@@ -475,10 +475,14 @@ def preview(db, draft, docker):
         items = [preview(db,c,docker)["plan"] for c in changes]
         if any(h["level"]=="error" for item in items for h in item["health"]):
             raise ValueError("Review application health errors before changing multiple apps.")
-        check_updates()
-        plan = dict(scope="media",action="set",changes=items,expires=min(i["expires"] for i in items))
+        plan = dict(scope="media",action="set",changes=items)
         if section:
             plan["section"] = section
+        try:
+            check_updates()
+        except ValueError as exc:
+            return dict(plan=dict(plan,previewOnly=True,requires=str(exc)))
+        plan["expires"] = min(i["expires"] for i in items)
         return dict(plan=plan,fingerprint=settings.sign({"media":plan}))
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
@@ -577,12 +581,12 @@ def check_updates():
     for key in ("Coordinator","Managed update"):
         path = maintenance.LOCKS[key]
         if maintenance.presence(path)!="Present":
-            raise ValueError("Cannot verify update activity. Review WUD maintenance.")
+            raise ValueError(f"WUD {key.lower()} lock unavailable. Check maintenance and preview again.")
         try:
             with path.open("rb"):
                 pass
         except OSError:
-            raise ValueError("WUD maintenance busy or unavailable. Review again later.") from None
+            raise ValueError(f"WUD {key.lower()} lock busy or unreadable. Preview again after maintenance.") from None
 
 
 def rollback_write(db,plan,binding,config,docker,group=False):
@@ -625,6 +629,8 @@ def apply_group(db,plan,fingerprint,docker):
                 or plan["expires"]<=time.time()):
             raise ValueError("Media settings or health changed, or the review expired.")
         check_updates()
+        if plan["expires"]<=time.time():
+            raise ValueError("Media settings or health changed, or the review expired.")
         return row["binding"],config
 
     for item in items:
@@ -686,6 +692,8 @@ def apply_group(db,plan,fingerprint,docker):
 
 def apply(db, approval, docker):
     plan, fingerprint = approval.get("plan"), approval.get("fingerprint")
+    if isinstance(plan,dict) and plan.get("previewOnly"):
+        raise ValueError("Preview only. Check WUD maintenance and preview again.")
     if not isinstance(plan,dict) or fingerprint != settings.sign({"media":plan}):
         raise ValueError("Invalid application approval")
     if not control.LOCK.acquire(blocking=False):

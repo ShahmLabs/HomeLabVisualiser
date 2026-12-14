@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.58
+# Homelab Visualizer 0.59
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -306,7 +306,9 @@ Host CPU and memory alerts use Windows samples. Set cpuPercent or memoryPercent 
 
 In Settings → Homelab Visualizer, **Network minimum gap** controls how often to sample Windows adapters, routes, listeners and connections. Zero runs it on every regular scan. Choose 1–30 minutes to wait for the next regular scan after that interval. Startup, an explicit collector reload and recovery after a failed probe can run it sooner. This leaves host, Docker and Kuma monitoring on their existing schedules. Cached network rows keep their observation time. Cross-checks with Windows processes and Docker ports wait for the next fresh inventory.
 
-In **Operations → Collectors**, sort by **Run time** to find slow checks or **Wait** to see how long each check queued for a worker. Both columns measure elapsed time. Cached, pending and failed checks show dashes. MCP status reports `durationMs` and `waitMs` for current checks. Diagnostics pair the last successful measurements with their observation time.
+In **Operations → Collectors**, click **CPU** to find the most processor-intensive checks, **Run time** for the longest elapsed checks or **Wait** for time queued for a worker. The first click puts the largest values first. Cached, pending and failed checks show dashes. MCP status reports `cpuMs`, `durationMs` and `waitMs` for current checks. Diagnostics pair the last successful measurements with their observation time.
+
+CPU time combines the worker thread and [Windows processor time for direct child processes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes). A check using several cores can consume more CPU time than elapsed time. Short checks may register zero. Unavailable measurements are omitted. These figures exclude additional descendants, external services, GUI work and the collector’s database writes. Use them to compare individual checks. Summing rows from different scan times cannot estimate whole-host CPU usage.
 
 The collector rechecks script and certificate file contents on each scan. Unchanged SHA-256 hashes allow it to reuse successful PowerShell analysis and public certificate metadata in memory. Certificate validity is evaluated against the current clock every time.
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.58
+# Homelab Visualizer 0.59
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.59 preview
+
+The native Collectors table, MCP status and diagnostics now separate CPU time from elapsed and queued time. Network collection queries adapter data directly by interface ID. Windows collection reuses task folders within each scan. The polling interval is unchanged.
+
+On this host, paired live reads matched 8 interfaces, 64 routes, 93 TCP listeners, 302 service configurations, 373 service links, 252 task definitions and 62 script evidence records. Process and UDP membership changed between observations. Two warm network samples used 1.61–1.95 CPU seconds before and 1.00–1.22 after the query changes.
+
+Full 14-source scans in separate Windows jobs used an in-memory database and the local MCP Python environment. Two warm 0.58 scans used 5.27 and 5.44 CPU seconds. With 0.59 accounting enabled, two warm scans used 4.70 and 5.02 CPU seconds, of which 4.37 and 4.78 were attributed to individual checks. At one scan per minute on 24 logical processors, the latter job totals project to 0.33–0.35% of machine CPU for scan work. These short observations exclude external services, continuous event handling, desktop work and inference. They do not establish sustained idle or gaming overhead.
 
 ## 0.58 preview
 

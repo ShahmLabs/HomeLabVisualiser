@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.65
+# Homelab Visualizer 0.66
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -352,7 +352,11 @@ Choose **Windows → Compare scopes** to see one row per variable. Machine and U
 
 **Edit user** opens the preference for your account. DOCKER_CLI_HINTS, POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT also support machine scope. User-only preferences include PYTHONUTF8, PYTHONUNBUFFERED, PYTHONDONTWRITEBYTECODE, PIP_REQUIRE_VIRTUALENV and NO_COLOR. Set NO_COLOR to 1 to request plain output in compatible terminals, or remove the override. Requiring a virtual environment can prevent pip installs outside one.
 
-**Windows → Edit user settings** opens the supported preferences for your account. Choose **Inherit** to remove an override. The preview includes changed fields only. With MCP, use `homelab_preview_windows(values={"PYTHONUTF8":"1","PYTHONUNBUFFERED":"1"})` with changed keys only. Use null to remove a user override. Machine settings, unsupported values and preferences awaiting recovery cannot be included.
+**Windows → PATH** shows findings first. User and Machine show search order within each scope. Linked folders are reported without following the link. The dashboard reads names locally after checking each scope's fingerprint. Use `homelab_environment(view="path")` or `.\Configure.ps1 -Windows -SearchPath` for positions, counts and folder status without names.
+
+**Preview cleanup** or `homelab_preview(target="user/PATH", values={"removeDuplicates":true})` retains the first copy of each exact user entry. Machine entries, case variants and unique missing folders stay in place. Review requires plain absolute drive paths in both REG_SZ values, at most 128 entries each. Edits require the combined PATH to match a fresh Windows environment. Open a new sign-in session for the change to take effect. History can reconstruct the previous order from duplicate positions if both fingerprints still match. Restoration requires a separate approval.
+
+**Windows → User settings** opens the supported preferences for your account. Choose **Inherit** to remove an override. The preview includes changed fields only. With MCP, use `homelab_preview_windows(values={"PYTHONUTF8":"1","PYTHONUNBUFFERED":"1"})` with changed keys only. Use null to remove a user override. Machine settings, unsupported values and preferences awaiting recovery cannot be included.
 
 Review the stored changes and the effect on a new session. One approval covers the group. Each setting gets its own History receipt. If verification fails, the collector tries to restore its writes in reverse order while the written values still match. A concurrent change can require manual recovery. **Preview restore** on any verified member reviews the whole group. All members must still match, including machine values and revisions.
 
@@ -454,6 +458,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET or POST /api/maintenance | Read the saved maintenance review or submit {"run":true} to check local evidence |
 | GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
+| GET /api/windows/path | Windows search order, duplicate positions and fresh-session comparison. CLI switches -Windows -SearchPath |
 | POST /api/history | Last 50 receipts for one exact registry target. Use `-History -HistoryTarget 'media/sonarr/rss'` or send `{"target":"media/sonarr/rss"}`. Use the registry target or the receipt's targetKey. |
 | POST /api/history/preview | Preview a compensating plan for a current receipt from -History. Use `-History -RestoreReceipt @{id=$receipt.id;fingerprint=$receipt.fingerprint}`. Only the new plan can be approved |
 | GET /api/startup | Read task and service eligibility, binding, current state and broker availability with -Startup |

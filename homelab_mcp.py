@@ -68,6 +68,16 @@ def api(route, body=None):
                           "No verified response. Check gateway availability, placement and citations."):
                 raise ToolError(reason)
             raise ToolError("Local review unavailable. Refresh the model and component selection.")
+        if route in ("media/preview","media/apply","history/preview") and response.status==400:
+            reason = json.loads(response.read(4096)).get("error","")
+            if reason in ("Cannot verify update activity. Review WUD maintenance.",
+                          "WUD maintenance busy or unavailable. Review again later.",
+                          "Review application health errors before changing multiple apps.",
+                          "Media settings or health changed, or the review expired.",
+                          "A media receipt changed. Review the group again.") or re.fullmatch(
+                    r"Stopped at (?:sonarr|radarr|lidarr|prowlarr)\. History · #\d+ (?:Recovery required|Unchanged|Rolled back|Cancelled before write)"
+                    r"(?:, #\d+ (?:Recovery required|Unchanged|Rolled back|Cancelled before write)){1,3}",reason):
+                raise ToolError(reason)
         if response.status!=200 or response.headers.get_content_type()!="application/json":
             raise ToolError(f"Visualizer rejected {route} (HTTP {response.status}). Refresh source data and check history before retrying.")
         return json.loads(response.read(16*1024*1024))
@@ -684,8 +694,8 @@ pending = {}
 
 def remember(adapter, approval):
     plan = approval["plan"]
-    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows"):
-        raise ToolError("Only Compose drafts and Windows user preferences support multiple targets.")
+    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media"):
+        raise ToolError("Only Compose drafts, media display settings and Windows user preferences support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
     if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
@@ -710,7 +720,10 @@ def remember(adapter, approval):
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
     if "changes" in plan:
-        if adapter=="windows":
+        if adapter=="media":
+            view["changes"] = [fields(c,"target app version path revision before after health") for c in plan["changes"]]
+            view["impact"] = "Display settings for all users. Reload each app. All listed display preferences will be tracked. On failure, stop and restore matching writes in reverse order when safe. Check History for recovery."
+        elif adapter=="windows":
             view["changes"] = [fields(c,"target path version before after source effectiveBefore effective originBefore originAfter") for c in plan["changes"]]
             view["impact"] = "Current user only. New sessions inherit these values. Failed verification triggers conditional rollback."
         else:
@@ -920,6 +933,27 @@ def tracked_draft(adapter, editor, action):
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
+    """Preview shared display preferences for 2-4 distinct targets such as media/sonarr and media/radarr. Each app must support every value and have a change. Check homelab_settings first. No writes."""
+    if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
+        raise ToolError("Choose two to four different apps and at least one display setting.")
+    index = api("registry")
+    changes = []
+    for target in targets:
+        editor = index["editors"].get(target,{})
+        if target not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") or editor.get("sourceChanged"):
+            raise ToolError("Choose current Sonarr, Radarr, Lidarr or Prowlarr display settings.")
+        choices = {r["key"]:r.get("choices",[]) for r in index["rows"] if r["target"]==target and r["access"]=="Edit"}
+        if not editor or any(not any(type(v)==type(x) and v==x for x in choices.get(k,[])) for k,v in values.items()):
+            raise ToolError(f"Review editable display choices for {target}.")
+        after = {**editor["values"],**values}
+        if after==editor["values"]:
+            raise ToolError(f"No changes for {target}. Omit it and preview again.")
+        changes.append(dict(fields(editor,"app source revision"),action="set",values=after))
+    return remember("media",api("media/preview",dict(changes=changes)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
     """Preview Windows user preferences together. Supply changed keys from homelab_settings, e.g. PYTHONUTF8 = "1". Null removes an override. No machine writes."""
     rows = {r["key"]:r for r in api("windows")["rows"] if r["scope"]=="user"}
@@ -990,7 +1024,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[str,Any]:
-    """Preview reversal from homelab_history with the same target filter. Any member of a Windows or Compose batch restores the entire batch."""
+    """Preview reversal from homelab_history with the same target filter. Any member of a Windows, media or Compose batch restores the entire batch."""
     data = api("history",{"target":target} if target else None)
     receipt = next((r for r in data["receipts"] if r["id"]==id and r["fingerprint"]==fingerprint),None)
     if not receipt or receipt.get("restore") not in IMPACT:

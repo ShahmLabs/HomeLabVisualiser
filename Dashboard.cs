@@ -319,6 +319,7 @@ partial class Dashboard : Form {
                 return;
             }
             if(page=="Compose") { using(var sheet=ComposeSurvey()) sheet.ShowDialog(this); return; }
+            if(page=="Media apps") { using(var sheet=MediaGroupSheet()) sheet.ShowDialog(this); return; }
             if(page=="Windows") {
                 Edit(new Entry{id="user",record=extra,cells=new[]{"User preferences"}},"windows");
                 return;
@@ -472,8 +473,8 @@ partial class Dashboard : Form {
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
-        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows";
-        review.Text=key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
+        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
+        review.Text=key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);

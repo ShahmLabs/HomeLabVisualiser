@@ -454,7 +454,7 @@ partial class Dashboard {
             var plan=approval.Map("plan");
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
-                route=="latency"?"latency alert":route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
+                route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="assistant"?"assistant preferences":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
@@ -537,6 +537,86 @@ partial class Dashboard {
         string level=reports[0].Str("level");
         int count=reports.Count(r=>r.Str("level")==level);
         return count+" "+level+(count==1?"":"s")+(count<reports.Length?" +"+(reports.Length-count):"");
+    }
+    Form MediaGroupSheet() {
+        var form=Sheet("Media apps · Bulk edit",486);
+        var title=Caption("Display preferences",Section,Ink);
+        title.SetBounds(D(22),D(10),D(545),D(38)); form.Controls.Add(title);
+        var apps=new List<CheckBox>();
+        foreach(var app in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr","prowlarr"}.Contains(a.Str("app")))) {
+            var select=new CheckBox {Text=AppName(app.Str("app")),Tag=app,Enabled=app.Yes("supported") && !app.Yes("sourceChanged") &&
+                app.Get("health")!=null && !app.Rows("health").Any(h=>h.Str("level")=="error") &&
+                app.Str("outcome")!="Pending" && app.Str("outcome")!="Recovery required"};
+            select.SetBounds(D(22+apps.Count*139),D(51),D(135),D(32)); apps.Add(select); form.Controls.Add(select);
+        }
+        var inputs=new Dictionary<string,ComboBox>();
+        int y=99;
+        foreach(string key in new[]{"theme","firstDayOfWeek","timeFormat","shortDateFormat","longDateFormat","showRelativeDates","enableColorImpairedMode"}) {
+            var label=Caption(LabelFor(key),TextFont,Ink);
+            label.SetBounds(D(22),D(y),D(275),D(29)); form.Controls.Add(label);
+            var input=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=label.Text};
+            input.SetBounds(D(302),D(y),D(264),D(29)); form.Controls.Add(input);
+            inputs[key]=input; y+=40;
+        }
+        var status=Caption("",Small,Hint); status.SetBounds(D(22),D(376),D(545),D(50)); form.Controls.Add(status);
+        var preview=Command(form,"Review changes",22,431,171); Accent(preview);
+        var cancel=Command(form,"Cancel",448,431,118); cancel.DialogResult=DialogResult.Cancel;
+        form.AcceptButton=preview; form.CancelButton=cancel;
+        var changes=new List<Obj>();
+        bool updating=false;
+        EventHandler refresh=delegate(object sender,EventArgs e) {
+            if(updating) return;
+            updating=true;
+            var selected=apps.Where(b=>b.Checked).Select(b=>(Obj)b.Tag).ToArray();
+            if(!(sender is ComboBox)) foreach(var field in inputs) {
+                string k=field.Key;
+                var input=field.Value;
+                object prior=input.SelectedIndex>0?((object[])input.Tag)[input.SelectedIndex-1]:null;
+                object[] options=k=="theme"?new object[]{"auto","dark","light"}:
+                    k=="firstDayOfWeek"?Enumerable.Range(0,7).Cast<object>().ToArray():
+                    k.EndsWith("Format")?(selected.Length==0?new object[0]:selected[0].Map("formats").Items(k)
+                        .Where(v=>selected.All(a=>a.Map("formats").Items(k).Contains(v))).ToArray()):new object[]{true,false};
+                input.Items.Clear(); input.Tag=options;
+                var existing=selected.Select(a=>a.Map("values").Get(k)).Distinct().ToArray();
+                input.Items.Add(selected.Length==0?"":options.Length==0?"No shared format":
+                    existing.Length==1?LimitValue(k,existing[0])+"  ·  Current":"Mixed  ·  Keep each value");
+                foreach(var v in options) input.Items.Add(LimitValue(k,v));
+                input.SelectedIndex=Array.IndexOf(options,prior)+1;
+                input.Enabled=selected.Length>0 && options.Length>0;
+            }
+            changes.Clear();
+            foreach(var app in selected) {
+                var current=app.Map("values");
+                var values=new Obj(current);
+                foreach(var p in inputs.Where(p=>p.Value.SelectedIndex>0))
+                    values[p.Key]=((object[])p.Value.Tag)[p.Value.SelectedIndex-1];
+                if(values.Any(p=>!Object.Equals(current.Get(p.Key),p.Value)))
+                    changes.Add(new Obj{{"app",app.Str("app")},{"revision",app.Get("revision")},{"source",app.Str("source")},{"action","set"},{"values",values}});
+            }
+            preview.Enabled=changes.Count>0;
+            status.Text=selected.Length==0?"Select the apps to edit. Unavailable apps require a health or settings review.":
+                changes.Count==0?"Choose a different value. Each app keeps its other preferences.":
+                "Changes for all users of "+String.Join(", ",changes.Select(c=>AppName(c.Str("app"))))+".";
+            updating=false;
+        };
+        foreach(var b in apps) b.CheckedChanged+=refresh;
+        foreach(var box in inputs.Values) box.SelectedIndexChanged+=refresh;
+        refresh(null,EventArgs.Empty);
+        preview.Click+=async delegate {
+            form.Enabled=false;
+            try {
+                var body=changes.Count==1?changes[0]:new Obj{{"changes",changes.ToArray()}};
+                var approval=await Api("media/preview",body);
+                if(form.IsDisposed || !form.Visible) return;
+                form.Enabled=true;
+                if(await Confirm(form,"Display preferences","media",approval,"Reload the app to see changes for all users.")) {
+                    form.Close(); Reload(true);
+                }
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
+            } finally { if(!form.IsDisposed) form.Enabled=true; }
+        };
+        return form;
     }
     void Schedule(Entry row) {
         var tasks=row.record.Map("tasks");
@@ -1433,7 +1513,8 @@ partial class Dashboard {
         bool connection=plan.Str("scope")=="connection";
         string heading=connection?AppName(caption)+" connection":caption;
         bool userGroup=route=="windows" && plan.ContainsKey("changes");
-        string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":" Compose services"));
+        bool mediaGroup=route=="media" && plan.ContainsKey("changes");
+        string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
         if(route=="latency") target=DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
@@ -1443,6 +1524,7 @@ partial class Dashboard {
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         var changes=DetailPage(review,tracking?"Tracking":"Changes",
+            mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
             route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
@@ -1498,6 +1580,18 @@ partial class Dashboard {
             if(route=="compose") Fact(exact,"Container",plan.Str("uid").Replace("container:",""));
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";
+        } else if(mediaGroup) {
+            changes.Columns[0].FillWeight=80; changes.Columns[1].FillWeight=135;
+            foreach(var item in plan.Rows("changes")) {
+                string app=AppName(item.Str("app"));
+                Fact(exact,app,item.Str("path")+"    ·    "+item.Str("version")+"    ·    Health "+MediaHealth(item));
+                foreach(var report in item.Rows("health")) Fact(exact,report.Str("check"),Sentence(report.Str("level")));
+                foreach(var pair in item.Map("before")) {
+                    object next=item.Map("after").Get(pair.Key);
+                    if(!Object.Equals(pair.Value,next)) changes.Rows.Add(app,LabelFor(pair.Key),LimitValue(pair.Key,pair.Value),LimitValue(pair.Key,next));
+                }
+            }
+            impact="All users see changes after reload. Each app’s display preferences will be tracked. On failure, matching writes are reversed when safe. Check History for recovery.";
         } else if(route=="path") {
             foreach(var p in plan.Rows("positions")) {
                 string duplicate="Copy of entry "+p.Str("first");
@@ -1559,7 +1653,7 @@ partial class Dashboard {
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(plan.Yes("previewOnly")?"Start the matching administrator broker and preview again to approve this change.":
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
-            userGroup?"Restoring any receipt reverses the whole group with a new approval.":
+            userGroup || mediaGroup?"Restoring any receipt reverses the whole group with a new approval.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
         review.Controls.AddRange(new Control[]{note,rollback});
@@ -1586,8 +1680,8 @@ partial class Dashboard {
             var response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
             if(response.ContainsKey("receipts")) {
                 var receipts=response.Rows("receipts").ToArray();
-                string lines=String.Join(Environment.NewLine,receipts.Select(r=>(route=="windows"?ReceiptName(r.Str("target")):r.Str("target").Substring(8))+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));
-                if(route=="windows") { MessageBox.Show(parent,lines,"User preferences"); return true; }
+                string lines=String.Join(Environment.NewLine,receipts.Select(r=>(route=="compose"?r.Str("target").Substring(8):ReceiptName(r.Str("target")))+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));
+                if(route=="windows" || route=="media") { MessageBox.Show(parent,lines,route=="media"?"Media preferences":"User preferences"); return true; }
                 if(caption.StartsWith("Stage ") && MessageBox.Show(parent,lines+"\n\nPreview restoration of the previous overrides?",
                     "Staging receipts",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
                     var undo=plan.Rows("changes").Select(item=>new {target=item.Str("target"),source=item.Str("source"),

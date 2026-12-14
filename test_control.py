@@ -913,6 +913,91 @@ class MediaSettings(unittest.TestCase):
             return self.health
         return self.config.copy()
 
+    def display_group(self):
+        settings.initialize_settings(self.db)
+        self.updates = self.enterContext(patch.object(media,"check_updates"))
+        other = self.container.copy()
+        other[:4] = ["second","/local-prowlarr","image2","lscr.io/linuxserver/prowlarr:latest"]
+        other[10] = {"9696/tcp":[{"HostIp":"127.0.0.1","HostPort":"9696"}]}
+        other[11] = [dict(Type="bind",Destination="/config",Source=str(media.CONFIG/"prowlarr"))]
+        self.docker = lambda:[self.container,other]
+        self.configs = {"sonarr":self.config.copy(),"prowlarr":dict(self.config,theme="light")}
+        self.failure = None
+        def respond(app,binding,path,body=None):
+            if path=="system/status":
+                return dict(appName=app,version=media.APPS[app][2],isDocker=True)
+            if path=="health":
+                return []
+            if body:
+                self.assertEqual(path,"config/ui/1")
+                self.writes.append(app)
+                self.configs[app] = body.copy()
+                if self.failure and app=="prowlarr" and body["theme"]=="dark":
+                    if self.failure=="conflict":
+                        self.configs["sonarr"]["uiLanguage"] = 2
+                    raise TimeoutError
+            return self.configs[app].copy()
+        media.request.side_effect = respond
+        changes = []
+        for app in self.configs:
+            row,_ = media.verified_read(self.db,app,self.docker)
+            changes.append(dict(app=app,source=row["source"],revision=0,action="set",values=dict(row["values"],theme="dark")))
+        return dict(changes=changes)
+
+    def test_display_group_restore_and_stale_member(self):
+        draft = self.display_group()
+        with self.assertRaises(ValueError):
+            media.preview(self.db,dict(changes=[draft["changes"][0]]*2),self.docker)
+        approval = media.preview(self.db,draft,self.docker)
+        self.configs["prowlarr"]["uiLanguage"] = 2
+        with self.assertRaises(ValueError):
+            media.apply(self.db,approval,self.docker)
+        self.assertFalse(self.writes)
+        self.configs["prowlarr"]["uiLanguage"] = 1
+        result = media.apply(self.db,approval,self.docker)
+        self.assertEqual([r["outcome"] for r in result["receipts"]],["Verified"]*2)
+        with self.assertRaises(ValueError):
+            media.apply(self.db,approval,self.docker)
+        receipt = dict(id=result["receipts"][1]["id"],fingerprint=approval["fingerprint"])
+        self.configs["sonarr"]["uiLanguage"] = 2
+        with self.assertRaises(ValueError):
+            restore_preview(self.db,receipt,self.docker)
+        self.configs["sonarr"]["uiLanguage"] = 1
+        undo = restore_preview(self.db,receipt,self.docker)
+        self.assertNotEqual(undo["fingerprint"],approval["fingerprint"])
+        media.apply(self.db,undo,self.docker)
+        self.assertEqual([c["theme"] for c in self.configs.values()],["auto","light"])
+
+    def test_display_group_partial_write_and_concurrent_change(self):
+        draft = self.display_group()
+        approval = media.preview(self.db,draft,self.docker)
+        self.failure = "conflict"
+        with self.assertRaisesRegex(ValueError,"Recovery required.*Rolled back"):
+            media.apply(self.db,approval,self.docker)
+        self.assertEqual(self.writes,["sonarr","prowlarr","prowlarr"])
+        self.assertEqual(self.configs["sonarr"]["uiLanguage"],2)
+        self.assertEqual(self.configs["prowlarr"]["theme"],"light")
+        self.assertIsNone(control.tracked_plan(self.db,"media/sonarr"))
+
+    def test_display_group_reverses_timed_out_write_in_reverse_order(self):
+        approval = media.preview(self.db,self.display_group(),self.docker)
+        self.failure = "timeout"
+        with self.assertRaisesRegex(ValueError,"Rolled back.*Rolled back"):
+            media.apply(self.db,approval,self.docker)
+        self.assertEqual(self.writes,["sonarr","prowlarr","prowlarr","sonarr"])
+        self.assertEqual([c["theme"] for c in self.configs.values()],["auto","light"])
+
+    def test_display_group_busy_maintenance_blocks_writes_and_unsafe_rollback(self):
+        approval = media.preview(self.db,self.display_group(),self.docker)
+        self.updates.side_effect = [None,None,None,ValueError(),ValueError()]
+        with self.assertRaisesRegex(ValueError,"Recovery required.*Cancelled before write"):
+            media.apply(self.db,approval,self.docker)
+        self.assertEqual(self.writes,["sonarr"])
+        self.assertIsNone(control.tracked_plan(self.db,"media/sonarr"))
+        control.check_recovery(control.latest(self.db,"media/prowlarr"),"set")
+        with self.assertRaises(ValueError):
+            control.check_recovery(control.latest(self.db,"media/sonarr"),"set")
+
     def test_rss_interval_checks_scheduler_and_restores_only_matching_config(self):
         self.interval = 120
         self.indexer = dict(id=1,minimumAge=3,maximumSize=0,retention=0,rssSyncInterval=120)

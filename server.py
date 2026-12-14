@@ -355,6 +355,14 @@ def restore_preview(db,request,docker):
         return control.ram_preview(db,dict(uid=plan["uid"],limit=plan["limit"],version=version,
             percent=prior.get("threshold",0),required=prior.get("required",3)),docker)
     if route=="media":
+        if "batch" in plan:
+            members = [(i,json.loads(p)) for i,p in db.execute("""SELECT id,plan FROM control_changes
+                WHERE target LIKE 'media/%' AND outcome='Verified' AND json_extract(plan,'$.batch')=? ORDER BY id""",
+                (plan["batch"],))]
+            if len(members)!=plan["batchSize"]:
+                raise ValueError("Incomplete media receipt group. Review History.")
+            return media.preview(db,dict(changes=[dict(app=m["app"],source=m["afterSource"],revision=i,
+                action="set",values=m["before"]) for i,m in members]),docker)
         section = plan.get("section")
         current,_ = media.verified_read(db,plan["app"],docker,section)
         if section is None and plan["app"] in media.APPS:
@@ -424,7 +432,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = 16384 if self.path in ("/api/compose/preview","/api/compose/apply") else 4096
+            limit = 32768 if self.path=="/api/media/apply" else 16384 if self.path in ("/api/compose/preview","/api/compose/apply") else 4096
             if not 0 < size <= limit:
                 return self.send_error(413)
             request = json.loads(self.rfile.read(size))

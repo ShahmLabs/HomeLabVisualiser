@@ -172,6 +172,19 @@ async def check(entry):
                 assert preview["after"]==dict(preview["before"],timeFormat=value)
                 assert (await call("apply",fingerprint=preview["fingerprint"]))["applied"] is False
                 assert json.loads(prompts[-1].split("\n",1)[1])==preview
+            ready = {"media/"+a["app"] for a in apps if a.get("supported") and a.get("health")==[]}
+            themes = [r for r in (await call("settings",query="theme"))["rows"]
+                      if r["target"] in ready and r["key"]=="theme" and r["access"]=="Edit"]
+            if len(themes)>=2:
+                targets = [r["target"] for r in themes[:2]]
+                value = next(v for v in themes[0]["choices"] if all(v!=r["stored"] for r in themes[:2]))
+                group = await call("preview_media",targets=targets,values={"theme":value})
+                assert [c["target"] for c in group["changes"]]==targets
+                assert all(c["after"]==dict(c["before"],theme=value) and "source" not in c for c in group["changes"])
+                assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==group
+                current = {r["target"]:r["stored"] for r in (await call("settings",query="theme"))["rows"] if r["key"]=="theme"}
+                assert all(current[c["target"]]==c["before"]["theme"] for c in group["changes"])
             selected = next((a for a in apps if a.get("supported") and a["backups"]),None)
             if selected:
                 app = selected["app"]

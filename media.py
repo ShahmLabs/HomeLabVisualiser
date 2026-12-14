@@ -14,6 +14,7 @@ import xml.etree.ElementTree as XML
 
 import connections
 import control
+import maintenance
 from network import read_config
 import qbittorrent
 import seerr
@@ -440,6 +441,19 @@ def owner_changed(saved,row):
 
 
 def preview(db, draft, docker):
+    if "changes" in draft:
+        changes = draft["changes"]
+        if (set(draft)!={"changes"} or not isinstance(changes,list) or not 2<=len(changes)<=len(APPS)
+                or any(not isinstance(c,dict) or set(c)!={"app","action","revision","source","values"}
+                       or c["action"]!="set" or not isinstance(c["app"],str) or c["app"] not in APPS for c in changes)
+                or len({c["app"] for c in changes})!=len(changes)):
+            raise ValueError("Choose two to four distinct media apps and display settings only.")
+        items = [preview(db,c,docker)["plan"] for c in changes]
+        if any(h["level"]=="error" for item in items for h in item["health"]):
+            raise ValueError("Review application health errors before changing multiple apps.")
+        check_updates()
+        plan = dict(scope="media",action="set",changes=items,expires=min(i["expires"] for i in items))
+        return dict(plan=plan,fingerprint=settings.sign({"media":plan}))
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
@@ -486,6 +500,7 @@ def preview(db, draft, docker):
                     path=f"/api/v{current['binding']['api']}/config/indexer/1")
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
+        plan["afterSource"] = digest([current["binding"],current["version"],{**config,**after}])
     if action=="set" and app in APPS:
         plan["health"] = health(app,current["binding"])
     control.review_tracking(db,plan,last,bool(saved and owner_changed(saved,current)))
@@ -525,6 +540,93 @@ def wait_for_interval(app,binding,task,minutes):
         time.sleep(.4)
 
 
+def check_updates():
+    # WUD opens these existing files with FileShare.None during updates.
+    for key in ("Coordinator","Managed update"):
+        path = maintenance.LOCKS[key]
+        if maintenance.presence(path)!="Present":
+            raise ValueError("Cannot verify update activity. Review WUD maintenance.")
+        try:
+            with path.open("rb"):
+                pass
+        except OSError:
+            raise ValueError("WUD maintenance busy or unavailable. Review again later.") from None
+
+
+def apply_display_group(db,plan,fingerprint,docker):
+    items = plan["changes"]
+    def ready(item):
+        row,config = verified_read(db,item["app"],docker)
+        if (row["source"]!=item["source"] or health(item["app"],row["binding"])!=item["health"]
+                or plan["expires"]<=time.time()):
+            raise ValueError("Media settings or health changed, or the review expired.")
+        check_updates()
+        return row["binding"],config
+
+    for item in items:
+        ready(item)
+    receipts = []
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        for item in items:
+            target = item["target"]
+            last = control.latest(db,target)
+            if (last[0] if last else 0)!=item["revision"]:
+                raise ValueError("A media receipt changed. Review the group again.")
+            saved = json.dumps(dict(item,batch=fingerprint,batchSize=len(items)))
+            key = settings.sign(dict(batch=fingerprint,target=target))
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(target,time.time(),key,saved,os.getlogin())).lastrowid
+            if control.latest(db,target)!=(change,saved,"Pending"):
+                raise ValueError("Cannot verify the media rollback record.")
+            receipts.append(dict(id=change,target=target,outcome="Cancelled before write",fingerprint=fingerprint))
+    attempted = []
+    failed = None
+    try:
+        for item,receipt in zip(items,receipts):
+            app = item["app"]
+            binding,config = ready(item)
+            attempted.append((item,receipt,config))
+            write(db,app,binding,config,{**config,**item["after"]},docker)
+            if verified_read(db,app,docker)[0]["source"]!=item["afterSource"]:
+                raise ValueError
+            check_errors(app,binding,item["health"])
+        for item in items:
+            app = item["app"]
+            row,_ = verified_read(db,app,docker)
+            if row["source"]!=item["afterSource"]:
+                raise ValueError
+            check_errors(app,row["binding"],item["health"])
+        for receipt in receipts:
+            receipt["outcome"] = "Verified"
+    except Exception:
+        failed = app
+        for item,receipt,previous in reversed(attempted):
+            receipt["outcome"] = "Recovery required"
+            app = item["app"]
+            try:
+                row,config = verified_read(db,app,docker)
+                if row["source"]==item["source"]:
+                    receipt["outcome"] = "Unchanged"
+                elif row["source"]==item["afterSource"]:
+                    check_updates()
+                    write(db,app,row["binding"],config,previous,docker)
+                    if verified_read(db,app,docker)[0]["source"]==item["source"]:
+                        check_errors(app,row["binding"],item["health"])
+                        receipt["outcome"] = "Rolled back"
+            except Exception:
+                pass
+    with db:
+        db.executemany("UPDATE control_changes SET outcome=?,finished=? WHERE id=? AND outcome='Pending'",
+                       [(r["outcome"],time.time(),r["id"]) for r in receipts])
+        if any(control.latest(db,r["target"])[2]!=r["outcome"] for r in receipts):
+            raise ValueError("Media receipts could not be verified. Check History.")
+    if failed:
+        summary = ", ".join(f"#{r['id']} {r['outcome']}" for r in receipts)
+        raise ValueError(f"Stopped at {failed}. History · {summary}")
+    return dict(receipts=receipts,fingerprint=fingerprint)
+
+
 def apply(db, approval, docker):
     plan, fingerprint = approval.get("plan"), approval.get("fingerprint")
     if not isinstance(plan,dict) or fingerprint != settings.sign({"media":plan}):
@@ -532,6 +634,8 @@ def apply(db, approval, docker):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("A change is already in progress")
     try:
+        if "changes" in plan:
+            return apply_display_group(db,plan,fingerprint,docker)
         app = plan["app"]
         section = plan.get("section")
         current, config = verified_read(db,app,docker,section)

@@ -22,6 +22,9 @@ KEYS = {
     "PYTHONUTF8": ("Python UTF-8 mode", ("0", "1")),
     "PYTHONUNBUFFERED": ("Python unbuffered output", ("0", "1")),
     "PYTHONDONTWRITEBYTECODE": ("Skip Python bytecode files", ("0", "1")),
+    "PYTHONNOUSERSITE": ("Ignore user site packages", ("0", "1")),
+    "PYTHONSAFEPATH": ("Skip automatic Python path prepending", ("1",)),
+    "PYTHONWARNDEFAULTENCODING": ("Warn on implicit text encoding", ("1",)),
     "PIP_REQUIRE_VIRTUALENV": ("Require a virtual environment for pip installs", ("0", "1")),
     "NO_COLOR": ("Request plain terminal output", ("1",)),
 }

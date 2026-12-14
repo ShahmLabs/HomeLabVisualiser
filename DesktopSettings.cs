@@ -1236,6 +1236,9 @@ partial class Dashboard {
             case "PYTHONUTF8":return "Python UTF-8 mode";
             case "PYTHONUNBUFFERED":return "Python unbuffered output";
             case "PYTHONDONTWRITEBYTECODE":return "Skip Python bytecode files";
+            case "PYTHONNOUSERSITE":return "Python · Ignore user site packages";
+            case "PYTHONSAFEPATH":return "Python · Skip script path insertion";
+            case "PYTHONWARNDEFAULTENCODING":return "Python · Warn on implicit text encoding";
             case "PIP_REQUIRE_VIRTUALENV":return "Require a virtualenv for pip";
             case "NO_COLOR":return "Request plain terminal output";
             case "restartPolicy":return "Restart policy";
@@ -1452,7 +1455,7 @@ partial class Dashboard {
         bool track=draft.ContainsKey("action");
         if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return null; }
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
-        int step=(route=="media" || userGroup) && values.Count>6?38:46;
+        int step=userGroup?34:route=="media" && values.Count>6?38:46;
         int expand=route=="media" && n.Str("app")=="lidarr"?values.Keys.Count(k=>k.StartsWith("expand")):0;
         int rows=expand>0?Math.Max(expand,values.Count-expand):values.Count;
         var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(expand>0?52:0));
@@ -2221,6 +2224,9 @@ partial class Dashboard {
             foreach(var count in counts)
                 details.Rows.Add(HistoryLabel(count.Key),Convert.ToInt32(count.Value).ToString("N0"));
         }
+        if(route=="windows" && approval.Map("plan").Rows("changes").DefaultIfEmpty(plan).Any(item=>
+            item.Str("key")=="PYTHONNOUSERSITE" || item.Str("key")=="PYTHONSAFEPATH"))
+            impact="New Python sessions may find different packages or fail to import local modules. Running processes keep their environment.";
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):

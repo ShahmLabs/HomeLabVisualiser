@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.59
+# Homelab Visualizer 0.60
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -320,11 +320,17 @@ GET /api/settings returns the schema, current saved revision and most recent rec
 
 ## Windows and media settings
 
-Use Settings → Windows or Media apps. Review the current owner, scope, effective value and impact. Edit one target, preview the exact diff and approve the matching fingerprint within five minutes. Opening settings or previewing never changes the target. The server rechecks identity, values and revision, serializes approved Windows and media writes, journals the attempt and reads back the result. History lists the latest 50 receipts including local monitoring revisions. Protect the local account and database. These records are local evidence and can be modified by that account.
+Use Settings → Windows or Media apps. Review the current owner, scope, effective value and impact. Edit a target or a group of user preferences, preview the exact diff and approve the matching fingerprint within five minutes. Opening settings or previewing never changes the target. The server rechecks identity, values and revision, serializes approved Windows and media writes, journals the attempt and reads back the result. History lists the latest 50 receipts including local monitoring revisions. Protect the local account and database. These records are local evidence and can be modified by that account.
 
 Choose **Windows → Compare scopes** to see one row per variable. Machine and User show the stored settings. New session shows what Windows returns from CreateEnvironmentBlock. Probe reports whether the name appeared in the inventory process at its last scan. Select **Inspect** for both timestamps. For unsupported keys, only presence and new-session emptiness are reported. A shared name alone does not prove the value or source. MCP exposes the same comparison through `homelab_environment(view="windows", key="Path")`. Omit the key to page through all names.
 
 **Edit user** opens the preference for your account. DOCKER_CLI_HINTS, POWERSHELL_TELEMETRY_OPTOUT and DOTNET_CLI_TELEMETRY_OPTOUT also support machine scope. User-only preferences include PYTHONUTF8, PYTHONUNBUFFERED, PYTHONDONTWRITEBYTECODE, PIP_REQUIRE_VIRTUALENV and NO_COLOR. Set NO_COLOR to 1 to request plain output in compatible terminals, or remove the override. Requiring a virtual environment can prevent pip installs outside one.
+
+**Windows → Edit user settings** opens the supported preferences for your account. Choose **Inherit** to remove an override. The preview includes changed fields only. With MCP, use `homelab_preview_windows(values={"PYTHONUTF8":"1","PYTHONUNBUFFERED":"1"})` with changed keys only. Use null to remove a user override. Machine settings, unsupported values and preferences awaiting recovery cannot be included.
+
+Review the stored changes and the effect on a new session. One approval covers the group. Each setting gets its own History receipt. If verification fails, the collector tries to restore its writes in reverse order while the written values still match. A concurrent change can require manual recovery. **Preview restore** on any verified member reviews the whole group. All members must still match, including machine values and revisions.
+
+With the admin session offline, machine settings and supported idle startup settings allow previews, including eligible restores. These previews have no approval fingerprint. Start the appropriate session and preview again to request a change.
 
 Source identifies the winning scope for typed preferences. User values take priority over machine values. An unexplained or unsupported result is read-only. The approval preview shows both stored and new session effects, including a user override that leaves your own session unchanged. Plan details retains the exact strings. Existing processes keep their original environment. Sign out and back in to refresh inherited values.
 

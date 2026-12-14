@@ -1106,13 +1106,14 @@ partial class Dashboard {
         title.SetBounds(D(18),D(7),D(845),D(38));
         var table=ReviewTable("Compose comparisons");
         table.SetBounds(D(18),D(48),D(846),D(383));
-        foreach(string label in new[]{"Service","Stack","Model checks","File order","Staged"}) table.Columns.Add(label,label);
-        table.Columns[0].FillWeight=175; table.Columns[1].FillWeight=164;
-        table.Columns[2].FillWeight=134; table.Columns[3].FillWeight=191; table.Columns[4].FillWeight=84;
+        foreach(string label in new[]{"Service","Stack","Model","File order","Staged","Recovery"}) table.Columns.Add(label,label);
+        table.Columns[0].FillWeight=164; table.Columns[1].FillWeight=165;
+        table.Columns[2].FillWeight=108; table.Columns[3].FillWeight=128; table.Columns[4].FillWeight=83;
         var detail=Caption("",TextFont,Ink);
         detail.SetBounds(D(18),D(435),D(846),D(68)); detail.BackColor=Paper; detail.Padding=new Padding(D(10),0,D(10),0);
         sheet.Controls.AddRange(new Control[]{title,table,detail});
         var check=Command(sheet,"Check impact",18,516,141); Accent(check); check.Enabled=false;
+        var recovery=Command(sheet,"Check recovery",169,516,151); recovery.Enabled=false;
         var close=Command(sheet,"Back",746,516,118); sheet.CancelButton=close; close.DialogResult=DialogResult.Cancel;
         Action show=delegate {
             var item=table.CurrentRow==null?null:table.CurrentRow.Tag as Obj;
@@ -1127,9 +1128,14 @@ partial class Dashboard {
                 lines.Add("Compose hash differs. The other "+(checks.Count-1)+" checks match.");
             else foreach(var group in checks.Where(p=>!true.Equals(p.Value)).GroupBy(p=>p.Value==null))
                 lines.Add((group.Key?"Unknown    ·    ":"Differs    ·    ")+String.Join(", ",group.Select(p=>p.Key)));
-            if(history.Count!=0) lines.Add("Earlier hash match    ·    "+EarlierFields(history));
-            if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match. File order and staged preferences are compared separately.");
-            detail.Text=item.Str("target").Substring(8)+"    ·    "+String.Join("\r\n",lines);
+            if(model.Items("aliasChanges").Length>0)
+                lines.Add("Aliases    ·    "+String.Join(", ",model.Rows("aliasChanges").Select(a=>a.Str("alias")+" ("+a.Str("side")+")")));
+            else if(history.Count!=0) lines.Add("Earlier hash match    ·    "+EarlierFields(history));
+            if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
+            string status=item.Str("recoveryEvidence");
+            if(status=="Checked") lines.Add("Images and archive checksum match the receipt. Restore untested.");
+            else if(status=="Recheck") lines.Add("Check recovery to refresh the receipt, image and archive evidence.");
+            detail.Text=String.Join("\r\n",lines);
         };
         table.CurrentCellChanged+=delegate { show(); };
         check.Click+=delegate { ComposeReview(sheet,((Obj)table.CurrentRow.Tag).Map("draft")); };
@@ -1137,8 +1143,17 @@ partial class Dashboard {
         table.KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; check.PerformClick(); }
         };
-        sheet.Shown+=async delegate {
+        EventHandler compare=async delegate(object sender,EventArgs args) {
+            string selected=table.CurrentRow==null?"":((Obj)table.CurrentRow.Tag).Str("target");
+            recovery.Enabled=false;
+            table.Rows.Clear(); detail.Text="";
             try {
+                if(sender==recovery) {
+                    title.Text="Checking maintenance receipts, local images and archive checksums…";
+                    await Api("maintenance",new {run=true});
+                    if(sheet.IsDisposed || !sheet.Visible) return;
+                }
+                title.Text="Comparing Docker with deployment files…";
                 var report=await Api("compose/survey",new {run=true});
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 int matched=0,different=0,hashOnly=0,unknown=0;
@@ -1149,26 +1164,38 @@ partial class Dashboard {
                     else if(state=="Differs") different++;
                     else if(state=="Matches") matched++;
                     else unknown++;
+                    string order=item.Str("fileChain");
                     int i=table.Rows.Add(ServiceName(id[2]),ServiceName(id[1]),state,
-                        item.Str("fileChain"),item.Str("staged","—"));
+                        order=="Map has additional layers"?"Extra layers":order=="Different file chain"?"Different":order,
+                        item.Str("staged","—"),item.Str("recoveryEvidence","Unknown"));
                     table.Rows[i].Tag=item;
+                    table.Rows[i].Cells[3].ToolTipText=order;
+                    if(item.Str("target")==selected) table.CurrentCell=table[0,i];
+                    if(item.Str("recoveryEvidence")=="Mismatch") table.Rows[i].Cells[5].Style.ForeColor=Amber;
                     table.Rows[i].Cells[2].Style.ForeColor=state=="Differs"?Amber:state=="Matches"?Sea:Hint;
                 }
-                title.Text="Differences  "+different+"    ·    Hash only  "+hashOnly+"    ·    Unverified  "+unknown+"    ·    Matches  "+matched+"      "+When(report.Get("checked"));
+                title.Text="Deployment blocked    ·    Differences "+different+"    ·    Hash only "+hashOnly+"    ·    Unverified "+unknown+"    ·    Matches "+matched+
+                    "      "+When(report.Get("checked"));
+                recovery.Text=report.Get("maintenanceChecked")==null?"Check recovery":"Recheck recovery";
+                recovery.AccessibleDescription=report.Get("maintenanceChecked")==null?"Refresh the recovery evidence":
+                    "Recovery evidence checked "+When(report.Get("maintenanceChecked"));
                 if(table.Rows.Count==0) detail.Text="No running services with supported Compose preferences.";
                 else { show(); table.Focus(); }
             } catch(Exception ex) {
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 title.Text="Review unavailable"; detail.Text=ex is ApiError?ex.Message:"Check Docker and retry.";
-            }
+            } finally { if(!sheet.IsDisposed) recovery.Enabled=true; }
         };
+        sheet.Shown+=compare;
+        recovery.Click+=compare;
         return sheet;
     }
     void SaveReview(Form sheet,Button save,Obj report,bool template) {
         string name=report.Str("target").Substring(8).Replace('/','.')+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        string ext=template?".env.example":".review.json";
-        string caption=template?"Current Docker preferences":"Compose draft for owner review";
-        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":"override"))) {
+        bool aliases=!template && report.Get("aliasDraft")!=null;
+        string ext=template?".env.example":aliases?".aliases.review.json":".review.json";
+        string caption=template?"Current Docker preferences":aliases?"Network aliases for owner review":"Compose draft for owner review";
+        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":aliases?"aliasDraft":"override"))) {
             save.Text="Saved"; save.Enabled=false;
         }
     }
@@ -1236,6 +1263,12 @@ partial class Dashboard {
                     show("Differences",failed.Any()?String.Join(", ",failed):"None in verified checks");
                     foreach(var group in model.Map("portChanges").GroupBy(p=>p.Value))
                         show(group.Key.ToString(),String.Join(", ",group.Select(p=>p.Key)));
+                    foreach(var alias in model.Rows("aliasChanges")) {
+                        show(alias.Str("side"),alias.Str("alias")+" on "+alias.Str("network"));
+                        if(alias.Str("side")=="Docker only") show("Possible clients",
+                            "Proxy routes  "+alias.Str("proxyRoutes","unknown")+"    ·    Kuma monitors  "+alias.Str("monitors","unknown"));
+                    }
+                    if(report.Get("aliasDraft")!=null) show("Alias draft","Compose verified only the listed alias additions.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
                 }
                 show("File order",report.Str("fileChain"));
@@ -1255,9 +1288,11 @@ partial class Dashboard {
                     (coverage==""?"None declared. Applications may still depend on this service.":"None in Docker labels. "+coverage+"."):
                     "Needs "+related.Count(n=>n.Str("relation")=="requires")+"    ·    Used by "+
                     related.Count(n=>n.Str("relation")=="usedBy")+(coverage==""?"":"    ·    "+coverage));
+                string recovery=report.Str("recoveryEvidence");
                 show("Recovery",last.Count==0?"Use Recheck for current maintenance and recovery evidence.":
-                    last.Get("receipt")==null?"No update receipt for this container and policy.":
-                    last.Str("recovery","Image unchecked")+"    ·    "+last.Str("archive","Archive unchecked"));
+                    recovery=="Checked"?"Images and archive checksum match the receipt. Restore untested.":
+                    recovery=="No receipt"?"No update receipt for this container and policy.":
+                    recovery+"    ·    See Deployment for receipt and image checks.");
                 show("Next step","Review file order and recovery with the stack owner before any recreation.");
                 foreach(var p in report.Map("observed")) {
                     string mapped=model.Map("mapped").Str(p.Key,"Unknown");
@@ -1295,7 +1330,8 @@ partial class Dashboard {
                 foreach(string instruction in report.Items("steps")) Fact(owner,"Step "+(++step),instruction);
                 foreach(var table in sheet.Controls.OfType<Table>()) table.ClearSelection();
                 copy.Enabled=true; template.Enabled=report.Get("template")!=null;
-                save.Visible=report.Get("override")!=null;
+                save.Text=report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
+                save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null;
             } catch(Exception ex) {
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 sheet.Controls["Context"].Text=ex is ApiError?ex.Message:"Comparison unavailable. Refresh the service and retry.";

@@ -319,6 +319,32 @@ def memory_bytes(value):
     return int(match[1]) * {"":1,"k":1024,"m":1024**2,"g":1024**3}[match[2]]
 
 
+def alias_changes(row,model):
+    """Compare configured aliases by network, excluding generated Docker DNS names."""
+    spec = model["services"][row[7]]
+    expected = {}
+    for key,options in spec.get("networks",{}).items():
+        name = model["networks"][key]["name"]
+        aliases = (options or {}).get("aliases",[])
+        if name in expected or not isinstance(aliases,list) or not spec.get("container_name"):
+            return None
+        expected[name] = aliases+[row[7],spec["container_name"]]
+    if set(expected)!=set(row[9]):
+        return None
+    changes = []
+    for name,names in expected.items():
+        live = row[9][name].get("Aliases")
+        if (not isinstance(live,list) or not live or len(names)+len(live)>128 or
+                not all(isinstance(n,str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}",n)
+                        for n in [name,*live,*names])):
+            return None
+        mapped = {alias.lower() for alias in names}
+        actual = {alias.lower() for alias in live}
+        for alias in sorted(actual ^ mapped):
+            changes.append(dict(network=name,alias=alias,side="Docker only" if alias in actual else "Map only"))
+    return changes
+
+
 def compare_model(row,model,observed,hashes):
     service = row[7]
     spec = model["services"][service]
@@ -442,6 +468,37 @@ def read_project(project,paths):
     return base,hashes,unresolved
 
 
+def alias_draft(row,base,paths,changes):
+    """Verify a local, alias-only override against the complete mapped project."""
+    if any(item["side"]!="Docker only" for item in changes):
+        return None
+    project,service = row[6:8]
+    spec = base["services"][service]
+    networks = dict(spec["networks"])
+    additions = {}
+    for key,options in networks.items():
+        name = base["networks"][key]["name"]
+        names = [item["alias"] for item in changes if item["network"]==name]
+        if not names:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}",key):
+            return None
+        for other,peer in base["services"].items():
+            if other==service or key not in peer.get("networks",{}):
+                continue
+            aliases = (peer["networks"][key] or {}).get("aliases",[])
+            if {other.lower(),peer.get("container_name","").lower(),*(a.lower() for a in aliases)}.intersection(names):
+                return None
+        additions[key] = dict(aliases=names)
+        networks[key] = dict(options or {},aliases=(options or {}).get("aliases",[])+names)
+    overlay = dict(services={service:dict(networks=additions)})
+    merged = project_config(project,paths,overlay)
+    expected = dict(base,services={**base["services"],service:dict(spec,networks=networks)})
+    if json.dumps(merged,sort_keys=True)!=json.dumps(expected,sort_keys=True) or alias_changes(row,merged)!=[]:
+        return None
+    return json.dumps(overlay,indent=2,sort_keys=True)+"\n"
+
+
 def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
     if project in YAML_STACKS:
@@ -460,6 +517,8 @@ def compare_project(row,item,values,cache=None):
             cache[paths] = read_project(project,paths)
         base,hashes,unresolved = cache[paths]
     checks,inherited,port_changes = compare_model(row,base,item["observed"],hashes)
+    aliases = alias_changes(row,base)
+    checks["Network aliases"] = not aliases if aliases is not None else None
     env = base["services"][service].get("environment",{})
     mapped = {k:env[k] if env.get(k) in PREFERENCES[k] else "Masked" if k in env else "Absent"
               for k in item["observed"]}
@@ -480,6 +539,13 @@ def compare_project(row,item,values,cache=None):
             raise ValueError
     if port_changes:
         result["portChanges"] = port_changes
+    if aliases:
+        result["aliasChanges"] = aliases
+        if cache is None and not values and not unresolved:
+            try:
+                result["aliasDraft"] = alias_draft(row,base,paths,aliases)
+            except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+                result["aliasDraft"] = None
     notes = []
     if unresolved:
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
@@ -514,6 +580,25 @@ def comparison_status(model):
 survey_lock = threading.Lock()
 
 
+def recent_maintenance(db):
+    last = maintenance.saved(db)
+    return last if last and 0 <= time.time()-last["checked"] <= 90 else None
+
+
+def recovery_evidence(last,item):
+    if not last:
+        return "Recheck",{}
+    receipt = next((r for r in last["rows"] if r.get("uid")==item["uid"] and r["policy"]==item["policy"]),{})
+    if not receipt.get("receipt"):
+        return ("No receipt" if receipt and "attempts" in last else "Unknown"),{}
+    if receipt.get("runtime")=="Different image" or receipt.get("recovery")=="Different image" or receipt.get("archive")=="Checksum mismatch":
+        return "Mismatch",receipt
+    if (receipt["receipt"] in ("Healthy","RollbackHealthy") and receipt.get("runtime")=="Matches receipt"
+            and receipt.get("recovery")=="Previous image matched" and receipt.get("archive")=="Checksum matched"):
+        return "Checked",receipt
+    return "Unverified",receipt
+
+
 def survey(db,docker):
     if not survey_lock.acquire(blocking=False):
         raise ValueError("A Compose review is already running.")
@@ -532,18 +617,20 @@ def survey(db,docker):
         cache.clear()
         confirmed = docker()
         current = registry(db,confirmed)
+        last = recent_maintenance(db)
         for result in results:
             target = result["target"]
             item = services[target]
             if current.get(target) != item or live[item["uid"]] not in confirmed:
                 result.update(model=dict(reason="Service changed during review. Refresh and retry."),fileChain="Unknown",status="Unverified")
                 continue
+            result["recoveryEvidence"] = recovery_evidence(last,item)[0]
             result["status"] = comparison_status(result["model"])
             result["draft"] = dict(target=target,version=item.get("version",0),source=item["source"],
                                    values={} if item.get("sourceChanged") else item.get("desired",{}))
             result["staged"] = ("Stale" if item.get("sourceChanged") else "Inherit" if not item.get("desired")
                                 else "Differs" if item.get("differences") else "Matches")
-        return dict(checked=time.time(),rows=results)
+        return dict(checked=time.time(),maintenanceChecked=last["checked"] if last else None,deployable=False,rows=results)
     finally:
         survey_lock.release()
 
@@ -591,19 +678,32 @@ def review(db,draft,docker):
     links = service_links(confirmed,row,model)
     if next(r for r in confirmed if r[0] == row[0]) != row or links != service_links(rows,row,model):
         raise ValueError("Docker state changed during review. Refresh and check again.")
+    alias_export = model.pop("aliasDraft",None)
+    if alias_export:
+        for other in confirmed:
+            if other[0]==row[0]:
+                continue
+            for change in model["aliasChanges"]:
+                network = other[9].get(change["network"],{})
+                if change["alias"] in {a.lower() for a in (network.get("Aliases") or [])+(network.get("DNSNames") or [])}:
+                    alias_export = None
     template = f"# {target[8:]}\n# Current Docker preferences only. Partial template for review.\n"
     template += "".join(f"{key}={value}\n" for key,value in sorted(item["observed"].items()))
     report = dict(target=target,uid=item["uid"],checked=time.time(),source=item["source"],version=item.get("version",0),
                   policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
-                  model=model,status=comparison_status(model),deployable=False,override=export,template=template,
+                  model=model,status=comparison_status(model),deployable=False,override=export,aliasDraft=alias_export,template=template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
     if report["fileChain"]!="Same files":
         report["restrictions"].append("Confirm deployment file order with the stack owner.")
     if report["status"]!="Matches":
         report["restrictions"].append("Resolve configuration differences or missing evidence.")
+    if model.get("aliasChanges"):
+        report["restrictions"].append("Verify clients of changed network aliases before recreation.")
+    if row[5]!="healthy":
+        report["restrictions"].append("Service health is not confirmed.")
     if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):
         report["restrictions"].append("Review differences in direct Compose dependencies.")
     if model.get("changed"):
@@ -612,18 +712,22 @@ def review(db,draft,docker):
             f"After separate approval, recreate only {row[6]}/{row[7]} with the reviewed override. Keep dependencies and the local image unchanged.",
             "Check the replacement image ID, requested values, mounts, ports, health and affected applications.",
             "On failure, stop and use the owner's verified recovery procedure. Recheck the original image, configuration and service health."]
-    last = maintenance.saved(db)
-    if last and 0 <= time.time()-last["checked"] <= 90:
-        receipt = next((r for r in last["rows"] if r.get("uid")==item["uid"] and r["policy"]==item["policy"]),{})
+    last = recent_maintenance(db)
+    report["recoveryEvidence"],receipt = recovery_evidence(last,item)
+    if last:
         report["maintenance"] = dict(checked=last["checked"],busy=len(last["tasks"]["busy"]),
             windows=last["tasks"].get("windows"),broker=last["tasks"].get("broker"),
             markers=[k for k,v in last["markers"].items() if v["state"] == "Present"],
             unknownMarkers=[k for k,v in last["markers"].items() if v["state"] == "Unknown"],
             **{k:receipt[k] for k in ("receipt","started","runtime","recovery","archive") if k in receipt})
-        if not receipt.get("receipt"):
+        if last["tasks"]["busy"]:
+            report["restrictions"].append("Review active maintenance tasks.")
+        if not last["tasks"].get("broker") or not last["tasks"].get("windows"):
+            report["restrictions"].append("Maintenance task coverage is incomplete.")
+        if report["recoveryEvidence"]=="No receipt":
             report["restrictions"].append("No update receipt for this container and policy.")
-        elif receipt.get("recovery")!="Previous image matched" or receipt.get("archive")!="Checksum matched":
-            report["restrictions"].append("Recovery image or archive checksum unverified.")
+        elif report["recoveryEvidence"]!="Checked":
+            report["restrictions"].append("Verify the update receipt, running image, recovery image and archive checksum.")
     else:
         report["restrictions"].append("Refresh maintenance evidence.")
     return report

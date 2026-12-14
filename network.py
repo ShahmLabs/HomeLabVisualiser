@@ -197,6 +197,27 @@ def monitor_targets(snapshot):
     return result
 
 
+def alias_consumers(snapshot,uid,changes):
+    """Count current candidate links by hostname and container, not traffic or reachability."""
+    sources = snapshot["sources"]
+    docker,proxy,kuma = (sources.get(k,{}) for k in ("Docker","Proxy","Kuma"))
+    if not fresh(snapshot,docker) or not fresh(snapshot,proxy):
+        return
+    for item in changes:
+        name = item["alias"]
+        if item["side"]!="Docker only" or not any(
+                e["a"]==uid and e["relation"]=="joins" and docker["nodes"][e["b"]]["name"]==item["network"]
+                and name in {a.lower() for a in e.get("aliases",[])} for e in docker["edges"]):
+            continue
+        routes = {e["a"] for e in proxy["edges"] if e["relation"]=="proxies to" and e["b"]==uid
+                  and proxy["nodes"][e["a"]]["upstream"]==name}
+        item["proxyRoutes"] = len(routes)
+        if fresh(snapshot,kuma):
+            digest = hashlib.sha256(name.encode()).hexdigest()
+            item["monitors"] = len({e["a"] for e in kuma["edges"] if e["relation"]=="possible monitor target"
+                and (e["b"] in routes or e["b"]==uid and kuma["nodes"][e["a"]].get("hostHash")==digest)})
+
+
 def monitor_links(kuma, docker, proxy, memberships, aliases):
     if not kuma or kuma.get("error") or kuma.get("pending"):
         return

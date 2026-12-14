@@ -492,6 +492,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = compose.survey(db,PROBES["Docker"])
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
+                    if result["model"].get("aliasChanges"):
+                        network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/preview":
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":

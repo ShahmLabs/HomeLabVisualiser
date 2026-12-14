@@ -785,7 +785,7 @@ async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
 
 def compose_checks(model):
     checks = model.get("checks",{})
-    result = fields(model,"reason portChanges")
+    result = fields(model,"reason portChanges aliasChanges")
     result["differences"] = [k for k,v in checks.items() if v is False]
     result["unknown"] = [k for k,v in checks.items() if v is None]
     result["matched"] = sum(v is True for v in checks.values())
@@ -796,13 +796,15 @@ def compose_checks(model):
 
 @mcp.tool(annotations=LOCAL)
 def homelab_compose_review(target: str, values: dict[str,str | None] | None=None, refresh_maintenance: bool=False) -> dict[str,Any]:
-    """Compare Docker to the deployment map for one Compose target or 'all' for a fleet survey. For one service, inspect direct dependency labels and optional fresh maintenance evidence. Markers do not prove a lock. Optional values amend the draft for review only. Null inherits. No staging or deployment."""
+    """Compare Docker to the deployment map for one Compose target or 'all'. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. For one service, alias differences include candidate proxy and monitor counts when known. Optional values amend the draft for review only. Null inherits. No staging or deployment."""
     if target=="all":
-        if values is not None or refresh_maintenance:
-            raise ToolError("Review proposed values and maintenance on a single service.")
+        if values is not None:
+            raise ToolError("Review proposed values on a single service.")
+        if refresh_maintenance:
+            api("maintenance",{"run":True})
         report = api("compose/survey",{"run":True})
-        rows = [dict(fields(row,"target fileChain staged status"),**compose_checks(row["model"])) for row in report["rows"]]
-        return dict(checked=report["checked"],counts=dict(Counter(r["status"] for r in rows)),rows=rows)
+        rows = [dict(fields(row,"target fileChain staged status recoveryEvidence"),**compose_checks(row["model"])) for row in report["rows"]]
+        return dict(fields(report,"checked maintenanceChecked deployable"),counts=dict(Counter(r["status"] for r in rows)),rows=rows)
     index = api("registry")
     editor = index["editors"].get(target)
     choices = {r["key"]:r["choices"] for r in index["rows"] if r["target"]==target and r["access"]=="Draft"}
@@ -819,8 +821,9 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
         api("maintenance",{"run":True})
     report = api("compose/review",draft)
     model = report["model"]
-    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable restrictions links linksCompared steps maintenance")
+    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable restrictions links linksCompared steps maintenance recoveryEvidence")
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
+                  aliasDraftVerified=bool(report.get("aliasDraft")),
                   runtimeFileIds=[reference(p) for p in report["files"]],
                   mappedFileIds=[reference(p) for p in report["mappedFiles"]],
                   **fields(model,"checks mapped inherited changed siblings"))

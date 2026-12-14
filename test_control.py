@@ -135,6 +135,46 @@ class ComposeOverrides(unittest.TestCase):
         self.assertIn("mismatch",compose.bindings(self.docker())[self.target]["policy"])
         self.assertIsNone(control.latest(self.db,self.target))
 
+    def test_network_aliases_compare_configured_names_on_each_network(self):
+        spec = dict(container_name="app",networks={"a":dict(aliases=["api"]),"b":None})
+        model = dict(services={"web":spec},networks={"a":{"name":"first"},"b":{"name":"second"}})
+        self.row[9] = {"first":dict(Aliases=["app","web","WEB"],DNSNames=["api"]),
+                       "second":dict(Aliases=["app","web","api"])}
+        self.assertEqual(compose.alias_changes(self.row,model),[
+            dict(network="first",alias="api",side="Map only"),dict(network="second",alias="api",side="Docker only")])
+        self.row[9]["first"]["Aliases"].append("API")
+        self.row[9]["second"]["Aliases"].remove("api")
+        self.assertEqual(compose.alias_changes(self.row,model),[])
+        self.row[9]["second"]["Aliases"] = None
+        self.assertIsNone(compose.alias_changes(self.row,model))
+
+    def test_recovery_requires_a_matching_receipt_runtime_and_artifacts(self):
+        item = dict(uid="container:id",policy="ManualRegistry")
+        receipt = dict(item,receipt="Healthy",runtime="Matches receipt",recovery="Previous image matched",archive="Checksum matched")
+        last = dict(rows=[receipt],attempts=1)
+        self.assertEqual(compose.recovery_evidence(last,item)[0],"Checked")
+        receipt["runtime"]="Different image"
+        self.assertEqual(compose.recovery_evidence(last,item)[0],"Mismatch")
+        receipt["uid"]="container:previous"
+        self.assertEqual(compose.recovery_evidence(last,item),("Unknown",{}))
+
+    def test_alias_export_requires_an_exact_merge_with_no_sibling_collision(self):
+        spec = dict(container_name="web",networks={"app":None},environment={"TOKEN":"private"})
+        model = dict(services={"web":spec,"worker":dict(networks={"app":None})},networks={"app":{"name":"shared"}})
+        self.row[9] = {"shared":dict(Aliases=["web","old-name"])}
+        changes = compose.alias_changes(self.row,model)
+        def export():
+            return compose.alias_draft(self.row,model,[],changes)
+        merged = json.loads(json.dumps(model))
+        merged["services"]["web"]["networks"]["app"] = dict(aliases=["old-name"])
+        with patch("compose.project_config",return_value=merged):
+            self.assertEqual(json.loads(export()),{"services":{"web":{"networks":{"app":{"aliases":["old-name"]}}}}})
+            merged["services"]["worker"]["image"] = "different"
+            self.assertIsNone(export())
+        model["services"]["worker"]["networks"]["app"] = dict(aliases=["OLD-NAME"])
+        self.assertIsNone(export())
+        self.run.assert_not_called()
+
     def test_historical_hash_uses_only_bounded_fields(self):
         stage = compose.Path("stage-20261123-155616")
         spec = dict(container_name="web",networks={"app":{"aliases":["web"]}},mem_limit=1024)

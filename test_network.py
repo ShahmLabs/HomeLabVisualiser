@@ -65,6 +65,18 @@ class NetworkTests(unittest.TestCase):
         proxy = dict(nodes=routes, edges=[])
         network.correlate(dict(Docker=docker, Proxy=proxy))
         self.assertEqual([e["b"] for e in proxy["edges"] if e["relation"] == "proxies to"], ["api1"])
+        import time
+        docker["nodes"]["net"]=dict(name="shared")
+        proxy["observed"]=docker["observed"]=time.time()
+        kuma = dict(observed=time.time(),edges=[dict(a="http",b=next(iter(routes)),relation="possible monitor target")])
+        snapshot = dict(sources=dict(Docker=docker,Proxy=proxy,Kuma=kuma))
+        change = dict(side="Docker only",alias="api",network="shared")
+        used = change.copy()
+        network.alias_consumers(snapshot,"api1",[used])
+        self.assertEqual(used,dict(change,proxyRoutes=1,monitors=1))
+        proxy["observed"]=0
+        network.alias_consumers(snapshot,"api1",[change])
+        self.assertNotIn("proxyRoutes",change)
         docker["edges"][-1]["b"] = "net"
         proxy["edges"].clear()
         network.correlate(dict(Docker=docker, Proxy=proxy))

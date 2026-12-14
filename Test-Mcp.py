@@ -197,7 +197,8 @@ async def check(entry):
                            for link in comparison["links"] or [])
                 assert set(comparison.get("maintenance",{})) <= {"checked","busy","windows","broker","markers",
                     "unknownMarkers","receipt","started","runtime","recovery","archive"}
-                assert not {"files","mappedFiles","override","template","source","image"} & comparison.keys()
+                assert not {"files","mappedFiles","override","template","source","image","aliasDraft"} & comparison.keys()
+                assert not comparison["aliasDraftVerified"]
                 preview = await call("preview_compose",targets=targets,values={"TZ":"UTC"})
                 assert (await call("apply",fingerprint=preview["fingerprint"]))["applied"] is False
                 shown = json.loads(prompts[-1].split("\n",1)[1])

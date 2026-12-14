@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.74
+# Homelab Visualizer 0.75
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -130,7 +130,9 @@ The Stats collector samples Docker CPU, memory, network and block I/O independen
 
 The incident list groups repeated unhealthy checks, disk free space below the configured threshold (default 10%), and collector failures. A healthy check, sufficient space or successful collection closes the corresponding incident. Missing checks and failed scans leave the last symptom unresolved. Disappearance after successful discovery closes an incident without claiming recovery. Overview shows open incidents. By default, Incidents also shows up to 200 closed records. Acknowledgment records operator review and leaves the symptom open.
 
-Use Incidents → Alerts off to opt into Windows notifications for the current session. Select a source or all incidents. Notifications group openings and recoveries by source and suppress repeats for 1, 5 or 15 minutes. Clicking an alert about one incident selects it in Incidents.
+Use **Incidents → Alerts off** to opt into Windows notifications for the current session. Choose **All incidents** or **One source**. Notifications group openings and recoveries by source and suppress repeats for 1, 5 or 15 minutes. Clicking an alert about one incident selects it in Incidents.
+
+Closing the dashboard ends alerts by default. To continue receiving them, open the alerts menu again and select **Keep alerts in tray on close**. Closing the window releases the dashboard while keeping the current alert source, mutes and cooldowns. Right-click the tray icon to open the dashboard, go to Incidents, mute for an hour, resume or exit alerts. Exit alerts before updating. The collector keeps running. The tray setting resets at exit or sign-out.
 
 **Containers → Restart alert** sets one threshold for all containers. Each container ID has its own rolling 15-minute window. Zero turns alerts off. Choose 1–100 or use `homelab_preview(target="monitoring", values={"restartCount":3})` to preview a threshold of three. Approval updates the collector at the next full scan. Docker restart policies stay unchanged.
 
@@ -144,7 +146,9 @@ Each full scan uses the latest distinct heartbeat after approval. Intervening re
 
 Use `homelab_settings(query="latencyAlert")` or filter by the monitor’s `component_id`. Pass the returned target to `homelab_preview(target=target, values={"latencyAlert":{"milliseconds":500,"required":3}})`. The signed preview identifies the monitor, target fingerprint and previous rule. PowerShell accepts `-Registry -LatencyDraft` with the editor’s uid, binding and version plus milliseconds and required.
 
-To silence one check, select its incident and open the alerts menu. Choose the check and mute it for 15 minutes, one hour or four hours. You can also mute all checks for one hour. Resume early from the same menu. Changing sources clears mutes. After a mute, a still-open, unacknowledged issue needs a fresh reading before a reminder. Kuma maintenance also silences that check. Monitoring continues throughout. Alerts continue while minimized with 15-second checks. Closing the dashboard ends alerts. Windows notification preferences and suspension can prevent delivery. There is no automated remediation.
+To silence one check, select its incident and open the alerts menu. Choose the check and mute it for 15 minutes, one hour or four hours. You can also mute all checks for one hour. Resume early from the same menu. Changing sources clears mutes. After a mute, a still-open, unacknowledged issue needs a fresh reading before a reminder. Kuma maintenance also silences that check. Monitoring continues throughout. Windows notification preferences and suspension can prevent delivery. There is no automated remediation.
+
+Minimized and tray alerts use authenticated **GET /api/alerts** every 15 seconds. The feed contains incident identity, lifecycle and acknowledgment times, outcome and the Kuma states, heartbeats and latency status required by those incidents. It returns an ETag for conditional requests. A null effective field means no usable scan. The feed never triggers infrastructure probes.
 
 Health history shows the fraction of passing Docker and Kuma observations with equal sample weights. Missing checks, stale samples and maintenance are excluded. This is not elapsed-time availability. Hourly summaries (seven days by default) support six-hour linear estimates for memory percentage and disk usage. Estimates need 24 completed hours, a recent last bucket and at least 80% coverage. Excessive residual spread and out-of-range estimates are suppressed. Twice the sample standard deviation of residuals describes variation, not a calibrated prediction interval.
 

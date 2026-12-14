@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.74
+# Homelab Visualizer 0.75
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.75 preview
+
+Windows session alerts can continue in the system tray after the dashboard closes. This is opt-in. Minimized and tray checks use a compact incident feed. Exit alerts from the tray before upgrading.
+
+An isolated native session verified both close modes, form disposal, a second polling interval, mute, resume and exit. With two live incidents, the feed measured 435 bytes against 991,508 bytes for uncompressed topology. A repeated conditional read returned HTTP 304. Visible Windows notification delivery and natural incident recovery still require observation.
 
 ## 0.74 preview
 

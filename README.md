@@ -1,5 +1,7 @@
 # Homelab Visualizer 0.101
 
+**Backups · Blocked** in the navigation means the last full scan found a capacity limit on new local copies. Open Backups for a fresh check and the reason. MCP status includes `backupCapacity` on current scans. This estimate checks file metadata, database size and free space. Archive integrity still requires **Check archive**.
+
 **Monitors → Maintenance** shows monitors with direct Kuma rule assignments. **Inspect** lists each assigned rule and stored dates for one-time windows. An enabled rule may be outside its scheduled window. The State column reports the latest heartbeat. Select **Show all** to return. MCP exposes these assignments via `homelab_components(source="Kuma", kind="monitor", query="maintenanceRules")`. If the optional query fails or exceeds 5,000 links, assignments are unavailable and heartbeat collection continues.
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.

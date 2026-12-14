@@ -644,6 +644,7 @@ partial class Dashboard : Form {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
         }
+        BackupWarning();
         title.Text=CollectorCharts?"Collector performance":key;
         metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors" || CollectorCharts;
         chartRequest++; chartUid=null;
@@ -814,6 +815,14 @@ partial class Dashboard : Form {
         }
     }
     string freshness="";
+    void BackupWarning() {
+        double age=Now-snapshot.Num("scannedAt");
+        bool blocked=!disconnected && snapshot.Get("collectorError")==null && age>=0 &&
+            age<=2*snapshot.Map("effective").Num("pollSeconds")+30 && snapshot.Map("backupCapacity").Get("blocked")!=null;
+        var button=nav["Backups"];
+        button.Text=blocked?"Backups · Blocked":"Backups";
+        button.ForeColor=page=="Backups"?Color.White:blocked?Amber:Color.FromArgb(202,216,230);
+    }
     async void Reload(bool force) {
         if(force && Board=="Docker activity") ReadOperation("activity");
         if(force && Board=="Maintenance review") { ReadOperation("maintenance"); return; }
@@ -853,7 +862,7 @@ partial class Dashboard : Form {
         } catch(Exception) {
             if(IsDisposed) return;
             disconnected=true; connection.Reset(); status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
-        } finally { reading=false; }
+        } finally { reading=false; if(!IsDisposed) BackupWarning(); }
     }
 
     string Service(string uid) {

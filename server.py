@@ -136,12 +136,18 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None):
             db.execute("INSERT OR REPLACE INTO samples VALUES(?, 'visualizer:collector', ?, ?)",(time.time(),cpu,working_set))
         if config["revision"] == db.execute("SELECT coalesce(max(revision),0) FROM settings").fetchone()[0]:
             settings.history_expiry(db,config["values"],prune=True)
+    space = prior.get("backupCapacity") if prior is not None else None
+    if prior is None and DATA==ROOT.parent:
+        try:
+            space = verification.archive_capacity(db,DATA,config)
+        except (OSError,RuntimeError,sqlite3.Error):
+            space = None
     duration = prior["scanMs"] if prior is not None else round((time.monotonic() - start) * 1000)
     scanned_at = prior.get("scannedAt") if prior is not None else time.time()
-    return encode_snapshot(db, sources, config, duration, scanned_at)
+    return encode_snapshot(db, sources, config, duration, scanned_at, space)
 
 
-def encode_snapshot(db, sources, config, duration=None, scanned_at=None):
+def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=None):
     network.correlate(sources)
     report = sources.get("WUD", {})
     coordinator = report.get("nodes",{}).get("coordinator:wud-v19")
@@ -181,6 +187,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None):
               for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
     snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
+    snapshot["backupCapacity"] = space
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

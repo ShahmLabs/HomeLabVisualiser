@@ -262,6 +262,9 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                 else api("trend",dict(uid=uid,seconds=resource_minutes*60))["points"])
     now = time.time()
     readings = [r for r in readings if 0<=now-r[0]<=resource_minutes*60]
+    if (snap.get("backupCapacity") and not snap.get("collectorError") and snap.get("scannedAt")
+            and 0<=now-snap["scannedAt"]<=2*snap["effective"]["pollSeconds"]+30):
+        result["backupCapacity"] = snap["backupCapacity"]
     if readings:
         at = readings[-1][0]
         current = (snap.get("scannedAt") and not snap.get("collectorError") and

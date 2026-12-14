@@ -633,6 +633,10 @@ class InventoryTests(unittest.TestCase):
             def listing():
                 return verification.archives(self.db,root)
             self.assertEqual(len(listing()["rows"]),51)
+            space = verification.archive_capacity(self.db,root.parent,settings.read(self.db))
+            self.assertEqual(space["blocked"],listing()["blocked"])
+            self.assertNotIn("rows",space)
+            self.assertNotIn("folder",space)
             self.assertEqual(listing()["suggestedLimits"],dict(backupCount=52,backupMiB=256))
             with self.assertRaisesRegex(ValueError,"count limit"):
                 verification.backup(self.db,root,dict(action="create"))

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.91
+# Homelab Visualizer 0.92
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -52,7 +52,7 @@ Through MCP, use `homelab_backups()` to check capacity, then `homelab_create_bac
 
 Through MCP, select an ID from `homelab_recovery_disks()`, inspect `homelab_backups(disk=…)` and call `homelab_preview_recovery_copy(disk=…)`. Approve the fingerprint with `homelab_apply` in the same session within five minutes. The app rechecks the disk identity, settings, quota and free space. Check the resulting file with `homelab_check_backup(name=…, disk=…)`. After interruption or a failed check, refresh the destination before retrying. A file may already exist.
 
-The second disk holds a new snapshot of the live database. Preserve the Windows DPAPI profile separately. Loss of that profile can make both copies unreadable. Direct preference restore uses data-folder archives only. The isolated restore procedure below accepts either location.
+The second disk holds a new snapshot of the live database. Preserve the Windows DPAPI profile separately. Loss of that profile can make both copies unreadable. For a selective restore from this disk, keep it connected through approval. The visualizer rechecks the disk identity, private folder and digest before applying the selected preferences. The isolated restore procedure below accepts either location.
 
 For scheduled media backups, use `homelab_media(backup_app="sonarr")` and then `homelab_check_media_backup(app="sonarr", id=…)` with a returned ID. Radarr, Lidarr and Prowlarr also support this check. The list returns up to 20 entries per page, newest first. Use `offset` to see older entries. Checking a ZIP does not prove that a running application can restore it.
 
@@ -64,7 +64,7 @@ The **Settings** column compares the last checked copy with the local database w
 
 To recover specific preferences, choose **Check archive**, press Enter on the checked copy and open **Restore**. The tab appears after a successful database startup test when stored visualizer preferences differ. Select rows with a click or Space and choose **Preview restore**. The app verifies the archive again and compares only explicitly saved scan, alert, backup and history preferences. A difference in section revisions alone does not require a restore. Omitted settings keep their current values. History records the source filename and digest. Restoring earlier limits cannot recover expired data.
 
-With MCP, use `homelab_check_backup(name=…)` and select keys from `preferences`. Supply its name, SHA-256 and current revision to `homelab_preview_backup(name=…, sha256=…, current_revision=…, keys=["pollSeconds"])`. Approve the exact plan through `homelab_apply` to create a new settings revision. A changed file or stale settings revision blocks the operation. The live database stays in place. Credentials, applications, Compose profiles and Windows settings remain unchanged.
+With MCP, use `homelab_check_backup(name=…)` and select keys from `preferences`. Supply its name, SHA-256 and current revision to `homelab_preview_backup(name=…, sha256=…, current_revision=…, keys=["pollSeconds"])`. For a second-disk archive, pass the same `disk` ID to both calls. Approve the exact plan through `homelab_apply` to create a new settings revision. A changed file or stale settings revision blocks the operation. The live database stays in place. Credentials, applications, Compose profiles and Windows settings remain unchanged.
 
 **Backups → Limits** shows the file count and storage budget for new local backups. Defaults are 50 archives and 256 MiB. Choose 1–200 files and 32–2048 MiB. The dashboard and `Configure.ps1 -CreateBackup` enforce both limits and require at least 64 MiB of projected free space. The standalone backup script also checks the encrypted output against its optional `-MaxBytes` argument. Use private independent storage for recovery copies.
 

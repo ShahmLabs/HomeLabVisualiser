@@ -1,0 +1,51 @@
+"""Live stdio acceptance. The client always declines the confirmation form."""
+import asyncio
+from pathlib import Path
+import sys
+
+from mcp import ClientSession, StdioServerParameters, types
+from mcp.client.stdio import stdio_client
+
+
+async def check(entry):
+    prompts = []
+
+    async def decline(ctx, params):
+        prompts.append(params.message)
+        return types.ElicitResult(action="decline")
+
+    server = StdioServerParameters(command=sys.executable,args=["-I","-B",str(entry)])
+    async with stdio_client(server) as (reader,writer):
+        async with ClientSession(reader,writer,elicitation_callback=decline) as session:
+            await session.initialize()
+            tools = {t.name:t for t in (await session.list_tools()).tools}
+            assert set(tools["homelab_apply"].inputSchema["properties"])=={"fingerprint"}
+
+            async def call(name,**args):
+                result = await session.call_tool("homelab_"+name,args)
+                assert not result.isError, name
+                return result.structuredContent
+
+            status = await call("status")
+            assert status["collectors"]
+            nodes = await call("components",kind="container",limit=1)
+            if nodes["rows"]:
+                id = nodes["rows"][0]["id"]
+                assert (await call("component",id=id))["component"]["id"]==id
+            assert "rows" in await call("environment",limit=1)
+            assert "count" in await call("backups")
+            current = (await call("settings",query="pollSeconds"))["rows"][0]
+            change = {"pollSeconds":60 if current["stored"]!=60 else 65}
+            preview = await call("preview",target="monitoring",values=change)
+            fingerprint = preview["fingerprint"]
+            assert preview["values"]["pollSeconds"]==change["pollSeconds"]
+            assert (await call("apply",fingerprint=fingerprint))["applied"] is False
+            assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
+            assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
+            assert len(prompts)==1
+            assert (await call("status"))["revision"]==status["revision"]
+            print(f"MCP verified {len(tools)} tools, live reads, preview, decline and replay rejection.")
+
+
+if __name__=="__main__":
+    asyncio.run(check(Path(sys.argv[1]).resolve()))

@@ -11,7 +11,7 @@ try {
             if ($files.Contains($file) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid checksum for $file" }
             $files[$file] = $true
         }
-        foreach ($file in 'server.py','topology.mjs','local_ai.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Build-Desktop.ps1','Dashboard.cs','DesktopCharts.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopDetails.cs','DesktopOperations.cs','DesktopBulk.cs','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
+        foreach ($file in 'server.py','homelab_mcp.py','mcp-requirements.txt','Register-Mcp.ps1','Test-Mcp.py','topology.mjs','local_ai.py','environment.py','control.py','registry.py','compose.py','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Build-Desktop.ps1','Dashboard.cs','DesktopCharts.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopDetails.cs','DesktopOperations.cs','DesktopBulk.cs','Backup.ps1','WindowsBroker.ps1','Install.ps1','Configure.ps1','README.md','progress.json') {
             if (!$files.Contains($file)) { throw "Missing checksum for $file" }
         }
         "Verified $($files.Count) release checksums"
@@ -218,6 +218,12 @@ try {
         $chartChecks++
     } else { Write-Warning 'No recent successful Kuma latency sample to compare.' }
     $resident = @($inventory.sources.Ollama.nodes.psobject.Properties.Value | Where-Object state -eq resident)
+    $mcpPython = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\mcp-runtime\Scripts\python.exe'
+    if (Test-Path -LiteralPath $mcpPython) {
+        $active = (Get-Content -LiteralPath (Join-Path $root 'installation.json') -Raw | ConvertFrom-Json).active
+        & $mcpPython -I -B .\Test-Mcp.py (Join-Path $root $active 'homelab_mcp.py')
+        if ($LASTEXITCODE) { throw 'MCP acceptance failed.' }
+    }
     [pscustomobject]@{UTC=[DateTime]::UtcNow.ToString('o'); ScanMs=$inventory.scanMs; Revision=$inventory.revision
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
         Monitors=$kuma.Count; ChartChecks=$chartChecks; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode

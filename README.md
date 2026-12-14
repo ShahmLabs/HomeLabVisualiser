@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.76
+# Homelab Visualizer 0.77
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -164,7 +164,13 @@ Use **homelab_activity** to read events, stream notices or observed inventory ch
 
 For a scheduler incident, pass its `componentId` to **homelab_task_runs**. You can also use a task or execution ID from inventory. Set `review_only` to find failures and sync holds. Pass a returned `runId` as `run_id` for the ordered timeline with record numbers, action results and redacted hold categories. Times are Unix seconds. The `selectedForCheck` flag identifies the run used for the current check, which can precede a run still in progress. A scheduler completion event alone does not establish application success.
 
-Operations → Live verification checks the installed files against the local installation manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads fresh Docker and Kuma results. It does not trigger health probes. The database stores ten reports. The latest is shown with its check version and time. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check. Valid results apply only to the named observation. An unknown Docker probe, a green heartbeat and an application transaction are different kinds of evidence.
+**Verification → Run checks** compares installed files with the local manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads Docker, Kuma, AWAC and Ollama. The database keeps ten reports. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check.
+
+Verification opens on exceptions and related checks for the same container. Search covers the whole report. Use **Show all** for the complete list. Select a result to jump to its container or monitor. Press Enter for the recorded evidence. From a container or monitor's details, **Checks** returns to the report. New inventory scans refresh the saved report's validity without starting a new run.
+
+In MCP, `homelab_verify()` returns exceptions with component IDs where available. Pass `component_id` to see that component's results and counts, including successes. Setting `run=true` refreshes the whole report before filtering.
+
+Version 6 checks two local endpoints separately from Docker health. A matching container name, reviewed image ID, Compose service and loopback binding are required. The Ollama check reads the model catalog and residency list without running inference. AWAC's PocketRisu HTTP observation may be up to 45 seconds old at collection. A recent restart can leave the result unknown. An HTTP response cannot verify user sign-in or application functions. Neither result substitutes for a missing Docker probe.
 
 ## Data and trust boundary
 

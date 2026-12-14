@@ -15,7 +15,7 @@ partial class Dashboard {
             var result=form.ShowDialog(this);
             if(result==DialogResult.Retry) Edit(row,"compose",imported:row.record.Map("tracked")
                 .Where(p=>!Object.Equals(p.Value,row.record.Map("observed").Get(p.Key))).ToDictionary(p=>p.Key,p=>p.Value));
-            if(result==DialogResult.Yes) Navigate("History",ownerId:"environment/"+row.id.Substring(8));
+            if(result==DialogResult.Yes) Navigate("History",ownerId:row.id.StartsWith("ollama/")?row.id:"environment/"+row.id.Substring(8));
         }
     }
     Form TrackingSheet(Entry row) {
@@ -25,10 +25,22 @@ partial class Dashboard {
         string context=observed.Count==0?"No eligible running container":item.Yes("replaced")?
             "Container replaced since tracking began":"Supported variables at container creation";
         if(item.Yes("sourceChanged")) context+="   ·   Draft source changed";
-        var form=Details("Environment tracking",ComposeName(row.id),context,status);
-        var table=DetailPage(form,"Environment","Variable","Docker","Tracked","Staged");
+        bool ollama=row.id.StartsWith("ollama/");
+        string title=ollama?ServiceName(row.id.Split('/')[1]):ComposeName(row.id);
+        if(ollama) {
+            staged=item.Map("mapped");
+            string files=item.Str("fileChain")=="Different paths"?"Docker and map list different files":
+                item.Str("fileChain")=="Same paths"?"Same file list":"File list unverified";
+            context="Docker at creation    ·    "+files+"    ·    Local tracking only";
+        }
+        var form=Details("Environment tracking",title,context,status);
+        var table=DetailPage(form,"Environment",ollama?"Setting":"Variable","Docker","Tracked",ollama?"Map":"Staged");
+        if(ollama) { table.Columns[0].FillWeight=162; table.Columns[2].Visible=tracked.Count>0; }
         foreach(string key in observed.Keys.Union(tracked.Keys).Union(staged.Keys).OrderBy(k=>k)) {
-            int i=table.Rows.Add(key,observed.Str(key,"—"),tracked.Str(key,"—"),staged.Str(key,"—"));
+            int i=table.Rows.Add(ollama?LabelFor(key):key,LimitValue(key,observed.Str(key,"—")),
+                LimitValue(key,tracked.Str(key,"—")),LimitValue(key,staged.Str(key,"—")));
+            table.Rows[i].Cells[0].ToolTipText=key;
+            if(ollama && staged.ContainsKey(key) && observed.Str(key)!=staged.Str(key)) table.Rows[i].Cells[3].Style.ForeColor=Amber;
             if(tracked.Count>0 && observed.Count>0 && tracked.Str(key)!=observed.Str(key))
                 table.Rows[i].Cells[1].Style.ForeColor=Amber;
         }
@@ -46,16 +58,16 @@ partial class Dashboard {
                     trackingVersion=item.Get("trackingVersion")??0,action=action});
                 if(form.IsDisposed || !form.Visible) return;
                 form.Enabled=true;
-                if(await Confirm(form,ComposeName(row.id),"compose",approval,"")) { form.Close(); Reload(true); }
+                if(await Confirm(form,title,"compose",approval,"")) { form.Close(); Reload(true); }
             } catch(Exception ex) {
                 if(!form.IsDisposed) form.Controls["Context"].Text=ex is ApiError?ex.Message:"Refresh the service and check History.";
             } finally { if(!form.IsDisposed) form.Enabled=true; }
         };
-        if(observed.Count>0 && status!="Matches") {
+        if(observed.Count>0 && status!="Matches" && (!ollama || item.Yes("canTrack"))) {
             var track=add(tracked.Count==0?"Track values":"Update baseline",151);
             track.Tag="adopt"; track.Click+=preview; Accent(track);
         }
-        if(status=="Drift" && !item.Yes("sourceChanged") && tracked.Keys.All(k=>observed.ContainsKey(k))
+        if(!ollama && status=="Drift" && !item.Yes("sourceChanged") && tracked.Keys.All(k=>observed.ContainsKey(k))
             && tracked.Any(p=>!Object.Equals(p.Value,observed.Get(p.Key))))
             add("Load tracked",130).DialogResult=DialogResult.Retry;
         if(tracked.Count>0) {

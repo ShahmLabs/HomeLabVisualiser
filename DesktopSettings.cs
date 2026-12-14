@@ -77,7 +77,8 @@ partial class Dashboard {
                 var issues=group.Where(n=>n.Yes("review")).Select(EnvironmentStatus).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
                 if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys.Select(SourceStatus));
-                string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":"Read only";
+                string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":
+                    group.Any(n=>n.Str("access")=="Tracking only")?"Tracking only":"Read only";
                 Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},EnvironmentOwner(first),
                     group.Count().ToString(),compared.ToString(),access,reason==""?"—":reason);
             }
@@ -133,6 +134,8 @@ partial class Dashboard {
     }
     static string EnvironmentStatus(Obj row) {
         string tracking=row.Str("trackingStatus");
+        if(row.Str("status")=="Masked" && row.ContainsKey("mapStatus") && (tracking=="" || tracking=="Matches"))
+            return row.Str("mapStatus")=="Matches"?"Map matches":row.Str("mapStatus")=="Mismatch"?"Map differs":"Map unverified";
         return tracking=="Drift" || tracking=="Replaced"?tracking:row.Str("status");
     }
     bool CompareWindows { get { return page=="Environment" && variableOwner=="windows" && compareFiles; } }
@@ -172,6 +175,7 @@ partial class Dashboard {
         if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
         if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
         if(parts.Length==3 && parts[0]=="environment") return ComposeName(target)+" · Tracking";
+        if(parts.Length==2 && parts[0]=="ollama") return ServiceName(parts[1])+" · Tracking";
         if(parts.Length==2 && (parts[0]=="user" || parts[0]=="machine")) return LabelFor(parts[1])+" · "+Sentence(parts[0]);
         if(parts.Length>=2 && parts[0]=="media" && parts[1]!="")
             return AppName(parts[1])+(parts.Length==2?"":parts[2]=="limits"?" · Release limits":parts[2]=="rss"?" · RSS":" · "+Words(parts[2]));
@@ -179,6 +183,18 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(key.StartsWith("OLLAMA_") && value is string) {
+            string text=(string)value;
+            if(key=="OLLAMA_FLASH_ATTENTION" || key=="OLLAMA_VULKAN") return WindowsValue(value);
+            if(key=="OLLAMA_KEEP_ALIVE") {
+                if(text=="-1") return "Indefinite";
+                if(text=="0") return "Immediate unload";
+                if(text.EndsWith("m")) return text.TrimEnd('m')+" min";
+                if(text=="1h") return "1 h";
+            }
+            int tokens;
+            if(key=="OLLAMA_CONTEXT_LENGTH" && Int32.TryParse(text,out tokens)) return tokens.ToString("N0")+" tokens";
+        }
         if(key=="endpoint" && value is string) return (string)value=="https"?"AWAC HTTPS":"Local AWAC";
         if(key=="model" && value==null) return "No preference";
         if(key=="modelDigest" && value is string && ((string)value).Length==64) return ((string)value).Substring(0,12)+"…";
@@ -218,6 +234,7 @@ partial class Dashboard {
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
+        if(n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
         if(n.Str("adapter")=="awac") {
             if(v==null) return "—";
             string key=n.Str("key");
@@ -914,6 +931,10 @@ partial class Dashboard {
                 }
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
+                if(route=="ollama") {
+                    ComposeTracking(new Entry{id=target,record=editor});
+                    break;
+                }
                 if(route=="ram") {
                     Edit(new Entry{id=editor.Str("uid"),record=editor,cells=new[]{ServiceName(field.Str("owner"))}},"ram");
                     break;
@@ -949,6 +970,13 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "OLLAMA_CONTEXT_LENGTH":return "Context length";
+            case "OLLAMA_FLASH_ATTENTION":return "Flash attention";
+            case "OLLAMA_KEEP_ALIVE":return "Keep alive";
+            case "OLLAMA_KV_CACHE_TYPE":return "KV cache format";
+            case "OLLAMA_NUM_PARALLEL":return "Parallel requests per model";
+            case "OLLAMA_MAX_LOADED_MODELS":return "Maximum loaded models";
+            case "OLLAMA_VULKAN":return "Vulkan";
             case "awacProfile":return "Model profile";
             case "runner4B":return "Qwen · 4B";
             case "runner12B":return "Gemma · 12B";
@@ -1707,6 +1735,7 @@ partial class Dashboard {
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
+        if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");

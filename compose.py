@@ -12,7 +12,8 @@ import time
 import control
 import maintenance
 from discovery import DOCKER, image_defaults
-from environment import ROOTS, OVERRIDES, PHOTO_OPTIONS, PHOTO_WORKERS, PREFERENCES, container_preferences, file_identity, yaml_document
+from environment import (ROOTS, OVERRIDES, PHOTO_OPTIONS, PHOTO_WORKERS, PREFERENCES, OLLAMA_READINGS,
+                         compose_document, container_preferences, file_identity, preferences, yaml_document)
 from network import read_config
 from settings import sign
 
@@ -51,6 +52,57 @@ def mapped_paths(entry,service):
                 ":" in str(path)[2:] or path.suffix.lower() not in (".json",".yaml",".yml")):
             raise ValueError
     return mapped
+
+
+def ollama_settings(db,rows):
+    """Compare Docker creation values with literal map entries without using Docker labels as read paths."""
+    projects = deployment_map()
+    result = {}
+    for row in rows:
+        if len(row)<=18 or row[4]!="running" or (row[1],row[6],row[7]) not in (
+                ("/ollama","local-ai","ollama"),("/ollama-cpu","ollama-dynamic-router","ollama-cpu")):
+            continue
+        if not re.fullmatch(r"ollama/ollama(?::[\w.-]+|@sha256:[0-9a-f]{64})?",row[3] or ""):
+            continue
+        project,service = row[6:8]
+        observed = preferences(row[12],row[18],OLLAMA_READINGS)
+        mapped,files = {},{}
+        try:
+            paths = mapped_paths(projects[project],service)
+            for path in paths:
+                doc = compose_document(read_config(path)[0])
+                spec = doc["services"].get(service,{})
+                if not isinstance(spec,dict) or "include" in doc or "extends" in spec or "env_file" in spec:
+                    raise ValueError
+                for key,value in spec.get("environment",{}).items():
+                    if key in OLLAMA_READINGS:
+                        literal = str(value) if type(value) is int else value
+                        mapped[key] = literal if literal in OLLAMA_READINGS[key] else "Masked"
+                        files[key] = file_identity(path)
+            chain = "Same paths" if row[15] and paths==[Path(p) for p in row[15].split(",")] else "Different paths"
+        except maintenance.READ_ERRORS:
+            mapped,files,chain = {},{},"Unverified"
+        keys = OLLAMA_READINGS.keys() & set(row[12])
+        values = {key:observed.get(key,"Masked") for key in sorted(keys)}
+        source = json.dumps([row[0],row[2],values,mapped,files,chain],sort_keys=True)
+        result["ollama/"+service] = dict(uid="container:"+row[0],observed=values,mapped=mapped,files=files,
+            fileChain=chain,canTrack=bool(keys) and keys==observed.keys(),
+            source=hashlib.sha256(source.encode()).hexdigest())
+    for target in ("ollama/ollama","ollama/ollama-cpu"):
+        last = control.latest(db,target)
+        if not last:
+            continue
+        plan = json.loads(last[1])
+        if not plan["after"] and target not in result:
+            continue
+        item = result.setdefault(target,dict(observed={},mapped={},files={},fileChain="Unverified",canTrack=False))
+        item["trackingVersion"] = last[0]
+        if plan["after"]:
+            replaced = bool(item.get("uid") and item["uid"]!=plan["uid"])
+            status = ("Unavailable" if not item["canTrack"] else "Drift" if item["observed"]!=plan["after"]
+                      else "Replaced" if replaced else "Matches")
+            item.update(tracked=plan["after"],trackingStatus=status,replaced=replaced)
+    return result
 
 
 def source_layers(rows):
@@ -838,21 +890,23 @@ def tracking_change(draft, services):
         raise ValueError("Compose source or tracking changed. Refresh the service.")
     before = current.get("tracked",{})
     after = current.get("observed",{}) if action=="adopt" else {}
-    if action=="adopt" and not after:
+    if action=="adopt" and (not after or not current.get("canTrack",True)):
         raise ValueError("No supported Docker values available to track")
     change = dict(before=before,after=after)
     if current.get("replaced"):
         change["sourceChanged"] = True
     if before==after and not current.get("replaced"):
         raise ValueError("No tracking change to review")
-    return dict(target="environment/"+service[8:],scope="environment",action=action,uid=current.get("uid"),
+    ollama = service.startswith("ollama/")
+    return dict(target=service if ollama else "environment/"+service[8:],scope="ollama" if ollama else "environment",action=action,uid=current.get("uid"),
                 source=current.get("source"),version=draft["trackingVersion"],observed=current.get("observed"),
                 before=before,after=after,tracking=change)
 
 
 def preview(db, draft, docker):
     if "action" in draft:
-        plan = tracking_change(draft,registry(db,docker()))
+        services = ollama_settings if str(draft.get("target")).startswith("ollama/") else registry
+        plan = tracking_change(draft,services(db,docker()))
     elif "changes" in draft:
         items = draft["changes"]
         if (draft.keys() != {"changes"} or not isinstance(items,list) or not 2 <= len(items) <= 8
@@ -875,18 +929,18 @@ def apply(db, approval, docker):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("A change is already in progress")
     try:
-        tracking = plan["scope"]=="environment"
+        tracking = plan["scope"] in ("environment","ollama")
         if not tracking:
             for item in changes:
                 validate_override(item["target"],item["after"])
-        services = bindings(docker())
+        services = ollama_settings(db,docker()) if plan["scope"]=="ollama" else bindings(docker())
         receipts = []
         with db:
             db.execute("BEGIN IMMEDIATE")
             now = time.time()
             for item in changes:
                 target = item["target"]
-                current = services.get("compose/"+target.split("/",1)[1] if tracking else target)
+                current = services.get("compose/"+target.split("/",1)[1] if plan["scope"]=="environment" else target)
                 last = control.latest(db,target)
                 if not tracking:
                     baseline = control.latest(db,"environment/"+target[8:])

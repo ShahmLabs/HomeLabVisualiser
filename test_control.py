@@ -123,6 +123,51 @@ class ComposeOverrides(unittest.TestCase):
         self.assertNotIn("tracked",service())
         self.assertEqual(service()["desired"],self.draft["values"])
 
+    def test_ollama_map_and_creation_tracking_stay_separate_from_compose_drafts(self):
+        key = "OLLAMA_KEEP_ALIVE"
+        target = "ollama/ollama-cpu"
+        self.row[1],self.row[3] = "/ollama-cpu","ollama/ollama:latest"
+        self.row[6:8] = ["ollama-dynamic-router","ollama-cpu"]
+        self.row[12],self.row[18] = [key,"TOKEN"],[key+"=10m","TOKEN=private"]
+        self.row[15] = "C:/outside/health.yaml"
+        base = compose.ROOTS[0]/self.row[6]
+        path = base/"compose.yaml"
+        entry = dict(Services=[self.row[7]],Directory=str(base),Files=[str(path)])
+        self.enterContext(patch.object(compose,"deployment_map",return_value={self.row[6]:entry}))
+        self.read.return_value = ('{"services":{"ollama-cpu":{"environment":{"OLLAMA_KEEP_ALIVE":"5m","TOKEN":"private"}}}}',"stamp")
+        def read():
+            return compose.ollama_settings(self.db,self.docker())[target]
+        def preview():
+            return compose.preview(self.db,dict(target=target,source=read()["source"],action="adopt",trackingVersion=0),self.docker)
+        self.read.reset_mock()
+        service = read()
+        self.read.assert_called_once_with(path)
+        self.assertEqual(service["fileChain"],"Different paths")
+        self.assertEqual(service["mapped"],{key:"5m"})
+        self.assertEqual(service["observed"],{key:"10m"})
+        approval = preview()
+        self.assertNotIn("private",json.dumps([service,approval]))
+        self.assertNotIn(key,compose.PREFERENCES)
+        self.assertFalse(compose.bindings(self.docker()))
+        self.row[12].append(key)
+        self.assertEqual(read()["observed"][key],"Masked")
+        with self.assertRaises(ValueError):
+            preview()
+        with self.assertRaises(ValueError):
+            compose.apply(self.db,approval,self.docker)
+        self.row[12].pop()
+        compose.apply(self.db,approval,self.docker)
+        with self.assertRaises(ValueError):
+            compose.apply(self.db,approval,self.docker)
+        self.row[0] = "replacement"
+        self.assertEqual(read()["trackingStatus"],"Replaced")
+        self.row[18] = [key+"=15m"]
+        self.assertEqual(read()["trackingStatus"],"Drift")
+        self.read.return_value = ('{"services":{"ollama-cpu":{"environment":{"OLLAMA_KEEP_ALIVE":"private"}}}}',"stamp")
+        self.assertEqual(read()["mapped"][key],"Masked")
+        self.assertNotIn("private",json.dumps(control.receipts(self.db)))
+        self.run.assert_not_called()
+
     def test_batch_is_atomic_and_can_be_reversed(self):
         other = self.row.copy()
         other[0],other[1],other[7] = "worker-id","/worker","worker"

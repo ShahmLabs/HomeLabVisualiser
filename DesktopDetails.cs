@@ -478,12 +478,17 @@ partial class Dashboard {
                         }
                     }
                     show(container?"At creation":"Observed",SettingValue(n,"observed"));
+                    if(n.ContainsKey("mapStatus")) {
+                        show("Deployment map",LimitValue(n.Str("key"),n.Get("mapped"))+"    ·    "+n.Str("mapStatus"));
+                        show("File order",n.Str("fileChain"));
+                        show("Map checked",When(n.Get("comparisonAt")));
+                    }
                     if(!container || n.ContainsKey("declared"))
                         show(n.Str("source")=="environment"?"Compose":n.Str("source")=="env_file"?"Env file":"Declared",SettingValue(n,"declared"));
                     if(container) show("Image default",n.Str("imageDefault","Unavailable"));
                     if(n.ContainsKey("desired")) show(container?"Staged":"Desired",SettingValue(n,"desired"));
                     if(n.ContainsKey("inputs")) show("Interpolation","The actual input source is unverified.");
-                    else if(n.Str("status")=="Masked") show("Comparison","Both values must be readable to compare them.");
+                    else if(n.Str("status")=="Masked" && !n.ContainsKey("mapStatus")) show("Comparison","Both values must be readable to compare them.");
                     if(container) {
                         if(n.Str("imageComparison")=="Matches image") show("Origin","A matching value can also be set explicitly.");
                         if(n.Str("imageComparison")=="Overrides image") show("Origin","The container overrides the image default.");
@@ -503,6 +508,10 @@ partial class Dashboard {
                         if(n.ContainsKey("identityMatches")) show("Model digest",n.Yes("identityMatches")?"Matches":"Mismatch");
                         show(n.Str("source"),When(n.Get("observedAt")));
                         if(n.ContainsKey("controllerAt")) show("AWAC telemetry",When(n.Get("controllerAt")));
+                    } else if(n.Str("adapter")=="ollama") {
+                        show("Docker at creation",SettingValue(n,"creation"));
+                        show("Deployment map",SettingValue(n,"mapped"));
+                        show("File order",n.Str("fileChain"));
                     } else if(n.ContainsKey("effective")) show("Effective",SettingValue(n,"effective"));
                     else if(!n.ContainsKey("stored")) show("Value","Unknown");
                     if(n.ContainsKey("stored") && (!n.ContainsKey("effective") || SettingValue(n,"effective")!=SettingValue(n,"stored")))
@@ -528,15 +537,15 @@ partial class Dashboard {
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
                 if(n.ContainsKey("trackingStatus")) {
-                    show("Tracked",n.Str("tracked","—"));
+                    show("Tracked",LimitValue(n.Str("key"),n.Str("tracked","—")));
                     show("Service baseline",n.Str("trackingStatus"));
                 }
                 if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
-                    action(n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
+                    action(n.Str("adapter")=="ollama"?"Compare":n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
                 if(env) {
                     action("Same key",116,()=>FilterVariables("="+n.Str("key")));
                     if(variableOwner=="") action("Same owner",133,()=>FilterVariables("",ownerId:n.Str("uid","windows")));
-                } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose")
+                } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose" || n.Str("adapter")=="ollama")
                     action("Find consumers",161,()=>Navigate("Environment","="+n.Str("key")));
                 if(n.ContainsKey("blockingTarget"))
                     action("Blocking receipt",154,()=>Navigate("History",ownerId:n.Str("blockingTarget")));
@@ -553,6 +562,11 @@ partial class Dashboard {
                 }
                 var origin=DetailPage(f,"Source");
                 Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));
+                if(n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus")) {
+                    Fact(origin,"Docker value",n.Str(env?"observed":"creation"));
+                    Fact(origin,"Map value",n.Str("mapped"));
+                    Fact(origin,"Map file",n.Map("mappedFile").Str("name"));
+                }
                 Fact(origin,"Target",n.Str("target")); Fact(origin,"Read",When(n.Get("observedAt")));
                 if(!env) foreach(string key in new[]{"stored","effective","desired","default"})
                     if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram" || n.Str("adapter")=="latency" || n.Str("adapter")=="awac"?SettingValue(n,key):Val(n.Get(key)));

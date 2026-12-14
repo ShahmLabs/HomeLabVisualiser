@@ -9,7 +9,7 @@ import socket
 import sys
 import time
 
-from environment import PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
+from environment import OLLAMA_READINGS, PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
 import local_ai
 import network
 from probe import run
@@ -22,10 +22,13 @@ ROOT = Path(__file__).parent
 ENV_NAMES = """[{{range .Config.Env}}{{json (index (split . "=") 0)}},{{end}}null]"""
 ENV_EMPTY = """[{{range .Config.Env}}{{$key := index (split . "=") 0}}{{if eq . (printf "%s=" $key)}}{{json $key}},{{end}}{{end}}null]"""
 matches = " ".join(f'(eq . "{key}={value}")' for key, choices in PREFERENCES.items() for value in choices)
-ENV_VALUES = "[{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}null]"
+ENV_SELECTION = "{{range .Config.Env}}{{if or " + matches + "}}{{json .}},{{end}}{{end}}"
+ollama_matches = " ".join(f'(eq . "{key}={value}")' for key,choices in OLLAMA_READINGS.items() for value in choices)
+OLLAMA_VALUES = ('{{if eq .Name "/ollama" "/ollama-cpu"}}{{range .Config.Env}}{{if or '+
+                 ollama_matches+'}}{{json .}},{{end}}{{end}}{{end}}')
 FORMAT = """{{json .Id}},{{json .Name}},{{json .Image}},{{json .Config.Image}},{{json .State.Status}},{{if index .State "Health"}}{{json .State.Health.Status}}{{else}}null{{end}},{{json (index .Config.Labels "com.docker.compose.project")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json (index .Config.Labels "com.docker.compose.depends_on")}},{{json .NetworkSettings.Networks}},{{json .NetworkSettings.Ports}},{{json .Mounts}},""" + ENV_NAMES
 FORMAT += """,{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Config.Labels "com.docker.compose.project.config_files")}},""" + ENV_EMPTY
-FORMAT += """,{{json .HostConfig.Privileged}},""" + ENV_VALUES
+FORMAT += """,{{json .HostConfig.Privileged}},[""" + ENV_SELECTION + OLLAMA_VALUES + "null]"
 FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},{{json .HostConfig.RestartPolicy.Name}}"""
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
 
@@ -60,7 +63,7 @@ def image_defaults(ids):
     """Read only the immutable images in the current Environment view."""
     if not ids:
         return {}
-    fmt = ",".join(("{{json .Id}}", ENV_NAMES, ENV_EMPTY, ENV_VALUES))
+    fmt = ",".join(("{{json .Id}}", ENV_NAMES, ENV_EMPTY, "["+ENV_SELECTION+"null]"))
     output = run(DOCKER, "--context", "desktop-linux", "image", "inspect", "--format", fmt, *ids)
     defaults = {}
     for line in output.splitlines():

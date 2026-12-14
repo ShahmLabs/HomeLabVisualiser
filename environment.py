@@ -17,6 +17,16 @@ REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?:(:?[-+?])[^{}$\r\n]*)?\}")
 PHOTO_WORKERS = ("PHOTOPRISM_INDEX_WORKERS","PHOTOPRISM_WORKERS")
 PHOTO_OPTIONS = {**dict.fromkeys(PHOTO_WORKERS,("auto",*map(str,range(1,17)))),
                  "PHOTOPRISM_LOG_LEVEL":("info","warning","error")}
+# Creation evidence only. These keys must never become draft or profile choices.
+OLLAMA_READINGS = {
+    "OLLAMA_CONTEXT_LENGTH": ("2048","4096","8192","16384","32768","65536","131072","262144"),
+    "OLLAMA_FLASH_ATTENTION": ("0","1","false","true"),
+    "OLLAMA_VULKAN": ("0","1","false","true"),
+    "OLLAMA_KEEP_ALIVE": ("-1","0","1m","5m","10m","15m","30m","1h"),
+    "OLLAMA_KV_CACHE_TYPE": ("f16","q8_0","q4_0"),
+    "OLLAMA_MAX_LOADED_MODELS": tuple(map(str,range(1,9))),
+    "OLLAMA_NUM_PARALLEL": tuple(map(str,range(1,9))),
+}
 PREFERENCES = {
     "TZ": ("Asia/Amman", "UTC", "Etc/UTC"),
     "LANG": ("C", "C.UTF-8", "en_US.UTF-8"),
@@ -26,13 +36,13 @@ PREFERENCES = {
 }
 
 
-def preferences(keys, matches):
+def preferences(keys, matches, choices=PREFERENCES):
     values = {}
     for entry in matches:
         if not entry:
             continue
         key, _, value = entry.partition("=")
-        if keys.count(key) == 1 and value in PREFERENCES.get(key, ()):
+        if keys.count(key) == 1 and value in choices.get(key, ()):
             values[key] = value
     return values
 

@@ -446,8 +446,8 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
-                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/"))) else old,
-                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else new)
             for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size in changes]
 
 

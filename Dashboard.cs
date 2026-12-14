@@ -1098,6 +1098,7 @@ partial class Dashboard : Form {
             if(adapter=="media" && variableOwner=="") owner=AppName(owner);
             string field=adapter=="windows"?"stored":n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
             string basis=adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field);
+            if(adapter=="ollama") { field="creation"; basis="Docker"; }
             if(adapter=="windows" && n.Str("effectiveSource")=="Unverified") basis="Unverified";
             else if(adapter=="windows" && n.Str("scope")=="Machine" && n.Str("effectiveSource")=="User" && n.Get("stored")!=null)
                 basis="Overridden";
@@ -1106,6 +1107,8 @@ partial class Dashboard : Form {
             }
             if(latency) basis=n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms";
             string status=n.Str("status");
+            if(adapter=="ollama") status=n.Str("trackingStatus","Matches")!="Matches"?n.Str("trackingStatus"):
+                status=="Matches"?"Map matches":status=="Mismatch"?"Map differs":"Unverified";
             if(adapter=="compose" && n.Yes("review") && status!="Source changed") status=n.Str("trackingStatus",status);
             Row(n.Str("target")+"/"+key,n,latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,status,n.Str("access"));
@@ -1326,6 +1329,8 @@ partial class Dashboard : Form {
             primary.Text="Inspect";
             secondary.Text="";
         }
+        if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="ollama")
+            primary.Text=r.record.Str("access")=="Tracking only"?"Compare":"Inspect";
         secondary.Visible=secondary.Text!="";
         if(page=="Inventory") {
             if(serviceList) brief.Visible=false;

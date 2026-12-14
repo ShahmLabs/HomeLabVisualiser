@@ -498,6 +498,8 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
+        if r["adapter"]=="ollama":
+            row.update(fields(r,"creation mapped mappedFile fileChain"))
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if r.get("monitorUid"):
@@ -560,7 +562,7 @@ def homelab_environment(query: str="", view: Literal["variables","inputs","revie
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired tracked trackingStatus replaced target gaps"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 
@@ -914,7 +916,14 @@ def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=Non
 
 @mcp.tool(annotations=READ)
 def homelab_preview_tracking(target: str, action: Literal["adopt","external","stage_tracked"]) -> dict[str,Any]:
-    """Preview adopting or stopping local tracking for Windows, startup, media or compose/project/service. Compose tracks supported Docker creation values separately from drafts. For Compose only, stage_tracked previews a local override of changed keys using the saved baseline. Nothing deployed."""
+    """Preview adopting or stopping local tracking for Windows, startup, media, ollama/service or compose/project/service. Ollama tracks Docker creation values only. For Compose only, stage_tracked previews a local override of changed keys using the saved baseline. Nothing deployed."""
+    if target.startswith("ollama/"):
+        editor = api("registry")["editors"].get(target)
+        if (not editor or action=="stage_tracked" or action=="external" and not editor.get("tracked")
+                or action=="adopt" and (not editor.get("canTrack") or editor.get("trackingStatus")=="Matches")):
+            raise ToolError("Select changed Ollama creation values to track or stop an existing baseline. Staging is unavailable.")
+        draft = dict(target=target,action=action,source=editor.get("source"),trackingVersion=editor.get("trackingVersion",0))
+        return remember("compose",api("compose/preview",draft))
     if target.startswith("compose/"):
         current = api("compose").get(target)
         if not current:

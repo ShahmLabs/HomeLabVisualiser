@@ -56,6 +56,7 @@ def environment(snapshot, index):
     rows, inputs, missing = [], [], list(index["missing"])
     drafts = {(index["editors"][r["target"]]["uid"],r["key"]):r for r in index["rows"]
               if r["adapter"]=="compose" and r["access"]=="Draft"}
+    ollama = {(r["containerUid"],r["key"]):r for r in index["rows"] if r["adapter"]=="ollama"}
     for name in ("Docker","Windows"):
         source = sources.get(name,{})
         age = now - source.get("observed",0)
@@ -153,6 +154,16 @@ def environment(snapshot, index):
             else:
                 status = "Masked"
             row.update(status=status,review=status in ("Partial","Stale","Differs","File only","Unresolved"))
+            reading = ollama.get((uid,key))
+            if reading and status!="Stale":
+                row.update(observed=reading["creation"],mapStatus=reading["status"],mapped=reading["mapped"],
+                           adapter="ollama",target=reading["target"],access=reading["access"],
+                           mappedFile=reading["mappedFile"],fileChain=reading["fileChain"],comparisonAt=reading["observedAt"])
+                if reading["status"]=="Mismatch":
+                    row["review"] = True
+                if "trackingStatus" in reading:
+                    row.update(tracked=reading["tracked"],trackingStatus=reading["trackingStatus"],replaced=reading["replaced"])
+                    row["review"] |= reading["trackingStatus"]!="Matches"
             draft = drafts.get((uid,key))
             if draft and draft.get("effective")==observed and status!="Stale":
                 row.update(adapter="compose",target=draft["target"],access="Draft")
@@ -244,6 +255,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "settings": ("values","schema","previous","revision"),
                 "assistant": ("values","version","choices","digests"),
                 "latency": ("uid","version","after","binding","canEnable"),
+                "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
@@ -385,6 +397,20 @@ def read(db, docker, snapshot, variables_only=False):
             missing.append("Docker")
             containers = None
         if containers is not None:
+            for target,service in compose.ollama_settings(db,containers).items():
+                observed,mapped,tracked = service["observed"],service["mapped"],service.get("tracked",{})
+                for key in sorted(observed.keys() | mapped.keys() | tracked.keys()):
+                    actual = observed.get(key,"Absent" if service.get("uid") else "Unavailable")
+                    expected = mapped.get(key,"Unavailable" if service["fileChain"]=="Unverified" else "No declaration")
+                    status = ("Unverified" if actual in ("Masked","Unavailable") or expected in ("Masked","Unavailable","No declaration")
+                              else "Matches" if actual==expected else "Mismatch")
+                    row = field("ollama",target,key,target.split("/")[1],"Ollama","Docker and deployment map",
+                                "Creation values alone cannot establish active model settings. AWAC controls placement.",
+                                service if service["canTrack"] or tracked else None,containerUid=service.get("uid"),
+                                creation=actual,mapped=expected,mappedFile=service["files"].get(key),status=status,
+                                fileChain=service["fileChain"])
+                    if tracked:
+                        row.update(tracked=tracked.get(key),trackingStatus=service["trackingStatus"],replaced=service["replaced"])
             for target,item in sorted(compose.registry(db,containers).items()):
                 staged = item.get("desired",{})
                 observed = item.get("observed",{})
@@ -527,7 +553,7 @@ def read(db, docker, snapshot, variables_only=False):
         elif adapter == "ram":
             if "sampledAt" in row:
                 row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
-        elif adapter not in ("compose","latency","awac"):
+        elif adapter not in ("compose","latency","awac","ollama"):
             if target not in history:
                 last = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
                                      ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
@@ -551,7 +577,7 @@ def read(db, docker, snapshot, variables_only=False):
             row["brokerReady"] = state["broker"]
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else
                          "Draft" if adapter=="compose" else "Adopt only" if row["status"]=="Recovery required" else
-                         "Tracking only" if row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" else
+                         "Tracking only" if adapter=="ollama" or row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" else
                          "Preview" if row.get("brokerReady") is False
                          else "Edit")
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])

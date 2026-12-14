@@ -15,6 +15,11 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 | CoreDNS deployment | The protected writer, automatic reload and reversal passed on an isolated copy. Both live zones passed UDP and TCP checks. | Live change and History reversal require separate exact approvals. Verify remote clients in a maintenance window. |
 | Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The archived CPU name and network settings reproduced its creation hash. The old DNS alias is absent from the current map. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
 
+## Administration priorities
+
+- Deploy Docker Compose files directly from the native dashboard and MCP. Support new stacks and updates to existing stacks, including overrides and environment files. Validate the resolved configuration, preview changes and affected services, obtain approval, deploy, verify health and support rollback.
+- Give administrators a way to change every configurable setting and manage every discovered resource. Treat read-only access as a temporary gap. Show what blocks editing and how to enable it. Preserve existing write access through upgrades and provide a direct action through the owning system when it controls the configuration.
+
 ## Outstanding acceptance and coverage
 
 - Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.

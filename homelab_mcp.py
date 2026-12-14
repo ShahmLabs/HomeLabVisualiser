@@ -195,7 +195,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
     result["awac"] = fields(controller,"state maintenance training workloads transition availability residency profile")
     if freshness(snap,"AWAC")=="Current":
-        result["awac"].update(fields(controller,"availableForBrief briefHold"))
+        result["awac"].update(fields(controller,"availableForBrief briefHold requestedProfile placementStable pressureHold policy"))
     result["localAI"] = dict(fields(activity["ai"],"verified deferred failed cacheHits"),busy=activity["busy"])
     for source,kind in (("Docker","container"),("Kuma","monitor")):
         result[kind+"s"] = dict(Counter(n.get("state","unknown") for n in sources.get(source,{}).get("nodes",{}).values()
@@ -488,13 +488,15 @@ def homelab_local_review(id: str, model_id: str="",
 @mcp.tool(annotations=READ)
 def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
                      target: str="", component_id: str="") -> dict[str,Any]:
-    """Search typed settings and last applied evidence. Filter by exact target or a container or monitor ID from homelab_components."""
+    """Search typed settings and last applied evidence. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
     index = api("registry")
     rows = []
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]):
             continue
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
+        if r["adapter"]=="awac":
+            row.update(fields(r,"source expected modelName identityMatches controllerAt"))
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if r.get("monitorUid"):

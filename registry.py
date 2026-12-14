@@ -308,6 +308,17 @@ def read(db, docker, snapshot, variables_only=False):
             if key=="model":
                 row["modelDigest"] = saved["modelDigest"]
 
+        for evidence in local_ai.placement(snapshot):
+            key = evidence["key"]
+            runner = key.startswith("runner")
+            scope = "RP policy" if key.startswith("rp") else "Placement"
+            origin = "Ollama gateway" if runner or key in ("gatewayModels","otherModels") else "AWAC telemetry"
+            impact = ("AWAC controls model placement. Gateway readings can change during a handoff." if runner else
+                      "AWAC manages this policy even when the RP profile is inactive." if scope=="RP policy" else
+                      "AWAC manages the profile. RP can move the 4B model to Intel graphics.")
+            row = field("awac","awac/residency",key,"AWAC",scope,origin,impact,None)
+            row.update(evidence)
+
         path = control.path_report(db,inspect=False)
         row = field("path","user/PATH","PATH","Windows","User",r"HKCU\Environment",
                     "Remove exact repeats in the user search path. New sessions only.",
@@ -508,14 +519,15 @@ def read(db, docker, snapshot, variables_only=False):
                 row["status"] = row.get("access","External")
         row["review"] = row.get("trackingStatus") in ("Drift","Replaced","Unavailable") or row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
-                                         "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale")
+                                         "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale",
+                                         "Unexpected","Memory hold")
         if adapter == "settings":
             if config.get("approved") and row["key"] in config["storedKeys"]:
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])
         elif adapter == "ram":
             if "sampledAt" in row:
                 row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
-        elif adapter not in ("compose","latency"):
+        elif adapter not in ("compose","latency","awac"):
             if target not in history:
                 last = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
                                      ORDER BY id DESC LIMIT 1""",(target,)).fetchone()

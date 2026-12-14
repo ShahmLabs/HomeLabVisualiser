@@ -29,6 +29,12 @@ async def check(entry):
 
             status = await call("status")
             assert status["collectors"]
+            residency = (await call("settings",target="awac/residency"))["rows"]
+            assert residency and residency[0]["key"]=="awacProfile"
+            assert all(r["access"]=="Read only" and "desired" not in r for r in residency)
+            for row in residency:
+                if row["key"].startswith("runner") and row["status"]=="Matches":
+                    assert row["identityMatches"] and row["effective"]["context"]==row["expected"]["context"]
             if status["collectors"]["Windows"]["status"]=="Current":
                 assert status["collectors"]["Windows"]["taskRead"] in ("Full","Rechecked")
                 tasks = (await call("components",kind="task",limit=1))["rows"]

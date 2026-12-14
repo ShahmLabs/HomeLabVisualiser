@@ -375,7 +375,7 @@ partial class Dashboard {
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
             context=(variableOwner!="" && nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner))+"    ·    ":"")+
-                row.cells[1]+"    ·    "+n.Str("access");
+                (n.Str("adapter")=="awac"?"AWAC    ·    "+n.Str("scope"):row.cells[1])+"    ·    "+n.Str("access");
             state=n.Str("status");
         }
         else if(component) {
@@ -486,7 +486,14 @@ partial class Dashboard {
                         if(n.Str("source")=="Machine" && !extra.Yes("broker")) show("Administrator broker","Offline");
                     } else show("Coverage","Only the key name was collected.");
                 } else {
-                    if(n.ContainsKey("effective")) show("Effective",SettingValue(n,"effective"));
+                    if(n.Str("adapter")=="awac") {
+                        if(n.Get("expected")!=null) show("Expected",SettingValue(n,"expected"));
+                        show("Observed",SettingValue(n,"effective"));
+                        if(n.ContainsKey("modelName")) show("Model",n.Str("modelName"));
+                        if(n.ContainsKey("identityMatches")) show("Model digest",n.Yes("identityMatches")?"Matches":"Mismatch");
+                        show(n.Str("source"),When(n.Get("observedAt")));
+                        if(n.ContainsKey("controllerAt")) show("AWAC telemetry",When(n.Get("controllerAt")));
+                    } else if(n.ContainsKey("effective")) show("Effective",SettingValue(n,"effective"));
                     else if(!n.ContainsKey("stored")) show("Value","Unknown");
                     if(n.ContainsKey("stored") && (!n.ContainsKey("effective") || SettingValue(n,"effective")!=SettingValue(n,"stored")))
                         show(n.Str("status")=="Default"?"Default":"Stored",SettingValue(n,"stored"));
@@ -523,7 +530,10 @@ partial class Dashboard {
                     action("Find consumers",161,()=>Navigate("Environment","="+n.Str("key")));
                 if(n.ContainsKey("blockingTarget"))
                     action("Blocking receipt",154,()=>Navigate("History",ownerId:n.Str("blockingTarget")));
-                if(n.Str("target")!="") action("History",100,()=>Navigate("History",ownerId:n.Str("target")));
+                if(n.Str("adapter")=="awac") {
+                    if(n.ContainsKey("modelDigest")) action("Model",96,()=>Navigate("Inventory",selectId:"model:"+n.Str("modelName")));
+                    action("Controller",120,()=>Navigate("Inventory",selectId:"controller:AWAC"));
+                } else if(n.Str("target")!="") action("History",100,()=>Navigate("History",ownerId:n.Str("target")));
                 if(n.Items("declarations").Length>0) {
                     var files=DetailPage(f,"Declarations","File","Priority","Value");
                     files.Columns[0].FillWeight=210;
@@ -535,7 +545,8 @@ partial class Dashboard {
                 Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));
                 Fact(origin,"Target",n.Str("target")); Fact(origin,"Read",When(n.Get("observedAt")));
                 if(!env) foreach(string key in new[]{"stored","effective","desired","default"})
-                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram" || n.Str("adapter")=="latency"?SettingValue(n,key):Val(n.Get(key)));
+                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram" || n.Str("adapter")=="latency" || n.Str("adapter")=="awac"?SettingValue(n,key):Val(n.Get(key)));
+                if(n.Str("adapter")=="awac") Fact(origin,"Model digest",n.Str("modelDigest"));
                 if(n.Get("source")!=null) Fact(origin,"Source",Val(n.Get("source")));
                 Fact(origin,"Runtime",n.Str("runtimeSource")); Fact(origin,"Registry",n.Str("path"));
                 if(n.Str("adapter")=="windows") Fact(origin,"Purpose",n.Str("label"));
@@ -624,6 +635,8 @@ partial class Dashboard {
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));
+                if(!incident && (kind=="model" || id=="controller:AWAC"))
+                    action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {
                     if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
                     action("Environment",124,()=>Navigate("Environment",ownerId:id));

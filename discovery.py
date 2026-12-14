@@ -580,7 +580,13 @@ if (not hold and 'admission' in sys.argv) or 'review' in sys.argv:
             and all(gate == {'closed': False, 'active': 0} for gate in gates.values()))
     if not idle and not hold:
         hold = 'Admission'
+policy = {name:residency[key] for key,name in (
+    ('context','requestedContext'), ('rp_request_context','rpRequestContext'),
+    ('rp_max_output_tokens','rpMaxOutputTokens'), ('rp_ram_reserve_mib','rpRamReserveMiB'),
+    ('rp_ram_critical_mib','rpRamCriticalMiB'))
+    if type(residency.get(key)) is int and 0 < residency[key] < 2**31}
 print(json.dumps({'briefHold': hold, 'state': data['Controller health'], 'gates': summary,
+                  'policy': policy, 'pressureHold': residency.get('pressure_hold') is True,
                   'desired': residency.get('desired'), 'target': residency.get('target'),
                   'stable': (residency.get('can_change') is True and not residency.get('pressure_hold')
                              and not residency.get('stage') and not residency.get('blocker')
@@ -599,10 +605,13 @@ def awac(*args):
     # AWAC also routes the small model in committed dual-runner profiles.
     desired, target = status.pop("desired"), status.pop("target")
     profile, state = status.get("profile"), status.get("residency")
+    if target in ("normal","rp","large") and type(desired) is bool and desired == (target!="normal"):
+        status["requestedProfile"] = target
     stable = status.pop("stable") and (
         (state=="unloaded" and desired is False and target==profile=="normal") or
         (state=="loaded" and desired is True and (
             (target=="rp" and profile in ("rp","rp-intel")) or target==profile=="large")))
+    status["placementStable"] = stable
     if not stable and not status["briefHold"]:
         status["briefHold"] = "Placement"
     status["availableForBrief"] = status["briefHold"] is None

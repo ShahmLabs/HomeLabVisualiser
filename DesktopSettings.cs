@@ -31,6 +31,7 @@ partial class Dashboard {
         if(id=="latency") return "Latency alerts";
         if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
         if(id=="settings") return "Homelab Visualizer";
+        if(id=="awac") return "AWAC";
         if(id=="startup") return "Startup";
         if(id=="windows") return "Windows";
         if(field==null) return "Unavailable";
@@ -217,6 +218,17 @@ partial class Dashboard {
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
+        if(n.Str("adapter")=="awac") {
+            if(v==null) return "—";
+            string key=n.Str("key");
+            if(key=="awacProfile") return (string)v=="rp"?"RP":(string)v=="rp-intel"?"RP · Intel":Sentence((string)v);
+            if(v is Obj) {
+                var placement=(Obj)v;
+                string device=placement.Str("device").Replace("CUDA0","CUDA 0").Replace("Vulkan","Vulkan ").Trim();
+                return device+" · "+(placement.Get("context")==null?"Unknown context":placement.Num("context").ToString("N0")+" tokens");
+            }
+            if(v is int) return ((int)v).ToString("N0")+(key.EndsWith("MiB")?" MiB":key.StartsWith("rp")?" tokens":"");
+        }
         if(n.Str("adapter")=="path" && v is int) return v+((int)v==1?" entry":" entries");
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
@@ -800,6 +812,16 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "awacProfile":return "Model profile";
+            case "runner4B":return "Qwen · 4B";
+            case "runner12B":return "Gemma · 12B";
+            case "runner27B":return "Qwen · 27B";
+            case "gatewayModels":return "Gateway models";
+            case "otherModels":return "Other resident models";
+            case "rpRequestContext":return "RP context limit";
+            case "rpMaxOutputTokens":return "RP response limit";
+            case "rpRamReserveMiB":return "RP memory reserve";
+            case "rpRamCriticalMiB":return "RP critical threshold";
             case "endpoint":return "Gateway";
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";

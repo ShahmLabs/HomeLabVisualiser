@@ -94,6 +94,64 @@ def catalog(endpoint="loopback"):
     return list(models.values())
 
 
+# Reviewed AWAC native profiles and gateway digests. A tag alone cannot verify a runner.
+AWAC_MODELS = {
+    "runner4B": ("qwen3.5:4b-q4_K_M", "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"),
+    "runner12B": ("gemma4-uncensored:12b-q4_k_m", "59656d7494d6376ca97e9e20b64ea2e16cd97f12ec6d47bfccba91cb785b5134"),
+    "runner27B": ("DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs", "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"),
+}
+
+
+def placement(snapshot):
+    sources = snapshot.get("sources",{})
+    awac, gateway = sources.get("AWAC",{}), sources.get("Ollama",{})
+    node = awac.get("nodes",{}).get("controller:AWAC",{})
+    if not node or not fresh(snapshot,awac):
+        return [dict(key="awacProfile",status="Stale" if node else "Unavailable",observedAt=awac.get("observed"))]
+    profile, policy = node.get("profile"), node.get("policy",{})
+    state = ("Matches" if node.get("placementStable") else "Memory hold" if node.get("pressureHold") else
+             "Changing" if node.get("residency") in ("loading","unloading","recovering") else "Unverified")
+    rows = [dict(key="awacProfile",expected=node.get("requestedProfile"),effective=profile,status=state,
+                 observedAt=awac["observed"])]
+    if not gateway.get("nodes") or not fresh(snapshot,gateway):
+        rows.append(dict(key="gatewayModels",status="Stale" if gateway.get("observed") else "Unavailable",
+                         observedAt=gateway.get("observed")))
+    else:
+        resident = {m["name"]:m for m in gateway["nodes"].values() if m["kind"]=="model" and m["state"]=="resident"}
+        expected = {}
+        if state=="Matches":
+            expected["runner4B"] = dict(device="Vulkan" if profile in ("large","rp-intel") else "CUDA0",
+                                        context=32768 if profile=="normal" else 16384)
+            if profile!="normal":
+                key = "runner27B" if profile=="large" else "runner12B"
+                expected[key] = dict(device="CUDA0",context=policy.get("requestedContext"))
+        for key,(name,digest) in AWAC_MODELS.items():
+            model, rule = resident.pop(name,None), expected.get(key)
+            if not model and not rule:
+                continue
+            row = dict(key=key,modelName=name,expected=rule,status=state,observedAt=gateway["observed"],
+                       controllerAt=awac["observed"])
+            if model:
+                device, context = model["device"], model.get("context")
+                row.update(effective=dict(device=device,context=context),modelDigest=model["digest"],
+                           identityMatches=model["digest"]==digest)
+            if state=="Matches":
+                if not model or not rule:
+                    row["status"] = "Not resident" if not model else "Unexpected"
+                elif not row["identityMatches"] or context is None or rule["context"] is None:
+                    row["status"] = "Unverified"
+                elif context!=rule["context"] or not (re.fullmatch(r"Vulkan[0-9]+",device)
+                        if rule["device"]=="Vulkan" else device==rule["device"]):
+                    row["status"] = "Mismatch"
+            rows.append(row)
+        if resident:
+            rows.append(dict(key="otherModels",effective=len(resident),status="Unverified",observedAt=gateway["observed"]))
+    for key in ("rpRequestContext","rpMaxOutputTokens","rpRamReserveMiB","rpRamCriticalMiB"):
+        if key in policy:
+            rows.append(dict(key=key,effective=policy[key],status="Reported",observedAt=awac["observed"]))
+    return rows
+
+
 def preferences(db):
     last = control.latest(db,"assistant")
     if not last:

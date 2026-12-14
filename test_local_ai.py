@@ -22,6 +22,31 @@ class BriefTests(unittest.TestCase):
     def explain(self, idle=True):
         return ai.explain(self.snapshot, self.query, lambda: dict(availableForBrief=idle))
 
+    def test_awac_placement_requires_current_gateway_identity_and_profile(self):
+        now = time.time()
+        controller = dict(profile="rp-intel",requestedProfile="rp",placementStable=True,
+                          policy=dict(requestedContext=262144,rpMaxOutputTokens=4096))
+        models = {key:dict(kind="model",name=name,digest=digest,state="resident",device="CUDA0",context=262144)
+                  for key,(name,digest) in ai.AWAC_MODELS.items() if key!="runner27B"}
+        models["runner4B"].update(device="Vulkan1",context=16384)
+        gateway = dict(nodes=models,observed=now)
+        self.snapshot["sources"].update(AWAC=dict(nodes={"controller:AWAC":controller},observed=now),Ollama=gateway)
+        def statuses():
+            return {r["key"]:r["status"] for r in ai.placement(self.snapshot)}
+        self.assertEqual(statuses(),dict(awacProfile="Matches",runner4B="Matches",runner12B="Matches",
+                                         rpMaxOutputTokens="Reported"))
+        models["runner4B"]["device"] = "CUDA0"
+        models["runner12B"]["digest"] = "a"*64
+        self.assertEqual(statuses()["runner4B"],"Mismatch")
+        self.assertEqual(statuses()["runner12B"],"Unverified")
+        controller.update(placementStable=False,residency="unloading")
+        self.assertEqual(statuses()["runner4B"],"Changing")
+        gateway["pending"] = True
+        self.assertNotIn("runner4B",statuses())
+        self.assertEqual(statuses()["gatewayModels"],"Stale")
+        self.snapshot["collectorError"] = True
+        self.assertEqual(statuses(),{"awacProfile":"Stale"})
+
     def gateway(self, endpoint, method, body=None):
         if method == "chat":
             self.assertEqual(set(body), {"model", "messages", "options", "stream", "think"})

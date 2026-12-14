@@ -1043,6 +1043,16 @@ partial class Dashboard : Form {
         title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":latency?"Latency alerts":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
         showOwners=GroupSettings;
         if(showOwners) { SettingOwners(entries); return; }
+        if(variableOwner=="awac") {
+            title.Text="AWAC";
+            Columns("Model placement","Setting","Expected","Observed","Status");
+            grid.Columns[1].Visible=entries.Any(n=>n.Get("expected")!=null && SettingValue(n,"expected")!=SettingValue(n,"effective"));
+            grid.Columns[1].FillWeight=grid.Columns[2].FillWeight=138;
+            grid.Columns[3].FillWeight=76;
+            foreach(var n in entries) Row(n.Str("target")+"/"+n.Str("key"),n,LabelFor(n.Str("key")),
+                SettingValue(n,"expected"),SettingValue(n,"effective"),n.Str("status"));
+            return;
+        }
         Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
         grid.Columns[1].HeaderText=variableOwner==""?"Owner / scope":variableOwner=="startup"?"Application":"Scope";
         grid.Columns[4].Visible=monitoring?entries.Any(n=>n.Str("status")!="Current"):
@@ -1281,6 +1291,10 @@ partial class Dashboard : Form {
             page=="Startup" || page=="Windows"?"Admin session":
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":page=="Monitors"?"Latency alert":"";
+        if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="awac") {
+            primary.Text="Inspect";
+            secondary.Text="";
+        }
         secondary.Visible=secondary.Text!="";
         if(page=="Inventory") {
             if(serviceList) brief.Visible=false;

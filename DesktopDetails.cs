@@ -894,6 +894,12 @@ partial class Dashboard {
                     show("RAM chart","Backend working set at each scan. Dashboard and external services are excluded.");
                 }
                 if(page=="Media apps") {
+                    if(n.ContainsKey("connection")) {
+                        show("Access",ConnectionAccess(n));
+                        if(n.ContainsKey("observed")) show("Values", (n.ContainsKey("stored")?"Stored configuration":"Public settings")+"    ·    "+When(n.Get("observed")));
+                        if(!n.Yes("unavailable") || n.Map("connection").ContainsKey("deadline"))
+                            action(ConnectionAction(n),130,()=>Connection(n));
+                    }
                     foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values")) show(LabelFor(p.Key),LimitValue(p.Key,p.Value));
                     if(n.Yes("unverified")) show("Connection","API identity or connection unverified.");
                 }

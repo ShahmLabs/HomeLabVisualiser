@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.125
+# Homelab Visualizer 0.126
 
 Under **Verification → Run checks**, show all results and inspect **Windows shortcuts**. The collector compares the link targets, arguments and working folders with the current release. A missing optional registration is expected when startup was never configured. Windows may identify the link used to launch the collector. Invoking a Startup link manually can give the same result as signing in. This check cannot establish whether Task Manager or policy allows automatic launch. Use `homelab_verify(run=True, local_only=True)` to refresh verification and return the local checks. Diagnostics record the last result under `verificationAtRun.shortcuts`. The separate `startupConfigured` flag reflects the installation manifest.
 
@@ -681,6 +681,8 @@ The [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/v4.0.20.3014/src/Nz
 Verification → Run checks compares the latest scheduled ZIP per supported app with its API size and schedule. Verification v8 also reads application health independently of backups. Select a media result and choose Media apps to jump to the application. Archive verification checks ZIP entry CRCs, parses the configuration XML and uses SQLite's backup API to restore the database into a separate in-memory instance. The restored copy must pass application table, full integrity and foreign key checks within two seconds. The limits are 32 MiB stored, 128 MiB expanded, 16 ZIP entries, 48 MiB per database and 64 KiB per configuration. Unsupported journals or an interrupted check leave the result unknown. The checks cannot prove authenticity, application recovery or independent storage. Rerun after replacing a copy.
 
 ### qBittorrent
+
+In **Media apps**, **Key needed** means no local API key is saved. Choose **Connect** for qBittorrent or Seerr. **Reconnect** is available when a key expires, an instance changes or a connection cannot be verified. **Inspect** identifies the source of the values you can see before connecting. MCP returns connection state and any expiry through `homelab_media()`. Enter keys only in the native connection form.
 
 In Media apps select qBittorrent and open Preferences for stored queue and speed settings. These can differ from the running service. Use Connection to connect a locally supplied [API key](https://github.com/qbittorrent/qBittorrent/wiki/API-Key-Authentication-%28%E2%89%A5v5.2.0%29) on the verified loopback publication. Enter it only in the local connection form. The connection expires and is protected by user DPAPI. The adapter checks the bound instance, version and effective limits. It never lists torrents.
 

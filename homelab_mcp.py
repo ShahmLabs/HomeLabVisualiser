@@ -708,7 +708,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
 
 @mcp.tool(annotations=READ)
 def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]="", offset: int=0) -> dict[str,Any]:
-    """Application health, queues and schedules. Set backup_app for scheduled archive IDs, newest first."""
+    """Application health, queues, schedules and local connection state. Manage keys only in the native Media apps connection form. Set backup_app for scheduled archive IDs, newest first."""
     apps = api("media")["apps"]
     if backup_app:
         row = next((a for a in apps if a["app"]==backup_app),None)
@@ -717,6 +717,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks"),
+                    **({"connection":fields(row["connection"],"state deadline"),**fields(row,"unverified")} if "connection" in row else {}),
                     **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
 

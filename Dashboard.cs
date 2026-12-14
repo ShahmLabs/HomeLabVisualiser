@@ -1395,7 +1395,7 @@ partial class Dashboard : Form {
             Columns("Applications","Application","Version","Access","Queue","Health","RSS interval");
             grid.Columns[3].FillWeight=65;
             foreach(var n in extra.Rows("apps")) Row(n.Str("app"),n,AppName(n.Str("app")),n.Str("version","—"),
-                n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("sourceChanged")?"Source changed":n.Yes("trackingOnly")?
+                n.ContainsKey("connection")?ConnectionAccess(n):n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("sourceChanged")?"Source changed":n.Yes("trackingOnly")?
                 (n.Yes("drift")?"Drift":n.ContainsKey("desired")?"Tracked":"Track only"):n.Yes("supported")?"Editable":"Read only",
                 n.Str("queued","—")+(n.Yes("queueWarning")?" · Review":""),MediaHealth(n),
                 n.Get("rss")==null?"—":n.Map("rss").Str("effective")+" min");
@@ -1502,7 +1502,7 @@ partial class Dashboard : Form {
             primary.Enabled=item.Str("outcome")!="Pending";
         }
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?(showOwners?"":"Details"):page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
-            (r!=null && r.record.ContainsKey("connection")?"Connection":"Health & jobs"):
+            (r!=null && r.record.ContainsKey("connection")?ConnectionAction(r.record):"Health & jobs"):
             page=="Verification" && r!=null && r.record.Str("source")=="Media" && r.id.Contains(":")?"Media apps":
             page=="Startup" || page=="Windows"?"Admin session":
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":

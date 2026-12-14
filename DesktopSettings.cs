@@ -1178,15 +1178,33 @@ partial class Dashboard {
         }
         return form;
     }
+    static string ConnectionAccess(Obj item) {
+        if(item.Yes("unavailable")) return "Unavailable";
+        if(item.Yes("unverified")) return "Unverified";
+        if(item.Yes("sourceChanged")) return "Source changed";
+        string state=item.Map("connection").Str("state");
+        if(state=="Disconnected") return "Key needed";
+        if(state=="Expired") return "Key expired";
+        if(state!="Configured") return state;
+        return item.Yes("supported")?"Editable":"Read only";
+    }
+    static string ConnectionAction(Obj item) {
+        if(item.Yes("unavailable")) return "Connection";
+        string state=item.Map("connection").Str("state");
+        return state=="Disconnected"?"Connect":state=="Configured" && !item.Yes("unverified")?"Connection":"Reconnect";
+    }
     void Connection(Obj item) {
         string app=item.Str("app");
         if(app!="qbittorrent" && app!="seerr") return;
         var current=item.Map("connection");
         bool exists=current.ContainsKey("deadline");
         using(var form=Sheet(AppName(app)+" · API connection",300)) {
-            var state=Caption(current.Str("state")+(exists?"    ·    Expires "+When(current.Get("deadline")):""),Section,Ink);
+            var state=Caption(ConnectionAccess(item)+(exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
-            var note=Caption("Use an existing "+AppName(app)+" key. Windows protects the stored copy for this user. Only the verified local instance can receive it.",TextFont,Hint);
+            var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the container and its published port, then refresh Media apps.":
+                current.Str("state")=="Binding changed"?"The local instance changed. Review its new identity before approving a replacement key.":
+                item.Yes("unverified")?"The saved connection could not be verified. Check the application and its key before reconnecting.":
+                "Use an existing "+AppName(app)+" API key for local port "+item.Map("binding").Str("port")+". Windows protects the stored copy for this user.",TextFont,Hint);
             note.SetBounds(D(22),D(48),D(540),D(55));
             var label=Caption(exists?"Replacement key":"API key",TextFont,Ink);
             label.SetBounds(D(22),D(111),D(160),D(28));
@@ -1194,7 +1212,7 @@ partial class Dashboard {
             key.SetBounds(D(188),D(112),D(376),D(28));
             var expiry=Caption("Lifetime (days)",TextFont,Ink);
             expiry.SetBounds(D(22),D(154),D(160),D(27));
-            var days=new NumericUpDown{Minimum=1,Maximum=365,Value=90,AccessibleName="Lifetime in days"};
+            var days=new NumericUpDown{Minimum=1,Maximum=365,Value=90,AccessibleName="Lifetime in days",Enabled=key.Enabled};
             days.SetBounds(D(188),D(155),D(120),D(27));
             var error=Caption("",Small,Amber); error.SetBounds(D(22),D(190),D(545),D(44));
             form.Controls.AddRange(new Control[]{state,note,label,key,expiry,days,error});
@@ -1223,7 +1241,7 @@ partial class Dashboard {
                     if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
                 } finally {
                     draft.Remove("key");
-                    if(!form.IsDisposed) { key.Enabled=preview.Enabled=!item.Yes("unavailable"); days.Enabled=forget.Enabled=true; }
+                    if(!form.IsDisposed) { days.Enabled=key.Enabled=preview.Enabled=!item.Yes("unavailable"); forget.Enabled=true; }
                 }
             };
             forget.Click+=check; preview.Click+=check;

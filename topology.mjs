@@ -4,6 +4,8 @@ const contextual = new Set(['attached to', 'grouped under', 'registered on', 'sa
 const conditional = new Map([
   ['uses image', 'Needed on recreation'],
   ['depends on', 'Compose startup condition'],
+  ['proxies to', 'Upstream inferred from a shared network alias'],
+  ['managed by', 'Controller association does not prove a runtime requirement'],
   ['joins', 'Network use unverified'],
   ['references script', 'At next invocation'],
   ['configured to launch', 'At next invocation'],
@@ -102,7 +104,7 @@ export function desktopGraph({nodes,edges,root,scenario,format,anonymous,selecte
   if (!nodes[root] || nodes[root].source) throw Error('Current evidence required')
   const {paths,direct,layers,blocked,unknown} = simulate(nodes,edges,root,scenario,Boolean)
   const steps = new Map()
-  if (!blocked.length) layers.forEach((layer,i) => layer.forEach(id => steps.set(id,i+1)))
+  if (!blocked.length && !unknown.length) layers.forEach((layer,i) => layer.forEach(id => steps.set(id,i+1)))
   const rows = [...paths].map(([id,p]) => ({id,depth:p.depth,parent:p.via.b,relation:p.via.relation,
     condition:p.via.condition,collector:p.via.collector,observed:p.via.observed,evidence:evidence(p.via),
     reason:p.reason,conditional:p.conditional,alternatives:p.alternatives,step:steps.get(id)}))
@@ -113,7 +115,8 @@ class DeclarationError extends Error {}
 
 if (typeof process !== 'undefined' && process.argv[2] === '--desktop') {
   const {readFileSync} = await import('node:fs')
-  const request = JSON.parse(readFileSync(0,'utf8'))
+  // A Windows StreamWriter can prefix the redirected pipe with a UTF-8 byte order mark.
+  const request = JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''))
   if (request.action === 'environment' || request.action === 'inputs') {
     const {text,keys,emptyKeys,observed,choices} = request
     try {

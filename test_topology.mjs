@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 import {project, simulate, exportGraph, environmentDraft, inputReview, desktopGraph} from './topology.mjs'
 
 function analyze(edges, root, scenario = 'loss') {
@@ -7,6 +9,17 @@ function analyze(edges, root, scenario = 'loss') {
     [id, {name:id, state:'running', source:{stale:id==='missing'}}]))
   return simulate(nodes, edges, root, scenario, s => s.stale)
 }
+
+test('desktop pipe accepts a Windows UTF-8 preamble and keeps proxy correlations conditional', () => {
+  const request = {root:'app',nodes:{app:{source:false},route:{source:false}},
+    edges:[{a:'route',b:'app',relation:'proxies to'}]}
+  const result = spawnSync(process.execPath,[fileURLToPath(new URL('./topology.mjs',import.meta.url)),'--desktop'],
+    {input:'\uFEFF'+JSON.stringify(request),encoding:'utf8',windowsHide:true})
+  assert.equal(result.status,0)
+  const [hop] = JSON.parse(result.stdout).rows
+  assert.equal(hop.evidence,'correlated')
+  assert.equal(hop.conditional,true)
+})
 
 test('desktop traces withhold cyclic ordering and scoped exports omit private identifiers', () => {
   const nodes = Object.fromEntries(['host','api','db','old'].map(id =>
@@ -16,8 +29,10 @@ test('desktop traces withhold cyclic ordering and scoped exports omit private id
   const request = {nodes,edges,root:'host'}
   const trace = desktopGraph(request)
   assert.equal(trace.unknown,1)
-  assert.equal(trace.rows[1].step,3)
+  assert.ok(trace.rows.every(row => row.step === undefined))
   assert.equal(trace.rows[1].conditional,true)
+  edges.pop()
+  assert.equal(desktopGraph(request).rows[1].step,3)
   const graph = desktopGraph({...request,format:'json',anonymous:true,selected:['api','host']})
   assert.equal(graph.links,1)
   assert.doesNotMatch(graph.text,/private-|host|api/)

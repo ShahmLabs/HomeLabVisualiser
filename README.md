@@ -1,4 +1,6 @@
-# Homelab Visualizer 0.117
+# Homelab Visualizer 0.118
+
+Select the WUD incident on **Overview** and choose **Check waits**. The same tab is available in incident details. This checks only recognized tasks from the latest report against the reviewed runner’s five-minute wait rule. **Would wait** means running or queued at the displayed observation time. **Idle at check** cannot clear an update. Unverified runners and missing or ambiguous task readings show **Unknown**. Use `homelab_maintenance(waits_only=True)` for this check without scanning recovery archives. Select the WhisperSubs incident for direct access to **Check sync**.
 
 Select a service under **Inventory → Service** and choose **Watch** to preview a local outage alert. A successful Windows scan opens an incident for a stopped, paused or missing service and clears it when running. Monitoring follows the exact service name. Review active alerts in **Settings → Service alerts** or undo a change in **History**. This never starts or stops a service.
 

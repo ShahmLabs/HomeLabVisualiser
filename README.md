@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.48
+# Homelab Visualizer 0.49
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -217,6 +217,10 @@ Comparison requires UTF-8 and is limited to 256 KiB and 512 simple entries. It c
 For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains explicitly selected keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
 
 ### Compose recreation review
+
+Call **homelab_compose_review** with `target="all"` for the same fleet comparison as the desktop. Use an exact Compose target from **homelab_settings** for field checks, mapped and running preferences, and ordered file IDs that can be looked up in **homelab_environment** layers. Optional `values` amend the current draft for this comparison only. A null entry inherits from the map. A stale draft is excluded. No files, drafts or containers change.
+
+**Hash only** means the recorded Compose hash differs and every other model check passed. An earlier hash match identifies settings that reproduced that hash. It does not establish the reason for the change or prove that every application setting matches. File order and staging are separate checks.
 
 In Compose, select a service and choose Check impact to review its staged settings. To review an unsaved proposal, choose Edit draft and then Check impact. Back preserves the form. Copy review includes local source paths. Leave all keys on Inherit to check the deployment map alone, or select preferences to examine a proposed override. Review the observed values, mapped values and proposed result. Compare source order shows which files Docker recorded at creation and which files the owner maps today. Additional project layers may only affect other services.
 

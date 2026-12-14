@@ -140,7 +140,11 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     activity = api("activity")
     result["dockerStream"] = dict(status=activity["status"],lastReceipt=next((r["received"] for r in activity["events"]),None),
                                   lastNotice=next(iter(activity.get("notices",[])),None))
-    result["collectors"] = {k:dict(fields(s,"observed durationMs"),status=freshness(snap,k)) for k,s in sources.items()}
+    result["collectors"] = {}
+    for name, source in sources.items():
+        status = freshness(snap,name)
+        keys = "observed durationMs waitMs" if status == "Current" and "waitMs" in source else "observed"
+        result["collectors"][name] = dict(fields(source,keys),status=status)
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
     result["awac"] = fields(controller,"state maintenance training workloads transition availability residency")
     for source,kind in (("Docker","container"),("Kuma","monitor")):

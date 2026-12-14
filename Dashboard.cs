@@ -731,8 +731,10 @@ partial class Dashboard : Form {
                 if(left) return x.CompareTo(y);
                 return StringComparer.CurrentCultureIgnoreCase.Compare(a,b);
             });
-            if(Board=="Collectors" && col.Name=="Duration")
-                query=reverse?query.OrderByDescending(r=>r.record.Num("durationMs")):query.OrderBy(r=>r.record.Num("durationMs"));
+            if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="Wait")) {
+                Func<Entry,double> key=r=>r.cells[i]=="—"?-1:r.record.Num(col.Name=="Wait"?"waitMs":"durationMs");
+                query=reverse?query.OrderByDescending(key):query.OrderBy(key);
+            }
             else if(Board=="Docker activity" && (col.Name=="Received" || col.Name=="Delay")) {
                 Func<Entry,double> key=r=>r.record.Num(col.Name=="Delay"?"delayMs":r.record.ContainsKey("reason")?"lastSeen":"received");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);

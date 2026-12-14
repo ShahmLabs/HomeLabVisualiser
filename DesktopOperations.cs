@@ -103,17 +103,22 @@ partial class Dashboard {
             default:return Sentence(action.Replace("health_status: ","Probe "));
         }
     }
+    static string CollectorTime(Obj source,string key) {
+        if(source.Yes("pending") || source.Yes("reused") || source.Get("error")!=null || source.Get("waitMs")==null || source.Get(key)==null) return "—";
+        return source.Num(key)<1000?source.Str(key)+" ms":(source.Num(key)/1000).ToString("0.##")+" s";
+    }
     void OperationRows() {
         if(Board=="Collectors") {
-            Columns("","Collector","Status","Observed","Duration","Nodes","Links","Error");
-            grid.Columns[0].FillWeight=122;
-            grid.Columns[2].FillWeight=154; grid.Columns[5].FillWeight=64;
+            Columns("","Collector","Status","Observed","Run time","Wait","Nodes","Links","Error");
+            grid.Columns[7].Visible=Sources.Values.Cast<Obj>().Any(s=>s.Get("error")!=null);
+            grid.Columns[0].FillWeight=122; grid.Columns[2].FillWeight=154;
+            grid.Columns[3].MinimumWidth=D(90);
+            grid.Columns[5].FillWeight=grid.Columns[6].FillWeight=64;
             foreach(var p in Sources.OrderBy(p=>Fresh(p.Key)).ThenByDescending(p=>(p.Value as Obj).Num("durationMs"))) {
                 var s=(Obj)p.Value;
-                string duration=s.Get("durationMs")==null?"—":s.Num("durationMs")<1000?s.Str("durationMs")+" ms":
-                    (s.Num("durationMs")/1000).ToString("0.##")+" s";
                 Row("source/"+p.Key,s,p.Key,!Fresh(p.Key)?s.Yes("pending")?"Pending":"Stale":s.Yes("reused")?"Cached":"Current",
-                    When(s.Get("observed")),duration,s.Map("nodes").Count.ToString(),s.Items("edges").Length.ToString(),s.Str("error","—"));
+                    When(s.Get("observed")),CollectorTime(s,"durationMs"),CollectorTime(s,"waitMs"),
+                    s.Map("nodes").Count.ToString(),s.Items("edges").Length.ToString(),s.Str("error","—"));
             }
             return;
         }

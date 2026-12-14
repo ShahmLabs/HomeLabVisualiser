@@ -250,7 +250,9 @@ Host CPU and memory alerts use Windows samples. Set cpuPercent or memoryPercent 
 
 In Settings → Homelab Visualizer, **Network minimum gap** controls how often to sample Windows adapters, routes, listeners and connections. Zero runs it on every regular scan. Choose 1–30 minutes to wait for the next regular scan after that interval. Startup, an explicit collector reload and recovery after a failed probe can run it sooner. This leaves host, Docker and Kuma monitoring on their existing schedules. Cached network rows keep their observation time. Cross-checks with Windows processes and Docker ports wait for the next fresh inventory.
 
-Operations → Collectors shows the last successful duration for each source. Unavailable sources come first, followed by the slowest checks. Durations include waiting for other PowerShell probes. The values do not measure CPU time.
+In **Operations → Collectors**, sort by **Run time** to find slow checks or **Wait** to see how long each check queued for a worker. Both columns measure elapsed time. Cached, pending and failed checks show dashes. MCP status reports `durationMs` and `waitMs` for current checks. Diagnostics pair the last successful measurements with their observation time.
+
+The collector rechecks script and certificate file contents on each scan. Unchanged SHA-256 hashes allow it to reuse successful PowerShell analysis and public certificate metadata in memory. Certificate validity is evaluated against the current clock every time.
 
 The monitoring revision includes the scan interval, alert thresholds and network gap. Clients sending the original five fields preserve the network gap. Versions through 0.35 ignore the new scheduling table. Saving a new revision in an older version resets the network gap to zero on upgrade. Older API clients sending only pollSeconds and diskFreePercent leave the active alert settings unchanged. Releases before 0.12 ignore the extra table. If you save a new revision using an older release, the new revision defaults to alerts off on the next upgrade.
 

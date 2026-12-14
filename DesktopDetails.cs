@@ -83,6 +83,57 @@ partial class Dashboard {
         return table;
     }
 
+    void ArchiveRestorePage(Form f,Obj archive,object revision,Button check) {
+        var preferences=archive.Map("preferences");
+        var table=DetailPage(f,"Restore ("+preferences.Count+")","Preference","Current","Saved");
+        table.Columns.Insert(0,new DataGridViewCheckBoxColumn {Name="Use",HeaderText="Use",Width=D(56),
+            AutoSizeMode=DataGridViewAutoSizeColumnMode.None});
+        table.Columns[1].FillWeight=200;
+        table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        foreach(var p in preferences) {
+            var pair=(Obj)p.Value;
+            int i=table.Rows.Add(false,LabelFor(p.Key),LimitValue(p.Key,pair.Get("current")),LimitValue(p.Key,pair.Get("saved")));
+            table.Rows[i].Tag=p.Key;
+        }
+        var preview=Command(f,"Preview restore",22,463,173);
+        Accent(preview);
+        preview.Visible=preview.Enabled=false;
+        preview.BringToFront();
+        string context=f.Controls["Context"].Text;
+        table.VisibleChanged+=delegate {
+            check.Visible=!table.Visible;
+            preview.Visible=table.Visible;
+            f.Controls["Context"].Text=table.Visible?"Choose preferences to restore    ·    Saved revision "+archive.Map("result").Str("revision")+
+                "    ·    "+ArchiveTime(archive.Get("modified")):context;
+        };
+        var rows=table.Rows.Cast<DataGridViewRow>();
+        Func<string[]> selected=()=>rows.Where(r=>true.Equals(r.Cells[0].Value)).Select(r=>(string)r.Tag).ToArray();
+        Action<int> toggle=i=>{
+            if(i<0) return;
+            var cell=table.Rows[i].Cells[0];
+            cell.Value=!true.Equals(cell.Value);
+            preview.Enabled=selected().Length>0;
+        };
+        table.CellClick+=delegate(object sender,DataGridViewCellEventArgs e) { toggle(e.RowIndex); };
+        table.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Space && table.CurrentRow!=null) { e.SuppressKeyPress=true; toggle(table.CurrentRow.Index); }
+        };
+        preview.Click+=async delegate {
+            var request=new {action="preview",name=archive.Str("name"),sha256=archive.Map("result").Str("sha256"),revision,keys=selected()};
+            f.Enabled=false;
+            try {
+                var approval=await Api("backups",request);
+                if(f.IsDisposed) return;
+                f.Enabled=true;
+                if(await Confirm(f,"Restore preferences","settings",approval,"Only selected visualizer preferences change. Existing backups stay in place.")) {
+                    f.Close(); Navigate("Backups",selectId:archive.Str("name"));
+                }
+            } catch(Exception ex) {
+                if(!f.IsDisposed) MessageBox.Show(f,ex is ApiError?ex.Message:"Check History and refresh before retrying.","Restore preferences");
+            } finally { if(!f.IsDisposed) f.Enabled=true; }
+        };
+    }
+
     static void Fact(Table table,string field,string value) {
         if(String.IsNullOrWhiteSpace(value) || value=="—") return;
         table.Rows.Add(field,value);
@@ -507,6 +558,12 @@ partial class Dashboard {
                     foreach(var p in n.Map("coverage").OrderBy(p=>p.Value.ToString()=="Matches"))
                         coverage.Rows.Add(p.Key,p.Value);
                 }
+                var check=Command(f,"Check archive",22,463,143);
+                Accent(check); check.BringToFront();
+                check.Click+=delegate { f.Close(); Run("backups",new {action="verify",name=row.id}); };
+                if(n.Map("preferences").Count>0) ArchiveRestorePage(f,n,extra.Map("limits").Get("revision"),check);
+                else if(n.ContainsKey("preferences")) show("Preferences","All stored visualizer preferences match.");
+                else if(startup.Str("status")=="Passed" && result.Num("revision")==0) show("Preferences","No saved visualizer settings in this archive.");
                 var evidence=DetailPage(f,"Evidence");
                 Fact(evidence,"Archive",row.id);
                 Fact(evidence,"Directory",extra.Str("folder"));
@@ -514,7 +571,6 @@ partial class Dashboard {
                 Fact(evidence,"Tested with",startup.Str("release"));
                 foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":
                     p.Key=="control_changes"?"Change receipts":Sentence(p.Key),Val(p.Value));
-                action("Check archive",143,()=>Run("backups",new {action="verify",name=row.id}));
             } else if(CompareWindows) {
                 show("Machine",WindowsValue(n.Get("machine")));
                 show("User",WindowsValue(n.Get("user")));
@@ -694,6 +750,8 @@ partial class Dashboard {
                     var receipt=DetailPage(f,"Approval");
                     Fact(receipt,"Target",n.Str("targetKey",n.Str("target")));
                     Fact(receipt,"Fingerprint",n.Str("fingerprint"));
+                    Fact(receipt,"Archive",n.Map("archive").Str("name"));
+                    Fact(receipt,"SHA-256",n.Map("archive").Str("sha256"));
                 }
             }
             if(component) {

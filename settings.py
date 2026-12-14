@@ -38,6 +38,9 @@ SIGNING_KEY = secrets.token_bytes(32)
 
 
 def initialize_settings(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS archive_restores(
+        revision INTEGER PRIMARY KEY, source TEXT NOT NULL
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS settings(
         revision INTEGER PRIMARY KEY, approved REAL, fingerprint TEXT UNIQUE,
         previous TEXT, desired TEXT, actor TEXT
@@ -185,7 +188,7 @@ def history_expiry(db, values, *, prune=False):
                     warning="Limits apply on the next scan. Restoring limits cannot recover expired history.")
 
 
-def preview(db, draft):
+def preview(db, draft, *, archive=None):
     current = read(db)
     values = draft.get("values")
     if isinstance(values,dict) and values.keys() in (*LEGACY,BACKUPS.keys(),RETENTION.keys(),RESTARTS.keys()):
@@ -199,19 +202,28 @@ def preview(db, draft):
                 target="inventory.sqlite / settings + alert_settings + scan_settings + backup_settings + retention_settings + restart_settings", expires=int(time.time()) + 300)
     if any(values[k]!=current["values"][k] for k in RETENTION):
         plan["historyExpiry"] = history_expiry(db,values)
+    if archive:
+        plan["archive"] = archive
     fingerprint = sign(plan)
     rollback = dict(plan, revision=plan["revision"]+1, before=values, values=plan["before"],
                     requires=fingerprint)
+    rollback.pop("archive",None)
     if "historyExpiry" in plan:
         rollback["historyExpiry"] = history_expiry(db,rollback["values"])
     return dict(plan=plan, fingerprint=fingerprint, rollback=dict(plan=rollback, fingerprint=sign(rollback)))
 
 
-def apply(db, request):
+def apply(db, request, *, root=None):
     plan = request.get("plan")
     if not isinstance(plan, dict) or request.get("fingerprint") != sign(plan):
         raise ValueError("Invalid plan approval")
     values = validate(plan.get("values"))
+    if "archive" in plan:
+        from verification import check_archive_digest
+        source = plan["archive"]
+        if root is None:
+            raise ValueError("Archive location required")
+        check_archive_digest(root.parent/source["name"],source["sha256"])
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = read(db)
@@ -230,6 +242,8 @@ def apply(db, request):
         db.execute("INSERT INTO backup_settings VALUES(?,?,?)", (change.lastrowid,*pair(BACKUPS)))
         db.execute("INSERT INTO retention_settings VALUES(?,?,?)", (change.lastrowid,*pair(RETENTION)))
         db.execute("INSERT INTO restart_settings VALUES(?,?,?)", (change.lastrowid,*pair(RESTARTS)))
+        if "archive" in plan:
+            db.execute("INSERT INTO archive_restores VALUES(?,?)",(change.lastrowid,json.dumps(source)))
         result = read(db)
         if result["values"] != values or result["fingerprint"] != request["fingerprint"]:
             raise ValueError("Settings verification failed. Transaction rolled back.")

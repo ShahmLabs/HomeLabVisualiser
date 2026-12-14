@@ -570,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not control.LOCK.acquire(blocking=False):
                         raise ValueError("Wait for the current operation before changing visualizer settings.")
                     try:
-                        result = settings.apply(db, request)
+                        result = settings.apply(db, request, root=ROOT)
                     finally:
                         control.LOCK.release()
                     reload_settings.set()

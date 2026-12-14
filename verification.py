@@ -73,7 +73,7 @@ def rehearse(db):
         recovery = db.execute("""SELECT count(*) FROM control_changes c
             WHERE outcome='Recovery required' AND id=(SELECT max(id) FROM control_changes WHERE target=c.target)""").fetchone()[0]
         stage = "Settings"
-        settings.read(db)
+        config = settings.read(db)
         profiles(db)
         for body, in db.execute("SELECT body FROM views"):
             if not isinstance(json.loads(body),dict):
@@ -85,8 +85,11 @@ def rehearse(db):
         stage = "Integrity after startup"
         if db.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
             raise ValueError
-        return dict(status="Review" if recovery or not restored else "Passed",
-                    sources=len(restored),recovery=recovery)
+        result = dict(status="Review" if recovery or not restored else "Passed",
+                      sources=len(restored),recovery=recovery)
+        if result["status"]=="Passed":
+            result["preferences"] = {k:config["values"][k] for k in config.get("storedKeys",[])}
+        return result
     except (sqlite3.Error,ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError,RecursionError):
         return dict(status="Failed",stage=stage)
 
@@ -97,6 +100,7 @@ def archives(db,root):
     checks = {name:(modified,size,at,json.loads(body)) for name,modified,size,at,body in
               db.execute("SELECT * FROM archive_checks")}
     current = settings.recovery_marks(db)
+    config = settings.read(db)
     rows = []
     for path in root.parent.glob("*.dpapi"):
         if not ARCHIVE.fullmatch(path.name) or not path.is_file() or path.resolve() != path:
@@ -108,6 +112,11 @@ def archives(db,root):
             result = prior[3]
             if result.get("startup",{}).get("release") != root.name:
                 result.pop("startup",None)
+            startup = result.get("startup",{})
+            stored = startup.pop("preferences",{})
+            if stored and startup.get("status")=="Passed" and not result.get("failed"):
+                row["preferences"] = {k:dict(current=config["values"][k],saved=v) for k,v in stored.items()
+                                      if k in settings.SCHEMA and v!=config["values"][k]}
             saved = result.pop("marks",{})
             row.update(checked=prior[2],result=result)
             if not result.get("failed") and saved:
@@ -117,7 +126,6 @@ def archives(db,root):
     rows.sort(key=lambda r:r["modified"],reverse=True)
     total = sum(r["size"] for r in rows)
     capacity = db.execute("PRAGMA page_count").fetchone()[0]*db.execute("PRAGMA page_size").fetchone()[0]
-    config = settings.read(db)
     limits = {key:config["values"][key] for key in settings.BACKUPS}
     count, budget = limits["backupCount"], limits["backupMiB"]*1024**2
     estimate = capacity+4096
@@ -137,20 +145,40 @@ def archives(db,root):
                 limits=dict(revision=config["revision"],schema=settings.BACKUPS,values=limits))
 
 
+def check_archive_digest(path, expected):
+    try:
+        if path.stat().st_size <= 129*1024**2 and path.resolve(strict=True)==path:
+            with path.open("rb") as file:
+                if hashlib.file_digest(file,"sha256").hexdigest().upper()==expected:
+                    return
+    except OSError:
+        pass
+    raise ValueError("Archive changed or unavailable. Check it again.")
+
+
 def backup(db,root,request):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Wait for the current operation to finish")
     try:
         listing = archives(db,root)
         create = request == {"action":"create"}
+        preview = request.get("action")=="preview"
         if create:
             if listing["blocked"]:
                 raise ValueError(listing["blocked"])
             name = time.strftime("homelab-%Y%m%dT%H%M%SZ.dpapi",time.gmtime())
         else:
             name = request.get("name")
-            if request.get("action") != "verify" or not any(r["name"] == name for r in listing["rows"]):
+            row = next((r for r in listing["rows"] if r["name"]==name),None)
+            if not row or request.get("action") not in ("verify","preview"):
                 raise ValueError("Select an existing visualizer archive")
+            if preview:
+                keys = request.get("keys")
+                if (not isinstance(keys,list) or not keys or len(keys)>len(settings.SCHEMA)
+                        or not all(isinstance(k,str) and k in row.get("preferences",{}) for k in keys)
+                        or len(set(keys))!=len(keys) or request.get("sha256")!=row["result"]["sha256"]
+                        or request.get("revision")!=listing["limits"]["revision"]):
+                    raise ValueError("Check this archive and select changed preferences from the current revision.")
         path = root.parent/name
         args = [PS,"-NoProfile","-NonInteractive","-File",str(root/"Backup.ps1"),"-Path",str(path)]
         options = dict(capture_output=True,check=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -166,12 +194,19 @@ def backup(db,root,request):
         try:
             reply = subprocess.run([*args,"-VerifyOnly","-AsJson"],**options)
             result = json.loads(reply.stdout)
-            with path.open("rb") as file:
-                if hashlib.file_digest(file,"sha256").hexdigest().upper() != result["sha256"]:
-                    raise ValueError
+            check_archive_digest(path,result["sha256"])
             result["startup"]["release"] = root.name
         except (OSError,subprocess.SubprocessError,ValueError,KeyError):
             result = dict(failed=True)
+        if preview:
+            startup = result.get("startup",{})
+            if (result.get("sha256")!=request["sha256"] or startup.get("status")!="Passed" or
+                    any(startup.get("preferences",{}).get(k)!=row["preferences"][k]["saved"] for k in keys)):
+                raise ValueError("Archive verification changed. Check it again.")
+            values = settings.read(db)["values"]
+            values.update({k:startup["preferences"][k] for k in keys})
+            source = dict(name=name,sha256=result["sha256"],revision=result["revision"])
+            return settings.preview(db,dict(revision=request["revision"],values=values),archive=source)
         with db:
             db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
                        (name,info.st_mtime_ns,info.st_size,time.time(),json.dumps(result)))

@@ -435,20 +435,21 @@ def receipts(db, target=None, receipt_id=None):
                                        END
                                    END, c.target,
                                    CASE WHEN target LIKE 'latency/%' THEN json_extract(plan,'$.name') END,
-                                   json_extract(plan,'$.batchSize')
+                                   json_extract(plan,'$.batchSize'),NULL
                             FROM control_changes c
                             WHERE (:target IS NULL OR c.target=:target) AND (:receipt IS NULL OR c.id=:receipt)
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
-                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL
-                            FROM current_revisions
+                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL,source
+                            FROM current_revisions LEFT JOIN archive_restores USING(revision)
                             WHERE (:target IS NULL OR :target='monitoring') AND (:receipt IS NULL OR revision=:receipt)
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
                  before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else old,
                  after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","environment/","ram/","latency/","ollama/"))) else new)
-            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size in changes]
+            | ({"archive":json.loads(source)} if source else {})
+            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size,source in changes]
 
 
 def registry(db, include_session=False):

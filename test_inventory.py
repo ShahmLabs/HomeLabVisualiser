@@ -621,6 +621,36 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(listing()["limits"]["values"],dict(backupCount=50,backupMiB=256))
             self.assertEqual(listing()["count"],51)
 
+    def test_selected_preferences_require_the_verified_archive_until_apply(self):
+        import hashlib, settings, verification, control
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        with TemporaryDirectory() as folder, patch("verification.installed",return_value=("Passed","",None)):
+            root = Path(folder).resolve()/"release"
+            path = root.parent/"verified-1.0.dpapi"
+            path.write_bytes(b"original")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest().upper()
+            startup = dict(status="Passed",preferences=dict(pollSeconds=90,diskFreePercent=22))
+            result = dict(revision=5,sha256=digest,startup=startup)
+            request = dict(action="preview",name=path.name,sha256=digest,revision=0,keys=["pollSeconds"])
+            with patch("verification.subprocess.run") as check:
+                check.return_value.stdout = json.dumps(result)
+                verification.backup(self.db,root,dict(action="verify",name=path.name))
+                with self.assertRaisesRegex(ValueError,"select changed"):
+                    verification.backup(self.db,root,dict(request,keys=["historyDays"]))
+                approval = verification.backup(self.db,root,request)
+            path.write_bytes(b"replaced")
+            with self.assertRaisesRegex(ValueError,"Archive changed"):
+                settings.apply(self.db,approval,root=root)
+            self.assertEqual(settings.read(self.db)["revision"],0)
+            path.write_bytes(b"original")
+            saved = settings.apply(self.db,approval,root=root)
+            self.assertEqual((saved["values"]["pollSeconds"],saved["values"]["diskFreePercent"]),(90,10))
+            self.assertEqual(control.receipts(self.db)[0]["archive"]["sha256"],digest)
+            path.unlink()
+            self.assertEqual(settings.apply(self.db,approval["rollback"])["values"]["pollSeconds"],60)
+
     def test_rehearsal_checks_cached_inventory_and_reconciles_only_the_copy(self):
         import verification
         self.collect(lambda:[])

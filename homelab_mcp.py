@@ -759,7 +759,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive") for r in data["receipts"]),"",offset,25)
 
 def archive_summary(row):
     result = row.get("result",{})
@@ -777,10 +777,12 @@ def homelab_backups(offset: int=0) -> dict[str,Any]:
 
 def run_backup(request):
     result = api("backups",request)
-    summary = next((archive_summary(r) for r in api("backups")["rows"] if r["name"]==result["name"]),None)
+    listing = api("backups")
+    row = next((r for r in listing["rows"] if r["name"]==result["name"]),None)
+    summary = archive_summary(row) if row else None
     if not summary or summary["failed"]!=result["failed"]:
         raise ToolError("Archive changed or unavailable after the operation. Check homelab_backups before retrying.")
-    return summary
+    return dict(summary,currentRevision=listing["limits"]["revision"],**fields(row,"preferences"))
 
 
 @mcp.tool(annotations=LOCAL)
@@ -798,10 +800,17 @@ async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_check_backup(name: str) -> dict[str,Any]:
-    """Verify an encrypted archive and rehearse database startup in memory. Check startup.status separately from integrity. No live restoration."""
+    """Verify an encrypted archive and rehearse startup in memory. On success, preferences lists explicitly stored visualizer settings that differ. Use currentRevision and sha256 with homelab_preview_backup. No live restoration."""
     if not any(row["name"]==name for row in api("backups")["rows"]):
         raise ToolError("Choose an existing archive from homelab_backups.")
     return run_backup(dict(action="verify",name=name))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: list[str]) -> dict[str,Any]:
+    """Recheck one archive and preview only selected keys from homelab_check_backup preferences. Use its name, sha256 and currentRevision. No database replacement or changes to applications."""
+    return remember("settings",api("backups",dict(action="preview",name=name,sha256=sha256,
+                                                revision=current_revision,keys=keys)))
 
 
 IMPACT = {
@@ -853,6 +862,9 @@ def remember(adapter, approval):
     if "historyExpiry" in plan:
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
+    if "archive" in plan:
+        view["archive"] = plan["archive"]
+        view["impact"] = "Restore selected visualizer preferences only. " + view["impact"]
     if "changes" in plan:
         if adapter=="latency":
             view["changes"] = [fields(c,"target name version before after") for c in plan["changes"]]

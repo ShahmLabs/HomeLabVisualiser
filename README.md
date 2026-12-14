@@ -457,14 +457,18 @@ For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, 
 
 An individual review runs a fixed `photoprism config --tsv` command only for a healthy, nonprivileged container with the expected storage mount and a matching local image. Filtering inside the container allows only known log settings and explicit worker counts. Unrecognized counts, debug or trace logging and unavailable reports leave the corresponding comparison unknown. Automatic scans and fleet reviews skip the command. MCP returns `applicationConfig` separately from the Compose checks for **homelab_compose_review** and **homelab_preview** on that target.
 
-### Deploy a stateless Compose stack
+### Deploy a managed Compose stack
 
 Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **Override** for a second services mapping and **Inputs (.env)** for referenced non-secret preferences. Select **Review deployment**. Review the exact images, container changes and network in **Plan details**, then type the project name to enable deployment. Use **Saved stacks** to edit the merged configuration. Original files stay untouched.
 
-- Use a unique project name starting with `hv-` and one to six services. Each needs a trusted local tagged image or repository digest with a built-in health check and no image volumes. The plan pins the local image ID. Only use images that can run with a read-only root, 32 MiB of temporary space at `/tmp`, dropped capabilities and 128 processes.
+- Use a unique project name starting with `hv-` and one to six services. Each needs a trusted local tagged image or repository digest with a built-in health check. The plan pins the local image ID. Only use images that can run with a read-only root, 32 MiB of temporary space at `/tmp`, dropped capabilities and 128 processes.
 - Use environment mappings with supported preference values such as `TZ: UTC`. A value of `${TZ}` reads TZ from the Inputs editor. Keep credentials out of every editor. The override can replace image, individual environment keys, restart, mem_limit and cpus. Set dependencies in the base as a list of service names. Compose waits for healthy dependencies.
 - Memory options are 128m, 256m, 512m and 1024m. CPUs range from 0.1 to 2. Restart accepts `"no"`, `on-failure` or `unless-stopped`. Defaults are 256m, 0.5 CPU and no restart.
-- Without ports the network is internal. Publishing a TCP port such as `127.0.0.1:8080:80` allows outbound bridge access. Updates preserve the isolation mode. Builds, commands, mounts, privileged settings and external projects are rejected.
+- Without ports the network is internal. Publishing a TCP port such as `127.0.0.1:8080:80` allows outbound bridge access. Updates preserve the isolation mode. Builds, commands, host mounts, privileged settings and external projects are rejected.
+
+For persistent data, declare `volumes: {store: {}}` at the top level and `volumes: ["store:/data"]` under the service. Map every volume declared by the image. Each project supports up to eight active named volumes, with one service and one directory per volume. Supported paths are `/data`, `/config`, `/storage`, `/var/lib/<name>` and `/app/data`, `/app/save`, `/app/config` or `/app/storage`.
+
+Review **Storage** for the Docker name and action. Creation requires a free name. Reuse requires matching ownership, creation time, service, directory and image ID. Use a separate migration procedure for image upgrades. Removing a stack keeps its volumes. **Saved stacks → Storage retained** reloads the last configuration for review. Missing, replaced or shared storage blocks reuse. **Rollback restores configuration only.** Keep independent application backups because writes inside volumes survive rollback.
 
 To add or remove services, open **Saved stacks** and edit the services mapping. Review lists additions and removals. Existing host ports cannot transfer between services in the same change. The collector verifies the new service set and its health before stopping removed containers by ID. An unexpected network member or changed ownership blocks the operation.
 

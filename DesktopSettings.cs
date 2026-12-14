@@ -2027,7 +2027,7 @@ partial class Dashboard {
             box.SetBounds(D(20),D(63),D(680),D(315));
             editors.Add(box); form.Controls.Add(box);
         }
-        var status=Caption("Use a name beginning with hv- and local images with health checks. Stateless services only. Keep secrets out of all three files.",TextFont,Hint);
+        var status=Caption("Use a name beginning with hv- and local images with health checks. Map persistent data to named volumes. Keep secrets out of all three files.",TextFont,Hint);
         status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
         var managed=Command(form,"Saved stacks",420,16,136);
@@ -2044,15 +2044,18 @@ partial class Dashboard {
                 var menu=new ContextMenuStrip {Font=TextFont};
                 menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
                 foreach(var project in projects) {
-                    var item=menu.Items.Add(project.Str("name")+(project.ContainsKey("text")?"":" · "+project.Str("status")));
+                    bool retained=project.Str("status")=="Storage retained";
+                    var item=menu.Items.Add(project.Str("name")+(project.ContainsKey("text") && !retained?"":" · "+project.Str("status")));
                     item.Enabled=project.ContainsKey("text");
                     item.Click+=delegate {
                         if(editors.Any(e=>e.TextLength>0) && MessageBox.Show(form,"Replace all three editor contents?",project.Str("name"),
                             MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                         foreach(var box in editors) box.Clear();
                         editors[0].Text=project.Str("text").Replace("\n","\r\n"); select(0);
-                        remove.Tag=project.Str("name"); remove.Visible=true;
-                        status.Text="Last saved settings. Review checks current Docker resources and resolves local image tags again.";
+                        remove.Tag=project.Str("name"); remove.Visible=!retained;
+                        status.Text=project.Items("retained").Length>0?
+                            "Retained storage on record    ·    "+String.Join(", ",project.Items("retained")):
+                            "Last saved settings. Review checks current Docker resources and resolves local image tags again.";
                     };
                 }
                 menu.Show(managed,new Point(0,managed.Height));
@@ -2627,10 +2630,21 @@ partial class Dashboard {
                 impact="Removed or recreated services lose temporary data. Removal waits for the remaining services to pass health checks.";
             foreach(var service in plan.Items("removed")) changes.Rows.Add(service,"Running","Remove service");
             foreach(var service in plan.Items("added")) changes.Rows.Add(service,"—","Add service");
+            if(plan.Map("volumeActions").Count>0) {
+                impact="Temporary data is lost on removal or recreation. Named volumes stay on disk. Rollback restores configuration only.";
+                var storage=DetailPage(review,"Storage","Volume","Service","Directory","Action");
+                foreach(var pair in plan.Map("volumeActions")) {
+                    var record=plan.Map("storage").Map(pair.Key);
+                    string volume=plan.Str("name")+"_"+pair.Key;
+                    storage.Rows.Add(volume,record.Str("service"),record.Str("path"),pair.Value);
+                    changes.Rows.Add("Volume · "+pair.Key,record.ContainsKey("created")?"Existing":"—",pair.Value);
+                }
+            }
             foreach(var service in old.Keys.Union(next.Keys)) {
                 var a=old.Map(service); var b=next.Map(service);
                 if(b.Count==0) Fact(exact,service+" removed image",a.Str("id"));
                 else foreach(string key in a.Keys.Union(b.Keys)) {
+                    if(key=="volumes") continue;
                     object prior=a.Get(key),future=b.Get(key);
                     if(Json.Encode(prior)==Json.Encode(future)) continue;
                     if(key=="id") {

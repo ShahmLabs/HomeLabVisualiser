@@ -1,4 +1,4 @@
-"""Stateless Docker Compose projects managed through signed local plans."""
+"""Docker Compose projects managed through signed local plans."""
 import _winapi
 from contextlib import ExitStack
 import json
@@ -27,7 +27,7 @@ def cli(*args,body="",timeout=8):
         creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
 
 
-def image_id(ref):
+def image_id(ref,targets=()):
     if not isinstance(ref,str) or not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,150}(?::[A-Za-z0-9_.-]{1,64}|@sha256:[a-f0-9]{64})",ref):
         raise ValueError("Use a local image with an explicit tag or repository digest.")
     try:
@@ -35,9 +35,23 @@ def image_id(ref):
             '[{{json .Id}},{{json (index .Config "Volumes")}},{{json (index .Config "Healthcheck")}}]',ref))
     except (subprocess.SubprocessError,OSError,ValueError):
         raise ValueError("Cannot inspect a local image. Pull and review it first.") from None
-    if volumes or not probe or (probe.get("Test") or [""])[0] not in ("CMD","CMD-SHELL"):
-        raise ValueError("Each image needs a built-in health check and no declared volumes.")
+    if not probe or (probe.get("Test") or [""])[0] not in ("CMD","CMD-SHELL"):
+        raise ValueError("Each image needs a built-in health check.")
+    if set(volumes or {})-set(targets):
+        raise ValueError("Map every image volume to a named project volume. Anonymous storage is unsupported.")
     return uid
+
+
+def mounts(services):
+    return {key:(service,path) for service,spec in services.items()
+            for key,path in (entry.split(":") for entry in spec.get("volumes",[]))}
+
+
+def document(name,services):
+    result = dict(name=name,services=services)
+    if volumes:=mounts(services):
+        result["volumes"] = {key:{} for key in volumes}
+    return result
 
 
 def parse(text,override="",inputs=""):
@@ -49,11 +63,16 @@ def parse(text,override="",inputs=""):
         values = declarations(inputs.splitlines())
     except (ValueError,TypeError,RecursionError,OverflowError):
         raise ValueError("Check the YAML, duplicate keys and input file syntax.") from None
-    if (not isinstance(base,dict) or set(base)!={"name","services"} or
+    if (not isinstance(base,dict) or set(base)-{"name","services","volumes"} or not {"name","services"}<=base.keys() or
             not isinstance(base["name"],str) or not re.fullmatch(NAME,base["name"]) or
             not isinstance(base["services"],dict) or not 1<=len(base["services"])<=6):
         raise ValueError("Use name: hv-<stack> and one to six services.")
     services = base["services"]
+    volumes = base.get("volumes",{})
+    if (not isinstance(volumes,dict) or len(volumes)>8 or any(
+            not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}",k) or v not in (None,{}) for k,v in volumes.items())):
+        raise ValueError("Declare up to eight local named volumes without external names or driver options.")
+    attached = set()
     if (not isinstance(extra,dict) or set(extra)!={"services"} or not isinstance(extra["services"],dict)
             or not extra["services"].keys()<=services.keys()):
         raise ValueError("Overrides must reference services in this file.")
@@ -62,8 +81,18 @@ def parse(text,override="",inputs=""):
         patch = extra["services"].get(name,{})
         common = {"image","environment","restart","mem_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
-                or set(spec)-common-{"ports","depends_on"} or set(patch)-common):
-            raise ValueError("Use image, environment, restart, mem_limit and cpus. Put ports and depends_on in the base.")
+                or set(spec)-common-{"ports","depends_on","volumes"} or set(patch)-common):
+            raise ValueError("Use image, environment, restart, mem_limit and cpus. Put volumes, ports and depends_on in the base.")
+        paths = set()
+        if not isinstance(spec.get("volumes",[]),list):
+            raise ValueError("List mounts as volume:/data.")
+        for entry in spec.get("volumes",[]):
+            key,_,path = entry.partition(":") if isinstance(entry,str) else ("","","")
+            if (key not in volumes or key in attached or path in paths or
+                    not re.fullmatch(r"/(?:data|config|storage|var/lib/[a-z0-9_-]+|app/(?:data|save|config|storage))",path)):
+                raise ValueError("Use one named volume per data directory and one service per volume.")
+            paths.add(path)
+            attached.add(key)
         env = {}
         for layer in (spec,patch):
             fields = layer.get("environment",{})
@@ -91,7 +120,9 @@ def parse(text,override="",inputs=""):
                 or type(spec.setdefault("cpus",0.5)) not in (float,int) or not 0.1<=spec["cpus"]<=2):
             raise ValueError("Use 128m, 256m, 512m or 1024m, 0.1–2 CPUs and a supported restart policy.")
         spec["cpus"] = int(spec["cpus"]) if spec["cpus"] in (1,2) else spec["cpus"]
-        spec["id"] = image_id(spec.get("image"))
+        spec["id"] = image_id(spec.get("image"),paths)
+    if attached!=volumes.keys():
+        raise ValueError("Remove unused volume declarations. Existing data is retained.")
     if used!=values.keys():
         raise ValueError("Supply only inputs referenced by the same environment key.")
     return base["name"],services
@@ -108,7 +139,10 @@ def model(name,owner,services):
                     depends_on={d:{"condition":"service_healthy"} for d in item.get("depends_on",[])})
         specs[key] = spec
     network = {"labels":{OWNER:owner},"internal":not any(v.get("ports") for v in services.values())}
-    return json.dumps(dict(name=name,services=specs,networks={"default":network}),sort_keys=True)
+    result = dict(name=name,services=specs,networks={"default":network})
+    if volumes:=mounts(services):
+        result["volumes"] = {key:dict(external=True,name=name+"_"+key) for key in volumes}
+    return json.dumps(result,sort_keys=True)
 
 
 def compose(name,body,*args,timeout=8):
@@ -135,8 +169,11 @@ def current(name,owner,allowed):
     ids = {}
     for r in rows:
         key = r[7]
-        if (not any(key in specs and r[2]==specs[key]["id"] and r[19]==expected.get(key) for specs,expected in allowed)
-                or r[17] or any(m["Type"]!="tmpfs" for m in r[11]) or key in ids or
+        mounted = {(m["Type"],m.get("Name"),m["Destination"],m["RW"]) for m in r[11] if m["Type"]!="tmpfs"}
+        if (not any(key in specs and r[2]==specs[key]["id"] and r[19]==expected.get(key) and
+                    mounted=={("volume",name+"_"+v,p,True) for v,(s,p) in mounts(specs).items() if s==key}
+                    for specs,expected in allowed)
+                or r[17] or key in ids or
                 cli("inspect","--type","container","--format",'{{index .Config.Labels "'+OWNER+'"}}',r[0])!=owner):
             raise IdentityConflict("Unexpected service, identity, mount or ownership. Inspect Docker before continuing.")
         ids[key] = r[0]
@@ -190,10 +227,19 @@ def projects(db):
         item = dict(name=target[7:],status=status)
         if status in ("Verified","Rolled back"):
             specs = plan["after" if status=="Verified" else "before"]
+            active = mounts(specs)
+            item["retained"] = sorted(item["name"]+"_"+key for key,record in plan.get("storage",{}).items()
+                                      if record.get("created") and key not in active)
             if not specs:
-                continue
+                if not item["retained"]:
+                    continue
+                item["status"] = "Storage retained"
+                specs = plan["before"] or plan["after"]
             services = {k:{f:v for f,v in s.items() if f!="id"} for k,s in specs.items()}
-            item["text"] = json.dumps(dict(name=item["name"],services=services),indent=2)
+            if item["status"]=="Storage retained":
+                for key,spec in services.items():
+                    spec["image"] = specs[key]["id"]
+            item["text"] = json.dumps(document(item["name"],services),indent=2)
         rows.append(item)
     return dict(projects=rows)
 
@@ -202,8 +248,35 @@ def validate_saved(name,services):
     if services:
         pinned = {k:dict(s,image=s["id"]) for k,s in services.items()}
         clean = {k:{f:v for f,v in s.items() if f!="id"} for k,s in pinned.items()}
-        if parse(json.dumps(dict(name=name,services=clean)))[1]!=pinned:
+        if parse(json.dumps(document(name,clean)))[1]!=pinned:
             raise ValueError("Cannot validate the saved configuration.")
+
+
+def check_storage(plan,ids,create=False):
+    for key in plan["volumeActions"]:
+        record = plan["storage"][key]
+        volume = plan["name"]+"_"+key
+        if not record.get("created"):
+            if cli("volume","ls","--filter","name=^"+volume+"$","--format","{{.Name}}"):
+                raise IdentityConflict("The planned volume name is already in use. Choose another volume.")
+            if not create:
+                continue
+            cli("volume","create","--driver","local","--label",OWNER+"="+plan["owner"],
+                "--label",OWNER+".binding="+record["binding"],volume)
+        try:
+            details = cli("volume","inspect","--format",
+                '[{{json .Driver}},{{json .Options}},{{json .CreatedAt}},{{json .Labels}}]',volume)
+            driver,options,created,labels = json.loads(details)
+        except (subprocess.SubprocessError,ValueError):
+            raise IdentityConflict("Cannot verify project storage. Check Docker volumes before continuing.") from None
+        if (driver!="local" or options or not created or not isinstance(labels,dict)
+                or labels.get(OWNER)!=plan["owner"] or labels.get(OWNER+".binding")!=record["binding"]
+                or created!=record.get("created",created)):
+            raise IdentityConflict("Volume ownership or identity changed. Inspect storage before continuing.")
+        users = cli("ps","-aq","--no-trunc","--filter","volume="+volume).split()
+        if any(uid!=ids.get(record["service"]) for uid in users):
+            raise IdentityConflict("A different container is attached to a project volume.")
+        record["created"] = created
 
 
 def preview(db,request):
@@ -238,22 +311,44 @@ def preview(db,request):
             if ports.setdefault(port.split(":")[1],key)!=key:
                 raise ValueError("Choose a different host port. Another service uses this one.")
     owner = last["owner"] if last else secrets.token_hex(16)
+    storage = last.get("storage",{}) if last else {}
+    previous,desired = mounts(before),mounts(after)
+    actions = {}
+    for key in sorted(previous.keys()|desired.keys()):
+        if key in previous and key not in storage:
+            raise IdentityConflict("Missing storage receipt. Reconcile the project before editing.")
+        if key not in desired:
+            actions[key] = "Retain"
+            continue
+        service,path = desired[key]
+        binding = dict(service=service,path=path,image=after[service]["id"])
+        if key in storage and any(storage[key].get(k)!=v for k,v in binding.items()):
+            raise ValueError("Volume is bound to another service, directory or image. Review data migration first.")
+        if key not in storage:
+            if len(storage)>=32:
+                raise ValueError("Project storage history is full. Review retained volumes before allocating more.")
+            storage[key] = dict(binding,binding=secrets.token_hex(16))
+        actions[key] = "Reuse" if storage[key].get("created") else "Create"
     old = hashes(name,model(name,owner,before)) if before else {}
     new = hashes(name,model(name,owner,after)) if after else {}
     live = verify(name,owner,before,old)
     if last and live!=last["verified"]:
         raise ValueError("Live resources changed outside this dashboard.")
     plan = dict(target="deploy/"+name,name=name,scope="deploy",version=version,owner=owner,
+                storage=storage,volumeActions=actions,
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
     ready(plan)
+    check_storage(plan,live["containers"])
     return dict(plan=plan,fingerprint=sign({"deploy":plan}))
 
 
 def ready(plan):
-    for uid in {s["id"] for side in ("before","after") for s in plan[side].values()}:
-        if image_id(uid)!=uid:
+    images = {(s["id"],tuple(v.split(":")[1] for v in s.get("volumes",[])))
+              for side in ("before","after") for s in plan[side].values()}
+    for uid,targets in images:
+        if image_id(uid,targets)!=uid:
             raise ValueError("An approved image is unavailable.")
     for label,path in maintenance.LOCKS.items():
         status = maintenance.lock_status(path)
@@ -268,6 +363,7 @@ def transition(plan,reverse=False):
     _,ids,net = current(name,owner,allowed)
     if not reverse and dict(containers=ids,network=net)!=plan["live"]:
         raise IdentityConflict("Resource identity changed before deployment.")
+    check_storage(plan,ids)
     retiring = {key:uid for key,uid in ids.items() if key not in specs}
     if specs:
         body = model(name,owner,specs)
@@ -284,7 +380,9 @@ def transition(plan,reverse=False):
         cli("container","rm",*retiring.values())
     if not specs and net:
         cli("network","rm",net)
-    return verify(name,owner,specs,expected)
+    live = verify(name,owner,specs,expected)
+    check_storage(plan,live["containers"])
+    return live
 
 
 def apply(db,approval):
@@ -307,13 +405,15 @@ def apply(db,approval):
                     verify(name,plan["owner"],plan["before"],plan["oldHashes"])!=plan["live"] or
                     time.time()>=plan["expires"]):
                 raise ValueError("Stale or expired deployment. Preview again.")
+            check_storage(plan,plan["live"]["containers"])
             with db:
                 uid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                     VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(plan),os.getlogin())).lastrowid
             outcome = "Recovery required"
-            record = dict(plan)
+            record = json.loads(json.dumps(plan))
             try:
-                record["verified"] = transition(plan)
+                check_storage(record,plan["live"]["containers"],create=True)
+                record["verified"] = transition(record)
                 outcome = "Verified"
             except subprocess.TimeoutExpired:
                 record["failure"] = "Timeout. Docker state uncertain."
@@ -322,7 +422,7 @@ def apply(db,approval):
             except (OSError,ValueError,subprocess.SubprocessError) as exc:
                 record["failure"] = "Verification failed" if isinstance(exc,ValueError) else "Docker command failed"
                 try:
-                    record["verified"] = transition(plan,True)
+                    record["verified"] = transition(record,True)
                     outcome = "Rolled back"
                 except (OSError,ValueError,subprocess.SubprocessError):
                     pass

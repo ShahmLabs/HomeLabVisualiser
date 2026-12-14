@@ -923,7 +923,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
-    "deploy":"Apply a live stateless Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
+    "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
@@ -953,6 +953,11 @@ def remember(adapter, approval):
             view["impact"] += " Removed services lose all transient data."
         if not plan["after"]:
             view["impact"]="Remove this project's containers and network. All transient state will be lost."
+        if plan["volumeActions"]:
+            view["volumes"] = [dict(name=plan["name"]+"_"+key,action=action,
+                                    **fields(plan["storage"][key],"service path created"))
+                               for key,action in plan["volumeActions"].items()]
+            view["impact"] += " Named volumes are retained. Rollback does not undo application data changes."
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
     if adapter=="media" and plan.get("section")=="imports":
@@ -1464,7 +1469,7 @@ def homelab_preview_remove_stack(project: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_deployment(text: str, override: str="", inputs: str="") -> dict[str,Any]:
-    """Preview a new or updated stateless hv- Compose project from YAML or JSON text. Local tagged images need built-in health checks and no volumes. Supports environment mappings, same-key non-secret inputs, loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. Restore via History."""
+    """Preview a managed hv- Compose project from YAML or JSON text. Local images need built-in health checks. Map each image volume to a project volume, e.g. store:/data. Supports environment mappings, same-key non-secret inputs, loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
     return remember("deploy",api("deploy/preview",dict(text=text,override=override,inputs=inputs)))
 
 

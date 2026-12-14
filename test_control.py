@@ -32,9 +32,40 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.parse(body,inputs="TZ=UTC\nTOKEN=private")
 
+    def test_storage_is_explicit_private_and_bound_to_its_image(self):
+        doc = dict(name="hv-test",services={"web":dict(image="local/web:1",volumes=["store:/data"])},
+                   volumes={"store":{}})
+        inspected = json.dumps(["sha256:"+"b"*64,{"/data":{}},{"Test":["CMD","check"]}])
+        with patch.object(deployment,"cli",return_value=inspected):
+            name,specs = deployment.parse(json.dumps(doc))
+            self.assertEqual(json.loads(deployment.model(name,"owner",specs))["volumes"],
+                             {"store":{"name":"hv-test_store","external":True}})
+            with self.assertRaises(ValueError):
+                deployment.image_id("local/web:1")
+            for bad in ({"external":True},{"driver_opts":{"device":"/"}}):
+                with self.assertRaises(ValueError):
+                    deployment.parse(json.dumps(dict(doc,volumes={"store":bad})))
+            doc["services"]["other"] = doc["services"]["web"]
+            with self.assertRaises(ValueError):
+                deployment.parse(json.dumps(doc))
+
+    def test_storage_rejects_preexisting_replaced_and_shared_volumes(self):
+        item = dict(binding="pin",service="web")
+        plan = dict(name="hv-test",owner="owner",storage={"store":item},volumeActions={"store":"Create"})
+        with patch.object(deployment,"cli",return_value="hv-test_store") as run:
+            with self.assertRaises(deployment.IdentityConflict):
+                deployment.check_storage(plan,{},create=True)
+            self.assertEqual(run.call_count,1)
+        item["created"] = "first"
+        labels = {deployment.OWNER:"owner",deployment.OWNER+".binding":"pin"}
+        for created,users in (("second",""),("first","unrelated")):
+            with patch.object(deployment,"cli",side_effect=[json.dumps(["local",None,created,labels]),users]):
+                with self.assertRaises(deployment.IdentityConflict):
+                    deployment.check_storage(plan,{"web":"original"})
+
     def test_replaced_container_blocks_service_removal_after_compose_up(self):
         live = dict(containers={"web":"a","worker":"b"},network="net")
-        plan = dict(name="hv-test",owner="owner",live=live,before={"web":{},"worker":{}},
+        plan = dict(name="hv-test",owner="owner",live=live,volumeActions={},before={"web":{},"worker":{}},
                     after={"web":{"id":"image"}},oldHashes={},newHashes={"web":"hash"})
         observations = [([],live["containers"],"net"),([],{"web":"a","worker":"changed"},"net")]
         with patch.object(deployment,"current",side_effect=observations), patch.object(deployment,"cli",return_value="web hash") as cli:

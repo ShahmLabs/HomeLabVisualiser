@@ -464,7 +464,11 @@ Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **O
 - Use a unique project name starting with `hv-` and one to six services. Each needs a trusted local tagged image or repository digest with a built-in health check and no image volumes. The plan pins the local image ID. Only use images that can run with a read-only root, 32 MiB of temporary space at `/tmp`, dropped capabilities and 128 processes.
 - Use environment mappings with supported preference values such as `TZ: UTC`. A value of `${TZ}` reads TZ from the Inputs editor. Keep credentials out of every editor. The override can replace image, individual environment keys, restart, mem_limit and cpus. Set dependencies in the base as a list of service names. Compose waits for healthy dependencies.
 - Memory options are 128m, 256m, 512m and 1024m. CPUs range from 0.1 to 2. Restart accepts `"no"`, `on-failure` or `unless-stopped`. Defaults are 256m, 0.5 CPU and no restart.
-- Without ports the network is internal. Publishing a TCP port such as `127.0.0.1:8080:80` allows outbound bridge access. Updates preserve the service list and isolation mode. Builds, commands, mounts, privileged settings and external projects are rejected.
+- Without ports the network is internal. Publishing a TCP port such as `127.0.0.1:8080:80` allows outbound bridge access. Updates preserve the isolation mode. Builds, commands, mounts, privileged settings and external projects are rejected.
+
+To add or remove services, open **Saved stacks** and edit the services mapping. Review lists additions and removals. Existing host ports cannot transfer between services in the same change. The collector verifies the new service set and its health before stopping removed containers by ID. An unexpected network member or changed ownership blocks the operation.
+
+To remove a whole stack, select the saved stack and choose **Review removal…** before editing, or call `homelab_preview_remove_stack(project)`. Check the listed services and confirm the exact name. History can recreate the approved configuration while its pinned images remain available. Temporary data is lost.
 
 **History → Preview restore** prepares the previous configuration. Reversing a creation removes the owned containers and network. Recreation loses temporary data. A failed check attempts rollback when ownership is still verified. On timeout, interruption or uncertain rollback, inspect Docker and the receipt before any manual recovery. Further changes to that project stay blocked.
 

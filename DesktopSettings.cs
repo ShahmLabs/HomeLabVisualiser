@@ -2031,6 +2031,9 @@ partial class Dashboard {
         status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
         var managed=Command(form,"Saved stacks",420,16,136);
+        var remove=Command(form,"Review removal…",233,458,169);
+        remove.Visible=false;
+        foreach(var editor in editors) editor.TextChanged+=delegate { remove.Visible=false; remove.Tag=null; };
         managed.Click+=async delegate {
             managed.Enabled=false;
             try {
@@ -2048,6 +2051,7 @@ partial class Dashboard {
                             MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                         foreach(var box in editors) box.Clear();
                         editors[0].Text=project.Str("text").Replace("\n","\r\n"); select(0);
+                        remove.Tag=project.Str("name"); remove.Visible=true;
                         status.Text="Last saved settings. Review checks current Docker resources and resolves local image tags again.";
                     };
                 }
@@ -2073,10 +2077,12 @@ partial class Dashboard {
         };
         var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
         var cancel=Command(form,"Cancel",584,458,116); form.CancelButton=cancel; cancel.DialogResult=DialogResult.Cancel;
-        preview.Click+=async delegate {
+        EventHandler review=async delegate(object sender,EventArgs args) {
             form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
             try {
-                var approval=await Api("deploy/preview",new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text});
+                object request=sender==remove?(object)new {remove=remove.Tag}:
+                    new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text};
+                var approval=await Api("deploy/preview",request);
                 if(form.IsDisposed) return;
                 form.Enabled=true;
                 var plan=approval.Map("plan");
@@ -2087,6 +2093,7 @@ partial class Dashboard {
                 if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Unable to verify the result. Check History before retrying.";
             } finally { if(!form.IsDisposed) form.Enabled=true; }
         };
+        preview.Click+=review; remove.Click+=review;
         select(0);
         return form;
     }
@@ -2614,12 +2621,16 @@ partial class Dashboard {
             var old=plan.Map("before"); var next=plan.Map("after");
             changes.Columns[0].FillWeight=110;
             if(old.Count==0) changes.Columns[1].Visible=false;
-            if(next.Count==0) changes.Columns[2].Visible=false;
             impact=next.Count==0?"Remove this stack and its network. All temporary data will be lost.":
                 "Live Docker deployment. Recreated services lose temporary data. No builds, pulls or host mounts.";
+            if(next.Count>0 && plan.Items("removed").Length>0)
+                impact="Removed or recreated services lose temporary data. Removal waits for the remaining services to pass health checks.";
+            foreach(var service in plan.Items("removed")) changes.Rows.Add(service,"Running","Remove service");
+            foreach(var service in plan.Items("added")) changes.Rows.Add(service,"—","Add service");
             foreach(var service in old.Keys.Union(next.Keys)) {
                 var a=old.Map(service); var b=next.Map(service);
-                foreach(string key in a.Keys.Union(b.Keys)) {
+                if(b.Count==0) Fact(exact,service+" removed image",a.Str("id"));
+                else foreach(string key in a.Keys.Union(b.Keys)) {
                     object prior=a.Get(key),future=b.Get(key);
                     if(Json.Encode(prior)==Json.Encode(future)) continue;
                     if(key=="id") {

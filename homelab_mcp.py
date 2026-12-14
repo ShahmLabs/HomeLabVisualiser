@@ -948,7 +948,9 @@ def remember(adapter, approval):
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter pythonStartup limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
     if adapter=="deploy":
-        view.update(fields(plan,"live oldHashes newHashes"))
+        view.update(fields(plan,"live oldHashes newHashes added removed"))
+        if plan["removed"]:
+            view["impact"] += " Removed services lose all transient data."
         if not plan["after"]:
             view["impact"]="Remove this project's containers and network. All transient state will be lost."
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
@@ -1452,6 +1454,12 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 def homelab_deployments() -> dict[str,Any]:
     """List the visualizer's managed Compose projects. Text is the last saved model for editing. Preview again to confirm live identity and resolve local image tags."""
     return api("deploy")
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_remove_stack(project: str) -> dict[str,Any]:
+    """Preview removal of a visualizer-managed stack and its network. Temporary data cannot be restored."""
+    return remember("deploy",api("deploy/preview",{"remove":project}))
 
 
 @mcp.tool(annotations=READ)

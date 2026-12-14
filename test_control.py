@@ -32,6 +32,16 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.parse(body,inputs="TZ=UTC\nTOKEN=private")
 
+    def test_replaced_container_blocks_service_removal_after_compose_up(self):
+        live = dict(containers={"web":"a","worker":"b"},network="net")
+        plan = dict(name="hv-test",owner="owner",live=live,before={"web":{},"worker":{}},
+                    after={"web":{"id":"image"}},oldHashes={},newHashes={"web":"hash"})
+        observations = [([],live["containers"],"net"),([],{"web":"a","worker":"changed"},"net")]
+        with patch.object(deployment,"current",side_effect=observations), patch.object(deployment,"cli",return_value="web hash") as cli:
+            with self.assertRaises(deployment.IdentityConflict):
+                deployment.transition(plan)
+            self.assertEqual([call.args[0] for call in cli.call_args_list],["compose","compose"])
+
     def test_deployment_requires_project_confirmation_and_rejects_altered_plans(self):
         plan = dict(name="hv-test",after={})
         approval = dict(plan=plan,fingerprint=settings.sign({"deploy":plan}))

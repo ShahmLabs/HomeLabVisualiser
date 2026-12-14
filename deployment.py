@@ -122,37 +122,53 @@ def hashes(name,body):
         raise ValueError("Docker Compose rejected the model. Check dependencies and resource settings.") from None
 
 
+class IdentityConflict(ValueError):
+    """A competing change makes both forward writes and rollback unsafe."""
+
+
 def current(name,owner,allowed):
     rows = [r for r in docker() if r[6]==name]
     net = cli("network","ls","--no-trunc","--filter","name=^"+name+"_default$","--format","{{.ID}}")
     if net and (not re.fullmatch("[a-f0-9]{64}",net) or cli("network","inspect",net,"--format",
             '{{index .Labels "'+OWNER+'"}}')!=owner):
-        raise ValueError("A different owner controls the project network.")
+        raise IdentityConflict("A different owner controls the project network.")
     ids = {}
     for r in rows:
         key = r[7]
         if (not any(key in specs and r[2]==specs[key]["id"] and r[19]==expected.get(key) for specs,expected in allowed)
                 or r[17] or any(m["Type"]!="tmpfs" for m in r[11]) or key in ids or
                 cli("inspect","--type","container","--format",'{{index .Config.Labels "'+OWNER+'"}}',r[0])!=owner):
-            raise ValueError("Unexpected service, identity, mount or ownership. Inspect Docker before continuing.")
+            raise IdentityConflict("Unexpected service, identity, mount or ownership. Inspect Docker before continuing.")
         ids[key] = r[0]
+    if net:
+        members = cli("network","inspect",net,"--format",'{{range $id, $_ := .Containers}}{{$id}} {{end}}')
+        if set(members.split())-set(ids.values()):
+            raise IdentityConflict("Another container is using this project network.")
     return rows,ids,net
 
 
 def verify(name,owner,specs,expected):
     rows,ids,net = current(name,owner,[(specs,expected)])
+    if bool(net)!=bool(specs):
+        raise ValueError("Project network changed.")
+    verify_services(name,rows,specs,expected)
+    return dict(containers=ids,network=net)
+
+
+def verify_services(name,rows,specs,expected):
+    if {r[7] for r in rows}!=specs.keys():
+        raise ValueError("The expected service list changed.")
     for row in rows:
         spec = specs[row[7]]
         ports = [binding["HostIp"]+":"+binding["HostPort"]+":"+target.split("/")[0]
                  for target,bindings in (row[10] or {}).items() for binding in bindings or []]
         if sorted(ports)!=sorted(spec.get("ports",[])) or set(row[9])!={name+"_default"}:
             raise ValueError("Port bindings or network membership changed.")
-    if (bool(net)!=bool(specs) or ids.keys()!=specs.keys() or
-            any(r[4:6]!=["running","healthy"] or r[20]!=int(specs[r[7]]["mem_limit"][:-1])*1024**2
+    if any(r[2]!=specs[r[7]]["id"] or r[19]!=expected[r[7]] or
+                r[4:6]!=["running","healthy"] or r[20]!=int(specs[r[7]]["mem_limit"][:-1])*1024**2
                 or r[24]!=round(specs[r[7]]["cpus"]*1e9) or r[22]!=specs[r[7]]["restart"] or
-                not set(k+"="+v for k,v in specs[r[7]]["environment"].items())<=set(r[18]) for r in rows)):
+                not set(k+"="+v for k,v in specs[r[7]]["environment"].items())<=set(r[18]) for r in rows):
         raise ValueError("Project identity, health or runtime settings differ from the approved state.")
-    return dict(containers=ids,network=net)
 
 
 def state(db,name):
@@ -191,25 +207,36 @@ def validate_saved(name,services):
 
 
 def preview(db,request):
-    undo = request.get("restore")
-    if undo is not None:
-        if set(request)!={"restore"} or not isinstance(undo,str) or not re.fullmatch(NAME,undo):
+    undo = "restore" in request
+    remove = "remove" in request
+    if undo or remove:
+        name = request.get("remove" if remove else "restore")
+        if len(request)!=1 or not isinstance(name,str) or not re.fullmatch(NAME,name):
             raise ValueError("Choose a visualizer project.")
-        name = undo
     else:
         if "text" not in request or set(request)-{"text","override","inputs"}:
             raise ValueError("Select a Compose file.")
         name,after = parse(**request)
     version,before,last = state(db,name)
-    if undo is not None:
+    if remove:
+        if not before:
+            raise ValueError("Choose a deployed visualizer project.")
+        after = {}
+    elif undo:
         if not last:
             raise ValueError("No previous deployment found.")
         after = last["before"]
         validate_saved(name,after)
     validate_saved(name,before)
-    if before==after or before and after and (before.keys()!=after.keys() or
-            any(v.get("ports") for v in before.values())!=any(v.get("ports") for v in after.values())):
-        raise ValueError("Choose a changed configuration with the same services and network isolation.")
+    if before==after:
+        raise ValueError("No deployment changes found.")
+    if before and after and any(v.get("ports") for v in before.values())!=any(v.get("ports") for v in after.values()):
+        raise ValueError("Keep the same network isolation mode when editing a stack.")
+    ports = {p.split(":")[1]:k for k,s in before.items() for p in s.get("ports",[])}
+    for key,spec in after.items():
+        for port in spec.get("ports",[]):
+            if ports.setdefault(port.split(":")[1],key)!=key:
+                raise ValueError("Choose a different host port. Another service uses this one.")
     owner = last["owner"] if last else secrets.token_hex(16)
     old = hashes(name,model(name,owner,before)) if before else {}
     new = hashes(name,model(name,owner,after)) if after else {}
@@ -217,7 +244,8 @@ def preview(db,request):
     if last and live!=last["verified"]:
         raise ValueError("Live resources changed outside this dashboard.")
     plan = dict(target="deploy/"+name,name=name,scope="deploy",version=version,owner=owner,
-                action="Restore" if undo else "Update" if before else "Create",before=before,after=after,
+                action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
+                added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
     ready(plan)
     return dict(plan=plan,fingerprint=sign({"deploy":plan}))
@@ -237,17 +265,25 @@ def transition(plan,reverse=False):
     name,owner = plan["name"],plan["owner"]
     specs,expected = (plan["before"],plan["oldHashes"]) if reverse else (plan["after"],plan["newHashes"])
     allowed = [(plan["before"],plan["oldHashes"]),(plan["after"],plan["newHashes"])]
-    rows,_,net = current(name,owner,allowed)
+    _,ids,net = current(name,owner,allowed)
+    if not reverse and dict(containers=ids,network=net)!=plan["live"]:
+        raise IdentityConflict("Resource identity changed before deployment.")
+    retiring = {key:uid for key,uid in ids.items() if key not in specs}
     if specs:
         body = model(name,owner,specs)
         if hashes(name,body)!=expected:
             raise ValueError("Compose model changed.")
         compose(name,body,"up","-d","--wait","--wait-timeout","25","--timeout","4","--no-build","--pull","never",timeout=36)
-    else:
-        for row in rows:
-            cli("container","rm","-f",row[0])
-        if net:
-            cli("network","rm",net)
+        if retiring:
+            rows,updated,network = current(name,owner,allowed)
+            if network!=net or {k:i for k,i in updated.items() if k not in specs}!=retiring:
+                raise IdentityConflict("Resources changed before service removal.")
+            verify_services(name,[r for r in rows if r[7] in specs],specs,expected)
+    if retiring:
+        cli("container","stop","--timeout","4",*retiring.values(),timeout=12)
+        cli("container","rm",*retiring.values())
+    if not specs and net:
+        cli("network","rm",net)
     return verify(name,owner,specs,expected)
 
 
@@ -281,6 +317,8 @@ def apply(db,approval):
                 outcome = "Verified"
             except subprocess.TimeoutExpired:
                 record["failure"] = "Timeout. Docker state uncertain."
+            except IdentityConflict as exc:
+                record["failure"] = str(exc)
             except (OSError,ValueError,subprocess.SubprocessError) as exc:
                 record["failure"] = "Verification failed" if isinstance(exc,ValueError) else "Docker command failed"
                 try:

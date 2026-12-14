@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.145 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.146 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -18,7 +18,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 
 ## Administration priorities
 
-- Extend **Compose → Deploy** beyond visualizer-owned stacks. Creation, updates, overrides, non-secret inputs, service additions, removals, named volume retention, single-volume image upgrades and reversal passed isolated checks. Still open are owner-managed stacks, multi-volume and large data migrations, independent volume backups, secret references and production acceptance under the live maintenance locks.
+- Extend **Compose → Deploy** beyond visualizer-owned stacks. Creation, updates, overrides, non-secret inputs, direct service settings, service additions, removals, named volume retention, single-volume image upgrades and reversal passed isolated checks. Still open are owner-managed stacks, multi-volume and large data migrations, independent volume backups, secret references and production acceptance under the live maintenance locks.
 - Give administrators a way to change every configurable setting and manage every discovered resource. Treat read-only access as a temporary gap. Show what blocks editing and how to enable it. Preserve existing write access through upgrades and provide a direct action through the owning system when it controls the configuration.
 
 ## Outstanding acceptance and coverage

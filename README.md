@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.145
+# Homelab Visualizer 0.146
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -471,6 +471,10 @@ Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **O
 For persistent data, declare `volumes: {store: {}}` at the top level and `volumes: ["store:/data"]` under the service. Map every volume declared by the image. Each project supports up to eight active named volumes, with one service and one directory per volume. Supported paths are `/data`, `/config`, `/storage`, `/var/lib/<name>` and `/app/data`, `/app/save`, `/app/config` or `/app/storage`.
 
 Review **Storage** for the Docker name and action. Creation requires a free name. Reuse requires matching ownership, creation time, service, directory and image ID. Removing a stack keeps its volumes. **Saved stacks → Storage retained** reloads the last configuration for review. Missing, replaced or shared storage blocks reuse. **Rollback does not undo writes to a reused volume.** Keep independent application backups because writes inside volumes survive rollback.
+
+For a deployed stack, open its container and choose **Manage**. You can also choose **Edit** on a supported variable in Environment. Adjust CPU, memory, restart policy or environment overrides. **Use image default** removes an override. Review checks live ownership and preserves deployed image IDs even if a local tag has moved. Service recreation loses temporary data.
+
+MCP clients can use the version from `homelab_deployments` with `homelab_preview_stack_settings(project="hv-example", service="cache", version=1, values={"TZ":"UTC","mem_limit":"256m"})`. Use null to remove a supported environment override. Changes require confirmation and the project name. Stale versions require a fresh review.
 
 To upgrade a service with one volume, open the saved stack and change only its image. Keep its mount unchanged. Review **Storage** for the generated destination. After approval, the collector stops the service, copies its volume using the pinned offline Python checker and verifies file hashes, ownership, modes and modification times before starting the new image. Reload the saved stack after upgrading to use the new volume name. History switches back to the original volume. Later writes stay on the copy.
 

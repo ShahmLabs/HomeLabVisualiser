@@ -226,6 +226,8 @@ partial class Dashboard : Form {
         };
         grid.CellFormatting+=delegate(object s,DataGridViewCellFormattingEventArgs e) {
             var value=Convert.ToString(e.Value).ToLowerInvariant();
+            if(page=="Media apps" && e.ColumnIndex==4 && value!="—")
+                e.CellStyle.ForeColor=value=="clear"?Sea:Amber;
             if(showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].record.Yes("review"))
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Maintenance review" && value=="open") return;
@@ -972,11 +974,12 @@ partial class Dashboard : Form {
                 Row(p.Key,n,ComposeName(p.Key),Val(n.Get("observed")),n.Yes("sourceChanged")?"Review required":n.Map("desired").Count==0?"Inherit":Val(n.Get("desired")),Words(n.Str("policy")));
             }
         } else if(page=="Media apps") {
-            Columns("Applications","Application","Version","Access","Queue","Jobs","RSS interval");
+            Columns("Applications","Application","Version","Access","Queue","Health","RSS interval");
+            grid.Columns[3].FillWeight=65;
             foreach(var n in extra.Rows("apps")) Row(n.Str("app"),n,AppName(n.Str("app")),n.Str("version","—"),
                 n.Yes("unavailable")?"Unavailable":n.Yes("unverified")?"Unverified":n.Yes("sourceChanged")?"Source changed":n.Yes("trackingOnly")?
                 (n.Yes("drift")?"Drift":n.ContainsKey("desired")?"Tracked":"Track only"):n.Yes("supported")?"Editable":"Read only",
-                n.Str("queued","—"),n.Get("tasks")==null?"—":n.Map("tasks").Count.ToString(),
+                n.Str("queued","—")+(n.Yes("queueWarning")?" · Review":""),MediaHealth(n),
                 n.Get("rss")==null?"—":n.Map("rss").Str("effective")+" min");
         } else if(page=="History") {
             ownerList.Visible=variableOwner!="";
@@ -1040,7 +1043,8 @@ partial class Dashboard : Form {
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && extra.Get("blocked")==null:r!=null || page=="Verification";
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?(showOwners?"":"Details"):page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
-            (r!=null && r.record.ContainsKey("connection")?"Connection":"Jobs & backups"):
+            (r!=null && r.record.ContainsKey("connection")?"Connection":"Health & jobs"):
+            page=="Verification" && r!=null && r.record.Str("source")=="Media" && r.id.Contains(":")?"Media apps":
             page=="Startup" || page=="Windows"?"Admin session":
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":"";
@@ -1069,7 +1073,8 @@ partial class Dashboard : Form {
             environment.Text="Release limits";
             environment.Visible=r!=null && r.record.Map("limits").Yes("supported");
             if(r!=null && !r.record.Yes("supported")) primary.Text=r.record.Yes("trackingOnly")?"Review values":"Inspect";
-            secondary.Enabled=r!=null && (r.record.ContainsKey("connection") || r.record.ContainsKey("tasks") || r.record.ContainsKey("backups"));
+            secondary.Enabled=r!=null && (r.record.ContainsKey("connection") || r.record.ContainsKey("health"));
+            secondary.Visible=secondary.Enabled;
             Arrange();
         }
     }

@@ -648,8 +648,7 @@ class MediaSettings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Related indexer"):
             media.apply(self.db,stale,self.docker)
         self.assertEqual(len(self.writes),2)
-        self.health = None
-        with self.assertRaisesRegex(ValueError,"Rolled back"):
+        with patch.object(media,"health",side_effect=[[],[],ValueError,[]]), self.assertRaisesRegex(ValueError,"Rolled back"):
             media.apply(self.db,media.preview(self.db,rss,self.docker),self.docker)
         self.assertEqual(self.indexer,original)
         # An ambiguous native result must block the other editor even after restart.
@@ -732,11 +731,32 @@ class MediaSettings(unittest.TestCase):
             self.media.endpoint("sonarr",self.docker())
         self.assertFalse(self.writes)
 
+    def test_health_is_redacted_and_bound_to_approval(self):
+        self.health = [dict(type="warning",source="IndexerStatusCheck",message="private",wikiUrl="private"),
+                       dict(type="notice",source="private")]
+        row = media.read("sonarr",self.docker(),details=True)[0]
+        self.assertEqual(row["health"],[dict(level="warning",check="Indexer status"),dict(level="notice",check="Other check")])
+        request = media.preview(self.db,self.draft,self.docker)
+        self.assertEqual(request["plan"]["health"],row["health"])
+        self.assertNotIn("private",str([request,row]))
+        self.health = None
+        with self.assertRaisesRegex(ValueError,"health unavailable"):
+            media.preview(self.db,self.draft,self.docker)
+        self.health = []
+        with self.assertRaisesRegex(ValueError,"No write attempted"):
+            media.apply(self.db,request,self.docker)
+        self.assertFalse(self.writes)
+
     def test_failed_follow_up_restores_original_config(self):
+        self.health = [dict(type="warning",source="IndexerStatusCheck")]
         request = self.media.preview(self.db,self.draft,self.docker)
         before = self.config.copy()
-        self.health = None
-        with self.assertRaisesRegex(ValueError, "Rolled back"):
+        baseline = request["plan"]["health"]
+        errors = baseline+[dict(level="error",check="Download client")]
+        with patch.object(media,"health",side_effect=[baseline,errors,baseline]), self.assertRaisesRegex(ValueError, "Rolled back"):
             self.media.apply(self.db,request,self.docker)
         self.assertEqual(self.config,before)
         self.assertEqual(len(self.writes),2)
+        request = media.preview(self.db,dict(self.draft,revision=1),self.docker)
+        with patch.object(media,"health",side_effect=[baseline,errors,errors]), self.assertRaisesRegex(ValueError,"Recovery required"):
+            media.apply(self.db,request,self.docker)

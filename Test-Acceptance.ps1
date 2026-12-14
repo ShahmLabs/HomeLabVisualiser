@@ -81,6 +81,16 @@ try {
         }
     }
     $supported = @($media.apps | Where-Object supported)
+    foreach ($app in $supported | Where-Object { !$_.connection }) {
+        if ($null -eq $app.health) { Write-Warning "Health unavailable for $($app.app)"; continue }
+        if ($app.health.Count -ne $app.reports) { throw 'Media health report count disagrees' }
+        foreach ($report in $app.health) {
+            if ($report.level -notin 'error','warning','notice' -or !$report.check -or
+                @($report.psobject.Properties.Name | Where-Object { $_ -notin 'level','check' }).Count) {
+                throw 'Unexpected media health report'
+            }
+        }
+    }
     $intervals = @($media.apps | Where-Object { $_.rss.supported })
     foreach ($item in $intervals) {
         if ($item.rss.values.rssSyncInterval -ne $item.tasks.RssSync.interval -or

@@ -208,6 +208,7 @@ partial class Dashboard {
         if(r==null) return;
         switch(page) {
             case "History": PreviewRestore(r.record); break;
+            case "Verification": Navigate("Media apps",selectId:r.id.Split(':')[1]); break;
             case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
@@ -364,12 +365,41 @@ partial class Dashboard {
         if(minutes%60==0) return minutes/60+" h";
         return minutes+" min";
     }
+    static string MediaHealth(Obj item) {
+        if(!item.ContainsKey("health")) return "—";
+        if(item.Get("health")==null) return "Unknown";
+        var reports=item.Rows("health").ToArray();
+        if(reports.Length==0) return "Clear";
+        string level=reports[0].Str("level");
+        int count=reports.Count(r=>r.Str("level")==level);
+        return count+" "+level+(count==1?"":"s")+(count<reports.Length?" +"+(reports.Length-count):"");
+    }
     void Schedule(Entry row) {
         var tasks=row.record.Map("tasks");
         var copies=row.record.Rows("backups").ToArray();
         string status=tasks.Count==0?"Schedule unavailable":tasks.Count+" scheduled jobs";
-        using(var form=Details("Jobs and backups",AppName(row.id),status,"")) {
+        string state=MediaHealth(row.record);
+        using(var form=Details("Health, jobs and backups",AppName(row.id),status,state)) {
+            form.Controls["State"].ForeColor=state=="Clear"?Sea:Amber;
+            if(state!="Clear" || row.record.Yes("queueWarning")) {
+                var health=DetailPage(form,"Health","Check","Result","Review");
+                health.Columns[2].FillWeight=260;
+                var job=tasks.Map("CheckHealth");
+                health.VisibleChanged+=delegate {
+                    if(health.Visible) form.Controls["Context"].Text=job.Count==0?"Health schedule unavailable":
+                        "Last scheduled check   "+When(job.Get("last"))+"     ·     Next   "+When(job.Get("next"));
+                };
+                foreach(var report in row.record.Rows("health")) {
+                    string checkName=report.Str("check");
+                    health.Rows.Add(checkName,Sentence(report.Str("level")),
+                        checkName.StartsWith("Indexer")?"Check indexer availability and recent connection failures.":
+                        checkName.StartsWith("Download")?"Check the download client connection.":"Review the application’s local logs.");
+                }
+                if(row.record.Get("health")==null) health.Rows.Add("Application","Unknown","Refresh Media apps to retry.");
+                if(row.record.Yes("queueWarning")) health.Rows.Add("Queue","Review","Check queued items for download or import failures.");
+            }
             var jobs=DetailPage(form,"Jobs","Job","Interval","Last run","Next run");
+            jobs.VisibleChanged+=delegate { if(jobs.Visible) form.Controls["Context"].Text=status; };
             jobs.Columns[0].FillWeight=181; jobs.Columns[1].FillWeight=77;
             foreach(var p in tasks.OrderBy(t=>(t.Value as Obj).Num("next"))) {
                 var job=(Obj)p.Value;
@@ -407,11 +437,11 @@ partial class Dashboard {
                 if(check.Visible && backups.SelectedRows.Count==0) {
                     backups.CurrentCell=backups[0,0]; backups.Rows[0].Selected=true;
                 }
-                form.Controls["Context"].Text=backups.Visible?"ZIP, configuration XML and SQLite quick check    ·    Restore untested":status;
+                if(backups.Visible) form.Controls["Context"].Text="ZIP, configuration XML and SQLite quick check    ·    Restore untested";
             };
             var rss=row.record.Map("rss");
             if(rss.Yes("supported")) {
-                var edit=Command(form,"RSS schedule",22,463,145); edit.BringToFront(); Accent(edit);
+                var edit=Command(form,"RSS schedule",22,463,145); edit.Visible=false; edit.BringToFront(); Accent(edit);
                 jobs.VisibleChanged+=delegate { edit.Visible=jobs.Visible; };
                 edit.Click+=delegate { form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media"); };
             }
@@ -1014,6 +1044,7 @@ partial class Dashboard {
         string target=plan.Str("target",plan.Items("changes").Length+" Compose services");
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
+        if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         using(var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last())) {
             var changes=DetailPage(review,tracking?"Tracking":"Changes",
                 route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
@@ -1024,6 +1055,8 @@ partial class Dashboard {
             Fact(exact,"Expires",When(plan.Get("expires"))); Fact(exact,"Fingerprint",approval.Str("fingerprint"));
             if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
             if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
+            if(route=="media") foreach(var report in plan.Rows("health"))
+                Fact(exact,report.Str("check"),Sentence(report.Str("level")));
             if(plan.ContainsKey("revision")) Fact(exact,"Revision",plan.Str("revision"));
             if(plan.ContainsKey("relatedRevision")) Fact(exact,plan.Str("section")=="rss"?"Limits revision":"RSS revision",plan.Str("relatedRevision"));
             if(plan.ContainsKey("name")) Fact(exact,"Name",plan.Str("name"));

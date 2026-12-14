@@ -17,7 +17,7 @@ from discovery import graph, PS
 import media
 import settings
 
-VERSION = 4
+VERSION = 5
 LOCK = threading.Lock()
 
 
@@ -266,17 +266,29 @@ def selected_backup(request,docker):
         LOCK.release()
 
 
-def media_backups(rows):
+def media_checks(rows):
     checks = {}
     for app in media.APPS:
         item = checks["backup:"+app] = dict(name=app.title()+" backup",source="Media",
             observed=time.time(),status="Unknown",detail="Application or archive unavailable")
+        health = checks["health:"+app] = dict(name=app.title()+" health",source="Media",
+            observed=time.time(),status="Unknown",detail="Application health unavailable")
         try:
             binding = media.endpoint(app,rows)
-            item["container"] = binding["uid"]
+            health["container"] = item["container"] = binding["uid"]
             if media.identity(app,binding) != media.APPS[app][2]:
-                item["detail"] = "Unsupported application version"
+                health["detail"] = item["detail"] = "Unsupported application version"
                 continue
+            try:
+                reports = media.health(app,binding)
+                if reports:
+                    first = reports[0]
+                    health.update(status="Failed" if first["level"]=="error" else "Review",
+                                  detail=first["check"]+" · "+first["level"]+(f" (+{len(reports)-1})" if len(reports)>1 else ""))
+                else:
+                    health.update(status="Passed",detail="No issues reported")
+            except ValueError:
+                pass
             copies = media.scheduled_backups(app,binding)
             if not copies:
                 item.update(status="Review",detail="No scheduled backup listed")
@@ -306,7 +318,7 @@ def run(db, root, snapshot, probes):
                 rows = probes[key]()
                 sources[key] = graph(key,rows)
                 if key == "Docker":
-                    checks.update(media_backups(rows))
+                    checks.update(media_checks(rows))
             except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError):
                 pass
         checks.update(workload_checks(sources))

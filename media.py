@@ -1,4 +1,5 @@
 """Native media preferences and read-only Jellyfin configuration tracking."""
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import hashlib
@@ -180,6 +181,33 @@ def release_limits(rss,config):
     return dict(row,section="limits",values=values,supported=rss["supported"] and values.keys()==rules.keys())
 
 
+def health(app,binding):
+    # Messages, URLs and unrecognized source names may contain private configuration.
+    checks = {"IndexerStatusCheck":"Indexer status","IndexerCheck":"Indexers",
+              "DownloadClientCheck":"Download client","DownloadClientStatusCheck":"Download client status",
+              "RootFolderCheck":"Root folder","DiskSpaceCheck":"Disk space","UpdateCheck":"Updates"}
+    levels = ("error","warning","notice")
+    try:
+        rows = request(app,binding,"health")
+        if not isinstance(rows,list) or len(rows)>64:
+            raise ValueError
+        result = []
+        for row in rows:
+            if row["type"] not in levels or not isinstance(row["source"],str) or not row["source"]:
+                raise ValueError
+            result.append(dict(level=row["type"],check=checks.get(row["source"],"Other check")))
+        return sorted(result,key=lambda r:(levels.index(r["level"]),r["check"]))
+    except Exception:
+        raise ValueError("Application health unavailable. Refresh Media apps before editing.") from None
+
+
+def check_errors(app,binding,baseline):
+    def errors(rows):
+        return Counter(r["check"] for r in rows if r["level"]=="error")
+    if errors(health(app,binding)) - errors(baseline):
+        raise ValueError("Application reported new errors")
+
+
 def read(app, rows, details=False):
     binding = endpoint(app, rows)
     version = identity(app,binding)
@@ -209,9 +237,11 @@ def read(app, rows, details=False):
         except Exception:
             pass
         try:
-            health = request(app,binding,"health")
-            if isinstance(health,list):
-                row["reports"] = len(health)
+            row["health"] = health(app,binding)
+            row["reports"] = len(row["health"])
+        except ValueError:
+            row["health"] = None
+        try:
             if app != "prowlarr":
                 queue = request(app,binding,"queue/status")
                 if type(queue.get("totalCount")) is int:
@@ -431,6 +461,8 @@ def preview(db, draft, docker):
                     path=f"/api/v{current['binding']['api']}/config/indexer/1")
     else:
         plan["path"] = f"/api/v{current['binding']['api']}/config/ui/{config['id']}"
+    if action=="set" and app in APPS:
+        plan["health"] = health(app,current["binding"])
     control.review_tracking(db,plan,last,bool(saved and owner_changed(saved,current)))
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
 
@@ -498,11 +530,13 @@ def apply(db, approval, docker):
             binding = current["binding"]
             desired = {**config, **plan["after"]}
             try:
+                if app in APPS and health(app,binding) != plan["health"]:
+                    raise ValueError
                 if verified_read(db,app,docker,section)[0]["source"] != plan["source"] or plan["expires"] <= time.time():
                     raise ValueError
             except Exception:
                 control.finish(db,change,"Cancelled before write")
-                raise ValueError(f"Source changed, unavailable or expired. Receipt {change} · No write attempted") from None
+                raise ValueError(f"Source or health changed, unavailable or expired. Receipt {change} · No write attempted") from None
             outcome = "Recovery required"
             try:
                 write(db,app,binding,config,desired,docker,plan["expires"],section)
@@ -511,8 +545,8 @@ def apply(db, approval, docker):
                 new, actual = verified_read(db,app,docker,section)
                 if new["binding"] != binding or new.get("task") != plan.get("task") or digest(actual) != digest(desired):
                     raise ValueError
-                if app in APPS and not isinstance(request(app,binding,"health"),list):
-                    raise ValueError
+                if app in APPS:
+                    check_errors(app,binding,plan["health"])
                 outcome = "Verified"
             except Exception:
                 try:
@@ -532,6 +566,8 @@ def apply(db, approval, docker):
                         if section == "rss":
                             wait_for_interval(app,binding,plan["task"],config["rssSyncInterval"])
                         if verified_read(db,app,docker,section)[0]["source"] == plan["source"]:
+                            if app in APPS:
+                                check_errors(app,binding,plan["health"])
                             outcome = "Rolled back"
                 except Exception:
                     pass

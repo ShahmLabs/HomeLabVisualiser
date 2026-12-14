@@ -335,6 +335,7 @@ partial class Dashboard {
         }
         show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
         show("Reported wait",WaitNames(node));
+        if(node.Items("waitingFor").Length>0) WaitCheckPage(f,node);
         if(node.Items("waitingFor").Contains("Custom - AWAC - WhisperSubs Kuma Maintenance")) SyncCheckPage(f);
         var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
         table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=170;
@@ -356,6 +357,48 @@ partial class Dashboard {
             board.SelectedItem="Task verification";
             Navigate("Operations",selectId:tasks[0]);
         });
+    }
+    void WaitCheckPage(Form form,Obj node) {
+        var table=DetailPage(form,"Check waits");
+        bool running=false;
+        table.VisibleChanged+=async delegate {
+            if(!table.Visible || running) return;
+            running=true;
+            table.Rows.Clear();
+            Fact(table,"Scheduler","Checking reported tasks and the WUD runner…");
+            try {
+                var data=await Api("maintenance",new {check="waits"});
+                if(form.IsDisposed || table.IsDisposed) return;
+                table.Rows.Clear();
+                if(data.Num("reportedAt")!=node.Num("finished")) {
+                    Fact(table,"Report changed","Reopen this incident to review the latest attempt.");
+                    return;
+                }
+                Fact(table,"WUD attempt",When(data.Get("reportedAt"))+"    ·    "+
+                    (data.Yes("runnerMatches")?"5 min wait limit":"Runner unverified"));
+                foreach(var wait in data.Rows("reportedWaits").OrderByDescending(w=>w.Str("rule")=="Would wait")) {
+                    bool mobile=wait.Str("name")=="AWAC-Mobile-Web";
+                    string state=wait.Str("state");
+                    string reading=wait.ContainsKey("observed")?state+"    ·    "+wait.Str("source")+" "+When(wait.Get("observed")):
+                        state=="Ambiguous"?"Several tasks share this name":"No current task reading";
+                    Fact(table,mobile?"AWAC Mobile Web":"WhisperSubs sync",reading+"    ·    "+wait.Str("rule"));
+                    if(mobile && wait.Yes("skipNew") && wait.Yes("unlimited"))
+                        Fact(table,"Launch policy","No time limit. New starts are skipped while running.");
+                    var sample=wait.Map("instance");
+                    if(sample.Count>0) Fact(table,"Skipped starts",sample.Str("skipped")+" for one instance    ·    "+
+                        When(sample.Get("first"))+" – "+When(sample.Get("latest")));
+                }
+                if(data.Rows("reportedWaits").Any(w=>w.Str("rule")=="Would wait"))
+                    Fact(table,"Next step","Review busy tasks with the AWAC owner before retrying updates.");
+                Fact(table,"Scope","Sampled states only. They cannot confirm the cause of an earlier timeout or clear an update.");
+                table.ClearSelection();
+            } catch(Exception ex) {
+                if(!table.IsDisposed) {
+                    table.Rows.Clear();
+                    Fact(table,"Wait check",ex is ApiError?ex.Message:"Check the collector and reopen this tab.");
+                }
+            } finally { running=false; }
+        };
     }
     void SyncCheckPage(Form form) {
         var table=DetailPage(form,"Check sync");
@@ -544,7 +587,7 @@ partial class Dashboard {
             if(!dated) inventory.Rows[i].Cells[1].Style.ForeColor=Amber;
         }
     }
-    void Inspect(Entry row) {
+    void Inspect(Entry row,string openTab=null) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
         string id=incident?n.Str("uid"):row.id;
@@ -929,6 +972,10 @@ partial class Dashboard {
                 if(evidence.RowCount==0) add("Source",Board);
             }
             if(summary.RowCount==0) show("Details","No additional fields were reported.");
+            if(openTab!=null) f.Shown+=delegate {
+                var tab=f.Controls.OfType<Button>().FirstOrDefault(b=>b.Tag is Table && b.Text==openTab);
+                if(tab!=null) tab.PerformClick();
+            };
             f.ShowDialog(this);
         }
     }

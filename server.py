@@ -527,6 +527,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/maintenance":
                     if request == {"check":"whispersubs"}:
                         result = maintenance.sync_check(json.loads(latest))
+                    elif request == {"check":"waits"}:
+                        result = maintenance.wait_check(json.loads(latest))
                     elif request == {"run":True}:
                         result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
                     else:

@@ -436,6 +436,10 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
+            if(page=="Overview") {
+                if(row!=null && CurrentIncident(row.record)) Inspect(row,environment.Text);
+                return;
+            }
             if(page=="Inventory" && row!=null && row.record.Str("kind")=="service") {
                 PreviewServiceWatch(row.id); return;
             }
@@ -1334,6 +1338,8 @@ partial class Dashboard : Form {
                 var node=nodes.Map(i.Str("uid"));
                 var run=IncidentRun(i,node);
                 string detail=i.Str("symptom");
+                if(node.Str("kind")=="coordinator" && CurrentIncident(i) && node.Items("waitingFor").Length>0)
+                    detail="Waiting on "+node.Items("waitingFor").Length+(node.Items("waitingFor").Length==1?" task":" tasks")+" at timeout";
                 if(run!=null) {
                     string error=RunError(run);
                     if(run.Items("holds").Length>0) detail="Sync hold · "+run.Rows("holds").Last().Str("category");
@@ -1451,6 +1457,14 @@ partial class Dashboard : Form {
         environment.Text=page=="Compose"?"Check impact":page=="Windows"?"Compare scopes":"Environment";
         environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || page=="Windows";
         environment.Enabled=page=="Windows" || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        if(page=="Overview" && r!=null && CurrentIncident(r.record)) {
+            var check=nodes.Map(r.record.Str("uid"));
+            if(check.Str("kind")=="coordinator" && check.Items("waitingFor").Length>0) {
+                environment.Visible=true; environment.Text="Check waits";
+            } else if(String.Equals(check.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase)) {
+                environment.Visible=true; environment.Text="Check sync";
+            }
+        }
         if(serviceList) {
             environment.Visible=true;
             environment.Enabled=impact.Enabled;

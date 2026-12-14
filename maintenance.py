@@ -527,17 +527,42 @@ def sync_check(snapshot):
                           up=sum(m["state"]=="up" for m in monitors),rows=sorted(monitors,key=lambda m:m["state"]=="up")[:20]))
 
 
+def runner_matches():
+    try:
+        return read_config(V19/"Invoke-WUDV19Automatic.ps1")[1] == RUNNER
+    except READ_ERRORS:
+        return False
+
+
+def wait_check(snapshot):
+    if not REVIEW.acquire(blocking=False):
+        raise ValueError("A maintenance check is already in progress.")
+    try:
+        wud = snapshot["sources"].get("WUD",{})
+        reports = wud.get("automatic",[])
+        if not reports or wud.get("automaticUnavailable") or not fresh(snapshot,wud):
+            raise ValueError("No current WUD report. Refresh and check again.")
+        tasks = task_evidence(snapshot)
+        matched = runner_matches()
+        waits = tasks["reportedWaits"]
+        for wait in waits:
+            if not matched or "observed" not in wait or wait["state"] not in ("Running","Queued","Ready","Disabled"):
+                wait["rule"] = "Unknown"
+            else:
+                wait["rule"] = "Would wait" if wait["state"] in ("Running","Queued") else "Idle at check"
+        return dict(checked=time.time(),reportedAt=reports[0]["finished"],runnerMatches=matched,
+                    reportedWaits=waits,windows=tasks["windows"],broker=tasks["broker"])
+    finally:
+        REVIEW.release()
+
+
 def review(snapshot, docker):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance review is already in progress.")
     try:
         report = dict(checked=time.time(),markers=markers(),locks={k:lock_status(p) for k,p in LOCKS.items()},
                       tasks=task_evidence(snapshot))
-        try:
-            runner = read_config(V19/"Invoke-WUDV19Automatic.ps1")[1]
-            report["runnerMatches"] = runner == RUNNER
-        except READ_ERRORS:
-            report["runnerMatches"] = False
+        report["runnerMatches"] = runner_matches()
         try:
             status = json.loads(discovery.run(sys.executable,"-I","-c",discovery.AWAC,"review"))
             report["gates"] = status["gates"]

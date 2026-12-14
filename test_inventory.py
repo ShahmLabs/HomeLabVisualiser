@@ -1001,6 +1001,13 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(first["instance"],dict(skipped=2,first=now-120,latest=now-60))
             self.assertEqual((first["state"],first["reportedAt"],first["observed"]),("Running",now-3600,now-15))
             self.assertEqual(second["state"],"Unavailable")
+            with patch("maintenance.runner_matches",return_value=True):
+                waits = maintenance.wait_check(snapshot)["reportedWaits"]
+                self.assertEqual([w["rule"] for w in waits],["Would wait","Unknown"])
+                task["state"] = "Ready"
+                self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Idle at check")
+            with patch("maintenance.runner_matches",return_value=False):
+                self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Unknown")
             windows["nodes"]["other"] = dict(task,name="\\Other\\"+mobile)
             self.assertEqual(maintenance.task_evidence(snapshot)["reportedWaits"][0]["state"],"Ambiguous")
             windows["pending"] = True

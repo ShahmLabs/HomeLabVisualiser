@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.36
+# Homelab Visualizer 0.37
 
 December 14, 2026 · Windows per-user preview
 
@@ -8,7 +8,15 @@ Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, i
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
 
+## 0.37 preview
+
+Environment compares image defaults, file declarations and Docker creation values. Search for **Overrides image** and select **Edit draft** to copy a supported image value into a single key. This creates a proposed literal pin. Deployment stays with the stack owner.
+
+A live read covered 36 containers using 34 image IDs. Of 351 keys present in both an image and its container, 19 readable values matched and one differed. The other 331 remained masked. Two external Compose overrides still have partial coverage. Matching values alone cannot identify which source supplied them.
+
 ## 0.36 preview
+
+With the installed dashboard visible, 125 one-second samples across routine monitoring on 24 logical processors measured 1.04% average machine CPU for the app and observed children. Median was 0.52%, P95 was 4.21% and peak was 9.06%. Dashboard working set was 136 MiB median, 146 MiB P95 and 146 MiB peak. The collector including observed children was 102 MiB median, 265 MiB P95 and 318 MiB peak. Short-lived processes can escape sampling. This was a routine sample, with no controlled idle, gaming or inference comparison.
 
 Monitors starts with up to 24 hours of read-only Kuma history and resumes from a local checkpoint. The collector reads up to 120,000 recent records. The chart shows status for checks without latency. Earlier failures stay in history.
 

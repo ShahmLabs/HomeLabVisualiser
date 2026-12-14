@@ -23,6 +23,18 @@ partial class Dashboard {
         return Sources.Map("Events").Map("runs").Rows(node.Str("name"))
             .FirstOrDefault(r=>r.Str("correlation")==node.Str("correlation"));
     }
+    static string SchedulerResult(Obj task,bool details=false) {
+        string raw=task.Str("lastResult","—"),label;
+        switch(raw) {
+            case "0x00000000": label="Exit 0"; break;
+            case "0x00041301": label="Running"; break;
+            case "0x00041303": label="Never run"; break;
+            case "0x80070002": label="File missing"; break;
+            case "0x800710E0": label="Refused"; break;
+            default: return raw;
+        }
+        return details?label+"    ·    "+raw:label;
+    }
     static string TaskResult(string raw,bool explain=false) {
         uint code;
         if(!UInt32.TryParse(raw,out code) || (code & 0xffff0000)!=0x80070000 || (code & 65535)==0) return raw;
@@ -99,7 +111,7 @@ partial class Dashboard {
             Columns("","Task","State","Last result","Last run","Next run","Source");
             grid.Columns[3].FillWeight=121; grid.Columns[4].FillWeight=121;
             foreach(var task in extra.Rows("rows")) Row("broker/"+task.Str("name"),task,DisplayName(task.Str("name")),
-                task.Str("state"),task.Str("lastResult","—"),DateLabel(task.Str("lastRun")),DateLabel(task.Str("nextRun")),"Broker");
+                task.Str("state"),SchedulerResult(task),DateLabel(task.Str("lastRun")),DateLabel(task.Str("nextRun")),"Broker");
         } else if(Board=="Task verification") {
             Columns("","Task","Last outcome","Runs","Review","Last event");
             grid.Columns[1].FillWeight=168; grid.Columns[4].FillWeight=125;
@@ -115,7 +127,7 @@ partial class Dashboard {
             string kind=n.Str("kind"),name=ComponentName(n),source=owners.Str(p.id),state=Sentence(State(p.id));
             string observed=When(Sources.Map(source).Get("observed"));
             if(Board=="Scheduled tasks" && kind=="task") {
-                Row(p.id,n,name,state,n.Str("lastResult","—"),DateLabel(n.Str("lastRun")),DateLabel(n.Str("nextRun")),source);
+                Row(p.id,n,name,state,SchedulerResult(n),DateLabel(n.Str("lastRun")),DateLabel(n.Str("nextRun")),source);
             } else if(Board=="Task verification" && kind=="execution") {
                 Row(p.id,n,name,state,n.Str("retainedRuns"),n.Str("failedRuns"),When(n.Get("lastEvent")));
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {

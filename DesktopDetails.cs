@@ -126,7 +126,7 @@ partial class Dashboard {
             case "task":
                 show("Next run",DateLabel(node.Str("nextRun")));
                 show("Last run",DateLabel(node.Str("lastRun")));
-                show("Scheduler result",node.Str("lastResult"));
+                show("Scheduler result",SchedulerResult(node,true));
                 if(node.Num("missed")>0) show("Missed runs",node.Str("missed"));
                 show("Run as",DisplayName(node.Str("principal")));
                 break;

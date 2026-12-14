@@ -120,6 +120,72 @@ partial class Dashboard {
         }
     }
     Obj viewFilter;
+    bool showKinds;
+    bool GroupInventory { get { return viewFilter==null && search.Text.Trim()==""; } }
+    bool ScopedInventory { get { return page=="Inventory" && viewFilter.Str("kind")!="" && viewFilter.Str("provider")!=""; } }
+    void InventoryKinds() {
+        Columns("By kind","Component type","Count","Source","Collector","Observed");
+        grid.Columns[0].FillWeight=160;
+        grid.Columns[4].FillWeight=120;
+        var groups=nodes.GroupBy(p=>new {kind=((Obj)p.Value).Str("kind"),source=owners.Str(p.Key)});
+        foreach(var group in groups.OrderBy(g=>g.Key.source).ThenBy(g=>g.Key.kind)) {
+            string source=group.Key.source,kind=group.Key.kind;
+            string label=KindName(kind);
+            var collector=Sources.Map(source);
+            var view=new Obj{{"name",label},{"kind",kind},{"provider",source}};
+            Row(source+"/"+kind,view,label,group.Count().ToString(),source,
+                !Fresh(source)?"Stale":collector.Yes("reused")?"Cached":"Current",When(collector.Get("observed")));
+        }
+    }
+    static string KindName(string kind) {
+        switch(kind) {
+            case "bind": return "Bind mount";
+            case "compose": return "Compose service";
+            case "execution": return "Task run";
+            case "group": return "Monitor group";
+            case "task": return "Scheduled task";
+            case "udp": return "UDP endpoint";
+            case "dns": return "DNS record";
+            case "wsl": return "WSL distribution";
+            default: return Sentence(kind);
+        }
+    }
+    void InventoryRows() {
+        string name=viewFilter.Str("name","All components");
+        bool health=viewFilter.Str("health")!="";
+        string status=health?"Health":"State",kind=ScopedInventory?viewFilter.Str("kind"):"";
+        switch(kind) {
+            case "": Columns(name,"Component","Kind","Source",status,"Observed"); break;
+            case "process": Columns(name,"Process","PID","Memory (MiB)"); break;
+            case "service": Columns(name,"Service",status,"Startup","PID"); break;
+            case "task": Columns(name,"Task",status,"Last result","Next run"); break;
+            case "container": Columns(name,"Container","State","Health","Restarts"); break;
+            case "monitor": Columns(name,"Monitor",status,"Response","Heartbeat"); break;
+            default: Columns(name,"Component",status); break;
+        }
+        grid.Columns[0].FillWeight=kind==""?268:220;
+        if(kind=="") grid.Columns[3].FillWeight=grid.Columns[4].FillWeight=120;
+        if(kind=="task" || kind=="monitor") grid.Columns[grid.Columns.Count-1].FillWeight=126;
+        var entries=nodes.Where(p=>kind=="" || (((Obj)p.Value).Str("kind")==kind && owners.Str(p.Key)==viewFilter.Str("provider")));
+        foreach(var p in entries.OrderBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>((Obj)p.Value).Str("name"))) {
+            var n=(Obj)p.Value;
+            string id=p.Key,label=ComponentName(n),state=Sentence(health?ViewState(id):State(id));
+            switch(kind) {
+                case "": Row(id,n,label,KindName(n.Str("kind")),owners.Str(id),state,When(Sources.Map(owners.Str(id)).Get("observed"))); break;
+                case "process":
+                    string suffix=" ("+n.Str("pid")+")";
+                    if(label.EndsWith(suffix)) label=label.Substring(0,label.Length-suffix.Length);
+                    Row(id,n,label,n.Str("pid","—"),n.Get("workingSet")==null?"—":(n.Num("workingSet")/1048576).ToString("0.0"));
+                    break;
+                case "service": Row(id,n,label,state,n.Str("start")=="Auto"?"Automatic":n.Str("start","—"),n.Num("pid")>0?n.Str("pid"):"—"); break;
+                case "task": Row(id,n,label,state,SchedulerResult(n),DateLabel(n.Str("nextRun"))); break;
+                case "container": Row(id,n,label,Sentence(State(id)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"Stale",n.Str("restarts","—")); break;
+                case "monitor": Row(id,n,label,state,State(id)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat"))); break;
+                default: Row(id,n,label,state); break;
+            }
+        }
+        if(kind!="" && grid.Columns.Count==2) grid.Columns[1].Visible=rows.Any(r=>r.cells[1]!="—");
+    }
     string restoreSelection="";
     string ViewState(string id) {
         var node=nodes.Map(id);
@@ -132,7 +198,7 @@ partial class Dashboard {
             if(viewFilter.Str("health")!="" && ViewState(row.id)!=viewFilter.Str("health")) return false;
         }
         if(term=="") return true;
-        if(row.searchable==null) row.searchable=String.Join(" ",row.cells)+" "+row.id+" "+Json.Encode(row.record)+" "+row.record.Str("name");
+        if(row.searchable==null) row.searchable=String.Join(" ",row.cells)+" "+owners.Str(row.id)+" "+row.id+" "+Json.Encode(row.record)+" "+row.record.Str("name");
         return row.searchable.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
     }
     void ViewPicker() {

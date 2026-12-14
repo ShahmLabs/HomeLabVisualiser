@@ -240,11 +240,13 @@ partial class Dashboard : Form {
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
             string field=grid.Columns[e.ColumnIndex].Name;
-            reverse=field==sortField?!reverse:field.Contains("%"); sortField=field;
+            reverse=field==sortField?!reverse:field.Contains("%") || (page=="Inventory" && (field=="Count" || field=="Memory (MiB)"));
+            sortField=field;
             offset=0;
-            Filter();
+            Filter(fromTop:page=="Inventory");
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(showKinds && e.RowIndex>=0 && e.ColumnIndex==0) { OpenEntry(visible[e.RowIndex]); return; }
             if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Address") return;
             var url=Service(visible[e.RowIndex].id);
             if(url==null) { footer.Text="No current HTTPS route. Refresh to check again."; return; }
@@ -280,6 +282,11 @@ partial class Dashboard : Form {
         };
         secondary.Click+=delegate { More(); };
         review.Click+=delegate {
+            if(page=="Inventory") {
+                if(showKinds) Navigate("Inventory",view:new Obj{{"name","All components"}});
+                else Navigate("Inventory");
+                return;
+            }
             if(page=="Compose") { ComposeSurvey(); return; }
             if(page=="Environment" && variableOwner!="") {
                 expandedKeys=!expandedKeys; offset=0; Filter(); return;
@@ -295,7 +302,8 @@ partial class Dashboard : Form {
             offset=0;
             if(updatingRows) return;
             if(page=="Topology map" && finding!=(search.Text.Trim().Length!=0)) Populate();
-            else if((page=="Environment" && showOwners!=GroupVariables) || (page=="Settings" && showOwners!=GroupSettings)) {
+            else if((page=="Inventory" && showKinds!=GroupInventory) ||
+                    (page=="Environment" && showOwners!=GroupVariables) || (page=="Settings" && showOwners!=GroupSettings)) {
                 sortField=null; Populate();
             }
             else Filter();
@@ -420,7 +428,9 @@ partial class Dashboard : Form {
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";
+        showKinds=false;
         viewFilter=view;
+        if(key=="Inventory" && selectId!="" && view==null) viewFilter=new Obj{{"name","All components"}};
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
@@ -644,8 +654,8 @@ partial class Dashboard : Form {
         if(grid.Columns.Cast<DataGridViewColumn>().Select(c=>c.Name).SequenceEqual(names)) return;
         grid.RowCount=0; grid.Columns.Clear();
         for(int i=0;i<names.Length;i++) {
-            int index=names[i]=="Address"?grid.Columns.Add(new DataGridViewLinkColumn {
-                Name="Address",HeaderText="Address",LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
+            int index=names[i]=="Address" || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
+                Name=names[i],HeaderText=names[i],LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
                 LinkBehavior=LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
             var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;
             c.FillWeight=(i==0?205:80);
@@ -660,10 +670,10 @@ partial class Dashboard : Form {
     string variableOwner="",ownerNote="";
     bool GroupVariables { get { return variableOwner=="" && !allVariables && !compareFiles && search.Text.Trim()==""; } }
     bool GroupSettings { get { return GroupVariables && !reviewOnly; } }
-    void Filter(int step=0) {
+    void Filter(int step=0,bool fromTop=false) {
         if(grid.Columns.Count==0) return;
         string term=search.Text.Trim();
-        string last=Selected==null?null:Selected.id;
+        string last=fromTop || Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=rows;
         if(page=="Inventory") {
@@ -685,7 +695,7 @@ partial class Dashboard : Form {
             || (page=="History" && (r.record.Str("targetKey")+" "+r.record.Str("fingerprint")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || ((page=="Windows" || page=="History") && (r.record.Str("key")+" "+r.record.Str("target")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
-            || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
+            || (Board=="Scheduled tasks" && (r.record.Str("lastResult")+" "+r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Incidents" && reviewOnly) query=query.Where(r=>r.record.Get("ended")==null);
         if(page=="Settings" || page=="Environment") {
             if(page=="Environment") {
@@ -774,6 +784,14 @@ partial class Dashboard : Form {
             if(missing.Length>0) footer.Text=visible.Count+" of "+rows.Count+"    ·    Unavailable    "+Val(missing)+"    ·    F5 to retry";
         } else if(page!="Backups") footer.ForeColor=Hint;
         if(viewFilter!=null) footer.Text=total+(total==1?" match":" matches")+"    ·    Esc clears the view    ·    Ctrl+Shift+F opens saved views";
+        if(ScopedInventory) {
+            string source=viewFilter.Str("provider");
+            footer.ForeColor=Fresh(source)?Hint:Amber;
+            footer.Text=(total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of ":"")+total+
+                "    ·    "+source+"    ·    "+(!Fresh(source)?"Stale":Sources.Map(source).Yes("reused")?"Cached":"Observed")+
+                " "+When(Sources.Map(source).Get("observed"))+"    ·    Esc returns to groups";
+        }
+        if(showKinds) footer.Text=nodes.Count+" components    ·    Ctrl+F searches all components";
         if(absent) footer.Text="Selection unavailable. Choose a current result.";
         if(Board=="Maintenance review") {
             bool old=Now-extra.Num("checked")>90;
@@ -938,15 +956,8 @@ partial class Dashboard : Form {
                     state,When(run==null?i.Get("last_seen"):node.Get("lastEvent")));
             }
         } else if(page=="Inventory") {
-            bool health=viewFilter.Str("health")!="";
-            Columns(viewFilter==null?"All components":viewFilter.Str("name","Filtered inventory"),"Component","Kind","Source",health?"Health":"State","Observed");
-            grid.Columns[0].FillWeight=268;
-            grid.Columns[3].FillWeight=120;
-            grid.Columns[4].FillWeight=120;
-            foreach(var p in nodes.OrderBy(p=>(p.Value as Obj).Str("kind")).ThenBy(p=>(p.Value as Obj).Str("name"))) {
-                var n=(Obj)p.Value;
-                Row(p.Key,n,ComponentName(n),Sentence(n.Str("kind")),owners.Str(p.Key),Sentence(health?ViewState(p.Key):State(p.Key)),When(Sources.Map(owners.Str(p.Key)).Get("observed")));
-            }
+            showKinds=GroupInventory;
+            if(showKinds) InventoryKinds(); else InventoryRows();
         } else if(page=="Environment") {
             updatingRows=true;
             try { EnvironmentRows(); } finally { updatingRows=false; }
@@ -1049,6 +1060,15 @@ partial class Dashboard : Form {
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
+        if(page=="Inventory") {
+            review.Visible=showKinds || viewFilter!=null;
+            review.Text=showKinds?"Show all":"By kind";
+            if(showKinds) {
+                primary.Text="Open";
+                secondary.Visible=brief.Visible=false;
+            }
+            Arrange();
+        }
         if(page=="Verification") Arrange();
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";

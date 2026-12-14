@@ -503,6 +503,7 @@ partial class Dashboard {
     void OpenRow() { OpenEntry(Selected); }
     void OpenEntry(Entry row) {
         if(row==null) return;
+        if(showKinds) { Navigate("Inventory",view:row.record); return; }
         if(showOwners) { FilterVariables("",ownerId:row.id); return; }
         if(row.record.Yes("trackingOnly")) {
             JellyfinPreferences(page=="Settings"?extra.Map("editors").Map(row.record.Str("target")):row.record);

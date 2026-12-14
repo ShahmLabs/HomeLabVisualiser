@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.46
+# Homelab Visualizer 0.47
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -78,7 +78,13 @@ Environment starts with one row per owner. **Review** filters the owners with mi
 
 Compare files lists observed declarations across owners. Inside one container, use **Files → Compare declarations** and **Files → Show variables**. Inspect shows source paths and priority. An absent declaration, an unreadable layer and a masked value have different meanings. Compose → Bulk editor previews one supported key for two to eight services. Confirmation and restoration each require review.
 
-Trace impact shows possible dependents of the center component. Choose loss or degradation, then select a row for its path and evidence. Excluded links have stale or missing evidence. Recovery steps assume the center is restored first and are withheld for cycles. Export saves JSON, GraphML, Markdown or Mermaid locally. The default scope includes the center and direct neighbors. The anonymous option omits names and paths. The graph structure remains visible. Choose a new filename.
+**Operations → Dependencies** lists shared resources, Compose requirements and inferred proxy upstreams. Count is the number of distinct direct consumers in those relationships. Search includes every consumer and relationship, even when the row shows only a few examples. Mixed indicates both inferred and other links. A shared resource is a candidate for investigation. Its loss may have no effect on some consumers.
+
+Choose **Trace impact** here or on the topology map, or **Impact** in Containers. Select loss or degradation, then filter by component type and select a row to see its path. The trace also follows other relationships such as service instances. Totals cover all types. Recovery steps assume the selected root is restored first. Cycles and excluded links with stale, cached or missing evidence suppress the order. No failure or recovery is performed.
+
+**homelab_impact** lists the same dependency groups through MCP. Supply a `component_id` to simulate loss or degradation. Use `kind` to filter potential dependents, then pass a `dependent_id` without filters to read its evidence path. Counts by kind cover the whole trace.
+
+Export saves JSON, GraphML, Markdown or Mermaid locally. The default scope includes the center and direct neighbors. The anonymous option omits names and paths. The graph structure remains visible. Choose a new filename.
 
 Compose → Edit draft → Import .env checks a UTF-8 file up to 256 KiB in memory. Only exact supported values for that service can be selected. Profiles reads local shared and project-specific overrides. Choose a base before saving a derived profile. Load into draft changes only the matching editor fields. Preview and approve separately to stage.
 

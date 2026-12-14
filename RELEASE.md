@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.46
+# Homelab Visualizer 0.47
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.47 preview
+
+Operations → Dependencies now follows Compose service IDs and groups shared resources and proxy upstreams. The native app and MCP can trace potential effects of loss or degradation, filter dependents by type and inspect evidence for an individual path. Traces distinguish inferred proxy mappings from confirmed outages and withhold recovery steps for cycles or incomplete paths.
+
+The local topology module accepts a UTF-8 byte order mark on the Windows input pipe. This fixes a native failure that could also affect exports and environment file review. A regression check sends a marked request through the Node.js process.
 
 ## 0.46 preview
 

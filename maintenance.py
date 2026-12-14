@@ -202,6 +202,32 @@ def webui_snapshot(image,wal):
     return image
 
 
+def restore_database(image,required):
+    with closing(sqlite3.connect(":memory:")) as source, closing(sqlite3.connect(":memory:")) as db:
+        deadline = time.monotonic()+2
+        for connection in (source,db):
+            connection.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE,True)
+            connection.execute("PRAGMA trusted_schema=OFF")
+            connection.execute("PRAGMA temp_store=MEMORY")
+            connection.set_progress_handler(lambda: time.monotonic()>=deadline,10000)
+        source.execute("PRAGMA query_only=ON")
+        source.deserialize(image)
+        def progress(status,remaining,total):
+            if time.monotonic()>=deadline or total*page_size>len(image):
+                raise ValueError
+        page_size = source.execute("PRAGMA page_size").fetchone()[0]
+        source.backup(db,pages=128,progress=progress)
+        db.execute("PRAGMA query_only=ON")
+        tables = {name for _,name,kind,*_ in db.execute("PRAGMA main.table_list") if kind=="table" and name in required}
+        if not required<=tables:
+            return "Schema unverified"
+        if db.execute("PRAGMA integrity_check(1)").fetchone()!=("ok",):
+            return "Integrity check failed"
+        if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            return "Foreign key violation"
+        return "In-memory restore passed"
+
+
 def webui_database(data):
     """Read only the two expected root files from the checksum-verified, uncompressed WUD archive."""
     try:
@@ -224,18 +250,7 @@ def webui_database(data):
         else:
             raise ValueError
         image = webui_snapshot(files["webui.db"],files["webui.db-wal"])
-        with closing(sqlite3.connect(":memory:")) as db:
-            db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE,True)
-            db.execute("PRAGMA trusted_schema=OFF")
-            db.execute("PRAGMA temp_store=MEMORY")
-            db.execute("PRAGMA query_only=ON")
-            db.deserialize(image)
-            deadline = time.monotonic()+2
-            db.set_progress_handler(lambda: time.monotonic()>=deadline,10000)
-            if db.execute("""SELECT count(*) FROM sqlite_schema WHERE type='table'
-                             AND name IN ('user','chat','auth')""").fetchone()!=(3,):
-                return "Schema unverified"
-            return "Quick check passed" if db.execute("PRAGMA quick_check(1)").fetchone()==("ok",) else "Quick check failed"
+        return restore_database(image,{"user","chat","auth"})
     except (*READ_ERRORS,tarfile.TarError,sqlite3.Error,OverflowError,struct.error):
         return "Unverified"
 

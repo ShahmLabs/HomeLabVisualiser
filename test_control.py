@@ -252,6 +252,8 @@ class ComposeOverrides(unittest.TestCase):
         receipt.update(name="open-webui",database="Unverified")
         self.assertEqual(compose.recovery_evidence(last,item)[0],"Unverified")
         receipt["database"]="Quick check passed"
+        self.assertEqual(compose.recovery_evidence(last,item)[0],"Unverified")
+        receipt["database"]="In-memory restore passed"
         self.assertEqual(compose.recovery_evidence(last,item)[0],"Checked")
         receipt["runtime"]="Different image"
         self.assertEqual(compose.recovery_evidence(last,item)[0],"Mismatch")

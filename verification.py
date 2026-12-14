@@ -18,10 +18,11 @@ from pathlib import Path
 import control
 from discovery import graph, PS, PROBES
 import media
+import maintenance
 import network
 import settings
 
-VERSION = 7
+VERSION = 8
 LOCK = threading.Lock()
 
 
@@ -503,26 +504,17 @@ def check_contents(app,archive):
         return "Unknown","Database requires a separate journal check"
     # Never open an archived path or issue SQL supplied by the archive.
     try:
-        with closing(sqlite3.connect(":memory:")) as db:
-            db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE,True)
-            db.execute("PRAGMA trusted_schema=OFF")
-            db.execute("PRAGMA temp_store=MEMORY")
-            db.execute("PRAGMA query_only=ON")
-            db.deserialize(image)
-            deadline = time.monotonic()+2
-            db.set_progress_handler(lambda: time.monotonic()>=deadline,10000)
-            required = {"sonarr":"Series","radarr":"Movies","lidarr":"Artists","prowlarr":"Applications"}[app]
-            count = db.execute("""SELECT count(*) FROM sqlite_schema WHERE type='table'
-                                  AND name IN ('Config','VersionInfo','ScheduledTasks',?)""",(required,)).fetchone()[0]
-            if count!=4:
-                return "Review","Expected application tables not found"
-            if db.execute("PRAGMA quick_check(1)").fetchone()!=("ok",):
-                return "Failed","Database failed SQLite quick check"
-    except sqlite3.Error as exc:
+        required = {"sonarr":"Series","radarr":"Movies","lidarr":"Artists","prowlarr":"Applications"}[app]
+        result = maintenance.restore_database(image,{"Config","VersionInfo","ScheduledTasks",required})
+        if result=="Schema unverified":
+            return "Review","Expected application tables not found"
+        if result!="In-memory restore passed":
+            return "Failed",result
+    except (sqlite3.Error,ValueError) as exc:
         if getattr(exc,"sqlite_errorname","") in ("SQLITE_CORRUPT","SQLITE_NOTADB"):
             return "Failed","Unreadable SQLite database"
         return "Unknown","Database check interrupted or unsupported"
-    return "Passed","ZIP, XML and SQLite quick check passed · Restore untested"
+    return "Passed","ZIP, XML and database restore passed · App startup untested"
 
 
 def check_zip(app,record):

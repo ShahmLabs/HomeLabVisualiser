@@ -844,7 +844,7 @@ def recovery_evidence(last,item):
         return ("No receipt" if receipt and "attempts" in last else "Unknown"),{}
     if receipt.get("runtime")=="Different image" or receipt.get("recovery")=="Different image" or receipt.get("archive")=="Checksum mismatch":
         return "Mismatch",receipt
-    if receipt.get("name")=="open-webui" and receipt.get("database")!="Quick check passed":
+    if receipt.get("name")=="open-webui" and receipt.get("database")!="In-memory restore passed":
         return "Unverified",receipt
     if (receipt["receipt"] in ("Healthy","RollbackHealthy") and receipt.get("runtime")=="Matches receipt"
             and receipt.get("recovery")=="Previous image matched" and receipt.get("archive")=="Checksum matched"):
@@ -1086,7 +1086,7 @@ def review(db,draft,docker):
             report["restrictions"].append("Maintenance task coverage is incomplete.")
         if report["recoveryEvidence"]=="No receipt":
             report["restrictions"].append("No update receipt for this container and policy.")
-        elif "database" in receipt and receipt["database"]!="Quick check passed":
+        elif "database" in receipt and receipt["database"]!="In-memory restore passed":
             report["restrictions"].append("Verify the archived Open WebUI database and write-ahead log before recovery.")
         elif report["recoveryEvidence"]!="Checked":
             report["restrictions"].append("Verify the update receipt, running image, recovery image and archive checksum.")

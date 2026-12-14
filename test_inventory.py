@@ -880,6 +880,10 @@ class InventoryTests(unittest.TestCase):
                     db.execute("CREATE TABLE "+name+"(id INTEGER PRIMARY KEY)")
                 image = path.read_bytes()
                 wal = path.with_name("webui.db-wal").read_bytes()
+                db.execute("CREATE TABLE orphan(owner INTEGER REFERENCES user(id))")
+                db.execute("INSERT INTO orphan VALUES(42)")
+                db.commit()
+                broken = path.with_name("webui.db-wal").read_bytes()
         def check(log):
             stream = BytesIO()
             with tarfile.open(fileobj=stream,mode="w") as archive:
@@ -888,7 +892,8 @@ class InventoryTests(unittest.TestCase):
                     member.size = len(content)
                     archive.addfile(member,BytesIO(content))
             return maintenance.webui_database(bytearray(stream.getvalue()))
-        self.assertEqual(check(wal),"Quick check passed")
+        self.assertEqual(check(wal),"In-memory restore passed")
+        self.assertEqual(check(broken),"Foreign key violation")
         self.assertEqual(check(wal[:-1]),"Unverified")
         self.assertEqual(check(wal[:-1]+bytes([wal[-1]^1])),"Unverified")
 

@@ -1102,7 +1102,7 @@ partial class Dashboard {
                 if(check.Visible && backups.SelectedRows.Count==0) {
                     backups.CurrentCell=backups[0,0]; backups.Rows[0].Selected=true;
                 }
-                if(backups.Visible) form.Controls["Context"].Text="ZIP, configuration XML and SQLite quick check    ·    Restore untested";
+                if(backups.Visible) form.Controls["Context"].Text="ZIP, XML and in-memory database restore    ·    App startup untested";
             };
             var rss=row.record.Map("rss");
             if(rss.Yes("supported")) {
@@ -1811,7 +1811,7 @@ partial class Dashboard {
             if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
             if(model.ContainsKey("projectInput")) lines.Add(ProjectInputResult(model));
             string status=item.Str("recoveryEvidence");
-            if(item.ContainsKey("database")) lines.Add("Archived database    ·    "+item.Str("database")+"    ·    Restore untested");
+            if(item.ContainsKey("database")) lines.Add("Archived database    ·    "+item.Str("database")+"    ·    App startup untested");
             else if(status=="Checked") lines.Add("Images and archive checksum match the receipt. Restore untested.");
             else if(status=="Recheck") lines.Add("Check recovery to refresh the receipt, image and archive evidence.");
             detail.Text=String.Join("\r\n",lines.Take(3));
@@ -2051,7 +2051,7 @@ partial class Dashboard {
                     related.Count(n=>n.Str("relation")=="usedBy")+(coverage==""?"":"    ·    "+coverage));
                 string recovery=report.Str("recoveryEvidence");
                 show("Recovery",last.Count==0?"Use Recheck for current maintenance and recovery evidence.":
-                    last.ContainsKey("database")?ArchiveTime(last.Get("started"))+" update    ·    "+recovery+"    ·    Restore untested":
+                    last.ContainsKey("database")?ArchiveTime(last.Get("started"))+" update    ·    "+recovery+"    ·    App startup untested":
                     recovery=="Checked"?"Images and archive checksum match the receipt. Restore untested.":
                     recovery=="No receipt"?"No update receipt for this container and policy.":
                     recovery+"    ·    See Deployment for receipt and image checks.");

@@ -338,7 +338,7 @@ partial class Dashboard {
                     "WUD waits for running or queued tasks. A single reading cannot confirm clearance.");
             }
             if(n.ContainsKey("started")) add("Update attempt",ArchiveTime(n.Get("started")));
-            if(n.ContainsKey("database")) add("Archived database",n.Str("database")+"    ·    Restore untested");
+            if(n.ContainsKey("database")) add("Archived database",n.Str("database")+"    ·    App startup untested");
             var tasks=extra.Map("tasks");
             add("Windows scan",When(tasks.Get("windows"))); add("Broker scan",When(tasks.Get("broker")));
             add("Runner",tasks.Str("runner"));

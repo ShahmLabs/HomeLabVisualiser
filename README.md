@@ -647,7 +647,9 @@ Use Load previous after a verified change to preview a compensating change. On d
 
 ### Jellyfin stored preferences
 
-Choose Media apps → Jellyfin → Review values. Six playback, library and log preferences come from the local Windows service's system.xml. The collector verifies the configured service paths and queries the public identity of Jellyfin Server 12.4.0 on loopback port 8096. These values describe the file on disk. Runtime values are unverified.
+**Media apps → Jellyfin → Connect** accepts an existing 32-character hexadecimal API key in the native connection form. The key is optional for tracking system.xml. The collector checks the local socket against the JellyfinServer process tree before sending the key. A verified connection adds live values for the six tracked preferences and counts sessions and sessions with a current item, including paused items. No session names, titles or IDs are retained. MCP returns only numeric values, counts and timing. A zero count does not authorize a restart.
+
+Choose Media apps → Jellyfin → Review values. Six playback, library and log preferences come from the local Windows service's system.xml. The collector verifies the configured service paths and queries the public identity of Jellyfin Server 12.4.0 on loopback port 8096. The Stored column describes the file on disk. The Live column stays unknown without a verified API connection.
 
 Track changes records the reviewed values locally. Update baseline accepts a new observation after drift. Stop tracking clears the desired state. Each requires a separate preview and approval. The adapter never rewrites the file, posts server configuration or restarts Jellyfin. To preview tracking from PowerShell, use
 

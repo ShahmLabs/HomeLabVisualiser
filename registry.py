@@ -270,6 +270,8 @@ def read(db, docker, snapshot, variables_only=False):
                 "media": ("app","section","supported","source","revision","values","formats","customFormats","trackingOnly","version","sourceChanged"),
             }[adapter]
             editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","drift","restore") if k in editor}
+            if target=="media/jellyfin" and "runtime" in editor:
+                editors[target].update({k:editor[k] for k in ("runtime","sessions","playback","checked")})
         rows.append(row)
         return row
 
@@ -478,7 +480,9 @@ def read(db, docker, snapshot, variables_only=False):
                 if app.get("trackingOnly"):
                     for key,value in app["stored"].items():
                         row = field("media","media/jellyfin",key,"jellyfin","Application",str(media.JELLYFIN_CONFIG),
-                                    "Track stored preferences only. Runtime values are unverified.",app,stored=value,trackingOnly=True)
+                                    "Tracks the stored value. Review playback and live values in Jellyfin preferences.",app,stored=value,trackingOnly=True)
+                        if key in app.get("runtime",{}):
+                            row["effective"] = app["runtime"][key]
                         row["observedAt"] = app["observed"]
                     continue
                 for item in [app] + [app[k] for k in (*media.INDEXER_FIELDS,*media.CONFIG_SECTIONS) if k in app]:

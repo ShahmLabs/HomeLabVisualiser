@@ -730,7 +730,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
             raise ToolError("Scheduled backups unavailable for this application or version.")
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
-    return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks"),
+    return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks runtime sessions playback checked"),
                     **({"connection":fields(row["connection"],"state deadline"),**fields(row,"unverified")} if "connection" in row else {}),
                     **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}

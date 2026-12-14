@@ -16,6 +16,7 @@ import connections
 import control
 import maintenance
 from network import read_config
+from probe import run
 import qbittorrent
 import seerr
 import settings
@@ -429,6 +430,59 @@ def other_indexer_change(db,app,section):
     return control.latest(db,f"media/{app}/{other}")
 
 
+class Jellyfin:
+    TARGET = "connection/jellyfin"
+    KEY_PATTERN = r"[a-fA-F0-9]{32}"
+
+    @staticmethod
+    def public(rows):
+        item = jellyfin_row()
+        return dict(item["binding"],uid="service:JellyfinServer",port=8096),item["stored"]
+
+    @staticmethod
+    def endpoint(rows):
+        return Jellyfin.public(rows)[0]
+
+    @staticmethod
+    def authenticate(binding,values,key):
+        # Bind both requests to the same verified loopback socket. Never follow redirects or reconnect.
+        conn = http.client.HTTPConnection("127.0.0.1",8096,timeout=3)
+        try:
+            conn.connect()
+            conn.auto_open = False
+            port = conn.sock.getsockname()[1]
+            owner = run(maintenance.discovery.PS,"-NoProfile","-NonInteractive","-Command",r"""
+                $ErrorActionPreference='Stop'
+                $s=Get-CimInstance Win32_Service -Filter "Name='JellyfinServer'"
+                $p=Get-CimInstance Win32_Process -Filter "Name='jellyfin.exe' AND ParentProcessId=$($s.ProcessId)"
+                $tcp=Get-NetTCPConnection -LocalAddress 127.0.0.1 -RemoteAddress 127.0.0.1 -LocalPort 8096 -RemotePort """+str(port)+r""" -State Established
+                if($s.State -eq 'Running' -and $s.PathName -eq '"C:\Program Files\Jellyfin\Server\nssm.exe"' -and
+                    @($p).Count -eq 1 -and @($tcp).Count -eq 1 -and $tcp.OwningProcess -eq $p.ProcessId){'Verified'}
+            """,timeout=5)
+            if owner.strip()!="Verified" or Jellyfin.endpoint(None)!=binding:
+                raise ValueError
+            def fetch(path):
+                conn.request("GET",path,headers={"X-Emby-Token":key})
+                reply = conn.getresponse()
+                if reply.status!=200 or reply.headers.get_content_type()!="application/json":
+                    raise ValueError
+                body = reply.read(1048577)
+                if len(body)>1048576:
+                    raise ValueError
+                return json.loads(body)
+            config = fetch("/System/Configuration")
+            if not isinstance(config,dict) or any(type(config.get(k)) is not int for k in JELLYFIN_FIELDS):
+                raise ValueError
+            sessions = fetch("/Sessions")
+            if not isinstance(sessions,list) or any(not isinstance(s,dict) or not s.get("Id") for s in sessions):
+                raise ValueError
+            return dict(runtime={k:config[k] for k in JELLYFIN_FIELDS},
+                        playback=sum(s.get("NowPlayingItem") is not None for s in sessions),
+                        sessions=len(sessions),checked=time.time())
+        finally:
+            conn.close()
+
+
 def registry(db, rows, docker=None):
     def inspect(app):
         try:
@@ -447,9 +501,18 @@ def registry(db, rows, docker=None):
     except Exception:
         results.append(dict(app="qbittorrent",unavailable=True,connection=connections.connection(db,qbittorrent)))
     try:
-        results.append(jellyfin_row())
+        item = jellyfin_row()
+        binding = dict(item.get("binding",{}),uid="service:JellyfinServer",port=8096)
+        item["connection"] = connections.connection(db,Jellyfin,binding)
+        if item["connection"]["state"]=="Configured":
+            try:
+                _,live = connections.authorize(db,Jellyfin,binding,item["stored"],lambda:None)
+                item.update(live)
+            except Exception:
+                item["unverified"] = True
+        results.append(item)
     except Exception:
-        results.append(dict(app="jellyfin",unavailable=True))
+        results.append(dict(app="jellyfin",unavailable=True,connection=connections.connection(db,Jellyfin)))
     for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS) if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue

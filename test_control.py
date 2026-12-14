@@ -1144,6 +1144,28 @@ class SeerrSettings(unittest.TestCase):
 
 
 class NativeMediaRequest(unittest.TestCase):
+    def test_jellyfin_live_review_rejects_unknown_owner_and_discards_session_details(self):
+        stored = dict.fromkeys(media.JELLYFIN_FIELDS,5)
+        binding = {"service":"test"}
+        with patch("media.http.client.HTTPConnection") as client, patch("media.run") as owner, \
+             patch.object(media.Jellyfin,"endpoint",return_value=binding):
+            conn = client.return_value
+            conn.sock.getsockname.return_value = ("127.0.0.1",12345)
+            owner.return_value = ""
+            with self.assertRaises(ValueError):
+                media.Jellyfin.authenticate(binding,stored,"private")
+            conn.request.assert_not_called()
+            owner.return_value = "Verified"
+            reply = conn.getresponse.return_value
+            reply.status = 200
+            reply.headers.get_content_type.return_value = "application/json"
+            reply.read.side_effect = [json.dumps(dict(stored,extra="private")).encode(),
+                                      b'[{"Id":"private","NowPlayingItem":{"Name":"private"}}]']
+            result = media.Jellyfin.authenticate(binding,stored,"private")
+            self.assertEqual(result["runtime"],stored)
+            self.assertEqual((result["sessions"],result["playback"]),(1,1))
+            self.assertNotIn("private",str(result))
+
     def test_jellyfin_tracks_only_reviewed_numeric_values_and_rechecks_the_file(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

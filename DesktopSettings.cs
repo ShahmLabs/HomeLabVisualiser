@@ -781,44 +781,50 @@ partial class Dashboard {
     }
     void JellyfinPreferences(Obj item) {
         if(item.Str("app")!="jellyfin" || item.Map("values").Count==0) { footer.Text="Refresh Jellyfin and try again."; return; }
+        using(var f=JellyfinSheet(item)) f.ShowDialog(this);
+    }
+    Form JellyfinSheet(Obj item) {
         var stored=item.Map("values");
         var prior=item.Map("desired");
         bool changed=item.Yes("sourceChanged");
         bool drift=prior.Count!=0 && stored.Any(p=>!Object.Equals(p.Value,prior.Get(p.Key)));
-        using(var f=Details("Stored preferences","Jellyfin "+item.Str("version"),"Windows service    ·    Stored in system.xml    ·    Runtime values unverified",
-            changed?"Source changed":prior.Count==0?"Not tracked":drift?"Drift":"Matches")) {
-            var table=DetailPage(f,"Preferences","Setting","Stored","Tracked");
-            foreach(var p in stored.OrderByDescending(p=>prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key)))) {
-                int i=table.Rows.Add(LabelFor(p.Key),JellyfinValue(p.Key,p.Value),JellyfinValue(p.Key,prior.Get(p.Key)));
-                if(prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key))) table.Rows[i].Cells[1].Style.ForeColor=Amber;
-            }
-            var track=Command(f,changed || drift?"Update baseline":"Track changes",22,463,156);
-            var stop=Command(f,"Stop tracking",188,463,141);
-            track.BringToFront(); stop.BringToFront(); Accent(track);
-            track.Enabled=prior.Count==0 || changed || drift || item.Str("outcome")=="Recovery required";
-            stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
-            if(!track.Enabled && stop.Visible) stop.Left=track.Left;
-            track.Visible=track.Enabled;
-            var note=Caption("Tracking affects only the local registry.",Small,Hint); note.BackColor=Paper;
-            note.SetBounds(D(changed || drift?338:197),D(453),D(changed || drift?246:388),D(55)); f.Controls.Add(note); note.BringToFront();
-            EventHandler plan=async delegate(object sender,EventArgs e) {
-                bool remove=sender==stop;
-                track.Enabled=stop.Enabled=false;
-                try {
-                    var review=await Api("media/preview",new {app="jellyfin",source=item.Str("source"),revision=item.Get("revision"),
-                        action=remove?"external":"adopt"});
-                    if(f.IsDisposed || !f.Visible) return;
-                    if(await Confirm(f,remove?"Stop tracking Jellyfin":"Track Jellyfin preferences","media",review,
-                        "Changes only the local baseline. Jellyfin settings and service state stay unchanged.")) {
-                        f.Close(); Reload(true);
-                    }
-                } catch(Exception ex) {
-                    if(!f.IsDisposed) { note.ForeColor=Amber; note.Text=ex is ApiError?ex.Message:"Refresh the application and try again."; }
-                } finally { if(!f.IsDisposed) track.Enabled=stop.Enabled=true; }
-            };
-            track.Click+=plan; stop.Click+=plan;
-            f.ShowDialog(this);
+        var live=item.Map("runtime");
+        string context=live.Count>0?item.Str("sessions")+" sessions    ·    "+item.Str("playback")+" with playback    ·    "+When(item.Get("checked")):
+            "Stored in system.xml    ·    Connect to compare live settings and check playback";
+        var f=Details("Jellyfin preferences","Jellyfin "+item.Str("version"),context,
+            changed?"Source changed":prior.Count==0?"Not tracked":drift?"Drift":"Matches");
+        var table=DetailPage(f,"Preferences","Setting","Stored","Live","Tracked");
+        foreach(var p in stored.OrderByDescending(p=>prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key)))) {
+            int i=table.Rows.Add(LabelFor(p.Key),JellyfinValue(p.Key,p.Value),live.Count==0?"Unknown":JellyfinValue(p.Key,live.Get(p.Key)),JellyfinValue(p.Key,prior.Get(p.Key)));
+            if(live.Count>0 && !Object.Equals(p.Value,live.Get(p.Key))) table.Rows[i].Cells[2].Style.ForeColor=Amber;
+            if(prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key))) table.Rows[i].Cells[1].Style.ForeColor=Amber;
         }
+        var track=Command(f,changed || drift?"Update baseline":"Track changes",22,463,156);
+        var stop=Command(f,"Stop tracking",188,463,141);
+        track.BringToFront(); stop.BringToFront(); Accent(track);
+        track.Enabled=prior.Count==0 || changed || drift || item.Str("outcome")=="Recovery required";
+        stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
+        if(!track.Enabled && stop.Visible) stop.Left=track.Left;
+        track.Visible=track.Enabled;
+        var note=Caption("Tracking affects only the local registry.",Small,Hint); note.BackColor=Paper;
+        note.SetBounds(D(changed || drift?338:197),D(453),D(changed || drift?246:388),D(55)); f.Controls.Add(note); note.BringToFront();
+        EventHandler plan=async delegate(object sender,EventArgs e) {
+            bool remove=sender==stop;
+            track.Enabled=stop.Enabled=false;
+            try {
+                var review=await Api("media/preview",new {app="jellyfin",source=item.Str("source"),revision=item.Get("revision"),
+                    action=remove?"external":"adopt"});
+                if(f.IsDisposed || !f.Visible) return;
+                if(await Confirm(f,remove?"Stop tracking Jellyfin":"Track Jellyfin preferences","media",review,
+                    "Changes only the local baseline. Jellyfin settings and service state stay unchanged.")) {
+                    f.Close(); Reload(true);
+                }
+            } catch(Exception ex) {
+                if(!f.IsDisposed) { note.ForeColor=Amber; note.Text=ex is ApiError?ex.Message:"Refresh the application and try again."; }
+            } finally { if(!f.IsDisposed) track.Enabled=stop.Enabled=true; }
+        };
+        track.Click+=plan; stop.Click+=plan;
+        return f;
     }
     static string JobInterval(Obj job) {
         int minutes=(int)job.Num("interval");
@@ -1232,7 +1238,9 @@ partial class Dashboard {
         if(item.Yes("unavailable")) return "Unavailable";
         if(item.Yes("unverified")) return "Unverified";
         if(item.Yes("sourceChanged")) return "Source changed";
+        if(item.Yes("trackingOnly") && item.Yes("drift")) return "Drift";
         string state=item.Map("connection").Str("state");
+        if(item.Yes("trackingOnly") && state=="Disconnected") return item.ContainsKey("desired")?"Tracked":"Track only";
         if(state=="Disconnected") return "Key needed";
         if(state=="Expired") return "Key expired";
         if(state!="Configured") return state;
@@ -1245,16 +1253,16 @@ partial class Dashboard {
     }
     void Connection(Obj item) {
         string app=item.Str("app");
-        if(app!="qbittorrent" && app!="seerr") return;
+        if(app!="qbittorrent" && app!="seerr" && app!="jellyfin") return;
         var current=item.Map("connection");
         bool exists=current.ContainsKey("deadline");
         using(var form=Sheet(AppName(app)+" · API connection",300)) {
             var state=Caption(ConnectionAccess(item)+(exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
-            var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the container and its published port, then refresh Media apps.":
+            var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
                 current.Str("state")=="Binding changed"?"The local instance changed. Review its new identity before approving a replacement key.":
                 item.Yes("unverified")?"The saved connection could not be verified. Check the application and its key before reconnecting.":
-                "Use an existing "+AppName(app)+" API key for local port "+item.Map("binding").Str("port")+". Windows protects the stored copy for this user.",TextFont,Hint);
+                "Use an existing "+AppName(app)+" API key for local port "+(app=="jellyfin"?"8096":item.Map("binding").Str("port"))+". Windows protects the stored copy for this user.",TextFont,Hint);
             note.SetBounds(D(22),D(48),D(540),D(55));
             var label=Caption(exists?"Replacement key":"API key",TextFont,Ink);
             label.SetBounds(D(22),D(111),D(160),D(28));

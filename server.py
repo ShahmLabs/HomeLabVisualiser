@@ -487,6 +487,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/startup/preview", "/api/maintenance", "/api/history", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
+                             "/api/jellyfin/preview", "/api/jellyfin/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply",
                              "/api/media/check-backup", "/api/trend"):
             return self.send_error(404)
@@ -583,8 +584,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = compose.apply(db, request, PROBES["Docker"])
                 elif self.path == "/api/backups":
                     result = verification.backup(db,ROOT,request)
-                elif self.path.startswith(("/api/seerr/","/api/qbittorrent/")):
-                    adapter = seerr if self.path.startswith("/api/seerr/") else qbittorrent
+                elif self.path.startswith(("/api/seerr/","/api/qbittorrent/","/api/jellyfin/")):
+                    adapter = {"seerr":seerr,"qbittorrent":qbittorrent,"jellyfin":media.Jellyfin}[self.path.split("/")[2]]
                     action = connections.preview if self.path.endswith("/preview") else connections.apply
                     result = action(db,adapter,request,PROBES["Docker"])
                 elif self.path == "/api/media/check-backup":

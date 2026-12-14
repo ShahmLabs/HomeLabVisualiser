@@ -347,6 +347,7 @@ partial class Dashboard {
         }
         if(r==null) return;
         switch(page) {
+            case "Containers": ContainerMenu(r.id,r.record,row:r).Show(secondary,new Point(0,secondary.Height)); break;
             case "History": PreviewRestore(r.record); break;
             case "Monitors": Edit(r,"latency","milliseconds"); break;
             case "Verification":
@@ -806,19 +807,24 @@ partial class Dashboard {
             var editor=(await Api("compose")).Map(target);
             if(details.IsDisposed || file.IsDisposed) return;
             string current=editor.Str("fileRestartPolicy");
-            if(current=="" || editor.Str("uid")!=uid) { file.Text="Compose policy unavailable"; return; }
-            file.Text="Compose file · "+PolicyName(current);
+            var status=file.DropDownItems[0];
+            if(editor.Str("uid")!=uid) { status.Text="No matching service"; return; }
+            file.DropDownItems.Insert(0,new ToolStripMenuItem("Open service",null,delegate {
+                if(details!=this) details.Close();
+                Navigate("Compose",selectId:target);
+            }));
+            if(current=="") { status.Text="Saved policy unavailable"; return; }
+            status.Text="Saved restart policy";
             foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
                 var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==current,Enabled=policy!=current};
                 file.DropDownItems.Add(item);
                 item.Click+=delegate {
-                    details.Close();
+                    if(details!=this) details.Close();
                     PreviewRestartPolicy(uid,policy,new {target,source=editor.Str("source"),version=editor.Get("version")??0,values=new {restart=policy}});
                 };
             }
-            file.Enabled=true;
         } catch(Exception) {
-            if(!details.IsDisposed && !file.IsDisposed) file.Text="Compose policy unavailable";
+            if(!details.IsDisposed && !file.IsDisposed) file.DropDownItems[0].Text="Compose policy unavailable";
         }
     }
     async void PreviewContainerAction(string uid,string action) {

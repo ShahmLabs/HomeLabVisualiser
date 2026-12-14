@@ -6,6 +6,50 @@ using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
+    ContextMenuStrip ContainerMenu(string id,Obj node,Form details=null,Entry row=null) {
+        var menu=new ContextMenuStrip {Font=TextFont};
+        Action leave=delegate { if(details!=null) details.Close(); };
+        if(node.ContainsKey("stack"))
+            menu.Items.Add("Service settings").Click+=delegate { leave(); ManageStack(id,node); };
+        menu.Items.Add("All settings").Click+=delegate { leave(); Navigate("Settings",ownerId:id); };
+        if(row!=null) {
+            menu.Items.Add("Environment").Click+=delegate { Navigate("Environment",ownerId:id); };
+            menu.Items.Add("RAM alert...").Click+=delegate { Edit(row,"ram"); };
+            menu.Items.Add("AI brief").Click+=delegate { ComponentBrief(id); };
+        }
+        if(Fresh("Docker") && !disconnected && node.ContainsKey("powerActions")) {
+            menu.Items.Add(new ToolStripSeparator());
+            var blocker=node.Map("powerBlocker");
+            if(nodes.ContainsKey(blocker.Str("uid")))
+                menu.Items.Add("Open "+blocker.Str("service")).Click+=delegate { leave(); Navigate("Containers",selectId:blocker.Str("uid")); };
+            foreach(string op in node.Items("powerActions")) {
+                string label=op=="adopt"?"Accept current state":Sentence(op)+" container";
+                menu.Items.Add(label+"...").Click+=delegate { leave(); PreviewContainerAction(id,op); };
+            }
+            if(node.ContainsKey("restartTarget")) {
+                menu.Items.Add(new ToolStripSeparator());
+                var runtime=new ToolStripMenuItem("Restart policy · "+PolicyName(node.Str("restartPolicy")));
+                menu.Items.Add(runtime);
+                foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
+                    var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==node.Str("restartPolicy")};
+                    runtime.DropDownItems.Add(item); item.Enabled=!item.Checked;
+                    item.Click+=delegate { leave(); PreviewRestartPolicy(id,policy); };
+                }
+                var file=new ToolStripMenuItem("Compose file");
+                menu.Items.Add(file);
+                file.DropDownItems.Add("Reading saved policy…").Enabled=false;
+                bool requested=false;
+                file.DropDownOpening+=delegate {
+                    if(requested) return;
+                    requested=true;
+                    LoadFilePolicy(details??this,file,id,"compose/"+node.Str("restartTarget"));
+                };
+            }
+        }
+        menu.Closed+=delegate { if(!IsDisposed) BeginInvoke(new Action(menu.Dispose)); };
+        return menu;
+    }
+
     Form Details(string caption,string name,string context,string state) {
         var form=Sheet(caption,516);
         form.ClientSize=new Size(D(726),D(516));
@@ -1026,35 +1070,7 @@ partial class Dashboard {
                 if(kind=="container") {
                     if(!incident && node.ContainsKey("powerActions") && Fresh("Docker")) {
                         var button=Command(f,"Manage ▾",left,463,110); button.BringToFront(); left+=120;
-                        button.Click+=delegate {
-                            var menu=new ContextMenuStrip {Font=TextFont};
-                            if(node.ContainsKey("stack"))
-                                menu.Items.Add("Service settings").Click+=delegate { f.Close(); ManageStack(id,node); };
-                            menu.Items.Add("All settings").Click+=delegate { f.Close(); Navigate("Settings",ownerId:id); };
-                            var blocker=node.Map("powerBlocker");
-                            if(nodes.ContainsKey(blocker.Str("uid")))
-                                menu.Items.Add("Open "+blocker.Str("service")).Click+=delegate { f.Close(); Navigate("Containers",selectId:blocker.Str("uid")); };
-                            foreach(string op in node.Items("powerActions")) {
-                                string label=op=="adopt"?"Accept current state":Sentence(op)+" container";
-                                menu.Items.Add(label+"...").Click+=delegate { f.Close(); PreviewContainerAction(id,op); };
-                            }
-                            ToolStripMenuItem file=null;
-                            if(node.ContainsKey("restartTarget")) {
-                                menu.Items.Add(new ToolStripSeparator());
-                                menu.Items.Add("Docker restart policy").Enabled=false;
-                                foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
-                                    var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==node.Str("restartPolicy")};
-                                    menu.Items.Add(item); item.Enabled=!item.Checked;
-                                    item.Click+=delegate { f.Close(); PreviewRestartPolicy(id,policy); };
-                                }
-                                menu.Items.Add(new ToolStripSeparator());
-                                file=new ToolStripMenuItem("Reading Compose policy…") {Enabled=false};
-                                menu.Items.Add(file);
-                            }
-                            menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
-                            menu.Show(button,new Point(0,button.Height));
-                            if(file!=null) LoadFilePolicy(f,file,id,"compose/"+node.Str("restartTarget"));
-                        };
+                        button.Click+=delegate { ContainerMenu(id,node,f).Show(button,new Point(0,button.Height)); };
                     } else if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
                     else if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
                     action("Environment",124,()=>Navigate("Environment",ownerId:id));

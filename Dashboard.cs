@@ -459,7 +459,22 @@ partial class Dashboard : Form {
             if(page=="Environment" && showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && visible[e.RowIndex].record.ContainsKey("reviewTarget")) return;
             if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Address" && grid.Columns[e.ColumnIndex].Name!="Tracking") OpenRow();
         };
+        grid.CellMouseDown+=delegate(object s,DataGridViewCellMouseEventArgs e) {
+            if(page=="Containers" && e.Button==MouseButtons.Right && e.RowIndex>=0 && e.RowIndex<visible.Count)
+                grid.CurrentCell=grid.Rows[e.RowIndex].Cells[0];
+        };
+        grid.CellContextMenuStripNeeded+=delegate(object s,DataGridViewCellContextMenuStripNeededEventArgs e) {
+            if(page!="Containers" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;
+            var row=visible[e.RowIndex];
+            e.ContextMenuStrip=ContainerMenu(row.id,row.record,row:row);
+        };
         grid.KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(page=="Containers" && e.KeyData==(Keys.Shift|Keys.F10) && Selected!=null) {
+                e.SuppressKeyPress=true;
+                var bounds=grid.GetCellDisplayRectangle(0,grid.CurrentCell.RowIndex,true);
+                ContainerMenu(Selected.id,Selected.record,row:Selected).Show(grid,new Point(bounds.Left,bounds.Bottom));
+                return;
+            }
             if(e.KeyCode!=Keys.Enter) return;
             e.SuppressKeyPress=true;
             if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Tracking" && Selected!=null)
@@ -581,6 +596,7 @@ partial class Dashboard : Form {
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.Control && e.KeyCode==Keys.P) QuickFind();
+            else if(e.Control && e.KeyCode==Keys.I && page=="Containers" && Selected!=null) ComponentBrief(Selected.id);
             else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
             else if(e.Alt && e.KeyCode==Keys.Left && map.Visible) mapBack.PerformClick();
             else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
@@ -1519,8 +1535,7 @@ partial class Dashboard : Form {
         testProbe.Visible=(page=="Containers" || page=="Verification") && r!=null &&
             snapshot.Map("endpoints").Map(r.record.Str("container",r.id)).ContainsKey("probeTarget");
         testProbe.Enabled=Fresh("Docker");
-        if(page=="Containers") Arrange();
-        brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
+        brief.Visible=page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":page=="Windows"?"Compare scopes":"Environment";
@@ -1574,7 +1589,7 @@ partial class Dashboard : Form {
             page=="Verification" && r!=null && r.record.Str("source")=="Media" && r.id.Contains(":")?"Media apps":
             page=="Startup" || page=="Windows"?"Admin session":
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
-            page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":page=="Monitors"?"Latency alert":"";
+            page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"Manage ▾":page=="Monitors"?"Latency alert":"";
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="awac") {
             primary.Text="Inspect";
             secondary.Text="";
@@ -1605,6 +1620,7 @@ partial class Dashboard : Form {
             Arrange();
         }
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        if(page=="Containers") Arrange();
         if(page=="Backups") secondary.Visible=secondary.Enabled;
         if(page=="History") {
             secondary.Enabled=r!=null && r.record.Str("restore")!="";

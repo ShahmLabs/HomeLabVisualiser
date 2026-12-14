@@ -359,6 +359,35 @@ class ComposeOverrides(unittest.TestCase):
         owner["Services"] = ["other"]
         self.assertEqual(compare()["status"],"Service not listed")
 
+    def test_read_only_kuma_review_exposes_network_gap_without_enabling_drafts(self):
+        path = compose.REVIEW_PROJECTS["local-monitoring"]
+        self.row[6:8] = ["local-monitoring","uptime-kuma"]
+        self.row[12],self.row[15],self.row[18] = ["TOKEN",None],str(path),[None]
+        self.row.extend(["hash",0,0,"no"])
+        target = "compose/local-monitoring/uptime-kuma"
+        owner = dict(Project=self.row[6],Services=[self.row[7]],Directory=str(path.parent),Files=[str(path)])
+        spec = dict(image="tag",container_name="web",environment={"TOKEN":"private"},networks={"extra":{}},
+                    build=dict(context="./Year-Badges",dockerfile="Dockerfile"))
+        model = dict(name=self.row[6],services={self.row[7]:spec},networks=dict(extra=dict(name="worker_net")))
+        self.read.side_effect = lambda p:(json.dumps([owner]),"map") if p==compose.MAP else (json.dumps(model),"hash")
+        self.assertNotIn(target,compose.registry(self.db,self.docker()))
+        self.enterContext(patch("maintenance.saved",return_value={}))
+        with patch("compose.project_config",side_effect=[model,{"uptime-kuma":"hash"}]*2):
+            fleet = compose.survey(self.db,self.docker)["rows"][0]
+            result = compose.review(self.db,fleet["draft"],self.docker)
+        self.assertEqual(result["model"]["networkChanges"],[dict(network="worker_net",side="Map only")])
+        self.assertTrue(result["readOnly"])
+        self.assertIsNone(result["template"])
+        self.assertNotIn("Supported values",result["model"]["checks"])
+        self.assertNotIn("private",json.dumps([result,fleet]))
+        with self.assertRaises(ValueError):
+            compose.review(self.db,dict(fleet["draft"],values={"LANG":"C"}),self.docker)
+        with self.assertRaises(ValueError):
+            compose.preview(self.db,dict(fleet["draft"],values={"LANG":"C"},version=0),self.docker)
+        spec["build"]["context"] = "elsewhere"
+        with self.assertRaises(ValueError):
+            compose.read_project(self.row[6],[path])
+
     def test_owner_review_limits_merge_redacts_output_and_rejects_map_drift(self):
         project = "unowned-services"
         directory = compose.ROOTS[0]/project

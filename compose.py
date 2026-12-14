@@ -19,6 +19,14 @@ from settings import sign
 
 MAP = Path("D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json")
 YAML_STACKS = {"local-proxy":"nginx-proxy-manager","local-webui":"open-webui","whispersubs-worker":"whispersubs-worker"}
+REVIEW_PROJECTS = {
+    "local-monitoring": ROOTS[0]/"uptime-kuma"/"compose.yaml",
+    "local-databases": ROOTS[0]/"databases"/"compose.yaml",
+    "local-ai": ROOTS[0]/"ollama"/"compose.yaml",
+    "wud": ROOTS[0]/"wud"/"compose.yaml",
+    "private-dns": ROOTS[1]/"compose.yaml",
+    "rustdesk": ROOTS[2]/"compose.yaml",
+}
 
 
 def deployment_map():
@@ -156,16 +164,21 @@ def owner_files(entry,service,paths):
         return dict(state="Map inputs unverified")
 
 
-def bindings(rows):
+def service_target(row):
+    project,service = row[6:8]
+    if (re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}",project or "") and
+            re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}",service or "")):
+        return f"compose/{project}/{service}"
+
+
+def bindings(rows, *, review=False):
     policy = maintenance.policy()
     projects = deployment_map()
     targets = {}
     for row in rows:
-        project, service = row[6:8]
-        if not (re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}", project or "") and
-                re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", service or "")):
+        target = service_target(row)
+        if not target:
             continue
-        target = f"compose/{project}/{service}"
         if target in targets:
             targets[target] = None
             continue
@@ -175,7 +188,7 @@ def bindings(rows):
         if not row or not row[15] or row[4] != "running":
             continue
         values = container_preferences(row)
-        if not values:
+        if not values and not review:
             continue
         paths = [Path(p) for p in row[15].split(",")]
         if len(paths) > 12:
@@ -222,8 +235,8 @@ def validate_override(target, values):
         raise ValueError("Docker Compose did not verify the standalone override") from None
 
 
-def registry(db, rows):
-    current = bindings(rows)
+def registry(db, rows, *, review=False):
+    current = bindings(rows,review=review)
     last = db.execute("""SELECT target,id,plan FROM control_changes WHERE id IN (
         SELECT max(id) FROM control_changes WHERE target LIKE 'compose/%' GROUP BY target)""")
     for target, version, body in last:
@@ -281,7 +294,7 @@ def project_config(project,paths,overlay=None,hashes=False,webui_input=False):
     if overlay:
         args.extend(("-f","-"))
     args.extend(("config","--no-env-resolution"))
-    if project in YAML_STACKS and not webui_input:
+    if (project in YAML_STACKS or project in REVIEW_PROJECTS) and not webui_input:
         args.append("--no-interpolate")
     args.extend(("--hash","open-webui" if webui_input else "*") if hashes else ("--format","json"))
     env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
@@ -434,7 +447,9 @@ def compare_model(row,model,observed,hashes):
     if port_changes and set(port_changes.values()) == {"Map omits address"}:
         ports_match = None
     def mount(kind,src,dst,ro):
-        return (kind, str(Path(src)).lower() if kind == "bind" else src, dst, ro)
+        if kind=="bind" and re.match(r"^[a-zA-Z]:[\\/]",src):
+            src = Path(src).as_posix().lower()
+        return (kind,src,dst,ro)
     mounts = []
     for v in spec.get("volumes",[]):
         src = v["source"]
@@ -443,7 +458,18 @@ def compare_model(row,model,observed,hashes):
         mounts.append(mount(v["type"],src,v["target"],v.get("read_only",False)))
     mounted = [mount(v["Type"],v["Name"] if v["Type"] == "volume" else v["Source"],v["Destination"],not v["RW"])
                for v in row[11]]
+    mounts_match = sorted(mounts)==sorted(mounted)
+    if not mounts_match:
+        translated = []
+        for kind,src,dst,ro in mounted:
+            drive = re.fullmatch(r"/run/desktop/mnt/host/([a-z])(/.+)",src) if kind=="bind" else None
+            translated.append(mount(kind,drive[1]+":"+drive[2] if drive else src,dst,ro))
+        if sorted(mounts)==sorted(translated):
+            mounts_match = None
     networks = {model["networks"][n]["name"] for n in spec.get("networks",{})}
+    changes = [{"network":name,"side":"Map only" if name in networks else "Docker only"}
+               for name in sorted(networks ^ set(row[9]))
+               if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}",name)]
     image_match = None
     if spec["image"] == row[3] and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.:@/_-]{0,255}",row[3]):
         image = subprocess.run([DOCKER,"--context","desktop-linux","image","inspect","--format","{{.Id}}",row[3]],
@@ -453,7 +479,7 @@ def compare_model(row,model,observed,hashes):
     expected = env
     inherited = {}
     keys = sorted(k for k in row[12] if k is not None)
-    if row[6] in YAML_STACKS and set(keys)-env.keys():
+    if (row[6] in YAML_STACKS or row[6] in REVIEW_PROJECTS) and set(keys)-env.keys():
         defaults = image_defaults((row[2],)).get(row[2]) if image_match else None
         if defaults is None:
             expected = None
@@ -471,31 +497,46 @@ def compare_model(row,model,observed,hashes):
         "Environment keys":sorted(expected) == keys if expected is not None else None,
         "Supported values":(all(expected.get(k) == v for k,v in observed.items()) if expected is not None
                             and all(expected.get(k) in PREFERENCES[k] for k in observed) else None),
-        "Mounts":sorted(mounts) == sorted(mounted),
+        "Mounts":mounts_match,
         "Published ports":ports_match,
         "Networks":networks == set(row[9]),
         "Memory limits":memory,
         "Restart policy":spec.get("restart","no") == row[22],
         "Compose hash":hashes[service] == row[19] if row[19] and service in hashes else None,
     }
-    return checks,inherited,port_changes
+    return checks,inherited,port_changes,changes
 
 
-def yaml_inputs(data):
-    if not data.keys() <= {"name","services","networks","volumes"} or not 1 <= len(data["services"]) <= 32:
+def yaml_inputs(data,project=None):
+    if not data.keys() <= {"name","services","networks","volumes"} or not isinstance(data["services"],dict) or len(data["services"])>32:
+        raise ValueError
+    if not data["services"] and project!="local-ai":
         raise ValueError
     supported = {"image","container_name","restart","ports","environment","volumes","networks","labels","command",
                  "mem_limit","memswap_limit","healthcheck","gpus","read_only","tmpfs","cap_drop","security_opt","depends_on"}
+    if project=="private-dns":
+        supported.add("logging")
+    if project=="local-ai":
+        supported.update(("entrypoint","pull_policy"))
     if any("$" in json.dumps(v) for k,v in data.items() if k!="services"):
         raise ValueError
     unresolved = 0
     for service,spec in data["services"].items():
-        if "$" in service or not spec.keys() <= supported:
+        keys = spec.keys()
+        if (project=="local-monitoring" and service=="uptime-kuma" and
+                spec.get("build")=={"context":"./Year-Badges","dockerfile":"Dockerfile"}):
+            keys = keys-{"build"}
+        if "$" in service or not keys <= supported:
             raise ValueError
         for key,value in spec.get("environment",{}).items():
             if not isinstance(value,(str,int,float)) or "$" in key:
                 raise ValueError
             if isinstance(value,str) and "$" in value:
+                if project=="wud" and value.endswith("$") and value.count("$")==1:
+                    continue
+                if project=="wud" and re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^{}$\r\n]*\}",value):
+                    unresolved += 1
+                    continue
                 if not re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}",value):
                     raise ValueError
                 unresolved += 1
@@ -508,6 +549,9 @@ def yaml_inputs(data):
 def read_project(project,paths):
     unresolved = 0
     for i,path in enumerate(paths):
+        if project in REVIEW_PROJECTS:
+            unresolved += yaml_inputs(compose_document(read_config(path)[0]),project)
+            continue
         if project in YAML_STACKS:
             body = read_config(path)[0]
             data = json.loads(body) if path.suffix.lower()==".json" else yaml_document(body)
@@ -566,6 +610,8 @@ def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
     if project in YAML_STACKS:
         first = ROOTS[0]/YAML_STACKS[project]/"compose.yaml"
+    elif project in REVIEW_PROJECTS:
+        first = REVIEW_PROJECTS[project]
     elif project in ("standalone-migration","unowned-services"):
         first = ROOTS[0]/project/"compose.canonical.json"
     else:
@@ -589,7 +635,9 @@ def compare_project(row,item,values,cache=None):
             project_input = "Reproduced" if hashes[service]==row[19] else "Different"
         except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
             project_input = "Unverified"
-    checks,inherited,port_changes = compare_model(row,base,item["observed"],hashes)
+    checks,inherited,port_changes,networks = compare_model(row,base,item["observed"],hashes)
+    if not item["observed"]:
+        del checks["Supported values"]
     aliases = alias_changes(row,base)
     checks["Network aliases"] = not aliases if aliases is not None else None
     env = base["services"][service].get("environment",{})
@@ -614,9 +662,11 @@ def compare_project(row,item,values,cache=None):
             raise ValueError
     if port_changes:
         result["portChanges"] = port_changes
+    if networks:
+        result["networkChanges"] = networks
     if aliases:
         result["aliasChanges"] = aliases
-        if cache is None and not values and not unresolved:
+        if cache is None and not values and not unresolved and item["observed"]:
             try:
                 result["aliasDraft"] = alias_draft(row,base,paths,aliases)
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
@@ -626,9 +676,11 @@ def compare_project(row,item,values,cache=None):
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:
         notes.append("Memory matches. The map omits the combined memory and swap limit.")
+    if checks["Mounts"] is None:
+        notes.append("Docker Desktop and Windows drive paths align after translation. The mount source is unverified.")
     if notes:
         result["reason"] = " ".join(notes)
-    if checks["Compose hash"] is False and project not in YAML_STACKS:
+    if checks["Compose hash"] is False and project in ("standalone-migration","unowned-services"):
         result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     return result
 
@@ -682,7 +734,7 @@ def survey(db,docker):
     try:
         rows = docker()
         live = {"container:"+row[0]:row for row in rows}
-        services = registry(db,rows)
+        services = registry(db,rows,review=True)
         cache,results = {},[]
         until = time.monotonic()+70
         for target,item in sorted(services.items()):
@@ -690,10 +742,11 @@ def survey(db,docker):
                 continue
             model = (safe_comparison(live[item["uid"]],item,{},cache) if time.monotonic()<until
                      else dict(reason="Review time limit reached. Check this service separately."))
-            results.append(dict(target=target,model=model,fileChain=item["owner"]["state"]))
+            results.append(dict(target=target,model=model,fileChain=item["owner"]["state"],
+                                readOnly=not item["observed"]))
         cache.clear()
         confirmed = docker()
-        current = registry(db,confirmed)
+        current = registry(db,confirmed,review=True)
         last = recent_maintenance(db)
         for result in results:
             target = result["target"]
@@ -705,11 +758,29 @@ def survey(db,docker):
             if "database" in receipt:
                 result["database"] = receipt["database"]
             result["status"] = comparison_status(result["model"])
+            if result["readOnly"]:
+                result["draft"] = dict(target=target,inspect=True,source=item["source"])
+                continue
             result["draft"] = dict(target=target,version=item.get("version",0),source=item["source"],
                                    values={} if item.get("sourceChanged") else item.get("desired",{}))
             result["staged"] = ("Stale" if item.get("sourceChanged") else "Inherit" if not item.get("desired")
                                 else "Differs" if item.get("differences") else "Matches")
-        return dict(checked=time.time(),maintenanceChecked=last["checked"] if last else None,deployable=False,rows=results)
+        listed = {result["target"] for result in results}
+        unidentified = 0
+        for row in confirmed:
+            if row[4]!="running":
+                continue
+            target = service_target(row)
+            if not target:
+                unidentified += 1
+                continue
+            if target in listed:
+                continue
+            listed.add(target)
+            results.append(dict(target=target,status="Unverified",fileChain="Unknown",readOnly=True,
+                                model=dict(reason="No unique running instance with readable Compose sources. Check Environment → Source files.")))
+        return dict(checked=time.time(),maintenanceChecked=last["checked"] if last else None,
+                    deployable=False,unidentified=unidentified,rows=results)
     finally:
         survey_lock.release()
 
@@ -792,7 +863,16 @@ def photo_config(row,item,model):
 
 def review(db,draft,docker):
     rows = docker()
-    target,values,item = checked_service(draft,registry(db,rows))
+    inspect = draft.get("inspect") is True
+    services = registry(db,rows,review=inspect)
+    if inspect:
+        target = draft.get("target")
+        item = services.get(target) if isinstance(target,str) else None
+        if (set(draft)-{"target","inspect","source"} or not item or not item.get("uid") or item["observed"] or
+                draft.get("source",item["source"])!=item["source"]):
+            raise ValueError("Choose a current read-only Compose service with readable files.")
+        draft = dict(target=target,values={},source=item["source"],version=item.get("version",0))
+    target,values,item = checked_service(draft,services)
     row = next(r for r in rows if "container:"+r[0] == item["uid"])
     model = safe_comparison(row,item,values)
     native = photo_config(row,item,model)
@@ -801,7 +881,7 @@ def review(db,draft,docker):
         validate_override(target,values)
         export = json.dumps(document(target,values),indent=2,sort_keys=True)+"\n"
     confirmed = docker()
-    checked_service(draft,registry(db,confirmed))
+    checked_service(draft,registry(db,confirmed,review=inspect))
     links = service_links(confirmed,row,model)
     if next(r for r in confirmed if r[0] == row[0]) != row or links != service_links(rows,row,model):
         raise ValueError("Docker state changed during review. Refresh and check again.")
@@ -820,7 +900,8 @@ def review(db,draft,docker):
                   policy=item["policy"],baseline=item["baseline"],observed=item["observed"],values=values,
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
-                  model=model,status=comparison_status(model),deployable=False,override=export,aliasDraft=alias_export,template=template,
+                  model=model,status=comparison_status(model),deployable=False,readOnly=inspect,
+                  override=export,aliasDraft=alias_export,template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
     if native:
@@ -833,6 +914,8 @@ def review(db,draft,docker):
         report["restrictions"].append("Resolve configuration differences or missing evidence.")
     if model.get("aliasChanges"):
         report["restrictions"].append("Verify clients of changed network aliases before recreation.")
+    if model.get("networkChanges"):
+        report["restrictions"].append("Confirm network membership with the owner. Recreation may change service reachability.")
     if row[5]!="healthy":
         report["restrictions"].append("Service health is not confirmed.")
     if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):

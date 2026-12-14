@@ -1025,6 +1025,7 @@ partial class Dashboard : Form {
     }
     static readonly Dictionary<string,string> Brands=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
         {"cpu","CPU"},{"gpu","GPU"},{"aio","AIO"},{"awac","AWAC"},{"wud","WUD"},{"webui","WebUI"},{"hevc","HEVC"},
+        {"dns","DNS"},{"postgres","PostgreSQL"},{"hbbr","hbbr"},{"hbbs","hbbs"},
         {"photoprism","PhotoPrism"},{"mariadb","MariaDB"},{"whispersubs","WhisperSubs"},{"coredns","CoreDNS"},{"pocketrisu","PocketRisu"},
         {"rustdesk","RustDesk"},{"qbittorrent","qBittorrent"},{"nginx","NGINX"},{"flaresolverr","FlareSolverr"}
     };

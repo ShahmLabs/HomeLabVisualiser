@@ -954,7 +954,7 @@ async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
 
 def compose_checks(model):
     checks = model.get("checks",{})
-    result = fields(model,"reason portChanges projectInput")
+    result = fields(model,"reason portChanges projectInput networkChanges")
     if model.get("aliasChanges"):
         result["aliasChanges"] = []
         for item in model["aliasChanges"]:
@@ -973,32 +973,37 @@ def compose_checks(model):
 
 @mcp.tool(annotations=LOCAL)
 def homelab_compose_review(target: str, values: dict[str,str | None] | None=None, refresh_maintenance: bool=False) -> dict[str,Any]:
-    """Compare Docker to the deployment map for one Compose target or 'all'. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. For one service, inspect up to 25 possible clients per changed alias using their component IDs. Optional values amend the draft for review only. Null inherits. No staging or deployment."""
+    """Compare Docker to the deployment map for one Compose target or 'all'. Choose any inspectable target. Omit values for readOnly services. networkChanges lists map-only and Docker-only attachments. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. Optional values amend a draft for review only. Null inherits. No staging or deployment."""
     if target=="all":
         if values is not None:
             raise ToolError("Review proposed values on a single service.")
         if refresh_maintenance:
             api("maintenance",{"run":True})
         report = api("compose/survey",{"run":True})
-        rows = [dict(fields(row,"target fileChain staged status recoveryEvidence database"),**compose_checks(row["model"])) for row in report["rows"]]
-        return dict(fields(report,"checked maintenanceChecked deployable"),counts=dict(Counter(r["status"] for r in rows)),rows=rows)
+        rows = [dict(fields(row,"target fileChain staged status recoveryEvidence database readOnly"),
+                     inspectable="draft" in row,**compose_checks(row["model"])) for row in report["rows"]]
+        return dict(fields(report,"checked maintenanceChecked deployable unidentified"),counts=dict(Counter(r["status"] for r in rows)),rows=rows)
     index = api("registry")
     editor = index["editors"].get(target)
     choices = {r["key"]:r["choices"] for r in index["rows"] if r["target"]==target and r["access"]=="Draft"}
     if not choices or not editor:
-        raise ToolError("Choose a current Compose service from homelab_settings.")
-    if any(k not in choices or v is not None and v not in choices[k] for k,v in (values or {}).items()):
-        raise ToolError("Use supported keys and exact non-secret choices for this service.")
-    stale = bool(editor.get("sourceChanged"))
-    proposed = {} if stale else editor.get("desired",{}).copy()
-    proposed.update(values or {})
-    draft = dict(target=target,source=editor["source"],version=editor.get("version",0),
-                 values={k:v for k,v in proposed.items() if v is not None})
+        if values is not None:
+            raise ToolError("Read-only service. Omit values and select an inspectable target from the fleet review.")
+        stale = False
+        draft = dict(target=target,inspect=True)
+    else:
+        if any(k not in choices or v is not None and v not in choices[k] for k,v in (values or {}).items()):
+            raise ToolError("Use supported keys and exact non-secret choices for this service.")
+        stale = bool(editor.get("sourceChanged"))
+        proposed = {} if stale else editor.get("desired",{}).copy()
+        proposed.update(values or {})
+        draft = dict(target=target,source=editor["source"],version=editor.get("version",0),
+                     values={k:v for k,v in proposed.items() if v is not None})
     if refresh_maintenance:
         api("maintenance",{"run":True})
     report = api("compose/review",draft)
     model = report["model"]
-    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig")
+    result = fields(report,"target status checked version policy baseline observed values health fileChain deployable readOnly restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig")
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
                   aliasDraftVerified=bool(report.get("aliasDraft")),
                   runtimeFileIds=[reference(p) for p in report["files"]],

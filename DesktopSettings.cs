@@ -1488,7 +1488,7 @@ partial class Dashboard {
         title.SetBounds(D(18),D(7),D(845),D(38));
         var table=ReviewTable("Compose comparisons");
         table.SetBounds(D(18),D(48),D(846),D(383));
-        foreach(string label in new[]{"Service","Stack","Model","File order","Staged","Recovery"}) table.Columns.Add(label,label);
+        foreach(string label in new[]{"Service","Stack","Model","File order","Draft","Recovery"}) table.Columns.Add(label,label);
         table.Columns[0].FillWeight=164; table.Columns[1].FillWeight=165;
         table.Columns[2].FillWeight=108; table.Columns[3].FillWeight=128; table.Columns[4].FillWeight=83;
         var detail=Caption("",TextFont,Ink);
@@ -1496,10 +1496,16 @@ partial class Dashboard {
         sheet.Controls.AddRange(new Control[]{title,table,detail});
         var check=Command(sheet,"Check impact",18,516,141); Accent(check); check.Enabled=false;
         var recovery=Command(sheet,"Check recovery",169,516,151); recovery.Enabled=false;
+        var filter=new ComboBox { AccessibleName="Filter model results",DropDownStyle=ComboBoxStyle.DropDownList,Enabled=false };
+        filter.Items.AddRange(new[]{"All services","Differs","Hash only","Unverified","Matches"}); filter.SelectedIndex=0;
+        filter.SetBounds(D(347),D(520),D(161),D(30)); sheet.Controls.Add(filter);
+        var stamp=Caption("",Small,Hint);
+        stamp.SetBounds(D(524),D(516),D(215),D(35)); sheet.Controls.Add(stamp);
         var close=Command(sheet,"Back",746,516,118); sheet.CancelButton=close; close.DialogResult=DialogResult.Cancel;
         Action show=delegate {
             var item=table.CurrentRow==null?null:table.CurrentRow.Tag as Obj;
             check.Enabled=item!=null && item.ContainsKey("draft");
+            check.Text=item!=null && item.Yes("readOnly")?"Inspect":"Check impact";
             if(item==null) return;
             var model=item.Map("model");
             var checks=model.Map("checks");
@@ -1510,7 +1516,9 @@ partial class Dashboard {
                 lines.Add("Compose hash differs. The other "+(checks.Count-1)+" checks match.");
             else foreach(var group in checks.Where(p=>!true.Equals(p.Value)).GroupBy(p=>p.Value==null))
                 lines.Add((group.Key?"Unknown    ·    ":"Differs    ·    ")+String.Join(", ",group.Select(p=>p.Key)));
-            if(model.Items("aliasChanges").Length>0)
+            if(model.Items("networkChanges").Length>0)
+                lines.Insert(0,String.Join(", ",model.Rows("networkChanges").Select(a=>a.Str("side")+"    ·    "+a.Str("network"))));
+            else if(model.Items("aliasChanges").Length>0)
                 lines.Add("Aliases    ·    "+String.Join(", ",model.Rows("aliasChanges").Select(a=>a.Str("alias")+" ("+a.Str("side")+")")));
             else if(history.Count!=0) lines.Add("Earlier hash match    ·    "+EarlierFields(history));
             if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
@@ -1519,9 +1527,20 @@ partial class Dashboard {
             if(item.ContainsKey("database")) lines.Add("Archived database    ·    "+item.Str("database")+"    ·    Restore untested");
             else if(status=="Checked") lines.Add("Images and archive checksum match the receipt. Restore untested.");
             else if(status=="Recheck") lines.Add("Check recovery to refresh the receipt, image and archive evidence.");
-            detail.Text=String.Join("\r\n",lines);
+            detail.Text=String.Join("\r\n",lines.Take(3));
         };
         table.CurrentCellChanged+=delegate { show(); };
+        Action applyFilter=delegate {
+            var selected=table.CurrentRow;
+            table.CurrentCell=null;
+            foreach(DataGridViewRow row in table.Rows)
+                row.Visible=filter.SelectedIndex==0 || filter.Text==Convert.ToString(row.Cells[2].Value);
+            var next=selected!=null && selected.Visible?selected:table.Rows.Cast<DataGridViewRow>().FirstOrDefault(r=>r.Visible);
+            if(next!=null) table.CurrentCell=next.Cells[0];
+            else detail.Text="No services in this filter.";
+            show();
+        };
+        filter.SelectedIndexChanged+=delegate { applyFilter(); };
         check.Click+=delegate { ComposeReview(sheet,((Obj)table.CurrentRow.Tag).Map("draft")); };
         table.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) check.PerformClick(); };
         table.KeyDown+=delegate(object s,KeyEventArgs e) {
@@ -1529,8 +1548,8 @@ partial class Dashboard {
         };
         EventHandler compare=async delegate(object sender,EventArgs args) {
             string selected=table.CurrentRow==null?"":((Obj)table.CurrentRow.Tag).Str("target");
-            recovery.Enabled=false;
-            table.Rows.Clear(); detail.Text="";
+            filter.Enabled=recovery.Enabled=false;
+            table.Rows.Clear(); detail.Text=stamp.Text="";
             try {
                 if(sender==recovery) {
                     title.Text="Checking maintenance receipts, local images and archive checksums…";
@@ -1550,21 +1569,23 @@ partial class Dashboard {
                     else unknown++;
                     string order=item.Str("fileChain");
                     int i=table.Rows.Add(ServiceName(id[2]),ServiceName(id[1]),state,
-                        order=="Map has additional layers"?"Extra layers":order=="Different file chain"?"Different":order,
-                        item.Str("staged","—"),item.Str("recoveryEvidence","Unknown"));
+                        order=="Map has additional layers"?"Extra layers":order=="Different file chain"?"Different":
+                        order=="No verified deployment map"?"No map":order=="Map inputs unverified"?"Unverified":order,
+                        item.Yes("readOnly")?"Read only":item.Str("staged","—"),item.Str("recoveryEvidence","Unknown"));
                     table.Rows[i].Tag=item;
                     table.Rows[i].Cells[3].ToolTipText=order;
                     if(item.Str("target")==selected) table.CurrentCell=table[0,i];
                     if(item.Str("recoveryEvidence")=="Mismatch") table.Rows[i].Cells[5].Style.ForeColor=Amber;
                     table.Rows[i].Cells[2].Style.ForeColor=state=="Differs"?Amber:state=="Matches"?Sea:Hint;
                 }
-                title.Text="Deployment blocked    ·    Differences "+different+"    ·    Hash only "+hashOnly+"    ·    Unverified "+unknown+"    ·    Matches "+matched+
-                    "      "+When(report.Get("checked"));
+                title.Text=table.RowCount+" services    ·    "+different+" differ    ·    "+hashOnly+" hash only    ·    "+unknown+" unverified    ·    "+matched+" match"+
+                    (report.Num("unidentified")>0?"    ·    "+report.Str("unidentified")+" outside review":"");
+                stamp.Text="Checked "+When(report.Get("checked"));
                 recovery.Text=report.Get("maintenanceChecked")==null?"Check recovery":"Recheck recovery";
                 recovery.AccessibleDescription=report.Get("maintenanceChecked")==null?"Refresh the recovery evidence":
                     "Recovery evidence checked "+When(report.Get("maintenanceChecked"));
-                if(table.Rows.Count==0) detail.Text="No running services with supported Compose preferences.";
-                else { show(); table.Focus(); }
+                if(table.Rows.Count==0) detail.Text="No running services with an identifiable Compose project and service.";
+                else { filter.Enabled=true; applyFilter(); table.Focus(); }
             } catch(Exception ex) {
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 title.Text="Review unavailable"; detail.Text=ex is ApiError?ex.Message:"Check Docker and retry.";
@@ -1626,7 +1647,7 @@ partial class Dashboard {
     Form ComposeReviewSheet(Obj draft) {
         var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","");
         var summary=DetailPage(sheet,"Summary");
-        var prefs=DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
+        var prefs=draft.Yes("inspect")?null:DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
         var links=DetailPage(sheet,"Services","Relation","Service","Evidence","State");
         links.Columns[0].FillWeight=80; links.Columns[1].FillWeight=126;
         Action<DataGridViewCell> inspect=delegate(DataGridViewCell cell) {
@@ -1648,6 +1669,7 @@ partial class Dashboard {
         var owner=DetailPage(sheet,"Deployment");
         var copy=Command(sheet,"Copy review",22,463,123); copy.Enabled=false; copy.BringToFront();
         var template=Command(sheet,"Docker template",155,463,154); template.Enabled=false; template.BringToFront();
+        template.Visible=!draft.Yes("inspect");
         var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
         var recheck=Command(sheet,"Recheck",464,463,112); recheck.Enabled=false; recheck.BringToFront();
         recheck.AccessibleName="Refresh maintenance and compare Docker again";
@@ -1672,7 +1694,7 @@ partial class Dashboard {
                 sheet.Controls["Context"].Text="Docker    ·    "+Sentence(report.Str("health"))+"    ·    Checked "+When(report.Get("checked"));
                 sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
                 Action<string,string> show=(label,value)=>Fact(summary,label,value);
-                if(model.Get("changed")!=null) {
+                if(!report.Yes("readOnly") && model.Get("changed")!=null) {
                     var changed=model.Items("changed");
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
                 }
@@ -1688,6 +1710,8 @@ partial class Dashboard {
                 if(checks.Count>0) {
                     var failed=checks.Where(p=>false.Equals(p.Value)).Select(p=>p.Key);
                     show("Differences",failed.Any()?String.Join(", ",failed):"None in verified checks");
+                    foreach(var group in model.Rows("networkChanges").GroupBy(p=>p.Str("side")))
+                        show("Network · "+group.Key,String.Join(", ",group.Select(p=>p.Str("network"))));
                     foreach(var group in model.Map("portChanges").GroupBy(p=>p.Value))
                         show(group.Key.ToString(),String.Join(", ",group.Select(p=>p.Key)));
                     foreach(var alias in model.Rows("aliasChanges")) {

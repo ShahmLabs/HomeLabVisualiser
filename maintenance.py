@@ -26,6 +26,7 @@ HEVC = Path("D:/Docker/Automation/Media-HEVC-Worker")
 AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
+MOBILE_RUNNER = "5ddb7345f4620a67ca7445be6315d4ee8e710f42899a32d7a62e49605f1d0f81"
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)|Docker Shared Network Guard|VHDX|FinalMaintenance", re.I)
 MARKERS = {
@@ -536,9 +537,16 @@ def sync_check(snapshot):
 
 def runner_matches():
     try:
-        return read_config(V19/"Invoke-WUDV19Automatic.ps1")[1] == RUNNER
+        runner = read_config(V19/"Invoke-WUDV19Automatic.ps1")[1]
+        if runner==RUNNER:
+            return "Standard"
+        if (runner==MOBILE_RUNNER and read_config(V19/"Assert-WUDV16Readiness.ps1")[1]==
+                "bbc4a08901a9175d71fdd1d54d51177a376e94a21eaa6a4cf3877c9a86ed47e3" and
+                read_config(V19/"PackageHashes.json")[1]=="e833a7ecb59ea6d6f7f9e6e445ded72230fba7aaf226d47e0f57018d1f170acd"):
+            return "Mobile identity check"
     except READ_ERRORS:
-        return False
+        pass
+    return None
 
 
 def wait_check(snapshot):
@@ -550,11 +558,14 @@ def wait_check(snapshot):
         if not reports or wud.get("automaticUnavailable") or not fresh(snapshot,wud):
             raise ValueError("No current WUD report. Refresh and check again.")
         tasks = task_evidence(snapshot)
-        matched = runner_matches()
+        mode = runner_matches()
+        matched = bool(mode)
         waits = tasks["reportedWaits"]
         for wait in waits:
             if not matched or "observed" not in wait or wait["state"] not in ("Running","Queued","Ready","Disabled"):
                 wait["rule"] = "Unknown"
+            elif mode=="Mobile identity check" and wait.get("skipNew") and wait.get("unlimited") and wait["state"]=="Running":
+                wait["rule"] = mode
             else:
                 wait["rule"] = "Would wait" if wait["state"] in ("Running","Queued") else "Idle at check"
         identified = {w["name"].casefold() for w in waits if "observed" in w}
@@ -562,8 +573,13 @@ def wait_check(snapshot):
         for task in tasks["busy"]:
             leaf = task["name"].rsplit("\\",1)[-1]
             if leaf.casefold() not in identified:
-                others.append(dict(task,name=leaf[:120],rule="Would wait" if matched else "Unknown"))
+                rule = "Would wait" if matched else "Unknown"
+                if mode=="Mobile identity check" and task["name"]==r"\AWAC-Mobile-Web" and task["state"]=="Running":
+                    rule = mode
+                others.append(dict(task,name=leaf[:120],rule=rule))
         return dict(checked=time.time(),reportedAt=reports[0]["finished"],runnerMatches=matched,
+                    mobileGuard=mode=="Mobile identity check",
+                    holds=[dict(name=k,**v) for k,v in markers().items() if v["state"]!="Absent"],
                     reportedWaits=waits,otherBusy=others,omitted=tasks["busyCount"]-len(tasks["busy"]),
                     windows=tasks["windows"],broker=tasks["broker"])
     finally:
@@ -576,7 +592,9 @@ def review(snapshot, docker):
     try:
         report = dict(checked=time.time(),markers=markers(),locks={k:lock_status(p) for k,p in LOCKS.items()},
                       tasks=task_evidence(snapshot))
-        report["runnerMatches"] = runner_matches()
+        mode = runner_matches()
+        report["runnerMatches"] = bool(mode)
+        report["mobileGuard"] = mode=="Mobile identity check"
         try:
             status = json.loads(discovery.run(sys.executable,"-I","-c",discovery.AWAC,"review"))
             report["gates"] = status["gates"]

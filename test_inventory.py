@@ -1100,6 +1100,14 @@ class InventoryTests(unittest.TestCase):
                 self.assertEqual([w["rule"] for w in waits],["Would wait","Unknown"])
                 task["state"] = "Ready"
                 self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Idle at check")
+            with patch("maintenance.runner_matches",return_value="Mobile identity check"), patch("maintenance.markers",
+                    return_value={"HEVC drain request":{"state":"Present"},"WUD manual bridge":{"state":"Absent"}}):
+                task.update(state="Running",overlap="IgnoreNew",timeout="PT0S")
+                result = maintenance.wait_check(snapshot)
+                self.assertEqual(result["holds"],[dict(name="HEVC drain request",state="Present")])
+                self.assertEqual(result["reportedWaits"][0]["rule"],"Mobile identity check")
+                task["state"] = "Queued"
+                self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Would wait")
             with patch("maintenance.runner_matches",return_value=False):
                 self.assertEqual(maintenance.wait_check(snapshot)["otherBusy"][0]["rule"],"Unknown")
                 self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Unknown")

@@ -1,4 +1,6 @@
-# Homelab Visualizer 0.129
+# Homelab Visualizer 0.130
+
+**Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
 In **Inventory**, search `port:5353` for exact local TCP and UDP port matches. Select **UDP endpoint** or **TCP listener** to compare addresses and sampled PIDs. Inspect a UDP row for the complete list. MCP returns up to 128 ports and the total count in `homelab_component`. Windows can report more than one owner of a shared UDP port. A binding alone does not establish reachability or continued process ownership.
 

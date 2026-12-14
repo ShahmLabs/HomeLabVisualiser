@@ -385,6 +385,10 @@ partial class Dashboard {
                 }
                 Fact(table,"WUD attempt",When(data.Get("reportedAt"))+"    ·    "+
                     (data.Yes("runnerMatches")?"5 min wait limit":"Runner unverified"));
+                foreach(var hold in data.Rows("holds"))
+                    Fact(table,hold.Str("name"),hold.Str("state")+(hold.ContainsKey("label")?"    ·    "+hold.Str("label"):"")+
+                        (hold.ContainsKey("modified")?"    ·    "+When(hold.Get("modified")):""));
+                if(data.Yes("mobileGuard")) Fact(table,"Mobile host","WUD checks the running host and controller before allowing updates.");
                 foreach(var wait in data.Rows("reportedWaits").OrderByDescending(w=>w.Str("rule")=="Would wait")) {
                     bool mobile=wait.Str("name")=="AWAC-Mobile-Web";
                     string state=wait.Str("state");

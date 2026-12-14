@@ -794,7 +794,7 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_onl
         return api("maintenance",{"check":"waits"})
     report = api("maintenance",{"run":True} if run else None)
     rows = (fields(r,"name policy state health receipt started runtime recovery archive database bytes") for r in report.get("rows",[]))
-    return dict(page(rows,query,offset,20),**fields(report,"checked finished runnerMatches baseline policyCount attempts unresolved locks"),
+    return dict(page(rows,query,offset,20),**fields(report,"checked finished runnerMatches mobileGuard baseline policyCount attempts unresolved locks"),
                 busyCount=report["tasks"].get("busyCount",len(report["tasks"]["busy"])) if "tasks" in report else None,
                 **fields(report.get("tasks",{}),"windows broker runner reportedWaits"),
                 markers={k:v["state"] for k,v in report.get("markers",{}).items()})

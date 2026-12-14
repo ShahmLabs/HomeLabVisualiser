@@ -819,11 +819,14 @@ def backup_listing(disk):
 
 
 @mcp.tool(annotations=READ)
-def homelab_backups(offset: int=0, disk: str="") -> dict[str,Any]:
-    """Encrypted archives, current-release database startup checks and capacity. oldestObserved and newestObserved date saved collector reads, excluding unknownObservations. Use homelab_check_backup for each source. Defaults to the data folder. Use a homelab_recovery_disks id to select a separate disk."""
-    data = backup_listing(disk)
+def homelab_backups(offset: int=0, disk: str="", additional: int=1) -> dict[str,Any]:
+    """Encrypted archives, startup checks and estimated capacity. For the data folder choose additional=1–200 to size suggestedLimits for that many more copies. availableCopies uses current limits, maximumCopies uses hard limits. blocked always describes the next copy. Use a recovery disk id for a separate disk. No files or limits change."""
+    if additional!=1 and disk:
+        raise ToolError("Custom sizing is available for the data folder only.")
+    data = backup_listing(disk) if additional==1 else api("backups",dict(action="capacity",additional=additional))
     rows = (archive_summary(r) for r in data["rows"])
-    return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits disk"),limits=data["limits"]["values"])
+    return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits disk availableCopies maximumCopies"),
+                additional=additional,limits=data["limits"]["values"])
 
 
 def run_backup(request):

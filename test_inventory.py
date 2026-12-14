@@ -657,6 +657,11 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn("rows",space)
             self.assertNotIn("folder",space)
             self.assertEqual(listing()["suggestedLimits"],dict(backupCount=52,backupMiB=256))
+            with patch("verification.shutil.disk_usage",return_value=type("Space",(),{"free":64*1024**2+space["estimatedBytes"]*5})):
+                plan = verification.backup(self.db,root,dict(action="capacity",additional=5))
+                self.assertEqual((plan["availableCopies"],plan["maximumCopies"]),(0,5))
+                self.assertEqual(plan["suggestedLimits"],dict(backupCount=56,backupMiB=256))
+                self.assertIsNone(verification.backup(self.db,root,dict(action="capacity",additional=6))["suggestedLimits"])
             with self.assertRaisesRegex(ValueError,"count limit"):
                 verification.backup(self.db,root,dict(action="create"))
             approval = settings.preview(self.db,dict(revision=0,values=dict(backupCount=60,backupMiB=32)))
@@ -671,6 +676,8 @@ class InventoryTests(unittest.TestCase):
                 archive.truncate(32*1024**2)
             self.assertIn("storage limit",listing()["blocked"])
             self.assertEqual(listing()["suggestedLimits"],dict(backupCount=60,backupMiB=33))
+            plan = verification.backup(self.db,root,dict(action="capacity",additional=12))
+            self.assertEqual(plan["suggestedLimits"],dict(backupCount=63,backupMiB=32+(12*plan["estimatedBytes"]+1048575)//1048576))
             undo = restore_preview(self.db,dict(id=1,fingerprint=approval["fingerprint"]),None)
             settings.apply(self.db,undo)
             self.assertEqual(listing()["limits"]["values"],dict(backupCount=50,backupMiB=256))

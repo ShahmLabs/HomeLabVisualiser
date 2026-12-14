@@ -132,7 +132,7 @@ def archive_files(folder):
             yield path,path.stat()
 
 
-def archives(db,root,disk=None):
+def archives(db,root,disk=None,*,additional=1):
     if installed(root)[0] != "Passed":
         raise ValueError("Recovery requires an active installation with matching files")
     folder = Path(disk["folder"]) if disk else root.parent
@@ -163,12 +163,14 @@ def archives(db,root,disk=None):
                                    "Matches" if saved[key]==value else "Differs" for key,value in current.items()}
         rows.append(row)
     rows.sort(key=lambda r:r["modified"],reverse=True)
-    space = archive_capacity(db,folder,config,[r["size"] for r in rows],disk)
+    space = archive_capacity(db,folder,config,[r["size"] for r in rows],disk,additional=additional)
     space["limits"] = dict(revision=config["revision"],schema=settings.BACKUPS,values=space["limits"])
     return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],**space)
 
 
-def archive_capacity(db,folder,config,sizes=None,disk=None):
+def archive_capacity(db,folder,config,sizes=None,disk=None,*,additional=1):
+    if type(additional) is not int or not 1<=additional<=ARCHIVE_MAX:
+        raise ValueError("Choose 1–200 additional backups.")
     if sizes is None:
         sizes = [info.st_size for _,info in archive_files(folder)]
     total = sum(sizes)
@@ -176,18 +178,25 @@ def archive_capacity(db,folder,config,sizes=None,disk=None):
     limits = {key:config["values"][key] for key in settings.BACKUPS}
     count, budget = limits["backupCount"], limits["backupMiB"]*1024**2
     estimate = capacity+4096
+    free = shutil.disk_usage(folder.parent if disk else folder).free-64*1024**2
+    maximum = max(0,min(ARCHIVE_MAX-len(sizes),free//estimate,
+                        (settings.BACKUPS["backupMiB"]["max"]*1024**2-total)//estimate))
+    if capacity>128*1024**2:
+        maximum = 0
+    available = max(0,min(maximum,count-len(sizes),(budget-total)//estimate))
     suggested = None
     reason = None
     if capacity > 128*1024**2:
         reason = "Database exceeds the 128 MiB backup budget."
-    elif shutil.disk_usage(folder.parent if disk else folder).free < estimate+64*1024**2:
+    elif free < estimate:
         reason = "Insufficient free space for an archive."
     elif len(sizes)>=count or total+estimate>budget:
         reason = "Backup count limit reached." if len(sizes)>=count else "Next backup exceeds the storage limit."
-        needed = dict(backupCount=max(count,len(sizes)+1),backupMiB=max(limits["backupMiB"],(total+estimate+1048575)//1048576))
-        if not disk and all(v<=settings.BACKUPS[k]["max"] for k,v in needed.items()):
-            suggested = needed
-    return dict(count=len(sizes),size=total,blocked=reason,estimatedBytes=estimate,suggestedLimits=suggested,limits=limits)
+    if not disk and available<additional<=maximum:
+        suggested = dict(backupCount=max(count,len(sizes)+additional),
+                         backupMiB=max(limits["backupMiB"],(total+additional*estimate+1048575)//1048576))
+    return dict(count=len(sizes),size=total,blocked=reason,estimatedBytes=estimate,suggestedLimits=suggested,
+                availableCopies=available,maximumCopies=maximum,limits=limits)
 
 
 def check_archive_digest(path, expected):
@@ -209,6 +218,8 @@ def backup(db,root,request):
         raise ValueError("Wait for the current operation to finish")
     try:
         disk = None
+        if action=="capacity" and request.keys()=={"action","additional"}:
+            return archives(db,root,additional=request["additional"])
         if "disk" in request or action in ("list","plan","store"):
             if action not in ("list","plan","store","verify","preview"):
                 raise ValueError("Unsupported recovery disk operation")

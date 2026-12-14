@@ -1496,6 +1496,9 @@ partial class Dashboard {
         int step=userGroup?34:route=="media" && values.Count>6?38:46;
         int expand=route=="media" && n.Str("app")=="lidarr"?values.Keys.Count(k=>k.StartsWith("expand")):0;
         int rows=expand>0?Math.Max(expand,values.Count-expand):values.Count;
+        bool sizeBackups=route=="settings" && page=="Backups" && variableOwner=="" &&
+            values.ContainsKey("backupCount") && extra.Num("maximumCopies")>0;
+        if(sizeBackups) rows++;
         var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(expand>0?52:0));
         var head=Caption(caption,Section,Ink);
         head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
@@ -1503,6 +1506,19 @@ partial class Dashboard {
         note.SetBounds(D(22),D(50),D(545),D(53)); form.Controls.Add(note);
         var controls=new Dictionary<string,Control>();
         int y=113;
+        NumericUpDown additional=null;
+        Button calculate=null;
+        if(sizeBackups) {
+            var label=Caption("Additional backups",TextFont,Ink);
+            label.SetBounds(D(22),D(y),D(198),D(29));
+            additional=new NumericUpDown {AccessibleName="Additional backups",Minimum=1,Maximum=(decimal)extra.Num("maximumCopies"),Value=1};
+            additional.SetBounds(D(222),D(y),D(99),D(29));
+            calculate=Command(form,"Calculate limits",344,y-3,220);
+            form.Controls.AddRange(new Control[]{label,additional});
+            note.Text="Room for "+extra.Str("availableCopies")+" more at "+Capacity(extra.Get("estimatedBytes"))+
+                " each (estimated). Existing files stay in place.";
+            y+=step;
+        }
         var modes=new List<RadioButton>();
         bool canSet=access!="Tracking only" && access!="Adopt only";
         if(route=="compose") y+=46;
@@ -1578,6 +1594,26 @@ partial class Dashboard {
             }
         };
         Button restore=null;
+        if(sizeBackups) calculate.Click+=async delegate {
+            int copies=(int)additional.Value;
+            form.Enabled=false;
+            try {
+                var space=await Api("backups",new {action="capacity",additional=copies});
+                if(form.IsDisposed) return;
+                if(space.Map("limits").Num("revision")!=n.Num("revision")) {
+                    error.ForeColor=Amber; error.Text="Limits changed. Refresh Backups and try again."; return;
+                }
+                if(copies>space.Num("maximumCopies")) {
+                    error.ForeColor=Amber; error.Text="Space changed. Refresh Backups and check the available storage."; return;
+                }
+                bool fits=copies<=space.Num("availableCopies");
+                load(fits?values:space.Map("suggestedLimits"));
+                error.ForeColor=Hint;
+                error.Text=fits?"Current limits already allow this many backups.":"Draft updated. Preview changes to the limits only.";
+            } catch(Exception ex) {
+                if(!form.IsDisposed) { error.ForeColor=Amber; error.Text=ex is ApiError?ex.Message:"Could not estimate capacity."; }
+            } finally { if(!form.IsDisposed) form.Enabled=true; }
+        };
         if(userGroup) {
             Command(form,"Import .env",22,y+33,133).Click+=delegate {
                 using(var picker=new OpenFileDialog {Filter="User overrides|*.env;.env",RestoreDirectory=true,Title="Load Windows user overrides"}) {

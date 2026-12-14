@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.157
+# Homelab Visualizer 0.158
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -482,7 +482,9 @@ MCP offers `homelab_preview_compose_file(target="compose/unowned-services/kavita
 
 ### Start, stop and restart
 
-Open **Containers → Manage** on one of the eleven supported services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
+Open **Containers → Manage** on a visualizer-deployed service or one of the eleven existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
+
+On a saved stack, **Service settings** keeps the original CPU, memory, restart policy and environment editor. For a service with dependencies, start its dependencies first and wait for Docker health. Stop dependent services before stopping or restarting their dependency. The detail view names the next service. Use **Manage → Open** to select it. MCP supplies the reason and component ID in `powerBlocker`. This covers declared Compose dependencies only.
 
 The collector rechecks Docker identity, Compose hash, start time, health and policy under maintenance locks. Stop and restart request graceful shutdown without a forced kill. A timeout can leave Docker processing the operation. Check History and Docker before retrying. After an uncertain result, wait for the approval to expire and the operation to settle, then use **Manage → Accept current state**. This records the observed state without sending another Docker command. Start and restart require a new start time and healthy Docker status for verification. A separate inverse operation can change availability but cannot recover interrupted work.
 
@@ -834,7 +836,7 @@ $draft = .\Configure.ps1 -Adapter deploy -Preview @{text=(Get-Content .\compose.
 $draft.plan | ConvertTo-Json -Depth 16
 ```
 
-After reviewing the complete plan, use `.\Configure.ps1 -Approve $draft -ConfirmName '<exact name>'` for `deploy`, `config` or `restart`. For `watch` and `dns` use `-Approve $draft` alone. Each adapter takes the same preview fields as its local API route.
+After reviewing the complete plan, use `.\Configure.ps1 -Approve $draft -ConfirmName '<exact name>'` for `deploy`, `config`, `power` or `restart`. Use `-Adapter power -Preview @{uid=$containerId; action='restart'}` for a live restart plan with a full `container:` ID from `-Topology`. The `restart` adapter edits policy. For `watch` and `dns` use `-Approve $draft` alone. Each adapter takes the same preview fields as its local API route.
 
 ## CLI and additional API routes
 

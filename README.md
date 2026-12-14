@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.78
+# Homelab Visualizer 0.79
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -216,6 +216,8 @@ Requests can outlive the process that created them. A recognized label cannot ve
 
 The review reads up to 128 WUD attempt journals and compares the latest receipt per container with Docker and its local recovery image. It hashes up to 256 MiB per data.tar and 512 MiB total against the adjacent checksum files. A checksum match leaves restore behavior untested. Diagnostics include aggregate results only.
 
+For **Open WebUI**, a checked receipt also requires an in-memory database check. The reviewer reads the root database and write-ahead log from a checksum-matched plain tar. It validates [SQLite WAL checksums and commit boundaries](https://www.sqlite.org/fileformat2.html#walformat), checks for the user, chat and auth tables and runs SQLite quick_check on the isolated copy. It never extracts a file to disk. Limits are 32 MiB per archive, 511 entries, 12 MiB per database, 8 MiB per log and 4 KiB pages. Unsupported layouts and ambiguous journals stay unverified. **Deployment** shows the update attempt time. Check for newer changes and test application recovery separately.
+
 Compose staging binds the preview to the observed WUD policy digest and V19 baseline status. Review and stage again if they change or the override predates 0.16. The stack owner still controls deployment.
 
 ## Storage and task evidence
@@ -294,7 +296,9 @@ The owner map is D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.js
 
 For the standalone-migration and unowned-services JSON stacks, an explicit review runs local Docker Compose config against the mapped files. It disables automatic .env loading and env_file resolution. Unrecognized overlays, external inputs and [Compose variable interpolation](https://docs.docker.com/reference/compose-file/interpolation/) are unsupported. The proposed override goes to standard input. The comparison checks the entire resolved model for unrelated changes. The local process handles private configuration in memory. The local view gets selected preferences and comparison results. No native project output, environment dump or command diagnostics are exported. Do not enable tracebacks with local variable dumps when inspecting private configuration.
 
-The mapped **local-proxy**, **local-webui** and **whispersubs-worker** stacks also support YAML comparisons. The reviewer checks each layer before invoking Compose with interpolation and environment file resolution disabled. It rejects anchors, duplicate YAML keys and external file directives. A simple environment reference can remain unresolved. In that case the Compose hash stays unknown. A missing swap limit is distinct from a verified combined memory and swap limit.
+The mapped **local-proxy**, **local-webui** and **whispersubs-worker** stacks also support YAML comparisons. The reviewer checks each layer and disables interpolation and environment file resolution for model and draft output. It rejects anchors, duplicate YAML keys and external file directives. Unresolved references normally leave the Compose hash unknown. A missing swap limit is distinct from a verified combined memory and swap limit.
+
+For **Open WebUI**, if the only reference is `WEBUI_SECRET_KEY`, a separate hash-only comparison can use the mapped project's `.env` file. It requires one plain assignment, no inherited override and an unchanged file fingerprint. Compose receives the file path. The dashboard and MCP report only whether the input reproduced the running hash. A match cannot establish which input file was used historically or authorize deployment.
 
 The Preferences tab labels supported image defaults when the local image ID matches Docker. MCP returns these under `inherited`. The `portChanges` field identifies changed container ports without returning host addresses. An omitted host address leaves the default binding uncertain. No reachability check runs.
 

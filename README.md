@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.33
+# Homelab Visualizer 0.34
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.33
+# Homelab Visualizer 0.34
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,16 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.34 preview
+
+Monitors shows observed Kuma checks below the latency line. Hover over a marker to read the result and time. The selected range shows the number of successful checks and P95 response time. Gaps stay blank.
+
+In Incidents, choose Open only or inspect a failure to review earlier occurrences, recent changes and related incidents. Possible Docker targets require a single current route. A disagreement between the Docker probe and Kuma remains visible. The local AI brief uses the same evidence.
+
+Enable session alerts to mute individual checks for 15 minutes, one hour or four hours. A fresh observation is required for a reminder after a mute. Selecting a notification for one incident opens its row.
+
+Offline checks covered notification decisions and chart hover selection. Historical replay identified 19 possible alias routes and eight possible proxy routes in one saved snapshot. Installation, desktop interactions, Windows notification delivery and live acceptance remain unverified for this version.
 
 ## 0.33 preview
 

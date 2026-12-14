@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.111
+# Homelab Visualizer 0.112
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.112 preview
+
+Maintenance checks the Open WebUI archive by restoring SQLite in memory. Verification uses the same integrity, foreign key and schema checks on Sonarr, Radarr, Lidarr and Prowlarr backups. Media apps can check all listed copies in sequence and stop between archives. MCP accepts up to eight IDs per request. Application startup and deployment rollback remain untested.
 
 ## 0.111 preview
 

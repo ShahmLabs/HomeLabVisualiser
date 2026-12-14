@@ -336,6 +336,15 @@ partial class Dashboard {
                 add("Scheduled rule",!extra.Yes("runnerMatches")?"Runner unverified":
                     n.Str("state")=="Running" || n.Str("state")=="Queued"?"Busy at observation. WUD waits while this state persists.":
                     "WUD waits for running or queued tasks. A single reading cannot confirm clearance.");
+                if(n.Yes("skipNew") && n.Yes("unlimited"))
+                    add("Task policy","Skip new launches while running. No time limit.");
+                var instance=n.Map("instance");
+                if(instance.Count>0) {
+                    add("Skipped starts",instance.Str("skipped")+" in the latest sample for one running instance (event 322).");
+                    add("Sample window",When(instance.Get("first"))+"   –   "+When(instance.Get("latest")));
+                    if(n.Str("state")=="Running" && extra.Yes("runnerMatches"))
+                        add("Next step","Review the WUD wait rule with the AWAC owner before scheduling another update.");
+                }
             }
             if(n.ContainsKey("started")) add("Update attempt",ArchiveTime(n.Get("started")));
             if(n.ContainsKey("database")) add("Archived database",n.Str("database")+"    ·    App startup untested");

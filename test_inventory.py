@@ -575,6 +575,13 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(result["runs"][task][0]["holds"][1]["category"],"Other hold")
         self.assertTrue(result["nodes"]["execution:"+task.lower()]["review"])
         import maintenance
+        self.assertEqual(maintenance.sync_operator_check(result["runs"][task]),{"state":"Account unknown"})
+        events[0]["syncSystem"] = True
+        with patch.object(maintenance,"read_config",return_value=('{"operators":["S-1-5-18"]}',"changed")):
+            check = maintenance.sync_operator_check(collect()["runs"][task])
+        self.assertEqual(check["state"],"Policy unverified")
+        self.assertEqual(check["timedOutRuns"],1)
+        self.assertNotIn("S-1-5",str(check))
         events.append(dict(events[2],run="partial",record=7,result="1"))
         with patch.object(discovery,"run",return_value="{}"),patch.object(discovery,"sync_records",return_value=records):
             evidence = maintenance.sync_check(dict(sources={"Events":collect()}))
@@ -956,8 +963,10 @@ class InventoryTests(unittest.TestCase):
         windows = dict(observed=now-15,nodes={"mobile":task})
         wud = dict(observed=now,automatic=[dict(finished=now-3600,waitingFor=[mobile,sync])])
         snapshot = dict(sources={"Windows":windows,"WUD":wud})
-        with patch("control.maintenance_schedules",side_effect=ValueError):
+        with patch("control.maintenance_schedules",side_effect=ValueError), patch("discovery.run",
+                return_value=json.dumps(dict(skipped=2,first=now-120,latest=now-60,instanceId="private"))):
             first,second = maintenance.task_evidence(snapshot)["reportedWaits"]
+            self.assertEqual(first["instance"],dict(skipped=2,first=now-120,latest=now-60))
             self.assertEqual((first["state"],first["reportedAt"],first["observed"]),("Running",now-3600,now-15))
             self.assertEqual(second["state"],"Unavailable")
             windows["nodes"]["other"] = dict(task,name="\\Other\\"+mobile)

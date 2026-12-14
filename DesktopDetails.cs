@@ -377,6 +377,12 @@ partial class Dashboard {
                 Fact(table,"GPU maintenance",scope.Str("state","Unavailable")+"    ·    Kuma "+active+"    ·    Expected "+expected);
                 if(scope.Get("active")!=null) Fact(table,"Covered checks","GPU Worker Health and Chunk Proxy Health    ·    "+When(scope.Get("observed")));
                 Fact(table,"Windows task",task.Yes("current")?task.Str("outcome")+"    ·    "+When(task.Get("lastEvent")):"No current task evidence");
+                var account=task.Map("operatorCheck");
+                if(account.Str("account")=="SYSTEM") {
+                    Fact(table,"Task account","SYSTEM    ·    Last start "+When(account.Get("started"))+"    ·    "+account.Str("timedOutRuns")+" runs with timeouts");
+                    Fact(table,"AWAC operators",account.Str("state")=="Operator mismatch"?
+                        "SYSTEM is absent from the on-disk list. Ask the AWAC owner to check sync access.":account.Str("state"));
+                }
                 if(task.Yes("current") && task.ContainsKey("passRuns") && task.Num("timed")>0)
                     Fact(table,"Sync log",task.Num("passRuns")==0?"No matching pass in the sampled log":
                         "Pass recorded in "+task.Str("passRuns")+" of "+task.Str("timed")+" timed runs    ·    Last "+When(task.Get("lastPass")));
@@ -403,7 +409,7 @@ partial class Dashboard {
                     kuma.Str("up")+" of "+kuma.Str("total")+" up    ·    "+When(kuma.Get("observed")));
                 if(kuma.Yes("current")) foreach(var monitor in kuma.Rows("rows").Where(m=>m.Str("state")!="up"))
                     Fact(table,monitor.Str("name"),Sentence(monitor.Str("state"))+"    ·    "+When(monitor.Get("heartbeat")));
-                Fact(table,"Scope","Separate reads show the current settings. They cannot prove that the scheduled task applied them.");
+                Fact(table,"Scope","AWAC reads use the visualizer account. The running controller’s operator list and the task’s access are unverified.");
                 table.ClearSelection();
             } catch(Exception ex) {
                 if(!table.IsDisposed) {

@@ -348,6 +348,17 @@ def task_evidence(snapshot):
             elevated = name in broker_names
             wait.update(state=tasks[name]["state"],source="Broker" if elevated else "Windows",
                         observed=broker if elevated else source["observed"])
+            if name==r"\AWAC-Mobile-Web" and not elevated:
+                task = tasks[name]
+                wait["skipNew"] = task.get("overlap")=="IgnoreNew"
+                wait["unlimited"] = task.get("timeout")=="PT0S"
+                try:
+                    sample = json.loads(discovery.run(discovery.PS,"-NoProfile","-File",
+                                                       discovery.ROOT/"TaskEvents.ps1","-Mobile",timeout=5))
+                    if 1<=sample["skipped"]<=256 and 0<sample["first"]<=sample["latest"]<=time.time():
+                        wait["instance"] = {k:sample[k] for k in ("skipped","first","latest")}
+                except (*READ_ERRORS,subprocess.SubprocessError):
+                    pass
         waits.append(wait)
     return dict(windows=source.get("observed") if current else None,broker=broker,busy=busy[:50],reportedWaits=waits,
                 runner=tasks.get(discovery.WUD_TASK,{}).get("state","Unknown"))
@@ -450,6 +461,33 @@ def sync_history(wud):
     return result
 
 
+def sync_operator_check(runs):
+    latest = max((r for r in runs if "start" in r),key=lambda r:r["start"],default={})
+    if not latest.get("syncSystem"):
+        return dict(state="Account unknown")
+    result = dict(state="Policy unverified",account="SYSTEM",started=latest["start"]/1000,
+                  timedOutRuns=sum(r.get("syncSystem",False) and
+                      any(h["category"]=="Pipe read timeout" for h in r.get("holds",[])) for r in runs))
+    root = discovery.SYNC_LOG.parents[2]
+    try:
+        operators = json.loads(read_config(root/"state/config.pending.json")[0])["operators"]
+        if not isinstance(operators,list) or not operators or not all(isinstance(s,str) and
+                re.fullmatch(r"S-1-5-(?:21-(?:\d+-){3}\d+|18)",s) for s in operators):
+            return result
+        result["listedOnDisk"] = "S-1-5-18" in operators
+        # Only interpret operator membership for reviewed versions of both ends of the sync.
+        for path,expected in (
+            (root/"production_host.py","b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036"),
+            (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7"),
+            (discovery.SYNC_LOG.parent/"KumaSync.py","e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a")):
+            if read_config(path)[1]!=expected:
+                return result
+        result["state"] = "Listed on disk" if result["listedOnDisk"] else "Operator mismatch"
+    except READ_ERRORS:
+        pass
+    return result
+
+
 def sync_check(snapshot):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance check is already in progress.")
@@ -477,6 +515,8 @@ def sync_check(snapshot):
             task["passRuns"] = len(passed)
             if passed:
                 task["lastPass"] = max(e["at"] for r in passed for e in r["syncPasses"])/1000
+    if task["current"]:
+        task["operatorCheck"] = sync_operator_check(runs)
     kuma = sources.get("Kuma",{})
     monitors = [dict(name=n["name"].split(" | ",1)[1][:120] if "://" not in n["name"] else "Monitor",
                      state=n["state"],heartbeat=n.get("heartbeat"))

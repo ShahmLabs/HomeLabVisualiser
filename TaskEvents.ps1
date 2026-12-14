@@ -1,6 +1,22 @@
-param([long]$LastRecord = 0, [long]$LastAt = 0)
+param([long]$LastRecord = 0, [long]$LastAt = 0, [switch]$Mobile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+if ($Mobile) {
+    $filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=322; TaskName='\AWAC-Mobile-Web'}
+    $count = 0
+    foreach ($event in Get-WinEvent -FilterHashtable $filter -MaxEvents 256) {
+        $fields = ([xml]$event.ToXml()).Event.EventData.Data
+        $id = ($fields | Where-Object Name -eq 'TaskInstanceId').InnerText
+        if (!$id -or ([guid]$id) -eq [guid]::Empty) { break }
+        $at = ([DateTimeOffset]$event.TimeCreated).ToUnixTimeSeconds()
+        if (!$count) { $instance = $id; $latest = $at }
+        if ($instance -ne $id) { break }
+        $first = $at
+        $count++
+    }
+    if ($count) { @{skipped=$count; first=$first; latest=$latest} | ConvertTo-Json -Compress }
+    return
+}
 $filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=100,101,102,107,110,111,118,119,200,201,203}
 $limit = if ($LastRecord -gt 0) { 128 } else { 500 }
 while ($true) {
@@ -20,12 +36,12 @@ while ($true) {
 $rows = foreach ($event in $events) {
     $data = @{}
     foreach ($field in ([xml]$event.ToXml()).Event.EventData.Data) {
-        if ($field.Name -in 'TaskName','ResultCode','InstanceId','TaskInstanceId') {
+        if ($field.Name -in 'TaskName','ResultCode','InstanceId','TaskInstanceId','UserContext') {
             $data[$field.Name] = $field.InnerText
         }
     }
     if (!$data.TaskName) { continue }
-    @{
+    $row = @{
         task = $data.TaskName
         event = $event.Id
         record = $event.RecordId
@@ -33,6 +49,11 @@ $rows = foreach ($event in $events) {
         result = $data.ResultCode
         at = ([DateTimeOffset]$event.TimeCreated).ToUnixTimeMilliseconds()
     }
+    if ($event.Id -eq 100 -and $data.TaskName -eq '\Custom - AWAC - WhisperSubs Kuma Maintenance' -and
+        $data.UserContext -in 'NT AUTHORITY\SYSTEM','S-1-5-18') {
+        $row.syncSystem = $true
+    }
+    $row
     if ($overlap -and $event.RecordId -eq $LastRecord) { break }
 }
 ConvertTo-Json -InputObject @($rows) -Compress

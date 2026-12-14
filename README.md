@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.90
+# Homelab Visualizer 0.91
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -47,6 +47,12 @@ Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filenam
 ## Backup and recovery
 
 Through MCP, use `homelab_backups()` to check capacity, then `homelab_create_backup()` for one local copy. When capacity permits, the operator must confirm in the MCP client. The collector chooses the filename. Check both `created` and `failed`, since a new archive can fail verification. Use `homelab_check_backup(name=…)` to refresh the digest, revision and settings coverage of an existing copy.
+
+**Backups → Other disk** checks for a healthy fixed NTFS volume on another physical disk. Supported buses are NVMe, SATA, SAS and ATA. If there is one eligible destination, it opens directly. Choose **Create backup**, review the exact destination and select **Create and check**. **Data folder** returns to the primary list. Both locations use the same count and storage limits, applied separately. Existing files are never moved or deleted. The secondary folder is `HomelabVisualizer-Recovery` at the volume root, restricted to the current Windows user. A redirected or shared folder is ineligible.
+
+Through MCP, select an ID from `homelab_recovery_disks()`, inspect `homelab_backups(disk=…)` and call `homelab_preview_recovery_copy(disk=…)`. Approve the fingerprint with `homelab_apply` in the same session within five minutes. The app rechecks the disk identity, settings, quota and free space. Check the resulting file with `homelab_check_backup(name=…, disk=…)`. After interruption or a failed check, refresh the destination before retrying. A file may already exist.
+
+The second disk holds a new snapshot of the live database. Preserve the Windows DPAPI profile separately. Loss of that profile can make both copies unreadable. Direct preference restore uses data-folder archives only. The isolated restore procedure below accepts either location.
 
 For scheduled media backups, use `homelab_media(backup_app="sonarr")` and then `homelab_check_media_backup(app="sonarr", id=…)` with a returned ID. Radarr, Lidarr and Prowlarr also support this check. The list returns up to 20 entries per page, newest first. Use `offset` to see older entries. Checking a ZIP does not prove that a running application can restore it.
 

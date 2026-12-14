@@ -2495,6 +2495,11 @@ partial class Dashboard {
                 sheet.Controls["Context"].Text="Docker    ·    "+health+"    ·    Checked "+When(report.Get("checked"));
                 sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
                 Action<string,string> show=(label,value)=>Fact(summary,label,value);
+                if(model.ContainsKey("probeCheck")) {
+                    show("Probe test",model.Str("probeCheck")+"    ·    "+
+                        (model.Yes("relayHashReproduced")?"Gateway model list":"PocketRisu home page"));
+                    if(report.Get("probeDraft")!=null) show("HTTP probe","Every 60 s after deployment. Export for owner review. Requires recreation.");
+                }
                 if(!report.Yes("readOnly") && model.Get("changed")!=null) {
                     var changed=model.Items("changed");
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
@@ -2542,9 +2547,6 @@ partial class Dashboard {
                     if(checks.ContainsKey("Mounted scripts")) show("Mounted scripts",checks.Yes("Mounted scripts")?
                         "Both match Windows":
                         "Blocked until both scripts match their Windows files.");
-                    if(model.ContainsKey("probeCheck")) show("Probe test",model.Str("probeCheck")+"    ·    "+
-                        (model.Yes("relayHashReproduced")?"Gateway model list":"PocketRisu home page"));
-                    if(report.Get("probeDraft")!=null) show("HTTP probe","Every 60 s after deployment. Export for owner review. Requires recreation.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
                 }
                 show("File order",report.Str("fileChain"));

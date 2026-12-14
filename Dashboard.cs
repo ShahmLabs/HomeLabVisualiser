@@ -118,7 +118,8 @@ partial class Dashboard : Form {
     readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
         views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact"),
-        searchPath=ActionButton("PATH"), serviceAlerts=ActionButton("Bulk alerts"), editFile=ActionButton("Edit file");
+        searchPath=ActionButton("PATH"), serviceAlerts=ActionButton("Bulk alerts"), editFile=ActionButton("Edit file"),
+        testProbe=ActionButton("Test probe");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
@@ -331,7 +332,14 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts,editFile});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts,editFile,testProbe});
+        testProbe.Click+=delegate {
+            var row=Selected;
+            if(row==null || !Fresh("Docker")) return;
+            string uid=row.record.Str("container",row.id);
+            string target=snapshot.Map("endpoints").Map(uid).Str("probeTarget");
+            if(target!="") ComposeReview(this,new Obj{{"target",target},{"uid",uid},{"inspect",true}});
+        };
         editFile.Click+=delegate { if(Selected!=null) Edit(Selected,"config"); };
         serviceAlerts.Visible=false;
         serviceAlerts.Click+=delegate { using(var sheet=AlertGroupSheet(false,true)) sheet.ShowDialog(this); };
@@ -606,10 +614,10 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         bool services=ScopedInventory && viewFilter.Str("kind")=="service";
-        bool compact=(services || page=="Compose") && w<D(920);
+        bool compact=(services || page=="Compose" || testProbe.Visible) && w<D(920);
         if(services) secondary.Text=compact?"Map":"Topology map";
         int right=w;
-        foreach(var b in new[]{primary,editFile,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
+        foreach(var b in new[]{primary,editFile,testProbe,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
             int size=Math.Max(D(compact?54:b==searchPath?64:90),TextRenderer.MeasureText(b.Text,Strong).Width+D(compact?18:26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -1507,6 +1515,10 @@ partial class Dashboard : Form {
         searchPath.Visible=page=="Windows";
         editFile.Visible=page=="Compose";
         editFile.Enabled=r!=null && r.record.Map("fileValues").Count>0;
+        testProbe.Visible=(page=="Containers" || page=="Verification") && r!=null &&
+            snapshot.Map("endpoints").Map(r.record.Str("container",r.id)).ContainsKey("probeTarget");
+        testProbe.Enabled=Fresh("Docker");
+        if(page=="Containers") Arrange();
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);

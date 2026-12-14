@@ -135,6 +135,11 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
         db.execute("BEGIN IMMEDIATE")
         if prior is None:
             connection_alerts(db,time.time())
+            for uid,endpoint in verification.endpoint_checks(sources).items():
+                if endpoint["status"] in ("Passed","Review"):
+                    db.execute("""INSERT INTO hourly VALUES(?,?,'endpoint',?,1)
+                        ON CONFLICT(hour,uid,metric) DO UPDATE SET total=total+excluded.total, count=count+1""",
+                        (int(endpoint["observed"]//3600),uid,int(endpoint["status"]=="Passed")))
         if meter is not None and prior is None:
             cpu,working_set = meter.sample(config["values"]["pollSeconds"])
             db.execute("INSERT OR REPLACE INTO samples VALUES(?, 'visualizer:collector', ?, ?)",(time.time(),cpu,working_set))
@@ -206,6 +211,10 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
     snapshot["backupCapacity"] = space
     snapshot["endpoints"] = verification.endpoint_checks(sources)
+    for uid,endpoint in snapshot["endpoints"].items():
+        samples = snapshot["summaries"].get(uid,{}).get("endpoint")
+        if samples:
+            endpoint["samples"] = samples
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

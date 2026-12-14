@@ -78,6 +78,12 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(live(None)["incidents"][0]["ended"])
         online = live(True)
         self.assertEqual(online["endpoints"]["container:ui"]["status"],"Passed")
+        endpoint = online["endpoints"]["container:ui"]
+        self.assertEqual(endpoint["probeTarget"],"compose/pocketrisu/pocketrisu")
+        self.assertEqual((endpoint["samples"]["passed"],endpoint["samples"]["total"]),(1,2))
+        self.assertNotIn("probe",online["summaries"]["container:ui"]["reliability"])
+        scan(self.db,{"Docker":probes["Docker"]},prior=online)
+        self.assertEqual(self.db.execute("SELECT SUM(count) FROM hourly WHERE metric='endpoint'").fetchone(),(2,))
         self.assertEqual(online["incidents"][0]["outcome"],"Recovered")
         docker = snapshot["sources"]["Docker"]
         docker["observed"] -= 500

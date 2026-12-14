@@ -1146,7 +1146,7 @@ def homelab_check_pocketrisu(component_id: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_compose_review(target: str, values: dict[str,str | None] | None=None, refresh_maintenance: bool=False) -> dict[str,Any]:
-    """Compare Docker to the deployment map for one Compose target or 'all'. Choose any inspectable target. Omit values for readOnly services. networkChanges lists map-only and Docker-only attachments. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. Optional values amend a draft for review only. Null inherits. No staging or deployment."""
+    """Compare Docker to the deployment map for one Compose target or 'all'. For a live probe test use an endpoint probeTarget from homelab_status without values. probeCheck tests the reviewed command inside the container. probeDraft is for export only. Omit values for readOnly services. networkChanges lists map-only and Docker-only attachments. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. Optional values amend a draft for review only. Null inherits. No staging or deployment."""
     if target=="all":
         if values is not None:
             raise ToolError("Review proposed values on a single service.")

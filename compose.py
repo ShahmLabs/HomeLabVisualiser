@@ -18,6 +18,15 @@ from network import read_config
 from settings import sign
 
 MAP = Path("D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json")
+# Reviewed webview-scroll and scene-memory scripts, in startup order.
+POCKETRISU_IMAGES = {
+    "sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee": (
+        "fddcf8630f3dc1d7ae01b04e96192cb1a88d0ebd40b4e529c53639f95af5a25f",
+        "0065bafa541406fa4ed8c6cd9c1428c8a76cb846007bacaa64ce6ace8cf52cec"),
+    "sha256:8fbceeae3ebf342f918af8917e93ae79071a42095cfb4b226f48f3c63ca6f072": (
+        "0e8a9c18169c8d29cb2f05197fd4123af1b389b42f3ec09fb1e9b543cd69b7a2",
+        "c2adeb88f4f8dd8b52d2b81ec6fad35a4ebe4cb8cae308c83def3866ad688343"),
+}
 YAML_STACKS = {"local-proxy":"nginx-proxy-manager","local-webui":"open-webui","whispersubs-worker":"whispersubs-worker"}
 REVIEW_PROJECTS = {
     "local-monitoring": ROOTS[0]/"uptime-kuma"/"compose.yaml",
@@ -691,7 +700,7 @@ def check_save_volume(request,docker):
         row = next((r for r in docker() if "container:"+r[0]==request["uid"]),None)
         if (not row or row[1]!="/local-pocketrisu" or row[4]!="running" or row[17] is not False or
                 row[6:8]!=["pocketrisu","pocketrisu"] or
-                row[2]!="sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee" or
+                row[2] not in POCKETRISU_IMAGES or
                 len(row[11])!=3 or not any(m["Destination"]=="/app/save" and m["Type"]=="volume"
                     and m.get("Name")=="pocketrisu_risuai-save" for m in row[11]) or not pocketrisu_scripts(row)):
             raise ValueError("PocketRisu identity, scripts or save volume changed. Review again.")
@@ -711,7 +720,7 @@ def check_save_volume(request,docker):
         if isinstance(result,dict) and re.fullmatch("[a-f0-9]{64}",str(result.get("manifest"))):
             try:
                 run = subprocess.run(command+["--entrypoint","/usr/bin/timeout",row[2],"-s","KILL","30",
-                    "node","-",result["manifest"]],input=Path(__file__).with_name("check_pocketrisu.cjs").read_bytes(),
+                    "node","-",result["manifest"],*POCKETRISU_IMAGES[row[2]]],input=Path(__file__).with_name("check_pocketrisu.cjs").read_bytes(),
                     capture_output=True,timeout=38,creationflags=subprocess.CREATE_NO_WINDOW)
                 if not run.returncode and run.stdout==b"Verified":
                     startup = "Passed"
@@ -906,7 +915,7 @@ def compare_project(row,item,values,cache=None):
     if runtime:
         notes.append("Compared with the running project's file. No deployment map entry.")
         if (cache is None and not unresolved and not row[5] and not values and service=="pocketrisu"
-                and row[2]=="sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee"
+                and row[2] in POCKETRISU_IMAGES
                 and set(services)=={service} and "healthcheck" not in services[service]
                 and all(v is True or (k=="Mounts" and v is None) for k,v in checks.items())):
             checks["Mounted scripts"] = pocketrisu_scripts(row) if row[4]=="running" else None

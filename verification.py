@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 import control
+from compose import POCKETRISU_IMAGES
 from discovery import graph, PS, PROBES
 import media
 import maintenance
@@ -451,9 +452,9 @@ def endpoint_checks(sources):
     if docker.get("error") or docker.get("pending"):
         return {}
     endpoints = {}
-    for name,project,port,source,image in (
-        ("awac-gateway","local-ai/awac-gateway",11434,"Ollama","b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c"),
-        ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC","7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee")):
+    for name,project,port,source,images in (
+        ("awac-gateway","local-ai/awac-gateway",11434,"Ollama",("sha256:b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c",)),
+        ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC",POCKETRISU_IMAGES)):
         matches = [(uid,n) for uid,n in docker.get("nodes",{}).items() if n["kind"]=="container" and n["name"]==name]
         if len(matches)!=1:
             continue
@@ -462,7 +463,7 @@ def endpoint_checks(sources):
             continue
         edges = docker["edges"]
         if ([e["a"] for e in edges if e["relation"]=="instantiated by" and e["b"]==uid]!=["compose:"+project]
-                or [e["b"] for e in edges if e["relation"]=="uses image" and e["a"]==uid]!=["image:sha256:"+image]
+                or [e["b"] for e in edges if e["relation"]=="uses image" and e["a"]==uid] not in (["image:"+image] for image in images)
                 or [e["b"] for e in edges if e["relation"]=="publishes" and e["a"]==uid
                     and e["internal"]==f"{port}/tcp"]!=[f"port:[127.0.0.1]:{port}/tcp"]):
             continue
@@ -485,6 +486,8 @@ def endpoint_checks(sources):
                 if type(online) is bool:
                     status,detail = ("Passed","HTTP responder online") if online else ("Review","HTTP readiness not confirmed")
         endpoints[uid] = dict(name=name,source=source,status=status,detail=detail,observed=observed)
+        if not node.get("health"):
+            endpoints[uid]["probeTarget"] = "compose/"+project
     return endpoints
 
 

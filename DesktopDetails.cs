@@ -167,6 +167,8 @@ partial class Dashboard {
                 var endpoint=snapshot.Map("endpoints").Map(id);
                 if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",
                     Fresh("Docker") && Fresh(endpoint.Str("source"))?endpoint.Str("detail"):"Stale");
+                var readiness=endpoint.Map("samples");
+                if(readiness.Count>0) show("Readiness",readiness.Str("passed")+" of "+readiness.Str("total")+" scans passed since "+When(readiness.Get("since")));
                 if(node.ContainsKey("gpuRequest") && (node.Str("gpuRequest")!="None" || node.Str("name")=="ollama-cpu"))
                     show("Docker GPU request",Fresh("Docker")?node.Str("gpuRequest"):"Stale");
                 var sample=Stats.Map("samples").Map(id);

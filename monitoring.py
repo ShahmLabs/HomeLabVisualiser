@@ -613,8 +613,8 @@ def summaries(db, now):
             entry["passing"] = entry.get("passing", 0) + int(total)
             entry["checks"] = entry.get("checks", 0) + count
             entry.setdefault("since", bucket*3600)
-        elif metric in ("running","stable","probe","dependencies"):
-            group = entry.setdefault("reliability",{})
+        elif metric in ("running","stable","probe","dependencies","endpoint"):
+            group = entry if metric=="endpoint" else entry.setdefault("reliability",{})
             item = group.setdefault(metric,dict(since=bucket*3600,passed=0,total=0))
             item["passed"] += int(total)
             item["total"] += count

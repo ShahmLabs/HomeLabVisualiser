@@ -44,8 +44,8 @@ async function check() {
         fs.symlinkSync('/app/dist/assets/' + name, 'dist/assets/' + name);
     }
     for (const [name, hash] of [
-        ['webview-scroll.cjs','fddcf8630f3dc1d7ae01b04e96192cb1a88d0ebd40b4e529c53639f95af5a25f'],
-        ['scene-memory.cjs','0065bafa541406fa4ed8c6cd9c1428c8a76cb846007bacaa64ce6ace8cf52cec']
+        ['webview-scroll.cjs',process.argv[3]],
+        ['scene-memory.cjs',process.argv[4]]
     ]) {
         fs.copyFileSync('/app/' + name, name);
         if (sha(fs.readFileSync(name)).toString('hex') !== hash) return;

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.69
+# Homelab Visualizer 0.70
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.70 preview
+
+Compose now tracks supported Docker environment values independently of staged overrides. Open the Tracking column to compare current, tracked and staged values, review an update or load differences into the draft editor. MCP supports the same tracking decisions and draft previews. Tracking starts off and requires approval per service.
+
+The live registry offered 22 supported values across 14 services. A Sonarr preview returned only its time zone and s6 verbosity. An in-memory check changed a copy of the observed container identity and time zone, verified drift, staged only the differing key and cleared tracking without losing the draft. Tests also covered stale approvals and unavailable services. No live baseline, file or workload changed.
 
 ## 0.69 preview
 

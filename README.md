@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.69
+# Homelab Visualizer 0.70
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -24,7 +24,7 @@ Pass the same container ID to **homelab_settings** and **homelab_environment** w
 
 **homelab_profiles** shows inherited Compose values. **homelab_save_profile** and **homelab_remove_profile** require confirmation. Choose a project explicitly or use an empty project for a shared profile. A derived profile must use a base from its project or a shared base. **homelab_preview_compose** takes one to eight exact targets and either shared values or a profile ID. Check skipped profile keys before approval. A changed source, unsupported explicit field or unchanged target blocks the batch. Staging and restoring a batch are each one local transaction. Restoring any member includes the entire batch.
 
-**homelab_preview_tracking** proposes adopting current Windows, startup or media values or ending local tracking. Review all fields on that target. Approval updates the local registry only. Tracking changes have no automatic undo. History includes the prior desired values.
+**homelab_preview_tracking** accepts an exact Windows, startup, media or Compose target. Use `adopt` to track current values or `external` to end local tracking. Review all fields on that target. Approval updates the local registry only. Tracking changes have no automatic undo. History includes the prior desired values.
 
 Use only a trusted local MCP client that shows confirmations to the operator. The client can see inventory names and operational metadata and must never auto-answer confirmation forms. No bearer token goes into the registration. MCP cannot run arbitrary commands, accept secret values, read arbitrary files or start a browser.
 
@@ -283,6 +283,12 @@ For the two JSON stacks, when a hash differs, the app checks a bounded set of lo
 The owner script requires an explicit recreation and provides no automatic rollback. This review grants no deployment permission. No owner script, lifecycle command or file replacement runs. Resolve differences, verify backups and rollback, coordinate maintenance and obtain separate approval before any production change.
 
 ### Compose overrides and profiles
+
+In **Compose**, select the **Tracking** link for a service. **Track values** saves the supported non-secret Docker creation values for this project and service after approval. The baseline is independent of the staged draft. On refresh, Drift means the supported keys or values changed. Replaced means the container ID changed while those values matched. Unavailable means no eligible running instance could be compared. When both identity and values changed, the comparison shows Drift and flags the replacement.
+
+**Update baseline** adopts the new values after review. **Stop tracking** removes the comparison and preserves the receipts and drafts. **Load tracked** fills only differing keys in the draft editor when all tracked keys are still supported and the draft source is current. Review the resulting override separately. Changing the baseline invalidates pending draft approvals. No reconciliation runs automatically.
+
+In MCP, use `homelab_settings` with the exact `compose/project/service` target. Compare `effective` (at container creation), `tracked` (baseline) and `desired` (local draft). The service-wide `trackingStatus` is separate from the draft status. Use `homelab_preview_tracking` with `action="stage_tracked"` to preview the differing tracked values as a local draft. Tracking receipts use `environment/project/service` in History. Staging receipts use the Compose target. Neither operation publishes an override or recreates a container.
 
 In Compose → Bulk edit, choose a variable or **Saved profile** and select one to eight services. Choose Inherit to remove a single override. A saved profile includes its base choices and applies only within its project scope. The table lists changed fields, the current Docker values and the proposed overrides. Skipped keys are unsupported on that service. Unrelated overrides stay in place. Changing the selection of variable, value or profile clears all checks. Services with changed sources require individual review.
 

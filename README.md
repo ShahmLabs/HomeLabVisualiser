@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.52
+# Homelab Visualizer 0.53
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -202,7 +202,13 @@ The first Environment request reads up to 128 distinct Docker image IDs with the
 
 Declared is the highest recognized declaration or Windows scope value. Observed refers to Docker's creation environment, the new-process environment for supported Windows settings, or key presence in the inventory process. A dash indicates missing evidence. Dots mark masked values. Name only indicates masked Windows presence. No declaration means none was found in the inspected sources. Partial means a source was skipped. Not compared keeps protected values opaque. File-only and interpolation candidates do not prove runtime use.
 
-Search Windows machine, user and process keys, Docker container keys and Compose declarations. Select a key for its consumers across scopes. Sources are labeled files under D:/Docker/Compose, D:/Docker/private-dns and D:/Docker/rustdesk. Additional labeled overrides are permitted under D:/Docker/Maintenance/WUD-Custom-Updates and D:/Docker/Maintenance/Container-Renames/overrides. The parser accepts JSON, simple two-space YAML and bounded env_file references. It resolves relative paths from the first file's directory and rejects traversal and linked files.
+Open **Environment → Source files** to review skipped inputs first. **All sources** lists each file use per container, including base files, ordered overrides, environment files and optional project inputs found during the scan. The Keys column counts recognized declarations for that container. A zero can mean a file only changes other properties. **Show variables** opens the container. For a single container use **Files → Source files**. Use **All variables → Compare files** to compare declarations across containers.
+
+Use `homelab_environment(view="files")` for the same evidence. Filter by `component_id` or search a returned `fileId` in the files and layers views. File IDs group the recorded path across containers. A skipped filename from a Docker label cannot establish that the file still exists. The response omits full paths and file contents. Check `missing` for stale Docker evidence.
+
+YAML inventory rejects duplicate keys, aliases, merges and unsupported tags. Port sequences marked `!override` do not affect the environment inventory. Deployment review remains stricter. External includes and service inheritance leave coverage partial. Other recognized declarations remain available when an environment file fails.
+
+Search Windows machine, user and process keys, Docker container keys and Compose declarations. Select a key for its consumers across scopes. Sources are labeled files under D:/Docker/Compose, D:/Docker/private-dns and D:/Docker/rustdesk. Additional labeled overrides are permitted under D:/Docker/Maintenance/WUD-Custom-Updates and D:/Docker/Maintenance/Container-Renames/overrides. The parser accepts JSON, YAML mappings and lists and bounded env_file references. It resolves relative paths from the first file's directory and rejects traversal and linked files.
 
 Search Environment for an input name such as `ZONE` to see declarations that use it. **Uses ZONE** identifies a braced reference such as `${ZONE}` or `${ZONE:-UTC}`. A declaration may reference several names, including inside a longer string. Compare files includes overridden references and project candidates. The collector keeps only input names and skips ambiguous, nested, escaped or single-quoted expressions and values with more than 16 distinct inputs.
 

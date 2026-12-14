@@ -586,9 +586,12 @@ partial class Dashboard : Form {
         }
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
+        bool services=ScopedInventory && viewFilter.Str("kind")=="service";
+        bool compact=services && w<D(920);
+        if(services) secondary.Text=compact?"Map":"Topology map";
         int right=w;
         foreach(var b in new[]{primary,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
-            int size=Math.Max(D(b==searchPath?64:90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
+            int size=Math.Max(D(compact?54:b==searchPath?64:90),TextRenderer.MeasureText(b.Text,Strong).Width+D(compact?18:26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));

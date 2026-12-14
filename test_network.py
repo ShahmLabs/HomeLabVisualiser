@@ -80,3 +80,10 @@ class NetworkTests(unittest.TestCase):
         windows = dict(nodes={"p": dict(kind="process", pid=2, created="2026-01-02")})
         network.correlate(dict(Network=local, Windows=windows))
         self.assertFalse(local["edges"])
+        windows["nodes"]["p"]["created"] = "2025-12-31"
+        local["reused"] = True
+        network.correlate(dict(Network=local, Windows=windows))
+        self.assertFalse(local["edges"])
+        local.pop("reused")
+        network.correlate(dict(Network=local, Windows=windows))
+        self.assertEqual(local["edges"][0]["relation"],"opened by")

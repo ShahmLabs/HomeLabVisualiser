@@ -91,8 +91,10 @@ partial class Dashboard : Form {
     }
     bool Fresh(string key) {
         var source = Sources.Map(key);
+        var settings=snapshot.Map("effective");
+        double age=Now-source.Num("observed");
         return snapshot.Get("collectorError")==null && !source.Yes("pending") && source.Get("error")==null &&
-            Now-source.Num("observed") <= 2*snapshot.Map("effective").Num("pollSeconds")+30 &&
+            age>=-5 && age<=2*settings.Num("pollSeconds")+30+(key=="Network"?60*settings.Num("networkMinutes"):0) &&
             (source.Get("reported")==null || Now-source.Num("reported")<=14*3600);
     }
     static Label Caption(string text,Font font,Color color) {
@@ -706,7 +708,9 @@ partial class Dashboard : Form {
                 if(left) return x.CompareTo(y);
                 return StringComparer.CurrentCultureIgnoreCase.Compare(a,b);
             });
-            query=reverse?query.OrderByDescending(r=>r.cells[i],order):query.OrderBy(r=>r.cells[i],order);
+            if(Board=="Collectors" && col.Name=="Duration")
+                query=reverse?query.OrderByDescending(r=>r.record.Num("durationMs")):query.OrderBy(r=>r.record.Num("durationMs"));
+            else query=reverse?query.OrderByDescending(r=>r.cells[i],order):query.OrderBy(r=>r.cells[i],order);
             col.HeaderCell.SortGlyphDirection=reverse?SortOrder.Descending:SortOrder.Ascending;
         }
         updatingRows=true;
@@ -774,7 +778,10 @@ partial class Dashboard : Form {
     }
     string State(string id) {
         var n=nodes.Map(id);
-        return !Fresh(owners.Str(id))?"Stale":n.Str("state",n.Str("health","—"));
+        string source=owners.Str(id);
+        if(!Fresh(source)) return "Stale";
+        string state=n.Str("state",n.Str("health","—"));
+        return source=="Network" && Sources.Map(source).Yes("reused")?"Cached · "+state:state;
     }
     static string Val(object v) {
         if(v==null) return "Unset";

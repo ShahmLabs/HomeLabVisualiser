@@ -49,6 +49,40 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(restored["revision"], 2)
         self.assertEqual(restored["incidents"][0]["outcome"], "Closed after threshold change")
 
+    def test_network_interval_preserves_observation_and_retries_failures(self):
+        import control, network
+        from unittest.mock import Mock
+        rows = dict(interfaces=[],routes=[],listeners=[],states=[])
+        probe = Mock(side_effect=[rows,rows,OSError(),rows,rows])
+        def collect(routine=True):
+            return json.loads(scan(self.db, {"Network":probe,"Stats":lambda:{}},routine=routine))
+        self.draft["values"]["networkMinutes"] = 10
+        approval = settings.preview(self.db,self.draft)
+        settings.apply(self.db,approval)
+        self.assertEqual(control.receipts(self.db)[0]["after"]["networkMinutes"],10)
+        previous = json.loads(self.db.execute("SELECT desired FROM monitoring_history").fetchone()[0])
+        self.assertNotIn("networkMinutes",previous)
+        previous["pollSeconds"] = 120
+        self.assertEqual(settings.preview(self.db,dict(revision=1,values=previous))["plan"]["values"]["networkMinutes"],10)
+        with patch("server.time.time",return_value=10000) as clock:
+            collect(False)
+            clock.return_value = 10599
+            snapshot = collect()
+            sample = snapshot["sources"]["Network"]
+            self.assertEqual((sample["observed"],sample["reused"],probe.call_count),(10000,True,1))
+            self.assertTrue(network.fresh(snapshot,sample))
+            self.assertEqual(snapshot["sources"]["Stats"]["observed"],10599)
+            clock.return_value = 10600
+            self.assertNotIn("reused",collect()["sources"]["Network"])
+            self.assertIn("error",collect(False)["sources"]["Network"])
+            self.assertNotIn("reused",collect()["sources"]["Network"])
+            self.assertEqual(probe.call_count,4)
+            clock.return_value = 11500
+            self.assertFalse(network.fresh(snapshot,sample))
+        settings.apply(self.db,approval["rollback"])
+        self.assertEqual(collect()["effective"]["networkMinutes"],0)
+        self.assertEqual(probe.call_count,5)
+
     def test_pressure_requires_continuous_samples_and_survives_gaps_until_recovery(self):
         resources = dict(total=100, free=40, cpu=91)
         def poll():

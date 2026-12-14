@@ -156,6 +156,7 @@ partial class Dashboard {
             return Inv.DateTimeFormat.DayNames[(int)v];
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key")=="pollSeconds") return v+" s";
+            if(n.Str("key")=="networkMinutes") return (int)v==0?"Every scan":v+" min";
             if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
         }
         if(n.Str("adapter")=="windows") return WindowsValue(v);
@@ -532,6 +533,7 @@ partial class Dashboard {
             case "required":return "Consecutive samples";
             case "oomKilled":return "Out of memory kill";
             case "pollSeconds":return "Seconds between scans";
+            case "networkMinutes":return "Network minimum gap (min)";
             case "diskFreePercent":return "Free disk warning (%)";
             case "cpuPercent":return "Host CPU warning (%)";
             case "memoryPercent":return "Host memory warning (%)";
@@ -572,7 +574,7 @@ partial class Dashboard {
                 labels[p.Key]=rule.Str("label"); bounds[p.Key]=new[]{(int)rule.Num("min"),(int)rule.Num("max")};
             }
             draft["revision"]=n.Get("revision");
-            impact="Local collector only. Alerts use consecutive samples. Set CPU or memory to zero to disable that threshold.";
+            impact="A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
         } else if(route=="ram") {
             bool registry=n.ContainsKey("after");
             var policy=registry?n:Stats.Map("pressure").Map(r.id);
@@ -976,6 +978,8 @@ partial class Dashboard {
     }
     async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
         var plan=approval.Map("plan");
+        if(route=="settings" && plan.Map("values").Num("networkMinutes")!=plan.Map("before").Num("networkMinutes"))
+            impact="Network inventory runs on the first scan after the gap. Zero checks every scan. Cached listeners are not matched to new processes or Docker ports.";
         object before=plan.Get("before"), after=plan.Get("after")??plan.Get("values");
         bool tracking=plan.Map("tracking").Count>0;
         bool stop=tracking && plan.Str("action")=="external";

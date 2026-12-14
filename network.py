@@ -149,8 +149,10 @@ def proxies():
 
 def fresh(snapshot, source):
     age = time.time() - source.get("observed", 0)
+    values = snapshot.get("effective") or {}
+    extra = values.get("networkMinutes",0)*60 if source is snapshot.get("sources",{}).get("Network") else 0
     return not (source.get("pending") or source.get("error") or snapshot.get("collectorError")) and (
-        -5 <= age <= 2 * (snapshot.get("effective") or {}).get("pollSeconds", 60) + 30)
+        -5 <= age <= extra + 2 * values.get("pollSeconds", 60) + 30)
 
 
 def monitor_targets(snapshot):
@@ -251,7 +253,7 @@ def correlate(sources):
                 disk = disks.get(drive.upper())
                 if disk and ntpath.isabs(node["name"]):
                     source["edges"].append(dict(a=uid, relation="path on", b=disk))
-    if local and not local.get("error"):
+    if local and not local.get("error") and not local.get("reused"):
         processes = {p["pid"]: uid for uid, p in windows.get("nodes", {}).items()
                      if p["kind"] == "process" and not windows.get("error")}
         for uid, node in local["nodes"].items():

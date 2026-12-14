@@ -52,8 +52,19 @@ def observe(source, probe):
     return result
 
 
-def scan(db, probes=PROBES, prior=None):
+def scan(db, probes=PROBES, prior=None, *, routine=False):
     start = time.monotonic()
+    config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
+    sources = {}
+    minutes = (config["values"] or {}).get("networkMinutes",0)
+    if routine and minutes and "Network" in probes:
+        row = db.execute("""SELECT body FROM snapshot WHERE source='Network' AND NOT EXISTS (
+            SELECT 1 FROM incidents WHERE uid='collector:Network' AND ended IS NULL)""").fetchone()
+        if row:
+            previous = json.loads(row[0])
+            if 0 <= time.time()-previous["observed"] < minutes*60:
+                sources["Network"] = dict(previous,reused=True)
+                probes = {name:probe for name,probe in probes.items() if name!="Network"}
     if probes.get("Events") is task_events:
         anchor = db.execute("""SELECT json_extract(body,'$.records[0].record'),json_extract(body,'$.records[0].at')
                                FROM snapshot WHERE source='Events'""").fetchone()
@@ -61,8 +72,6 @@ def scan(db, probes=PROBES, prior=None):
             probes = dict(probes, Events=partial(task_events,anchor))
     with ThreadPoolExecutor(max_workers=3) as pool:
         pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
-    config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
-    sources = {}
     if prior is not None:
         for name, previous in prior["sources"].items():
             if name in probes:
@@ -71,6 +80,8 @@ def scan(db, probes=PROBES, prior=None):
             sources[name] = json.loads(row[0]) if row else dict(nodes={}, edges=[])
             if previous.get("error"):
                 sources[name]["error"] = previous["error"]
+            if previous.get("reused"):
+                sources[name]["reused"] = True
     # Join resource samples to the same scan's Docker identity and limits.
     for source in sorted(pending,key=lambda name: name == "Stats"):
         future = pending[source]
@@ -212,10 +223,11 @@ def collect():
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                 initialize(db)
                 latest = cached_snapshot(db)
+                routine = False
                 while not stopping.is_set():
                     reload_settings.clear()
                     docker_changed.clear()
-                    latest = scan(db)
+                    latest = scan(db,routine=routine)
                     deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
                     while not stopping.is_set() and time.monotonic() < deadline:
                         if reload_settings.wait(min(0.5, max(0, deadline-time.monotonic()))):
@@ -225,6 +237,7 @@ def collect():
                             latest = scan(db, {"Docker": PROBES["Docker"]}, json.loads(latest))
                             if reload_settings.wait(1):
                                 break
+                    routine = not reload_settings.is_set()
         except Exception as exc:
             failed = json.loads(latest)
             failed["collectorError"] = type(exc).__name__

@@ -154,7 +154,9 @@ try {
     foreach ($name in 'WUD','Windows','Network','Docker','Stats','Kuma','AWAC','Ollama','Backups','Tailscale','WSL','Proxy','DNS','Events') {
         $source = $inventory.sources.$name
         $age = $now-$source.observed
-        if ($null -eq $source -or $source.error -or $source.pending -or $age -lt -5 -or $age -gt 2*$settings.values.pollSeconds+30) {
+        $maxAge = 2*$settings.values.pollSeconds+30
+        if ($name -eq 'Network') { $maxAge += $settings.values.networkMinutes*60 }
+        if ($null -eq $source -or $source.error -or $source.pending -or $age -lt -5 -or $age -gt $maxAge) {
             throw "Unavailable or stale source $name"
         }
     }

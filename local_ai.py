@@ -122,7 +122,7 @@ def brief(snapshot, uid):
         return ref
 
     add(kind + " / " + (", ".join(states) or "status not classified") +
-        (" / current observation" if available else " / stale observation"),
+        (" / stale observation" if not available else " / cached observation" if source.get("reused") else " / current observation"),
         "Compare the observation time and state with an independent application check.")
     linked = {uid: n for s in sources.values() if fresh(snapshot, s) for uid, n in s["nodes"].items()}
     for side, opposite in (("a", "b"), ("b", "a")):

@@ -15,7 +15,10 @@ ALERTS = {
     "memoryPercent": dict(label="Host memory at or above (%)", default=0, min=0, max=100),
     "highSamples": dict(label="Consecutive high samples", default=3, min=1, max=10),
 }
-SCHEMA = {**BASE, **ALERTS}
+SCHEDULE = {
+    "networkMinutes": dict(label="Network minimum gap (min)", default=0, min=0, max=30),
+}
+SCHEMA = {**BASE, **ALERTS, **SCHEDULE}
 SIGNING_KEY = secrets.token_bytes(32)
 
 
@@ -33,6 +36,15 @@ def initialize_settings(db):
                json_patch(s.previous,coalesce(a.previous,'{}')) AS previous,
                json_patch(s.desired,coalesce(a.desired,'{}')) AS desired
         FROM settings s LEFT JOIN alert_settings a USING (revision)""")
+    # Older collectors must still be able to read and validate their original five keys.
+    db.execute("""CREATE TABLE IF NOT EXISTS scan_settings(
+        revision INTEGER PRIMARY KEY, previous TEXT, desired TEXT
+    )""")
+    db.execute("""CREATE VIEW IF NOT EXISTS monitoring_revisions AS
+        SELECT revision,approved,fingerprint,actor,
+               json_patch(h.previous,coalesce(c.previous,'{}')) AS previous,
+               json_patch(h.desired,coalesce(c.desired,'{}')) AS desired
+        FROM monitoring_history h LEFT JOIN scan_settings c USING (revision)""")
 
 
 def recovery_marks(db):
@@ -49,6 +61,10 @@ def recovery_marks(db):
     db.execute("SAVEPOINT recovery_marks")
     try:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "scan_settings" in tables:
+            queries["Monitoring"] = ("settings","""SELECT s.revision,fingerprint,
+                CASE WHEN c.revision IS NULL THEN s.desired ELSE json_patch(s.desired,c.desired) END
+                FROM settings s LEFT JOIN scan_settings c USING (revision) ORDER BY s.revision DESC LIMIT 1""")
         for section,(table,query) in queries.items():
             if table not in tables:
                 continue
@@ -77,14 +93,14 @@ def validate(values):
 
 def read(db):
     row = db.execute("""SELECT revision,approved,fingerprint,previous,desired,actor
-                        FROM monitoring_history ORDER BY revision DESC LIMIT 1""").fetchone()
+                        FROM monitoring_revisions ORDER BY revision DESC LIMIT 1""").fetchone()
     defaults = {k: rule["default"] for k, rule in SCHEMA.items()}
     if not row:
         return dict(revision=0, values=defaults)
     revision, approved, fingerprint, previous, desired, actor = row
     def decode(body):
         values = json.loads(body)
-        return validate({**defaults, **values} if values.keys() == BASE.keys() else values)
+        return validate({**defaults, **values} if values.keys() in (BASE.keys(), BASE.keys() | ALERTS.keys()) else values)
     return dict(revision=revision, approved=approved, fingerprint=fingerprint, actor=actor,
                 previous=decode(previous), values=decode(desired))
 
@@ -96,7 +112,7 @@ def sign(plan):
 def preview(db, draft):
     current = read(db)
     values = draft.get("values")
-    if isinstance(values,dict) and values.keys() == BASE.keys():
+    if isinstance(values,dict) and values.keys() in (BASE.keys(), BASE.keys() | ALERTS.keys()):
         values = {**current["values"], **values}
     validate(values)
     if draft.get("revision") != current["revision"]:
@@ -104,7 +120,7 @@ def preview(db, draft):
     if current["values"] == values:
         raise ValueError("No changes to preview")
     plan = dict(revision=current["revision"], before=current["values"], values=values,
-                target="inventory.sqlite / settings + alert_settings", expires=int(time.time()) + 300)
+                target="inventory.sqlite / settings + alert_settings + scan_settings", expires=int(time.time()) + 300)
     fingerprint = sign(plan)
     rollback = dict(plan, revision=plan["revision"]+1, before=values, values=plan["before"],
                     requires=fingerprint)
@@ -130,6 +146,7 @@ def apply(db, request):
                             VALUES(?,?,?,?,?)""", (time.time(), request["fingerprint"],
                             *pair(BASE), "local operator"))
         db.execute("INSERT INTO alert_settings VALUES(?,?,?)", (change.lastrowid,*pair(ALERTS)))
+        db.execute("INSERT INTO scan_settings VALUES(?,?,?)", (change.lastrowid,*pair(SCHEDULE)))
         result = read(db)
         if result["values"] != values or result["fingerprint"] != request["fingerprint"]:
             raise ValueError("Settings verification failed. Transaction rolled back.")

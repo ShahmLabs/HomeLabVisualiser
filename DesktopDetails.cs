@@ -196,6 +196,55 @@ partial class Dashboard {
         foreach(var e in activity) table.Rows.Add(When(e.at),e.text,e.source);
     }
 
+    bool CurrentIncident(Obj incident) {
+        string source=incident.Str("source");
+        if(disconnected || incident.Get("ended")!=null || !Fresh(source) ||
+           incident.Num("last_seen")!=Sources.Map(source).Num("observed")) return false;
+        if(source=="Kuma") {
+            var monitor=nodes.Map(incident.Str("uid"));
+            if(monitor.Str("state")!="down" || Now-monitor.Num("heartbeat")>2*monitor.Num("intervalSeconds")) return false;
+            var target=incident.Map("possibleTarget");
+            if(target.Count>0 && (!Fresh("Docker") || (target.Str("via")=="proxy" && !Fresh("Proxy")))) return false;
+        }
+        return true;
+    }
+    void IncidentEvidence(Form f,Obj incident,Action<string,string> show,Action<string,int,Action> action) {
+        if(incident.Get("ended")!=null) return;
+        if(incident.Num("priorOpenings")>0)
+            show("Prior openings",incident.Str("priorOpenings")+" in the 24 hours before this incident");
+        if(incident.ContainsKey("changeAt")) show("Configuration",When(incident.Get("changeAt"))+" · Change observed near onset");
+        if(!CurrentIncident(incident)) {
+            if(!incident.Str("uid").StartsWith("collector:")) show("Current check","No fresh confirmation of this symptom");
+            return;
+        }
+        var target=incident.Map("possibleTarget");
+        if(target.Count>0 && nodes.ContainsKey(target.Str("uid"))) {
+            string uid=target.Str("uid"),probe=target.Str("probe");
+            show("Possible target",ComponentName(nodes.Map(uid))+(target.Str("via")=="proxy"?" via proxy":" via network alias"));
+            show("Docker probe",Sentence(probe)+"    ·    "+When(Sources.Map("Docker").Get("observed")));
+            show("Check next",probe=="healthy"?"Compare Kuma’s route with the passing container check. They may test different paths.":
+                probe=="unhealthy"?"Both checks failed. Review the container’s health check and recent restarts.":
+                "Verify the route and the service response. Docker has no conclusive result.");
+            action("Container",106,()=>Navigate("Containers",selectId:uid));
+        }
+        var ids=incident.Items("related");
+        if(ids.Length==0) return;
+        var others=snapshot.Rows("incidents").Where(i=>ids.Contains(i.Get("id")) && CurrentIncident(i)).ToArray();
+        if(others.Length==0) return;
+        var related=DetailPage(f,"Related ("+others.Length+")","Source","Component","Symptom","Opened");
+        related.Columns[0].FillWeight=70; related.Columns[1].FillWeight=145; related.Columns[2].FillWeight=145;
+        foreach(var row in others) {
+            string uid=row.Str("uid");
+            int i=related.Rows.Add(row.Str("source"),nodes.ContainsKey(uid)?ComponentName(nodes.Map(uid)):DisplayName(row.Str("name")),
+                row.Str("symptom"),When(row.Get("opened")));
+            related.Rows[i].Tag=row.Str("id");
+        }
+        related.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
+            if(e.RowIndex<0) return;
+            string id=(string)related.Rows[e.RowIndex].Tag;
+            f.Close(); Navigate("Incidents",selectId:id);
+        };
+    }
     static string ArchiveTime(object seconds) {
         double stamp=Convert.ToDouble(seconds);
         return stamp>0 && stamp<253402300799?DateTimeOffset.FromUnixTimeSeconds((long)stamp).LocalDateTime.ToString("yyyy-MM-dd HH:mm"):"—";
@@ -236,7 +285,8 @@ partial class Dashboard {
                 if(n.Get("acknowledged")!=null) show("Acknowledged",When(n.Get("acknowledged")));
                 if(n.Get("ended")!=null) show("Closed",When(n.Get("ended")));
                 if(n.Get("ended")==null && n.Get("acknowledged")==null)
-                    action("Acknowledge",142,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
+                    action("Acknowledge",132,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
+                IncidentEvidence(f,n,show,action);
                 if(kind=="execution") {
                     var last=Sources.Map("Events").Map("runs").Rows(node.Str("name")).OrderByDescending(r=>r.Num("end")+r.Num("start")).FirstOrDefault();
                     if(last!=null) {

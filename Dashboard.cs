@@ -280,7 +280,7 @@ partial class Dashboard : Form {
             }
             reviewOnly=!reviewOnly;
             offset=0;
-            review.Text=reviewOnly?"Show all":page=="Environment"?"Review":"Needs review";
+            review.Text=reviewOnly?"Show all":page=="Environment"?"Review":page=="Incidents"?"Open only":"Needs review";
             if(page=="Settings" && showOwners!=GroupSettings) { sortField=null; Populate(); return; }
             Filter(); Arrange();
         };
@@ -418,8 +418,8 @@ partial class Dashboard : Form {
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
-        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose";
-        review.Text=key=="Compose"?"Review all":key=="Environment"?"Review":"Needs review";
+        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents";
+        review.Text=key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -612,6 +612,7 @@ partial class Dashboard : Form {
             || ((page=="Windows" || page=="History") && (r.record.Str("key")+" "+r.record.Str("target")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
+        if(page=="Incidents" && reviewOnly) query=query.Where(r=>r.record.Get("ended")==null);
         if(page=="Settings" || page=="Environment") {
             if(page=="Environment") {
                 bool canFilter=variableOwner=="";
@@ -826,9 +827,13 @@ partial class Dashboard : Form {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last seen");
             grid.Columns[0].FillWeight=235; grid.Columns[1].FillWeight=179;
             grid.Columns[2].FillWeight=113; grid.Columns[3].FillWeight=112;
-            foreach(var i in page=="Overview"?open:snapshot.Rows("incidents"))
+            foreach(var i in page=="Overview"?open:snapshot.Rows("incidents")) {
+                string state=i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged");
+                if(i.Get("ended")==null && i.Str("source")=="Kuma" && Fresh("Kuma") && !disconnected &&
+                    nodes.Map(i.Str("uid")).Str("state")=="maintenance") state="Maintenance";
                 Row(i.Str("id"),i,nodes.ContainsKey(i.Str("uid"))?ComponentName(nodes.Map(i.Str("uid"))):DisplayName(i.Str("name")).Replace("Custom - ",""),i.Str("symptom"),
-                    i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged"),When(i.Get("last_seen")));
+                    state,When(i.Get("last_seen")));
+            }
         } else if(page=="Inventory") {
             bool health=viewFilter.Str("health")!="";
             Columns(viewFilter==null?"All components":viewFilter.Str("name","Filtered inventory"),"Component","Kind","Source",health?"Health":"State","Observed");

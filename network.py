@@ -147,6 +147,44 @@ def proxies():
     return dict(nodes=nodes, edges=edges, skipped=skipped + len(ids - decoded.keys()), observed=now)
 
 
+def fresh(snapshot, source):
+    age = time.time() - source.get("observed", 0)
+    return not (source.get("pending") or source.get("error") or snapshot.get("collectorError")) and (
+        -5 <= age <= 2 * (snapshot.get("effective") or {}).get("pollSeconds", 60) + 30)
+
+
+def monitor_targets(snapshot):
+    """Resolve only one current candidate per monitor, optionally through one proxy."""
+    sources = snapshot["sources"]
+    kuma, docker, proxy = (sources.get(name,{}) for name in ("Kuma","Docker","Proxy"))
+    if not fresh(snapshot,kuma) or not fresh(snapshot,docker):
+        return {}
+    targets, upstreams = defaultdict(set), defaultdict(set)
+    for edge in kuma["edges"]:
+        if edge["relation"] == "possible monitor target":
+            targets[edge["a"]].add(edge["b"])
+    if fresh(snapshot,proxy):
+        for edge in proxy["edges"]:
+            if edge["relation"] == "proxies to":
+                upstreams[edge["a"]].add(edge["b"])
+    result = {}
+    for uid, matches in targets.items():
+        if len(matches) != 1:
+            continue
+        target = next(iter(matches))
+        indirect = proxy.get("nodes",{}).get(target,{}).get("kind") == "proxy"
+        if indirect:
+            if len(upstreams[target]) != 1:
+                continue
+            target = next(iter(upstreams[target]))
+        candidate = docker["nodes"].get(target,{})
+        if candidate.get("kind") == "container":
+            probe = candidate.get("health")
+            result[uid] = dict(uid=target,via="proxy" if indirect else "alias",
+                               probe=probe if probe in ("healthy","unhealthy","starting") else "unconfirmed")
+    return result
+
+
 def monitor_links(kuma, docker, proxy, memberships, aliases):
     if not kuma or kuma.get("error") or kuma.get("pending"):
         return

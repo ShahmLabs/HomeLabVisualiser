@@ -12,7 +12,7 @@ import time
 
 import control
 import discovery
-from local_ai import fresh
+from network import fresh
 from network import read_config
 
 ROOT = discovery.WUD_REPORT.parent

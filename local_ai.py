@@ -8,6 +8,7 @@ import threading
 import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from network import fresh, monitor_targets
 from settings import SCHEMA
 
 ENDPOINTS = {"loopback": "http://127.0.0.1:11434", "https": "https://ollama.lab.home.arpa"}
@@ -83,12 +84,6 @@ def catalog(endpoint="loopback"):
     return list(models.values())
 
 
-def fresh(snapshot, source):
-    age = time.time() - source.get("observed", 0)
-    return not (source.get("pending") or source.get("error") or snapshot.get("collectorError")) and (
-        -5 <= age <= 2 * (snapshot.get("effective") or {}).get("pollSeconds", 60) + 30)
-
-
 # Model inputs use an explicit vocabulary. No component names, raw logs, user text,
 # task arguments, file contents, environment names or values cross this boundary.
 KINDS = set("backup drive partition peer udp container compose service process disk host task wsl program script network image bind volume "
@@ -141,23 +136,12 @@ def brief(snapshot, uid):
                 "Inspect the outgoing links for current dependencies and configuration evidence."
                 if side == "a" else "Review incoming links and trace dependents before maintenance.", origin, "dependencies")
     if kind == "monitor" and key == "Kuma" and available:
-        targets = {e["b"] for e in source["edges"] if e["a"] == uid and e["relation"] == "possible monitor target"}
-        if len(targets) == 1:
-            target = targets.pop()
-            proxy = sources.get("Proxy", {})
-            indirect = linked.get(target, {}).get("kind") == "proxy"
-            if indirect:
-                upstream = {e["b"] for e in proxy.get("edges", []) if e["a"] == target and e["relation"] == "proxies to"}
-                target = upstream.pop() if len(upstream) == 1 and fresh(snapshot, proxy) else None
-            docker = sources.get("Docker", {})
-            candidate = docker.get("nodes", {}).get(target, {})
-            if candidate.get("kind") == "container" and fresh(snapshot, docker):
-                status = candidate.get("health")
-                probe = status if status in ("healthy", "unhealthy", "starting") else "unconfirmed"
-                route = "through a proxy" if indirect else "by network alias"
-                add(f"Possible target {route}. Docker probe {probe}.",
-                    "Verify the target mapping. Compare the monitor route with the container probe. They can test different paths.",
-                    "Docker")
+        target = monitor_targets(snapshot).get(uid)
+        if target:
+            route = "through a proxy" if target["via"]=="proxy" else "by network alias"
+            add(f"Possible target {route}. Docker probe {target['probe']}.",
+                "Verify the target mapping. Compare the monitor route with the container probe. They can test different paths.",
+                "Docker")
         if node.get("state") == "up" and type(node.get("pingMs")) is int and node["pingMs"] >= 0:
             add(f"Latest successful response took {node['pingMs']} ms.",
                 "Compare with earlier heartbeats on the Monitors chart.", observed=node.get("heartbeat"))
@@ -269,6 +253,11 @@ def brief(snapshot, uid):
     incidents = [i for i in snapshot["incidents"] if i["uid"] == uid]
     onset = max((i["opened"] for i in incidents if i["ended"] is None), default=None)
     if onset is not None:
+        prior = max((i.get("priorOpenings",0) for i in incidents if i["ended"] is None),default=0)
+        if type(prior) is int and 0 < prior <= 200:
+            add(f"Prior openings for the same check in the 24 hours before onset: {prior}.",
+                "Compare previous recoveries with this occurrence. Repetition alone does not identify a cause.",
+                "Incident journal")
         changes = [e["observed"] for e in snapshot.get("events", []) if e["uid"] == uid
                    and e["change"] == "configuration changed" and 0 <= onset - e["observed"] <= 900]
         if changes:

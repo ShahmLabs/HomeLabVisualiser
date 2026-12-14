@@ -29,7 +29,7 @@ import settings
 import verification
 from discovery import DOCKER, PROBES, WUD_TASK, admission, graph
 from environment import profiles, save_profile
-from monitoring import acknowledge, docker_event, history, initialize, recent_activity, record, task_runs, trend
+from monitoring import acknowledge, docker_event, history, incident_context, initialize, recent_activity, record, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -139,8 +139,10 @@ def encode_snapshot(db, sources, config, duration=None):
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
     events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
               for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
-    return json.dumps(dict(sources=sources, effective=config["values"], revision=config["revision"],
-                           scanMs=duration, changes=changes, events=events, **history(db)), separators=(",", ":")).encode()
+    snapshot = dict(sources=sources, effective=config["values"], revision=config["revision"],
+                    scanMs=duration, changes=changes, events=events, **history(db))
+    incident_context(snapshot)
+    return json.dumps(snapshot, separators=(",", ":")).encode()
 
 
 def cached_snapshot(db):

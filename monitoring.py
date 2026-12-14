@@ -6,6 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
+from network import fresh, monitor_targets
 from settings import initialize_settings
 
 
@@ -242,6 +243,44 @@ def record(db, source, current, settings, old, docker=None):
             if uid not in current["nodes"]:
                 outcome = "Evidence expired" if uid.startswith(("execution:","coordinator:")) else "No longer observed"
                 db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now,outcome,incident))
+
+
+def incident_context(snapshot):
+    """Link open observations at scan time. Never project today's route onto closed incidents."""
+    active = [row for row in snapshot["incidents"] if row["ended"] is None]
+    if not active:
+        return
+    sources = snapshot["sources"]
+    targets = monitor_targets(snapshot)
+    docker = sources.get("Docker",{})
+    containers = docker.get("nodes",{}) if fresh(snapshot,docker) else {}
+    groups, previous, changes = defaultdict(list), defaultdict(list), defaultdict(list)
+    for event in snapshot["events"]:
+        if event["change"] == "configuration changed":
+            changes[event["uid"]].append(event["observed"])
+    for row in snapshot["incidents"]:
+        if row["ended"] is not None:
+            previous[row["source"],row["uid"]].append(row["opened"])
+    for row in active:
+        name, uid, onset = row["source"],row["uid"],row["opened"]
+        source = sources.get(name,{})
+        earlier = sum(0 < onset-t <= 86400 for t in previous[name,uid])
+        if earlier:
+            row["priorOpenings"] = earlier
+        recent = [t for t in changes[uid] if 0 <= onset-t <= 900]
+        if recent:
+            row["changeAt"] = max(recent)
+        if not fresh(snapshot,source) or source["observed"] != row["last_seen"]:
+            continue
+        if name=="Kuma" and uid in targets and source["nodes"].get(uid,{}).get("state")=="down":
+            row["possibleTarget"] = targets[uid]
+            groups[targets[uid]["uid"]].append(row)
+        elif name in ("Stats","Docker") and containers.get(uid,{}).get("kind")=="container":
+            groups[uid].append(row)
+    for members in groups.values():
+        if len(members)>1:
+            for row in members:
+                row["related"] = [other["id"] for other in members[:9] if other is not row][:8]
 
 
 def acknowledge(db, request):

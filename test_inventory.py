@@ -182,6 +182,42 @@ class InventoryTests(unittest.TestCase):
         row.update(status=1, active=1, heartbeat=now)
         self.assertEqual(collect()["incidents"][0]["outcome"], "Recovered")
 
+    def test_incident_links_require_current_evidence_and_preserve_disagreement(self):
+        import time
+        from monitoring import incident_context
+        now = time.time()
+        monitor = dict(id=1,source="Kuma",uid="monitor:1",opened=now-10,last_seen=now,ended=None)
+        prior = dict(monitor,id=2,opened=now-100,ended=now-95)
+        pressure = dict(monitor,id=3,source="Stats",uid="container:c")
+        proxy = dict(observed=now,nodes={"p":dict(kind="proxy")},
+                     edges=[dict(a="p",b="container:c",relation="proxies to")])
+        kuma = dict(observed=now,nodes={"monitor:1":dict(kind="monitor",state="down")},
+                    edges=[dict(a="monitor:1",b="p",relation="possible monitor target")])
+        docker = dict(observed=now,nodes={"container:c":dict(kind="container",health="healthy")})
+        events = [dict(uid="monitor:1",change="configuration changed",observed=t) for t in [now-15,now-5]]
+        def report():
+            rows = [monitor.copy(),prior.copy(),pressure.copy()]
+            sources = dict(Docker=docker,Kuma=kuma,Proxy=proxy,Stats=dict(observed=now))
+            incident_context(dict(sources=sources,incidents=rows,events=events))
+            return rows
+        current, closed, other = report()
+        self.assertEqual(current["possibleTarget"],dict(uid="container:c",via="proxy",probe="healthy"))
+        self.assertEqual(current["priorOpenings"],1)
+        self.assertEqual(current["changeAt"],now-15)
+        self.assertEqual(current["related"],[3])
+        self.assertEqual(other["related"],[1])
+        self.assertEqual(closed,prior)
+        pressure["last_seen"] -= 30
+        self.assertNotIn("related",report()[0])
+        kuma["nodes"]["monitor:1"]["state"] = "maintenance"
+        self.assertNotIn("possibleTarget",report()[0])
+        kuma["nodes"]["monitor:1"]["state"] = "down"
+        proxy["pending"] = True
+        self.assertNotIn("possibleTarget",report()[0])
+        proxy["pending"] = False
+        proxy["edges"].append(dict(a="p",b="container:d",relation="proxies to"))
+        self.assertNotIn("possibleTarget",report()[0])
+
     def test_pid_reuse_and_service_timing(self):
         def process(pid, parent, created):
             return dict(Name="job.exe", pid=pid, parent=parent, created=created, workingSet=100)

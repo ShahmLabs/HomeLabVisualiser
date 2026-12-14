@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.56
+# Homelab Visualizer 0.57
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -233,6 +233,10 @@ For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, 
 ### Compose recreation review
 
 Call **homelab_compose_review** with `target="all"` for the same fleet comparison as the desktop. Use an exact Compose target from **homelab_settings** for field checks, mapped and running preferences, and ordered file IDs that can be looked up in **homelab_environment** layers. Optional `values` amend the current draft for this comparison only. A null entry inherits from the map. A stale draft is excluded. No files, drafts or containers change.
+
+In **Check impact → Services**, compare direct requirements and dependents from Docker labels and the mapped Compose project. These are declared relationships. Application connections can exist without declarations. MCP returns `links` and `linksCompared`. A null list means unavailable labels. An empty list means no direct links were observed in the available sources.
+
+**Recheck** or `refresh_maintenance=true` on a single service runs and records the maintenance review before repeating the comparison. **Deployment** uses checks from the last 90 seconds and shows which task sources were available. Marker files alone cannot establish an active lock. Update receipts must match the container ID and policy mode. Image matches and archive checksums cannot establish a successful restoration.
 
 **Hash only** means the recorded Compose hash differs and every other model check passed. An earlier hash match identifies settings that reproduced that hash. It does not establish the reason for the change or prove that every application setting matches. File order and staging are separate checks.
 

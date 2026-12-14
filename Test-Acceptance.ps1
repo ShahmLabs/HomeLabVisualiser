@@ -142,6 +142,16 @@ try {
     foreach ($field in $index.rows) {
         if ($field.adapter -eq 'compose') {
             $expected = $compose.($field.target).uid
+        } elseif ($field.adapter -eq 'ollama') {
+            if ($field.owner -cnotin 'ollama','ollama-cpu' -or $field.target -cne "ollama/$($field.owner)" -or
+                $field.key -cnotlike 'OLLAMA_*' -or $field.access -notin 'Read only','Tracking only' -or
+                $field.PSObject.Properties.Name -contains 'effective') {
+                throw 'Invalid Ollama tracking scope'
+            }
+            $expected = ($inventory.sources.Docker.nodes.PSObject.Properties | Where-Object {
+                $_.Value.kind -eq 'container' -and $_.Value.name -ceq $field.owner -and $_.Value.state -eq 'running' -and
+                $_.Value.tag -cmatch '^ollama/ollama(?:[:@]|$)'
+            }).Name
         } elseif ($field.adapter -eq 'ram') {
             $expected = $field.target.Substring(4)
             $node = $inventory.sources.Docker.nodes.$expected
@@ -172,8 +182,15 @@ try {
     }
     if (@($variables.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
         @($variables.rows | Where-Object { $_.access -ne 'Read only' -and !$variables.editors.($_.target) }).Count -or
-        @($variables.rows | Where-Object { $_.uid -and $_.access -notin 'Read only','Draft' }).Count) {
+        @($variables.rows | Where-Object { $_.uid -and $_.adapter -ne 'ollama' -and $_.access -notin 'Read only','Draft' }).Count) {
         throw 'Environment sources disagree with approved adapter scope'
+    }
+    foreach ($field in $variables.rows | Where-Object adapter -eq ollama) {
+        $setting = @($index.rows | Where-Object { $_.adapter -eq 'ollama' -and $_.containerUid -ceq $field.uid -and $_.key -ceq $field.key })
+        if ($setting.Count -ne 1 -or $field.access -ne $setting[0].access -or $field.target -cne $setting[0].target -or
+            $field.observed -cne $setting[0].creation -or $field.mapped -cne $setting[0].mapped -or $field.mapStatus -ne $setting[0].status) {
+            throw 'Ollama environment disagrees with the creation and deployment map comparison'
+        }
     }
     if (@($index.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
         @($index.rows | Where-Object adapter -eq settings).Count -ne $settings.schema.psobject.Properties.Name.Count -or

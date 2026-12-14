@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.44
+# Homelab Visualizer 0.45
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.45 preview
+
+The read-only MCP tool `homelab_task_runs` follows a scheduled task or incident to its retained runs and chronological events. It includes redacted hold categories, action results, Windows HRESULTs where applicable and gaps in event coverage. Run IDs belong to the selected task. The live acceptance check follows a retained execution to its timeline when one is available.
+
+The dashboard and MCP status now report the completion time of the last full collection. Docker event refreshes retain that timestamp. Individual checks keep their own observation times.
 
 ## 0.44 preview
 

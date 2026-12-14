@@ -847,7 +847,9 @@ partial class Dashboard : Form {
         bool blocked=!disconnected && snapshot.Get("collectorError")==null && age>=0 &&
             age<=2*snapshot.Map("effective").Num("pollSeconds")+30 && snapshot.Map("backupCapacity").Get("blocked")!=null;
         var button=nav["Backups"];
-        button.Text=blocked?"Backups · Blocked":"Backups";
+        string reason=snapshot.Map("backupCapacity").Str("blocked");
+        bool full=reason=="Backup count limit reached." || reason=="Next backup exceeds the storage limit.";
+        button.Text=!blocked?"Backups":full?"Backups · Full":"Backups · Blocked";
         button.ForeColor=page=="Backups"?Color.White:blocked?Amber:Color.FromArgb(202,216,230);
     }
     async void Reload(bool force) {
@@ -1085,6 +1087,12 @@ partial class Dashboard : Form {
             footer.Text=used+"    ·    "+extra.Str("blocked",showing);
             if(extra.ContainsKey("disk")) footer.Text=extra.Map("disk").Str("drive")+"    ·    "+used+"    ·    "+
                 extra.Str("blocked",rows.Count==0?"Ready for the first copy":showing);
+            int replacing=extra.Items("replace").Length;
+            if(replacing>0) {
+                footer.ForeColor=Hint;
+                footer.Text=(extra.ContainsKey("disk")?extra.Map("disk").Str("drive")+"    ·    ":"")+used+
+                    "    ·    Review rotation to replace "+replacing+(replacing==1?" older copy":" older copies");
+            }
         }
         if(page=="Settings" || page=="Environment") {
             var missing=extra.Items("missing");
@@ -1426,7 +1434,7 @@ partial class Dashboard : Form {
             }
         } else if(page=="Backups") {
             var disk=extra.Map("disk");
-            Columns(disk.Count==0?"Local recovery":disk.Str("drive")+"   Disk "+disk.Str("disk"),"Archive","Modified","MiB","Integrity","Settings","DB startup");
+            Columns(disk.Count==0?"Local copies":disk.Str("drive")+"   Disk "+disk.Str("disk"),"Archive","Modified","MiB","Integrity","Settings","DB startup");
             grid.Columns[0].FillWeight=119; grid.Columns[2].FillWeight=59;
             grid.Columns[1].FillWeight=grid.Columns[5].FillWeight=129;
             foreach(var n in extra.Rows("rows")) {

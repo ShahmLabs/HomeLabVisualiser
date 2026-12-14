@@ -958,6 +958,9 @@ def remember(adapter, approval):
                                     **fields(plan["storage"][key],"service path created"))
                                for key,action in plan["volumeActions"].items()]
             view["impact"] += " Named volumes are retained. Rollback does not undo application data changes."
+            if plan.get("migration"):
+                view["migration"] = plan["migration"]
+                view["impact"] += " Stop the service and verify a copy before upgrading. Switching back leaves new writes on the copy."
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
     if adapter=="media" and plan.get("section")=="imports":

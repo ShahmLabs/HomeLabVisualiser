@@ -2632,12 +2632,18 @@ partial class Dashboard {
             foreach(var service in plan.Items("added")) changes.Rows.Add(service,"—","Add service");
             if(plan.Map("volumeActions").Count>0) {
                 impact="Temporary data is lost on removal or recreation. Named volumes stay on disk. Rollback restores configuration only.";
+                var migration=plan.Map("migration");
+                if(migration.Count>0)
+                    impact="Stop "+migration.Str("service")+" and verify a copy of "+migration.Str("source")+" before upgrading. History can switch back to the original data. New writes stay on the copy.";
+                else if(plan.Str("action")=="Restore" && plan.Map("volumeActions").Values.Any(v=>v.ToString()=="Retain"))
+                    impact="Switch back to the previous storage. Writes on detached volumes stay there and will be unavailable to the restored service.";
                 var storage=DetailPage(review,"Storage","Volume","Service","Directory","Action");
                 foreach(var pair in plan.Map("volumeActions")) {
                     var record=plan.Map("storage").Map(pair.Key);
                     string volume=plan.Str("name")+"_"+pair.Key;
-                    storage.Rows.Add(volume,record.Str("service"),record.Str("path"),pair.Value);
-                    changes.Rows.Add("Volume · "+pair.Key,record.ContainsKey("created")?"Existing":"—",pair.Value);
+                    string operation=pair.Value.ToString()=="Copy"?"Copy from "+migration.Str("source"):pair.Value.ToString();
+                    storage.Rows.Add(volume,record.Str("service"),record.Str("path"),operation);
+                    changes.Rows.Add("Volume · "+pair.Key,record.ContainsKey("created")?"Existing":"—",operation);
                 }
             }
             foreach(var service in old.Keys.Union(next.Keys)) {

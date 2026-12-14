@@ -49,6 +49,20 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.parse(json.dumps(doc))
 
+    def test_upgrade_isolates_original_data_and_rejects_mixed_changes(self):
+        old = dict(image="local/web:1",id="old",volumes=["store:/data"])
+        new = dict(old,image="local/web:2",id="new")
+        storage = {"store":dict(created="first",service="web",path="/data",image="old")}
+        with self.assertRaises(deployment.IdentityConflict):
+            deployment.migration({"web":old},{"web":new},{})
+        with self.assertRaises(ValueError):
+            deployment.migration({"web":old},{"web":dict(new,cpus=1)},storage)
+        copy = deployment.migration({"web":old},{"web":new},storage)
+        self.assertEqual((copy["source"],old["volumes"]),("store",["store:/data"]))
+        self.assertNotIn(copy["dest"],storage)
+        self.assertEqual(new["volumes"],[copy["dest"]+":/data"])
+        self.assertFalse(deployment.migration({"web":new},{"web":old},storage))
+
     def test_storage_rejects_preexisting_replaced_and_shared_volumes(self):
         item = dict(binding="pin",service="web")
         plan = dict(name="hv-test",owner="owner",storage={"store":item},volumeActions={"store":"Create"})

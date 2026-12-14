@@ -11,6 +11,7 @@ import time
 
 import control
 import maintenance
+from compose import CHECK_IMAGE
 from discovery import DOCKER, docker
 from environment import compose_document, declarations, PREFERENCES
 from settings import sign
@@ -279,6 +280,26 @@ def check_storage(plan,ids,create=False):
         record["created"] = created
 
 
+def migration(before,after,storage):
+    desired = mounts(after)
+    for key,(service,path) in mounts(before).items():
+        if desired.get(key)!=(service,path) or before[service]["id"]==after[service]["id"]:
+            continue
+        spec = after[service]
+        original = dict(spec,image=before[service]["image"],id=before[service]["id"])
+        if len(spec["volumes"])!=1 or before!={**after,service:original}:
+            raise ValueError("Upgrade one single-volume service at a time. Change only its image.")
+        record = storage.get(key,{})
+        if not record.get("created") or record.get("image")!=original["id"] or record.get("service")!=service or record.get("path")!=path:
+            raise IdentityConflict("The original volume does not match its receipt.")
+        dest = key[:22]+"-"+secrets.token_hex(4)
+        if dest in storage or dest in desired:
+            raise ValueError("Volume name collision. Preview again.")
+        spec["volumes"] = [dest+":"+path]
+        return dict(service=service,source=key,dest=dest,checker=CHECK_IMAGE)
+    return {}
+
+
 def preview(db,request):
     undo = "restore" in request
     remove = "remove" in request
@@ -312,6 +333,7 @@ def preview(db,request):
                 raise ValueError("Choose a different host port. Another service uses this one.")
     owner = last["owner"] if last else secrets.token_hex(16)
     storage = last.get("storage",{}) if last else {}
+    copy = migration(before,after,storage)
     previous,desired = mounts(before),mounts(after)
     actions = {}
     for key in sorted(previous.keys()|desired.keys()):
@@ -322,6 +344,8 @@ def preview(db,request):
             continue
         service,path = desired[key]
         binding = dict(service=service,path=path,image=after[service]["id"])
+        if key in storage and storage[key].get("incomplete"):
+            raise ValueError("Incomplete copy. Retry the upgrade from the original volume.")
         if key in storage and any(storage[key].get(k)!=v for k,v in binding.items()):
             raise ValueError("Volume is bound to another service, directory or image. Review data migration first.")
         if key not in storage:
@@ -329,13 +353,16 @@ def preview(db,request):
                 raise ValueError("Project storage history is full. Review retained volumes before allocating more.")
             storage[key] = dict(binding,binding=secrets.token_hex(16))
         actions[key] = "Reuse" if storage[key].get("created") else "Create"
+    if copy:
+        actions[copy["dest"]] = "Copy"
+        storage[copy["dest"]]["incomplete"] = True
     old = hashes(name,model(name,owner,before)) if before else {}
     new = hashes(name,model(name,owner,after)) if after else {}
     live = verify(name,owner,before,old)
     if last and live!=last["verified"]:
         raise ValueError("Live resources changed outside this dashboard.")
     plan = dict(target="deploy/"+name,name=name,scope="deploy",version=version,owner=owner,
-                storage=storage,volumeActions=actions,
+                storage=storage,volumeActions=actions,migration=copy,
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
@@ -345,6 +372,9 @@ def preview(db,request):
 
 
 def ready(plan):
+    if plan.get("migration"):
+        if plan["migration"]["checker"]!=CHECK_IMAGE or cli("image","inspect","--format","{{.Id}}",CHECK_IMAGE)!=CHECK_IMAGE:
+            raise ValueError("The pinned local volume checker is unavailable.")
     images = {(s["id"],tuple(v.split(":")[1] for v in s.get("volumes",[])))
               for side in ("before","after") for s in plan[side].values()}
     for uid,targets in images:
@@ -354,6 +384,70 @@ def ready(plan):
         status = maintenance.lock_status(path)
         if status!="Readable":
             raise ValueError(f"{label} lock · {status}. Review again when idle.")
+
+
+COPY_SCRIPT = """
+import hashlib, os, shutil, signal, stat
+from pathlib import Path
+signal.alarm(25)
+source, dest = Path('/source'), Path('/dest')
+if not os.statvfs(source).f_flag & os.ST_RDONLY or any(dest.iterdir()):
+    raise ValueError()
+count = total = 0
+def copy(src, dst, depth):
+    global count, total
+    count += 1
+    info = src.lstat()
+    mode = info.st_mode
+    if depth>20 or count>10000 or mode & 0o6000 or os.listxattr(src,follow_symlinks=False):
+        raise ValueError()
+    if stat.S_ISDIR(mode):
+        if depth:
+            dst.mkdir()
+        for child in src.iterdir():
+            copy(child,dst/child.name,depth+1)
+    elif stat.S_ISREG(mode) and info.st_nlink==1:
+        total += info.st_size
+        if total>512*1024*1024:
+            raise ValueError()
+        with src.open('rb') as reader, dst.open('xb') as writer:
+            shutil.copyfileobj(reader,writer)
+        with src.open('rb') as a, dst.open('rb') as b:
+            if hashlib.file_digest(a,'sha256').digest()!=hashlib.file_digest(b,'sha256').digest():
+                raise ValueError()
+    else:
+        raise ValueError()
+    os.chown(dst,info.st_uid,info.st_gid)
+    os.chmod(dst,stat.S_IMODE(mode))
+    os.utime(dst,ns=(info.st_atime_ns,info.st_mtime_ns))
+    check = dst.lstat()
+    if (check.st_mode,check.st_uid,check.st_gid,check.st_mtime_ns)!=(mode,info.st_uid,info.st_gid,info.st_mtime_ns):
+        raise ValueError()
+copy(source,dest,0)
+print('verified')
+"""
+
+
+def copy_volume(plan):
+    copy = plan["migration"]
+    ids = plan["live"]["containers"]
+    uid = ids[copy["service"]]
+    cli("container","stop","--timeout","8",uid,timeout=14)
+    check_storage(plan,ids)
+    def stopped():
+        return cli("container","inspect","--format","{{.State.Running}} {{.State.ExitCode}} {{.RestartCount}}",uid)
+    state = stopped()
+    if not state.startswith("false 0 "):
+        raise ValueError("The service did not stop cleanly.")
+    mount = "type=volume,volume-nocopy,src="+plan["name"]+"_"
+    result = cli("run","--rm","-i","--pull=never","--network=none","--read-only","--cap-drop=ALL",
+        "--cap-add=CHOWN","--cap-add=DAC_OVERRIDE","--cap-add=FOWNER","--security-opt=no-new-privileges",
+        "--pids-limit=12","--memory=128m","--memory-swap=128m","--cpus=0.5","--log-driver=none",
+        "--mount",mount+copy["source"]+",dst=/source,readonly","--mount",mount+copy["dest"]+",dst=/dest",
+        CHECK_IMAGE,"python","-IB","-",body=COPY_SCRIPT,timeout=34)
+    if result!="verified" or stopped()!=state:
+        raise ValueError("Cannot verify a consistent copy.")
+    del plan["storage"][copy["dest"]]["incomplete"]
 
 
 def transition(plan,reverse=False):
@@ -413,6 +507,8 @@ def apply(db,approval):
             record = json.loads(json.dumps(plan))
             try:
                 check_storage(record,plan["live"]["containers"],create=True)
+                if record.get("migration"):
+                    copy_volume(record)
                 record["verified"] = transition(record)
                 outcome = "Verified"
             except subprocess.TimeoutExpired:

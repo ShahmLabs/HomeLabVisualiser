@@ -556,11 +556,20 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(result["nodes"]["execution:"+task.lower()]["review"])
         import maintenance
         events.append(dict(events[2],run="partial",record=7,result="1"))
-        with patch.object(discovery,"run",return_value="{}"):
+        with patch.object(discovery,"run",return_value="{}"),patch.object(discovery,"sync_records",return_value=records):
             evidence = maintenance.sync_check(dict(sources={"Events":collect()}))
         self.assertEqual([evidence["task"][k] for k in ("retained","timed","timeouts")],[2,1,1])
         self.assertEqual((evidence["task"]["passRuns"],evidence["task"]["lastPass"]),(1,2.5))
         self.assertFalse(evidence["kuma"]["current"])
+        self.assertEqual(evidence["history"]["entries"],3)
+        self.assertEqual(evidence["history"]["lastPass"],2.5)
+        with patch.object(discovery,"sync_records",side_effect=[None,records]):
+            history = maintenance.sync_history(dict(automatic=[
+                dict(started=1,finished=2.2,waitingFor=[task[1:]]),
+                dict(started=2.3,finished=3,waitingFor=[task[1:]]),
+                dict(started=1,finished=4,waitingFor=["AWAC-Mobile-Web"])]))
+        self.assertEqual((history["filesRead"],history["reportedWaits"],history["waitsWithHold"]),(1,2,2))
+        self.assertEqual(history["waitCategories"],{"Pipe read timeout":1,"Other hold":1})
         events.extend([dict(events[0],run="two",record=5),dict(events[3],run="two",record=6)])
         self.assertFalse(any("holds" in run or "syncPasses" in run for run in collect()["runs"][task]))
 

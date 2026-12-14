@@ -744,7 +744,7 @@ def homelab_update_reports() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_sync_check() -> dict[str,Any]:
-    """Compare the stored Kuma GPU maintenance switch and exact two-monitor scope with AWAC workload readings. Separate reads cannot prove a task applied the setting. The name-based Kuma list is broader. timeouts and passRuns count timed runs uniquely overlapping a logged timeout or verification respectively. They can overlap. lastPass is Unix seconds."""
+    """Compare the Kuma GPU maintenance switch and exact two-monitor scope with AWAC readings. Separate reads cannot prove a task applied the setting. The name-based Kuma list is broader. task counts timed scheduler runs. history summarizes current and rotated log samples. waitCategories counts WUD attempts naming this task by overlapping hold type. One attempt can count in several categories. Timing cannot prove cause. Times are Unix seconds."""
     return api("maintenance",{"check":"whispersubs"})
 
 

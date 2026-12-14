@@ -329,6 +329,7 @@ partial class Dashboard {
         }
         show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
         show("Reported wait",WaitNames(node));
+        if(node.Items("waitingFor").Contains("Custom - AWAC - WhisperSubs Kuma Maintenance")) SyncCheckPage(f);
         var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
         table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=170;
         foreach(var report in reports) {
@@ -362,6 +363,7 @@ partial class Dashboard {
                 var data=await Api("maintenance",new {check="whispersubs"});
                 if(form.IsDisposed || table.IsDisposed) return;
                 var task=data.Map("task");
+                var history=data.Map("history");
                 var kuma=data.Map("kuma");
                 var scope=data.Map("maintenance");
                 table.Rows.Clear();
@@ -375,6 +377,18 @@ partial class Dashboard {
                         "Pass recorded in "+task.Str("passRuns")+" of "+task.Str("timed")+" timed runs    ·    Last "+When(task.Get("lastPass")));
                 Fact(table,"Timeout overlap",!task.Yes("current") || !task.Yes("logAvailable") || task.Num("timed")==0?"Unknown":
                     task.Str("timeouts")+" of "+task.Str("timed")+" timed runs    ·    "+task.Str("retained")+" retained");
+                if(history.Num("entries")>0) {
+                    Fact(table,"Last logged pass",history.ContainsKey("lastPass")?When(history.Get("lastPass")):"None in available logs");
+                    Fact(table,"Latest log entry",history.Str("lastResult")+"    ·    "+When(history.Get("latest")));
+                    Fact(table,"Log history",history.Num("timeouts").ToString("N0")+" timeouts in "+history.Num("entries").ToString("N0")+
+                        " entries    ·    "+history.Str("filesRead")+" of 2 files since "+When(history.Get("first")));
+                    if(history.ContainsKey("reportedWaits")) {
+                        Fact(table,"WUD overlap",history.Str("waitsWithHold")+" of "+history.Str("reportedWaits")+
+                            " attempts naming this task overlapped a hold. Timing only.");
+                        if(history.Num("waitsWithHold")>0) Fact(table,"Attempts by hold",String.Join("    ·    ",
+                            history.Map("waitCategories").OrderByDescending(p=>Convert.ToInt32(p.Value)).Select(p=>p.Key+" × "+p.Value)));
+                    }
+                } else Fact(table,"Log history","No readable entries");
                 foreach(string key in new[]{"status","telemetry"}) {
                     var read=data.Map("reads").Map(key);
                     Fact(table,"AWAC "+key,read.Str("result","Unavailable")+(read.Get("durationMs")==null?"":

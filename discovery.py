@@ -193,18 +193,20 @@ SYNC_PASS = "Maintenance verified by sync log"
 SYNC_TASK = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
 
 
-def sync_records():
+def sync_records(*, previous=False, history=False):
+    path = SYNC_LOG.with_suffix(".previous.log") if previous else SYNC_LOG
+    limit = 576*1024 if history else 65536
     try:
-        if SYNC_LOG.resolve(strict=True) != SYNC_LOG or not SYNC_LOG.is_file():
+        if path.resolve(strict=True) != path or not path.is_file():
             return None
-        with SYNC_LOG.open("rb") as stream:
-            start = max(0,stream.seek(0,2)-65536)
+        with path.open("rb") as stream:
+            start = max(0,stream.seek(0,2)-limit)
             stream.seek(start)
-            lines = stream.read(65536).splitlines()[int(start>0):]
+            lines = stream.read(limit).splitlines()[int(start>0):]
     except (OSError,ValueError):
         return None
     result = []
-    for line in lines[-180:]:
+    for line in lines[-12000 if history else -180:]:
         stamp,_,message = line.partition(b" ")
         passed = message==b"PASS: maintenance state verified"
         if not stamp.endswith(b"+00:00") or not (passed or message.startswith(b"HOLD: ")):

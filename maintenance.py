@@ -392,6 +392,30 @@ db.close();
     return result
 
 
+def sync_history(wud):
+    logs = [discovery.sync_records(previous=previous,history=True) for previous in (True,False)]
+    now = time.time()
+    # Rotation can put the same record in both reads. Count distinct timestamp/category pairs.
+    entries = sorted({(r["at"]/1000,r["category"]) for log in logs if log for r in log if 0<r["at"]<=now*1000})
+    result = dict(filesRead=sum(log is not None for log in logs),entries=len(entries))
+    if not entries:
+        return result
+    passes = [at for at,category in entries if category==discovery.SYNC_PASS]
+    timeouts = [at for at,category in entries if category=="Pipe read timeout"]
+    result.update(first=entries[0][0],latest=entries[-1][0],lastResult=entries[-1][1],
+                  passes=len(passes),timeouts=len(timeouts))
+    if passes:
+        result["lastPass"] = passes[-1]
+    if not (wud.get("automaticUnavailable") or wud.get("error") or wud.get("pending")):
+        waits = [r for r in wud.get("automatic",[]) if discovery.SYNC_TASK[1:] in r["waitingFor"]]
+        if waits:
+            holds = [{category for at,category in entries if r["started"]<=at<=r["finished"]
+                      and category!=discovery.SYNC_PASS} for r in waits]
+            result.update(reportedWaits=len(waits),waitsWithHold=sum(bool(h) for h in holds),
+                          waitCategories={key:sum(key in h for h in holds) for key in sorted(set.union(*holds))})
+    return result
+
+
 def sync_check(snapshot):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance check is already in progress.")
@@ -423,7 +447,8 @@ def sync_check(snapshot):
     monitors = [dict(name=n["name"].split(" | ",1)[1][:120] if "://" not in n["name"] else "Monitor",
                      state=n["state"],heartbeat=n.get("heartbeat"))
                 for n in kuma.get("nodes",{}).values() if n["kind"]=="monitor" and n["name"].startswith("WhisperSubs | ")]
-    return dict(checked=time.time(),reads=checks,task=task,maintenance=scope,
+    history = sync_history(sources.get("WUD",{}))
+    return dict(checked=time.time(),reads=checks,task=task,maintenance=scope,history=history,
                 kuma=dict(current=fresh(snapshot,kuma),observed=kuma.get("observed"),total=len(monitors),
                           up=sum(m["state"]=="up" for m in monitors),rows=sorted(monitors,key=lambda m:m["state"]=="up")[:20]))
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.96
+# Homelab Visualizer 0.97
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -325,6 +325,8 @@ For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, 
 An individual review runs a fixed `photoprism config --tsv` command only for a healthy, nonprivileged container with the expected storage mount and a matching local image. Filtering inside the container allows only known log settings and explicit worker counts. Unrecognized counts, debug or trace logging and unavailable reports leave the corresponding comparison unknown. Automatic scans and fleet reviews skip the command. MCP returns `applicationConfig` separately from the Compose checks for **homelab_compose_review** and **homelab_preview** on that target.
 
 ### Compose recreation review
+
+**Environment → Source files → Inspect project** compares the AWAC gateway and Ollama CPU against project definitions when their external overrides cannot be read. The gateway is outside the map's service list. Both comparisons are read-only. The known router build context is accepted for configuration inspection only. No image build runs.
 
 In **Compose → Review all**, filter by model result and press Enter on a service for its checks. Review includes running services without editable preferences. The count outside review covers running containers without a usable project and service label pair. Ambiguous identities and unreadable source chains remain unverified. **Inspect** opens read-only checks. Network differences identify attachments seen only in Docker or only in the deployment map. A difference can be intentional. Check with the owner before any recreation.
 

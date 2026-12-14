@@ -53,12 +53,15 @@ partial class Dashboard {
                 group.Count().ToString(),String.Join(", ",scopes),access,issues.Length>0?String.Join(", ",issues):"—");
         }
     }
+    static string SourceStatus(string status) {
+        return status=="Outside allowed roots"?"Outside scan folders":status;
+    }
     void EnvironmentRows() {
         showOwners=GroupVariables;
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || n.Str("uid","windows")==variableOwner).ToArray();
         ownerNote="";
         title.Text=variableOwner==""?"Environment":variableOwner=="windows"?(CompareWindows?"Windows scopes":"Windows variables"):
-            "Environment   ·   "+(entries.Length>0?EnvironmentOwner(entries[0]):"Unavailable");
+            entries.Length>0?EnvironmentOwner(entries[0]):"Unavailable";
         if(showOwners) {
             Columns("By owner","Owner","Entries","Compared","Access","Review");
             grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=68;
@@ -70,7 +73,7 @@ partial class Dashboard {
                 int drafts=group.Count(n=>n.Str("access")=="Draft"), edits=group.Count(n=>n.Str("access")=="Edit");
                 var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
-                if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys);
+                if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys.Select(SourceStatus));
                 string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":"Read only";
                 Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},EnvironmentOwner(first),
                     group.Count().ToString(),compared.ToString(),access,reason==""?"—":reason);
@@ -110,7 +113,7 @@ partial class Dashboard {
             grid.Columns[3].Visible=!single || entries.Any(n=>n.ContainsKey("declared"));
             if(container) grid.Columns[5].MinimumWidth=D(143);
             if(single && entries.All(n=>n.Str("status")=="Partial"))
-                ownerNote="Partial coverage    ·    "+String.Join(", ",entries[0].Map("gaps").Keys);
+                ownerNote="Partial coverage    ·    "+String.Join(", ",entries[0].Map("gaps").Keys.Select(SourceStatus));
             grid.Columns[5].Visible=ownerNote=="";
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review")).ThenBy(p=>p.Str("access")=="Read only").ThenBy(p=>p.Str("key")).ThenBy(p=>p.Str("owner"))) {
                 string key=n.Str("key"),source=n.Str("source");
@@ -224,6 +227,7 @@ partial class Dashboard {
             return;
         }
         if(page=="Environment") {
+            if(showOwners && extra.Items("files").Length>0) { ShowEnvironmentSources(); return; }
             if(variableOwner.StartsWith("container:")) { EnvironmentFiles(); return; }
             compareFiles=!compareFiles; offset=0; sortField=null;
             Populate(); return;

@@ -187,7 +187,9 @@ def environment(snapshot, index):
                        observedAt=windows.get("observed"),status="Stale" if stale else "Name only",review=stale)
             row["observed" if scope=="process" else "declared"] = "Masked"
             rows.append(row)
-    return dict(rows=rows,inputs=inputs,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images,
+    sources = [dict(item,owner=docker["nodes"][item["uid"]]["name"],observedAt=docker["observed"])
+               for item in docker.get("environmentFiles",[]) if item["uid"] in docker.get("nodes",{})]
+    return dict(rows=rows,inputs=inputs,files=sources,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images,
                 windowsScopes=windows_scopes(windows,index,"Windows" in missing))
 
 

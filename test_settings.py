@@ -370,7 +370,10 @@ class EnvironmentTests(unittest.TestCase):
         from environment import compose_inventory
         row = ["id"] + [None]*6 + ["service"] + [None]*7 + ["D:/Docker/Compose/../other.yml,C:/other.json"]
         with patch("environment.read_config") as read:
-            self.assertEqual(compose_inventory([row]), ([], {"container:id":{"Outside allowed roots":2}}))
+            entries, gaps, sources = compose_inventory([row])
+            self.assertEqual((entries,gaps), ([], {"container:id":{"Outside allowed roots":2}}))
+            self.assertEqual([s["role"] for s in sources],["Base","Override 1"])
+            self.assertNotIn("D:/",json.dumps(sources).replace("\\\\","/"))
             read.assert_not_called()
 
     def test_only_known_environment_literals_are_comparable(self):
@@ -404,7 +407,7 @@ class EnvironmentTests(unittest.TestCase):
         }
         row = ["id"] + [None]*6 + ["web"] + [None]*7 + ["D:/Docker/Compose/web/compose.yaml"]
         with patch("environment.read_config", side_effect=lambda p: (files[p.name], "")):
-            entries, gaps = compose_inventory([row])
+            entries, gaps, sources = compose_inventory([row])
         self.assertFalse(gaps)
         self.assertNotIn("private",str(entries))
         self.assertEqual([e["references"] for e in entries],[
@@ -447,11 +450,26 @@ class EnvironmentTests(unittest.TestCase):
         paths = "D:/Docker/Compose/web/compose.json,D:/Docker/Maintenance/Container-Renames/overrides/web.rename.json"
         row = ["id"] + [None]*6 + ["web"] + [None]*7 + [paths]
         with patch("environment.read_config", side_effect=lambda p: (files[p.name], "")):
-            entries, gaps = compose_inventory([row])
+            entries, gaps, sources = compose_inventory([row])
         self.assertEqual(gaps, {"container:id":{"Unsupported env_file path":1}})
+        self.assertEqual([s["role"] for s in sources if s["review"]],["Env file"])
+        self.assertEqual([s["keys"] for s in sources if not s["review"]],[1,2,1,1])
+        self.assertNotIn("hidden",str(sources))
         self.assertEqual([item.get("shadowed") for item in entries], [["A"], ["A"], None, []])
         self.assertTrue(entries[-1]["partial"])
         self.assertNotIn("hidden", str(entries))
+
+    def test_bad_env_file_preserves_later_evidence_and_partial_status(self):
+        from environment import compose_inventory
+        files = {"compose.yaml":"services:\n  web:\n    env_file:\n      - bad.env\n      - later.env",
+                 "bad.env":"TOKEN=private\nTOKEN=other","later.env":"TZ=UTC",".env":"TZ=Etc/UTC"}
+        row = ["id"] + [None]*6 + ["web"] + [None]*7 + ["D:/Docker/Compose/web/compose.yaml"]
+        with patch("environment.read_config",side_effect=lambda p:(files[p.name],"")):
+            entries,gaps,sources = compose_inventory([row])
+        self.assertEqual([s["name"] for s in sources if s["review"]],["bad.env"])
+        self.assertEqual(entries[0]["keys"],{"TZ":"UTC"})
+        self.assertTrue(entries[0]["partial"])
+        self.assertNotIn("private",str(sources))
 
     def test_compare_only_ranked_literals_and_report_uncertainty(self):
         from environment import compare_settings

@@ -111,10 +111,60 @@ partial class Dashboard {
             f.ShowDialog(this);
         }
     }
+    void ShowEnvironmentSources() {
+        using(var form=EnvironmentSources()) if(form!=null) form.ShowDialog(this);
+    }
+    Form EnvironmentSources() {
+        var files=extra.Rows("files").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner)
+            .OrderBy(EnvironmentOwner).ToArray();
+        if(files.Length==0) return null;
+        var gaps=files.Where(n=>n.Yes("review")).ToArray();
+        string state=disconnected || !Fresh("Docker") || extra.Items("missing").Contains("Docker")?"Stale":gaps.Length>0?"Partial":"";
+        var form=Details("Environment","Source files","Docker   ·   "+When(files[0].Get("observedAt")),state);
+        var open=Command(form,"Show variables",22,463,154);
+        open.BringToFront();
+        Func<Table> active=()=>form.Controls.OfType<Table>().FirstOrDefault(t=>t.Visible);
+        Action navigate=delegate {
+            var table=active();
+            if(table==null || table.CurrentRow==null) return;
+            string uid=(string)table.CurrentRow.Tag;
+            form.Close();
+            FilterVariables("",ownerId:uid);
+        };
+        open.Click+=delegate { navigate(); };
+        foreach(var group in new[]{gaps,files}) {
+            if(group.Length==0 || group==gaps && gaps.Length==files.Length) continue;
+            string label=group==gaps?"Needs review":"All sources";
+            var table=DetailPage(form,label+" ("+group.Length+")","Container","Layer","File","Keys","Result");
+            table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+            table.Columns[0].FillWeight=150; table.Columns[1].FillWeight=109;
+            table.Columns[2].FillWeight=254; table.Columns[3].FillWeight=61; table.Columns[4].FillWeight=120;
+            table.Columns[0].Visible=variableOwner=="";
+            foreach(var item in group) {
+                string name=item.Num("count")>1?item.Str("count")+" files":item.Str("name","—");
+                string result=SourceStatus(item.Str("status"));
+                int i=table.Rows.Add(EnvironmentOwner(item),item.Str("role"),name,item.Str("keys","—"),result);
+                table.Rows[i].Tag=item.Str("uid");
+                if(item.Yes("review")) table.Rows[i].Cells[4].Style.ForeColor=Amber;
+            }
+            table.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) navigate(); };
+            table.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; navigate(); }
+            };
+            table.VisibleChanged+=delegate { if(table.Visible && table.CurrentRow!=null) table.CurrentRow.Selected=true; };
+        }
+        form.Shown+=delegate {
+            var table=active();
+            if(table!=null) { table.CurrentCell=table[table.Columns[0].Visible?0:1,0]; table.Rows[0].Selected=true; table.Focus(); }
+        };
+        return form;
+    }
     void EnvironmentFiles() {
         string uid=variableOwner;
         var menu=new ContextMenuStrip {Font=TextFont};
         menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+        if(extra.Rows("files").Any(n=>n.Str("uid")==uid))
+            menu.Items.Add("Source files").Click+=delegate { ShowEnvironmentSources(); };
         var toggle=menu.Items.Add(compareFiles?"Show variables":"Compare declarations");
         toggle.Enabled=compareFiles || rows.Any(r=>r.record.Items("declarations").Length>0);
         toggle.Click+=delegate {

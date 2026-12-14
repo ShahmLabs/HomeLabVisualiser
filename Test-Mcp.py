@@ -58,6 +58,12 @@ async def check(entry):
                 id = nodes["rows"][0]["id"]
                 assert (await call("component",id=id))["component"]["id"]==id
             assert "rows" in await call("environment",limit=1)
+            sources = await call("environment",view="files")
+            if sources["rows"]:
+                first = sources["rows"][0]
+                assert not {"path","uid","values"} & first.keys()
+                owner = await call("environment",view="files",component_id=first["componentId"])
+                assert owner["rows"] and all(r["componentId"]==first["componentId"] for r in owner["rows"])
             scopes = await call("environment",view="windows",key="Path")
             assert scopes["total"]==1 and scopes["rows"][0]["key"]=="PATH"
             assert all(scopes["rows"][0][k] in ("Absent","Present","Empty","Unknown")

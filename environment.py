@@ -1,5 +1,6 @@
 """Masked Compose inventory and explicitly selected non-secret draft profiles."""
 from functools import lru_cache
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -190,6 +191,19 @@ def compare_settings(entries, nodes, preferences):
 def compose_inventory(rows):
     entries = []
     gaps = {}
+    sources = []
+
+    def evidence(uid, role, path=None, *, reason=None, keys=None, count=1):
+        item = dict(uid=uid,role=role,status=reason or "Read",review=bool(reason))
+        if path is not None:
+            item["fileId"] = hashlib.sha256(str(path).encode()).hexdigest()[:24]
+            if re.fullmatch(r"[\w.-]{1,128}",path.name):
+                item["name"] = path.name
+        if keys is not None:
+            item["keys"] = len(keys)
+        if count>1:
+            item["count"] = count
+        sources.append(item)
 
     @lru_cache(maxsize=96)
     def read(path):
@@ -200,7 +214,9 @@ def compose_inventory(rows):
 
     for row in rows[128:]:
         if row[7] and row[15]:
-            gaps["container:"+row[0]] = {"Container count limit": row[15].count(",")+1}
+            count = row[15].count(",")+1
+            gaps["container:"+row[0]] = {"Container count limit": count}
+            evidence("container:"+row[0],"Compose",reason="Container count limit",count=count)
     for row in rows[:128]:
         cid, service, labels = row[0], row[7], row[15]
         if not service or not labels:
@@ -209,8 +225,9 @@ def compose_inventory(rows):
         project = Path(paths[0]).parent
         start = len(entries)
         skipped = {}
-        def skip(reason, count=1):
+        def skip(reason, role, path=None, count=1):
             skipped[reason] = skipped.get(reason, 0) + count
+            evidence("container:"+cid,role,path,reason=reason,count=count)
 
         def record(scope,path,keys,rules):
             references = {}
@@ -222,46 +239,65 @@ def compose_inventory(rows):
 
         for index, label in enumerate(paths[:12]):
             path = Path(label)
+            role = f"Override {index}" if index else "Base"
             try:
                 roots = ROOTS + OVERRIDES if index else ROOTS
                 if (not any(path.is_relative_to(root) for root in roots)
                         or ".." in path.parts or ":" in str(path)[2:]):
-                    skip("Outside allowed roots")
+                    skip("Outside allowed roots",role,path)
                     continue
                 if path.suffix.lower() not in (".yaml", ".yml", ".json"):
-                    skip("Unsupported file type")
+                    skip("Unsupported file type",role,path)
                     continue
                 references = {}
                 env, files = service_block(read(path), service, references)
+                if not isinstance(files,list):
+                    raise ValueError
+                evidence("container:"+cid,role,path,keys=env)
                 if env:
                     record("environment",path,env,references)
-                if index == 0:
-                    files = [*files, ".env"]
-                for pos, filename in enumerate(files):
-                    if not isinstance(filename, str):
-                        skip("Unsupported env_file declaration")
-                        continue
-                    source = project / filename
-                    if (not any(source.is_relative_to(root) for root in ROOTS)
-                            or not (re.fullmatch(r"(?:\./)?[\w.-]+", filename)
-                                    or re.fullmatch(r"(?:[Dd]:/)?[\w./-]+\.env", filename.replace("\\", "/")))):
-                        skip("Unsupported env_file path")
-                        continue
-                    default = index == 0 and pos == len(files)-1
-                    try:
-                        references = {}
-                        keys = declarations(read(source).splitlines(), references=references)
-                    except FileNotFoundError:
-                        if not default:
-                            skip("Missing env_file")
-                        continue
-                    record("interpolation candidate" if default else "env_file",source,keys,references)
+            except FileNotFoundError:
+                skip("File missing",role,path)
+                continue
             except OSError:
-                skip("File unavailable")
+                skip("File unavailable",role,path)
+                continue
             except (ValueError, TypeError, AttributeError, RecursionError):
-                skip("Unsupported syntax or read limit")
+                skip("Unsupported syntax or read limit",role,path)
+                continue
+            if len(files)>96:
+                skip("File count limit","Env file",count=len(files)-96)
+                files = files[:96]
+            for pos, filename in enumerate(files+([] if index else [".env"])):
+                default = pos==len(files)
+                role = "Project input" if default else "Env file"
+                if not isinstance(filename, str):
+                    skip("Unsupported env_file declaration",role)
+                    continue
+                source = project / filename
+                if (not any(source.is_relative_to(root) for root in ROOTS)
+                        or ".." in source.parts
+                        or not (re.fullmatch(r"(?:\./)?[\w.-]+", filename)
+                                or re.fullmatch(r"(?:[Dd]:/)?[\w./-]+\.env", filename.replace("\\", "/")))):
+                    skip("Unsupported env_file path",role)
+                    continue
+                try:
+                    references = {}
+                    keys = declarations(read(source).splitlines(), references=references)
+                except FileNotFoundError:
+                    if not default:
+                        skip("Missing env_file",role,source)
+                    continue
+                except OSError:
+                    skip("File unavailable",role,source)
+                    continue
+                except ValueError:
+                    skip("Unsupported syntax or read limit",role,source)
+                    continue
+                evidence("container:"+cid,role,source,keys=keys)
+                record("interpolation candidate" if default else "env_file",source,keys,references)
         if len(paths) > 12:
-            skip("File count limit", len(paths)-12)
+            skip("File count limit","Override",count=len(paths)-12)
         if skipped:
             gaps["container:"+cid] = skipped
         # Only rank recognized Compose declarations. The project .env is not
@@ -274,4 +310,4 @@ def compose_inventory(rows):
                 item["shadowed"] = sorted(seen.intersection(item["keys"]))
                 item["partial"] = bool(skipped)
                 seen.update(item["keys"])
-    return entries, gaps
+    return entries, gaps, sources

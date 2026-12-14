@@ -375,6 +375,7 @@ partial class Dashboard : Form {
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
         if((page=="Containers" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
+            if(page=="Environment" && showOwners && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
         subtitle.SetBounds(0,D(3),Math.Max(0,right-width-D(6)),D(36));
@@ -1137,8 +1138,9 @@ partial class Dashboard : Form {
             string access=r==null?"Read only":r.record.Str("access","Read only");
             if(showOwners) primary.Text="Open";
             bool scoped=variableOwner.StartsWith("container:");
-            secondary.Text=scoped?"Files ▾":compareFiles?"Variables":variableOwner=="windows"?"Compare scopes":"Compare files";
+            secondary.Text=showOwners && extra.Items("files").Length>0?"Source files":scoped?"Files ▾":compareFiles?"Variables":variableOwner=="windows"?"Compare scopes":"Compare files";
             environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":CompareWindows?"Edit user":"Edit";
+            if(scoped && rows.All(item=>item.record.Str("access","Read only")=="Read only")) environment.Visible=false;
             environment.Enabled=showOwners || access!="Read only";
             secondary.Enabled=scoped?environmentMatches!=null:variableOwner=="windows"?extra.ContainsKey("windowsScopes"):
                 compareFiles || variableOwner=="" || rows.Any(item=>item.record.Items("declarations").Length>0);

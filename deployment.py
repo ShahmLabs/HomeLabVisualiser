@@ -602,7 +602,14 @@ def patch_preferences(original,service,values):
         return json.dumps(data,indent=2,ensure_ascii=False).replace("\n","\r\n").encode()
     if encode()!=original:
         raise ValueError("The file format changed. Refusing to rewrite unrelated text.")
-    env = data["services"][service]["environment"]
+    spec = data["services"][service]
+    if values.keys()=={"restart"}:
+        old = spec.get("restart")
+        if old not in POLICIES or values["restart"] not in POLICIES or old==values["restart"]:
+            raise ValueError("Choose a different supported restart policy for the Compose file.")
+        spec["restart"] = values["restart"]
+        return {"restart":old},encode()
+    env = spec["environment"]
     prior = {}
     for key,value in values.items():
         if value not in PREFERENCES.get(key,()):
@@ -624,6 +631,33 @@ def patch_preferences(original,service,values):
     return prior,encode()
 
 
+def canonical_service(target,item):
+    return (target[8:] in RESTART_SERVICES and target.split("/")[1] in ("unowned-services","standalone-migration")
+            and item.get("policy")=="ManualRegistry"
+            and item["owner"]["state"] in ("Same files","Map has additional layers"))
+
+
+def compose_settings(db,rows):
+    services = mapping.registry(db,rows)
+    files = {}
+    for target,item in services.items():
+        if not canonical_service(target,item):
+            continue
+        _,project,service = target.split("/")
+        path = mapping.ROOTS[0]/project/"compose.canonical.json"
+        if Path(item["owner"]["files"][0])!=path:
+            continue
+        try:
+            if path not in files:
+                files[path] = json.loads(network.read_config(path)[0])["services"]
+            policy = files[path][service].get("restart")
+            if policy in POLICIES:
+                item["fileRestartPolicy"] = policy
+        except (OSError,KeyError,ValueError,TypeError,AttributeError):
+            continue
+    return services
+
+
 def file_plan(db,draft,restore=None):
     rows = docker()
     services = mapping.registry(db,rows)
@@ -631,14 +665,18 @@ def file_plan(db,draft,restore=None):
         target = restore["serviceTarget"]
         current = services.get(target,{})
         draft = dict(target=target,values=restore["before"],source=current.get("source"),version=current.get("version",0))
-    target,values,item = mapping.checked_service(draft,services)
+    policy = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"restart"}
+    target,values,item = mapping.checked_service(dict(draft,values={}) if policy else draft,services)
     _,project,service = target.split("/")
-    if (project not in ("unowned-services","standalone-migration") or f"{project}/{service}" not in RESTART_SERVICES
-            or item["policy"]!="ManualRegistry" or item["owner"]["state"] not in ("Same files","Map has additional layers")):
+    if not canonical_service(target,item):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if row[5]!="healthy" or row[17]:
         raise ValueError("Check container health and ownership before changing its file.")
+    if policy:
+        values = draft["values"]
+        if row[22] not in POLICIES or values["restart"] not in POLICIES:
+            raise ValueError("Choose a supported restart policy.")
     key = "config/"+project
     last = control.latest(db,key)
     control.check_recovery(last,"set")
@@ -653,10 +691,11 @@ def file_plan(db,draft,restore=None):
             raise ValueError
         before,candidate = patch_preferences(original,service,values)
         model,hashes,unresolved = mapping.read_project(project,paths)
-        env = model["services"][service]["environment"]
-        if unresolved or any(env.get(k)!=v for k,v in before.items()):
+        spec = model["services"][service]
+        settings = spec if policy else spec["environment"]
+        if unresolved or any(settings.get(k)!=v for k,v in before.items()):
             raise ValueError
-        env.update(values)
+        settings.update(values)
         if mapping.project_config(project,paths,replacement=candidate.decode())!=model:
             raise ValueError
         if stamps!=[network.read_config(p)[1] for p in paths]:
@@ -671,7 +710,7 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[0],proposed=proposed,layers=layers,before=before,after=values,
-                running={k:item["observed"][k] for k in values},fileChain=item["owner"]["state"],
+                running={"restart":row[22]} if policy else {k:item["observed"][k] for k in values},fileChain=item["owner"]["state"],
                 creationMatches=hashes.get(service)==row[19],siblings=len(model["services"])-1)
     return plan,original,candidate,paths,model,stamps
 

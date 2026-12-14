@@ -1471,7 +1471,7 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str]) -> dict[str,Any]:
-    """Preview saving existing literal environment preferences in a canonical JSON file. Only selected keys change. Use a compose/project/service target from homelab_settings. No restart or deployment."""
+    """Preview existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a canonical Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target from homelab_settings. Docker stays unchanged."""
     editor = api("registry")["editors"].get(target)
     if not target.startswith("compose/") or not editor or not values:
         raise ToolError("Choose a supported Compose service and preferences.")

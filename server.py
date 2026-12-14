@@ -719,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/api/maintenance":
                         return self.respond(json.dumps(maintenance.saved(db)).encode())
                     if self.path == "/api/compose":
-                        return self.respond(json.dumps(compose.registry(db, PROBES["Docker"]())).encode())
+                        return self.respond(json.dumps(deployment.compose_settings(db, PROBES["Docker"]())).encode())
                     if self.path == "/api/verification":
                         return self.respond(json.dumps(verification.report(db,ROOT,json.loads(latest))).encode())
                     if self.path == "/api/media":

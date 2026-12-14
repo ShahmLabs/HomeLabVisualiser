@@ -17,6 +17,16 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_compose_restart_policy_is_separate_from_environment_and_reversible(self):
+        spec = dict(restart="unless-stopped",environment={"restart":"unchanged","TZ":"UTC"})
+        raw = json.dumps(dict(services=dict(web=spec,other=spec)),indent=2).replace("\n","\r\n").encode()
+        prior,changed = deployment.patch_preferences(raw,"web",{"restart":"no"})
+        self.assertEqual(changed,raw.replace(b"unless-stopped",b"no",1))
+        self.assertEqual(deployment.patch_preferences(changed,"web",prior)[1],raw)
+        for values in ({"restart":"on-failure:5"},{"restart":"always","TZ":"UTC"},{"restart":"unless-stopped"}):
+            with self.assertRaises(ValueError):
+                deployment.patch_preferences(raw,"web",values)
+
     def test_canonical_file_changes_only_selected_existing_values(self):
         for env in ({"TZ":"UTC"},["TZ=UTC"]):
             doc = dict(services=dict(web=dict(environment=env),worker=dict(environment={"TZ":"UTC"})))

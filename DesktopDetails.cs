@@ -1020,14 +1020,18 @@ partial class Dashboard {
                             var menu=new ContextMenuStrip {Font=TextFont};
                             menu.Items.Add("All settings").Click+=delegate { f.Close(); Navigate("Settings",ownerId:id); };
                             menu.Items.Add(new ToolStripSeparator());
-                            menu.Items.Add("Restart policy").Enabled=false;
+                            menu.Items.Add("Docker restart policy").Enabled=false;
                             foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
                                 var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==node.Str("restartPolicy")};
                                 menu.Items.Add(item); item.Enabled=!item.Checked;
                                 item.Click+=delegate { f.Close(); PreviewRestartPolicy(id,policy); };
                             }
+                            menu.Items.Add(new ToolStripSeparator());
+                            var file=new ToolStripMenuItem("Reading Compose policy…") {Enabled=false};
+                            menu.Items.Add(file);
                             menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
                             menu.Show(button,new Point(0,button.Height));
+                            LoadFilePolicy(f,file,id,"compose/"+node.Str("restartTarget"));
                         };
                     } else if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
                     else if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));

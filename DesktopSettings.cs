@@ -793,12 +793,33 @@ partial class Dashboard {
     static string PolicyName(string value) {
         return value=="no"?"Never":value=="unless-stopped"?"Unless stopped":value=="on-failure"?"On failure":Sentence(value);
     }
-    async void PreviewRestartPolicy(string uid,string policy) {
+    async void LoadFilePolicy(Form details,ToolStripMenuItem file,string uid,string target) {
+        try {
+            var editor=(await Api("compose")).Map(target);
+            if(details.IsDisposed || file.IsDisposed) return;
+            string current=editor.Str("fileRestartPolicy");
+            if(current=="" || editor.Str("uid")!=uid) { file.Text="Compose policy unavailable"; return; }
+            file.Text="Compose file · "+PolicyName(current);
+            foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
+                var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==current,Enabled=policy!=current};
+                file.DropDownItems.Add(item);
+                item.Click+=delegate {
+                    details.Close();
+                    PreviewRestartPolicy(uid,policy,new {target,source=editor.Str("source"),version=editor.Get("version")??0,values=new {restart=policy}});
+                };
+            }
+            file.Enabled=true;
+        } catch(Exception) {
+            if(!details.IsDisposed && !file.IsDisposed) file.Text="Compose policy unavailable";
+        }
+    }
+    async void PreviewRestartPolicy(string uid,string policy,object file=null) {
         int token=generation;
         try {
-            var approval=await Api("restart/preview",new {uid,policy});
+            string route=file==null?"restart":"config";
+            var approval=await Api(route+"/preview",file??new {uid,policy});
             if(IsDisposed || token!=generation) return;
-            if(await Confirm(this,"Restart policy · "+approval.Map("plan").Str("name"),"restart",approval,""))
+            if(await Confirm(this,(file==null?"Docker":"Compose file")+" restart policy · "+approval.Map("plan").Str("name"),route,approval,""))
                 Navigate("History");
         } catch(Exception ex) {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History before retrying.";
@@ -2722,7 +2743,7 @@ partial class Dashboard {
             ramGroup?new[]{"Container","RAM cap","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
-            route=="config"?new[]{"Variable","File","Proposed","Docker"}:
+            route=="config"?new[]{"Setting","File","Proposed","Docker"}:
             route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
         exact.Columns[0].FillWeight=34;
@@ -2786,7 +2807,8 @@ partial class Dashboard {
         if(route=="config") {
             changes.Columns[0].FillWeight=180;
             foreach(string key in plan.Map("after").Keys)
-                changes.Rows.Add(key,plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
+                if(key=="restart") changes.Rows.Add("Restart policy",PolicyName(plan.Map("before").Str(key)),PolicyName(plan.Map("after").Str(key)),PolicyName(plan.Map("running").Str(key)));
+                else changes.Rows.Add(key,plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
             Fact(exact,"File order",plan.Str("fileChain"));
             Fact(exact,"Before SHA-256",plan.Str("sha256"));
             Fact(exact,"After SHA-256",plan.Str("proposed"));

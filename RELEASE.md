@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.83
+# Homelab Visualizer 0.84
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.84 preview
+
+Monitors shows Kuma group health and individual check intervals. Push charts widen their default range for infrequent reports and show the last heartbeat when a shorter window has no points. MCP exposes monitor and group counts, a current all-up result, exceptions and heartbeat timing. No new probes run in the background.
+
+Live checks found 81 monitors and 30 groups up. Three WUD push monitors use 25-hour intervals. The native chart showed the daily report on the 24-hour view and retained its last reported time after switching to one hour. The other two open incidents concerned Windows task execution and WUD preflight.
 
 ## 0.83 preview
 

@@ -300,10 +300,12 @@ def task_evidence(snapshot):
     current = fresh(snapshot,source)
     tasks = {n["name"]:n for n in source.get("nodes",{}).values() if n["kind"] == "task"} if current else {}
     broker = None
+    broker_names = set()
     try:
         data = control.maintenance_schedules()
         if 0 <= time.time() - data["observed"] < 90:
             broker = data["observed"]
+            broker_names = {row["name"] for row in data["rows"]}
             tasks.update({row["name"]:row for row in data["rows"]})
     except (ValueError,KeyError,TypeError):
         pass
@@ -315,7 +317,24 @@ def task_evidence(snapshot):
         if task["state"] == "Running" and name in (r"\Custom - AWAC - Controller",discovery.WUD_TASK):
             continue
         busy.append(dict(name=name,state=task["state"]))
-    return dict(windows=source.get("observed") if current else None,broker=broker,busy=busy[:50],
+    wud = snapshot["sources"].get("WUD",{})
+    reports = wud.get("automatic",[]) if fresh(snapshot,wud) and not wud.get("automaticUnavailable") else []
+    waits = []
+    for leaf in discovery.WUD_WAITS:
+        if not reports or leaf not in reports[0]["waitingFor"]:
+            continue
+        # The coordinator records only a leaf name. Never choose between multiple scheduler paths.
+        paths = [name for name in tasks if name.rsplit("\\",1)[-1].casefold()==leaf.casefold()]
+        wait = dict(name=leaf,reportedAt=reports[0]["finished"],attempts=len(reports),
+                    named=sum(leaf in r["waitingFor"] for r in reports),
+                    state="Ambiguous" if paths else "Unavailable")
+        if len(paths)==1:
+            name = paths[0]
+            elevated = name in broker_names
+            wait.update(state=tasks[name]["state"],source="Broker" if elevated else "Windows",
+                        observed=broker if elevated else source["observed"])
+        waits.append(wait)
+    return dict(windows=source.get("observed") if current else None,broker=broker,busy=busy[:50],reportedWaits=waits,
                 runner=tasks.get(discovery.WUD_TASK,{}).get("state","Unknown"))
 
 

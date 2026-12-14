@@ -903,6 +903,27 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
+    def test_reported_waits_keep_task_observations_separate_from_report_time(self):
+        import maintenance
+        from unittest.mock import patch
+        from time import time
+        now = time()
+        mobile,sync = maintenance.discovery.WUD_WAITS
+        task = dict(kind="task",name="\\"+mobile,state="Running")
+        windows = dict(observed=now-15,nodes={"mobile":task})
+        wud = dict(observed=now,automatic=[dict(finished=now-3600,waitingFor=[mobile,sync])])
+        snapshot = dict(sources={"Windows":windows,"WUD":wud})
+        with patch("control.maintenance_schedules",side_effect=ValueError):
+            first,second = maintenance.task_evidence(snapshot)["reportedWaits"]
+            self.assertEqual((first["state"],first["reportedAt"],first["observed"]),("Running",now-3600,now-15))
+            self.assertEqual(second["state"],"Unavailable")
+            windows["nodes"]["other"] = dict(task,name="\\Other\\"+mobile)
+            self.assertEqual(maintenance.task_evidence(snapshot)["reportedWaits"][0]["state"],"Ambiguous")
+            windows["pending"] = True
+            self.assertEqual(maintenance.task_evidence(snapshot)["reportedWaits"][0]["state"],"Unavailable")
+            wud["automaticUnavailable"] = True
+            self.assertEqual(maintenance.task_evidence(snapshot)["reportedWaits"],[])
+
     def test_wud_run_requires_unique_enclosing_window_and_current_task_incident(self):
         import time
         from discovery import WUD_TASK

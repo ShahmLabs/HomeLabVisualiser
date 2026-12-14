@@ -309,6 +309,8 @@ The WUD dashboard also reads up to eight automatic coordinator reports under V19
 
 Open Operations → Maintenance review or use the link in Settings → Compose. Choose Check maintenance to refresh the saved evidence. Configure.ps1 -ReviewMaintenance performs the same read. Use -Maintenance for the last result. The review becomes historical after 90 seconds. Check the Windows and optional broker observation times separately. The scheduled V19 wait rule is identified by the runner's file hash. Open a matching task to inspect its evidence.
 
+Recognized tasks named in the latest WUD wait appear first after the policy. The result and timestamp come from a separate scheduler observation. Inspect the row for the report time. Multiple paths with the same task name are ambiguous. MCP exposes the same comparison under `homelab_maintenance(run=True)` as `reportedWaits`, with separate `windows` and `broker` scan times. A missing task or zero busy count cannot establish readiness.
+
 Requests can outlive the process that created them. A recognized label cannot verify the current owner. Lock file presence cannot establish ownership. AWAC gate activity is a sample. The review never clears markers, acquires coordinator locks or grants deployment clearance.
 
 The review reads up to 128 WUD attempt journals and compares the latest receipt per container with Docker and its local recovery image. It hashes up to 256 MiB per data.tar and 512 MiB total against the adjacent checksum files. A checksum match leaves restore behavior untested. Diagnostics include aggregate results only.

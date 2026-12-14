@@ -179,6 +179,11 @@ partial class Dashboard {
             string stamp=When(extra.Get("checked"));
             if(extra.Count==0) return;
             Row("baseline",extra,"WUD policy",extra.Str("baseline"),extra.Str("unresolved")+" unresolved attempts",stamp);
+            var tasks=extra.Map("tasks");
+            var waits=tasks.Rows("reportedWaits").ToArray();
+            foreach(var wait in waits) Row("wait/"+wait.Str("name"),wait,
+                wait.Str("name")=="AWAC-Mobile-Web"?"AWAC Mobile Web":"WhisperSubs Kuma sync",
+                wait.Str("state"),"WUD wait in "+wait.Str("named")+" of "+wait.Str("attempts")+" attempts",When(wait.Get("observed")));
             foreach(var p in extra.Map("markers")) {
                 var marker=(Obj)p.Value;
                 Row("marker/"+p.Key,marker,p.Key,marker.Str("state"),marker.Str("label","—"),stamp);
@@ -194,8 +199,11 @@ partial class Dashboard {
                 Row("gate/"+p.Key,gate,Brands.ContainsKey(p.Key)?Brands[p.Key]:Sentence(p.Key),gate.Get("closed")==null?"Unknown":gate.Yes("closed")?"Closed":"Open",
                     gate.Str("active","Unknown")+" active",stamp);
             }
-            var tasks=extra.Map("tasks");
-            foreach(var n in tasks.Rows("busy")) Row("busy/"+n.Str("name"),n,DisplayName(n.Str("name")),n.Str("state"),"Busy task",stamp);
+            foreach(var n in tasks.Rows("busy")) {
+                string leaf=n.Str("name").Split('\\').Last();
+                if(waits.Any(w=>w.ContainsKey("observed") && String.Equals(w.Str("name"),leaf,StringComparison.OrdinalIgnoreCase))) continue;
+                Row("busy/"+n.Str("name"),n,DisplayName(n.Str("name")),n.Str("state"),"Busy task",stamp);
+            }
             foreach(var n in extra.Rows("rows")) Row("policy/"+n.Str("name"),n,nodes.ContainsKey(n.Str("uid"))?ComponentName(nodes.Map(n.Str("uid"))):n.Str("name"),
                 Sentence(n.Str("state")),Words(n.Str("policy")),stamp);
             return;
@@ -309,6 +317,14 @@ partial class Dashboard {
             return;
         }
         if(Board=="Maintenance review") {
+            if(n.ContainsKey("reportedAt")) {
+                add("Latest WUD wait",When(n.Get("reportedAt")));
+                add("Task observation",n.ContainsKey("observed")?n.Str("source")+"    ·    "+When(n.Get("observed")):
+                    n.Str("state")=="Ambiguous"?"Several tasks share this name.":"No matching task in the available scans.");
+                add("Scheduled rule",!extra.Yes("runnerMatches")?"Runner unverified":
+                    n.Str("state")=="Running" || n.Str("state")=="Queued"?"Busy at observation. WUD waits while this state persists.":
+                    "WUD waits for running or queued tasks. A single reading cannot confirm clearance.");
+            }
             if(n.ContainsKey("started")) add("Update attempt",ArchiveTime(n.Get("started")));
             if(n.ContainsKey("database")) add("Archived database",n.Str("database")+"    ·    Restore untested");
             var tasks=extra.Map("tasks");

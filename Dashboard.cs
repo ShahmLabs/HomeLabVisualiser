@@ -380,6 +380,9 @@ partial class Dashboard : Form {
             if(showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].record.Yes("review"))
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Maintenance review" && value=="open") return;
+            if(Board=="Maintenance review" && e.ColumnIndex==1 && (value=="running" || value=="queued" || value=="ambiguous")) {
+                e.CellStyle.ForeColor=Amber; return;
+            }
             if((value=="preflight blocked" || value=="trial failed or withheld") && (Board=="WUD updates" || Board=="Workloads"))
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Docker activity" && e.ColumnIndex==1 && e.RowIndex>=0 && e.RowIndex<visible.Count &&

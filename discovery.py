@@ -160,10 +160,11 @@ def kuma(cursor=None, *, latest_only=False):
 
 
 SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
+SYNC_PASS = "Maintenance verified by sync log"
 SYNC_TASK = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
 
 
-def sync_holds():
+def sync_records():
     try:
         if SYNC_LOG.resolve(strict=True) != SYNC_LOG or not SYNC_LOG.is_file():
             return None
@@ -175,14 +176,18 @@ def sync_holds():
         return None
     result = []
     for line in lines[-180:]:
-        stamp,sep,reason = line.partition(b" HOLD: ")
-        if not sep or not stamp.endswith(b"+00:00"):
+        stamp,_,message = line.partition(b" ")
+        passed = message==b"PASS: maintenance state verified"
+        if not stamp.endswith(b"+00:00") or not (passed or message.startswith(b"HOLD: ")):
             continue
         try:
             at = int(datetime.fromisoformat(stamp.decode("ascii")).timestamp()*1000)
         except (ValueError,OverflowError,OSError):
             continue
-        if reason == b"Pipe read timeout":
+        reason = message[6:]
+        if passed:
+            category = SYNC_PASS
+        elif reason == b"Pipe read timeout":
             category = "Pipe read timeout"
         elif reason.startswith(b"[WinError 231]"):
             category = "Pipe busy"
@@ -343,7 +348,7 @@ def graph(source, rows):
     if source == "Network":
         return network.local_graph(rows)
     if source == "Events":
-        return dict(nodes={}, edges=[], events=rows["events"], syncHolds=rows.get("syncHolds"),
+        return dict(nodes={}, edges=[], events=rows["events"], syncRecords=rows.get("syncRecords"),
                     lostOverlap=rows.get("lostOverlap",False), observed=time.time())
     if source == "Stats":
         return dict(nodes={}, edges=[], samples=rows, observed=time.time())
@@ -636,7 +641,7 @@ def task_events(anchor=None):
         args = ("-LastRecord", str(anchor[0]), "-LastAt", str(anchor[1]))
     events = json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1", *args))
     lost = bool(anchor) and not any((e["record"],e["at"]) == anchor for e in events)
-    return dict(events=events, syncHolds=sync_holds(), lostOverlap=lost)
+    return dict(events=events, syncRecords=sync_records(), lostOverlap=lost)
 
 
 PROBES = {

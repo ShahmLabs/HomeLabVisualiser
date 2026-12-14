@@ -545,12 +545,14 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
         identity = reference(uid+"\0"+run["correlation"])
         row = dict(runId=identity,review=review,selectedForCheck=run["correlation"]==check.get("correlation"),
                    holds=dict(Counter(h["category"] for h in holds)),**fields(run,"outcome trigger durationMs"))
+        if run.get("syncPasses"):
+            row["syncPassAt"] = max(e["at"] for e in run["syncPasses"])/1000
         for key in ("start","end"):
             if key in run:
                 row[key] = run[key]/1000
         if run_id==identity:
             timeline = [dict(at=e["at"]/1000,**fields(e,"record label result category"))
-                        for e in sorted(run["events"]+holds,key=lambda e:e["at"])]
+                        for e in sorted(run["events"]+holds+run.get("syncPasses",[]),key=lambda e:e["at"])]
             for event in timeline:
                 code = str(event.get("result"))
                 if re.fullmatch(r"[0-9]{10}",code) and 0x80070000 < int(code) <= 0x8007FFFF:
@@ -734,7 +736,7 @@ def homelab_update_reports() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_sync_check() -> dict[str,Any]:
-    """Time the visualizer's read-only AWAC status and telemetry calls. Compare separate Windows task evidence with up to 20 Kuma checks matched by WhisperSubs name. Check current flags. Timeouts count retained runs overlapping a sync log timeout. These reads cannot identify a past failed pipe or verify a maintenance change."""
+    """Time read-only AWAC status and telemetry calls. Compare Windows task evidence with up to 20 Kuma checks matched by WhisperSubs name. timeouts and passRuns count timed runs uniquely overlapping a logged timeout or verification respectively. They can overlap. lastPass is Unix seconds. Neither log evidence nor current reads independently verify maintenance state."""
     return api("maintenance",{"check":"whispersubs"})
 
 

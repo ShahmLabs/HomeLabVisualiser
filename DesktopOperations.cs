@@ -352,7 +352,7 @@ partial class Dashboard {
             events.Rows.Clear();
             if(picker.SelectedIndex<0) return;
             var run=choices[picker.SelectedIndex];
-            foreach(var e in run.Rows("events").Concat(run.Rows("holds")).OrderBy(e=>e.Num("at"))) {
+            foreach(var e in run.Rows("events").Concat(run.Rows("holds")).Concat(run.Rows("syncPasses")).OrderBy(e=>e.Num("at"))) {
                 string raw=e.Str("result"),code=TaskResult(raw);
                 int i=events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),code);
                 if(raw!=code) events.Rows[i].Cells[3].ToolTipText=TaskResult(raw,true)+"\nEvent value  "+raw;

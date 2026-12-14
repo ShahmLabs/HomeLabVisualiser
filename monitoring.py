@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_TASK, WUD_TASK
+from discovery import SYNC_PASS, SYNC_TASK, WUD_TASK
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -681,14 +681,18 @@ def task_runs(current, old, windows=None):
             else:
                 run["outcome"] = "Clock discrepancy"
         current["runs"].setdefault(run["task"], []).append(run)
-    holds = current.pop("syncHolds")
-    if holds is not None:
+    records = current.pop("syncRecords")
+    if records is not None:
         runs = current["runs"].get(SYNC_TASK,[])
-        for hold in holds:
-            matches = [r for r in runs if "durationMs" in r and r["start"] <= hold["at"] <= r["end"]]
+        holds = []
+        for record in records:
+            passed = record["category"]==SYNC_PASS
+            if not passed:
+                holds.append(record)
+            matches = [r for r in runs if "durationMs" in r and r["start"] <= record["at"] <= r["end"]]
             if len(matches) == 1:
-                matches[0].setdefault("holds",[]).append(hold)
-        current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),
+                matches[0].setdefault("syncPasses" if passed else "holds",[]).append(record)
+        current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),passes=len(records)-len(holds),
             timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
             latest=max((h["at"] for h in holds),default=None))
     execution_evidence(current,old,windows or {})

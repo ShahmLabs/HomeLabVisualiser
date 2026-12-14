@@ -351,6 +351,9 @@ partial class Dashboard {
                 var kuma=data.Map("kuma");
                 table.Rows.Clear();
                 Fact(table,"Windows task",task.Yes("current")?task.Str("outcome")+"    ·    "+When(task.Get("lastEvent")):"No current task evidence");
+                if(task.Yes("current") && task.ContainsKey("passRuns") && task.Num("timed")>0)
+                    Fact(table,"Sync log",task.Num("passRuns")==0?"No matching pass in the sampled log":
+                        "Pass recorded in "+task.Str("passRuns")+" of "+task.Str("timed")+" timed runs    ·    Last "+When(task.Get("lastPass")));
                 Fact(table,"Timeout overlap",!task.Yes("current") || !task.Yes("logAvailable") || task.Num("timed")==0?"Unknown":
                     task.Str("timeouts")+" of "+task.Str("timed")+" timed runs    ·    "+task.Str("retained")+" retained");
                 foreach(string key in new[]{"status","telemetry"}) {

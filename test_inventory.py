@@ -515,7 +515,7 @@ class InventoryTests(unittest.TestCase):
         def collect():
             return json.loads(scan(self.db, {"Events":task_events}))["sources"]["Events"]
         first, second = event(15,1000), event(30,2000)
-        with patch("discovery.sync_holds",return_value=None), patch("discovery.run") as query:
+        with patch("discovery.sync_records",return_value=None), patch("discovery.run") as query:
             query.side_effect = [json.dumps([first]), OSError(), json.dumps([second,first]),
                                  json.dumps([second]), json.dumps([event(30,3000)])]
             collect()
@@ -535,19 +535,23 @@ class InventoryTests(unittest.TestCase):
         from io import BytesIO
         from unittest.mock import patch
         lines = (b"1970-01-01T00:00:02+00:00 HOLD: Pipe read timeout\n"
+                 b"1970-01-01T00:00:02.500+00:00 PASS: maintenance state verified\n"
+                 b"1970-01-01T00:00:02.600+00:00 PASS: maintenance state verified private\n"
                  b"1970-01-01T00:00:03+00:00 HOLD: private detail\n")
         with patch.object(discovery,"SYNC_LOG") as path:
             path.resolve.return_value = path
             path.open.return_value = BytesIO(lines)
-            holds = discovery.sync_holds()
+            records = discovery.sync_records()
         task = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
         events = [dict(task=task,run="one",record=i,at=i*1000,event=e,result="0")
                   for i,e in enumerate([100,200,201,102],1)]
         def collect():
-            return json.loads(scan(self.db, {"Events":lambda:dict(events=events,syncHolds=holds)}))["sources"]["Events"]
+            return json.loads(scan(self.db, {"Events":lambda:dict(events=events,syncRecords=records)}))["sources"]["Events"]
         result = collect()
         self.assertNotIn("private",json.dumps(result))
         self.assertEqual(result["syncLog"]["timeouts"],1)
+        self.assertEqual(result["syncLog"]["passes"],1)
+        self.assertEqual(result["syncLog"]["entries"],2)
         self.assertEqual(result["runs"][task][0]["holds"][1]["category"],"Other hold")
         self.assertTrue(result["nodes"]["execution:"+task.lower()]["review"])
         import maintenance
@@ -555,9 +559,10 @@ class InventoryTests(unittest.TestCase):
         with patch.object(discovery,"run",return_value="{}"):
             evidence = maintenance.sync_check(dict(sources={"Events":collect()}))
         self.assertEqual([evidence["task"][k] for k in ("retained","timed","timeouts")],[2,1,1])
+        self.assertEqual((evidence["task"]["passRuns"],evidence["task"]["lastPass"]),(1,2.5))
         self.assertFalse(evidence["kuma"]["current"])
         events.extend([dict(events[0],run="two",record=5),dict(events[3],run="two",record=6)])
-        self.assertFalse(any("holds" in run for run in collect()["runs"][task]))
+        self.assertFalse(any("holds" in run or "syncPasses" in run for run in collect()["runs"][task]))
 
     def test_sync_check_retains_independent_evidence_without_raw_replies(self):
         import io
@@ -884,7 +889,7 @@ class InventoryTests(unittest.TestCase):
                     for i,(at,code) in enumerate([(9000,100),(20500,201),(21000,102)])]
         events = run("first",1)
         probes = {"WUD":lambda:(time.time(),[dict(Container="db",Status="Unknown",Mode="LocalSource")],
-                                [r.copy() for r in reports]),"Events":lambda:dict(events=events,syncHolds=[])}
+                                [r.copy() for r in reports]),"Events":lambda:dict(events=events,syncRecords=[])}
         snap = json.loads(scan(self.db,probes))
         match = snap["sources"]["WUD"]["automatic"][0]["scheduler"]
         self.assertEqual((match["start"],match["end"],match["result"]),(9,21,"2147942401"))
@@ -918,7 +923,7 @@ class InventoryTests(unittest.TestCase):
         events = [event(1,"a",9000,100),event(2,"a",11000,102),event(3,"b",20001,100),
                   event(4,"b",21000,201),event(5,"b",22000,102)]
         probes = {"WUD":lambda:(time.time(),[dict(Container="db",Status="Unknown",Mode="LocalSource")],[report.copy()]),
-                  "Events":lambda:dict(events=events,syncHolds=[dict(at=at,category="Pipe busy") for at in (9900,10100)])}
+                  "Events":lambda:dict(events=events,syncRecords=[dict(at=at,category="Pipe busy") for at in (9900,10100)])}
         snap = json.loads(scan(self.db,probes))
         match = snap["sources"]["WUD"]["automatic"][0]["overlaps"][name]
         self.assertEqual((match["runs"],match["holds"]),(1,1))

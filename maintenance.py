@@ -357,6 +357,11 @@ def sync_check(snapshot):
                 gap=events.get("gap"),logAvailable="syncLog" in events)
     if task["logAvailable"]:
         task["timeouts"] = sum(any(h["category"]=="Pipe read timeout" for h in r.get("holds",[])) for r in timed)
+        if "passes" in events["syncLog"]:
+            passed = [r for r in timed if r.get("syncPasses")]
+            task["passRuns"] = len(passed)
+            if passed:
+                task["lastPass"] = max(e["at"] for r in passed for e in r["syncPasses"])/1000
     kuma = sources.get("Kuma",{})
     monitors = [dict(name=n["name"].split(" | ",1)[1][:120] if "://" not in n["name"] else "Monitor",
                      state=n["state"],heartbeat=n.get("heartbeat"))

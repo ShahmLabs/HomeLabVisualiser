@@ -839,7 +839,9 @@ def remember(adapter, approval):
         view.update(fields(plan,"task relatedRevision"))
     if adapter=="media" and plan.get("section")=="limits":
         view["impact"] = ("Release filters for all users. Minimum Usenet age is in minutes, retention in days, maximum size in MB. "
-                          "Zero disables that filter. All three values will be tracked. Restoring limits cannot undo downloads.")
+                          "Zero disables that filter. All listed settings will be tracked. Restoring limits cannot undo downloads.")
+        if any(item["app"]=="radarr" for item in plan.get("changes",[plan])):
+            view["impact"] += " Radarr offsets are days before (negative) or after (positive) availability. Subtitle tags stay unchanged."
         view.update(fields(plan,"task relatedRevision"))
     if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
         view["impact"] += " Restart alerts count each container separately over 15 minutes. Zero disables them. Docker stays unchanged."
@@ -1113,7 +1115,7 @@ def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str
             raise ToolError(f"Refresh the settings for {target}.")
         rules = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"]=="Edit"}
         if indexer:
-            if any(k not in rules or type(v) is not int or not rules[k]["min"]<=v<=rules[k]["max"] for k,v in values.items()):
+            if any(k not in rules or "min" not in rules[k] or type(v) is not int or not rules[k]["min"]<=v<=rules[k]["max"] for k,v in values.items()):
                 raise ToolError(f"Review the editable keys and whole-number ranges for {target}.")
         elif any(not any(type(v)==type(x) and v==x for x in rules.get(k,{}).get("choices",[])) for k,v in values.items()):
             raise ToolError(f"Review editable display choices for {target}.")

@@ -468,7 +468,7 @@ def read(db, docker, snapshot, variables_only=False):
                     media_sources[target] = item
                     version = item["binding"]["api"]
                     source = f"/api/v{version}/config/" + ("indexer" if section else "ui")
-                    rules = media.INDEXER_FIELDS[section] if section else {**media.FIELDS,**item.get("formats",{})}
+                    rules = media.setting_rules(item)
                     for key in item.get("customFormats",[]):
                         field("media",target,key,name,"Application",source,
                               "Unrecognized format. Preserved when editing other preferences.",None,
@@ -485,14 +485,17 @@ def read(db, docker, snapshot, variables_only=False):
                         scope = {"rss":"RSS","limits":"Release limits"}.get(section,"Application")
                         impact = {"minimumAge":"Delay new Usenet releases. Zero disables the delay.",
                                   "retention":"Skip Usenet releases older than this many days. Zero removes the age limit.",
-                                  "maximumSize":"Skip larger releases. Zero removes the size limit."}.get(key)
+                                  "maximumSize":"Skip larger releases. Zero removes the size limit.",
+                                  "availabilityDelay":"Days from movie availability. Negative starts earlier, positive starts later.",
+                                  "preferIndexerFlags":"Give priority to releases with special indexer flags.",
+                                  "allowHardcodedSubs":"Allow releases with embedded, non-removable subtitles. Subtitle tags stay unchanged."}.get(key)
                         row = field("media",target,key,name,scope,source,
                                     impact or ("Indexer schedule" if section=="rss" else "All transfers" if name=="qbittorrent" else "All users"),
                                     item if edit else None,containerUid=item["binding"].get("uid"),
                                     **({"stored":stored[key]} if key in stored else {}))
                         row["observedAt"] = item["observed"]
                         if key in rules:
-                            if section or name=="qbittorrent":
+                            if (section and type(rules[key][0]) is int) or name=="qbittorrent":
                                 row.update(min=rules[key][0],max=rules[key][-1])
                             else:
                                 row["choices"] = rules[key]

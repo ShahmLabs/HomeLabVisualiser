@@ -394,14 +394,9 @@ def restore_preview(db,request,docker):
             return media.preview(db,dict(changes=changes),docker)
         section = plan.get("section")
         current,_ = media.verified_read(db,plan["app"],docker,section)
-        if section is None and plan["app"] in media.APPS:
-            for key in current.get("formats",{}):
-                if key not in plan["after"]:
-                    plan["before"][key] = plan["after"][key] = current["values"][key]
-        if section=="limits" and "retention" not in plan["after"]:
-            # Older receipts only covered age and size. Keep the observed retention.
-            for side in ("before","after"):
-                plan[side]["retention"] = current["values"]["retention"]
+        if plan["app"] in media.APPS:
+            for key in current["values"].keys() - plan["after"].keys():
+                plan["before"][key] = plan["after"][key] = current["values"][key]
         if media.instance(current)!=plan["instance"] or current["values"]!=plan["after"]:
             raise ValueError("Application identity or preferences changed. Review the current settings.")
         return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],

@@ -41,6 +41,9 @@ RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
 INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "retention": range(2**31),
                                                "maximumSize": range(2**31)}}
+RADARR_OPTIONS = {"availabilityDelay":range(-365,366), "preferIndexerFlags":(True,False),
+                  "allowHardcodedSubs":(True,False)}
+LIDARR_EXPAND = {f"expand{kind}ByDefault":(True,False) for kind in ("Album","Single","EP","Broadcast","Other")}
 JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
 JELLYFIN_FIELDS = ("MinResumePct","MaxResumePct","MinResumeDurationSeconds","LibraryMonitorDelay",
                    "LogFileRetentionDays","ActivityLogRetentionDays")
@@ -183,11 +186,25 @@ def rss_settings(app,binding,version,jobs):
                 source=digest([binding,version,config,job["id"],job["interval"]])),config
 
 
+def setting_rules(row):
+    section = row.get("section")
+    if section == "limits" and row["app"] == "radarr":
+        return {**INDEXER_FIELDS["limits"], **RADARR_OPTIONS}
+    if section:
+        return INDEXER_FIELDS[section]
+    fields = {**FIELDS, **row.get("formats",{})}
+    if row["app"] == "lidarr":
+        fields.update(LIDARR_EXPAND)
+    return fields
+
+
 def release_limits(rss,config):
     row = {key:rss[key] for key in ("app","binding","version","task","observed","source")}
-    rules = INDEXER_FIELDS["limits"]
-    values = {key:config[key] for key in rules if type(config.get(key)) is int and config[key] in rules[key]}
-    return dict(row,section="limits",values=values,supported=rss["supported"] and values.keys()==rules.keys())
+    row["section"] = "limits"
+    rules = setting_rules(row)
+    values = {k:config[k] for k,choices in rules.items()
+              if type(config.get(k)) is type(choices[0]) and config[k] in choices}
+    return dict(row,values=values,supported=rss["supported"] and values.keys()==rules.keys())
 
 
 def health(app,binding):
@@ -226,7 +243,7 @@ def read(app, rows, details=False):
     if app == "radarr":
         expected.update(("movieRuntimeFormat","movieInfoLanguage"))
     if app == "lidarr":
-        expected.update(f"expand{kind}ByDefault" for kind in ("Album","Single","EP","Broadcast","Other"))
+        expected.update(LIDARR_EXPAND)
     supported = (version == APPS[app][2] and config.keys() == expected and
                  type(config["id"]) is int and config["id"] == 1 and
                  all(type(v) in (str,int,bool) and len(str(v)) <= 100 for v in config.values()))
@@ -238,6 +255,8 @@ def read(app, rows, details=False):
         row["formats"] = {k:v for k,v in formats.items() if config[k] in v}
         row["customFormats"] = sorted(formats.keys()-row["formats"].keys())
         values.update({k:config[k] for k in row["formats"]})
+        if app=="lidarr":
+            values.update(validate({k:config[k] for k in LIDARR_EXPAND},LIDARR_EXPAND))
     if details:
         try:
             row["tasks"] = tasks(app,binding)
@@ -392,11 +411,9 @@ def registry(db, rows, docker=None):
         saved = control.tracked_plan(db,target)
         if saved:
             observed = row["values"]
-            if not section and row["app"] in APPS:
-                # Earlier receipts did not track all current display preferences.
+            if row["app"] in APPS:
+                # Older receipts only track the fields available at the time.
                 observed = {k:v for k,v in observed.items() if k in saved["after"]}
-            if section=="limits" and "retention" not in saved["after"]:
-                observed = {k:v for k,v in observed.items() if k!="retention"}
             row.update(desired=saved["after"], drift=saved["after"] != observed,
                        sourceChanged=owner_changed(saved,row))
     return dict(apps=results)
@@ -479,11 +496,13 @@ def preview(db, draft, docker):
         raise ValueError("Application or settings changed. Refresh and review again.")
     control.check_recovery(last, action)
     before = current["values"]
-    fields = INDEXER_FIELDS[section] if section else {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app,FIELDS)
+    fields = {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app)
     values = draft.get("values")
-    if action=="set" and not section and app in APPS:
-        fields = {**FIELDS,**current["formats"]}
-        if isinstance(values,dict) and values.keys()==FIELDS.keys():
+    if action=="set" and app in APPS:
+        fields = setting_rules(current)
+        # Older group restores can omit app-specific preferences.
+        previous = INDEXER_FIELDS[section] if section else {**FIELDS,**current["formats"]}
+        if isinstance(values,dict) and (values.keys()==previous.keys() or (not section and values.keys()==FIELDS.keys())):
             values = {**before,**values}
     after = validate(values,fields) if action == "set" else before
     if action == "set" and before == after:

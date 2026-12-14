@@ -1309,6 +1309,38 @@ class MediaSettings(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"indexer receipt"):
             media.preview(self.db,dict(rss,revision=blocked["revision"],source=blocked["source"]),self.docker)
 
+    def test_radarr_options_preserve_subtitle_tags_and_older_receipts(self):
+        settings.initialize_settings(self.db)
+        self.enterContext(patch.object(media,"check_updates"))
+        self.enterContext(patch.object(media,"endpoint",return_value={"api":3}))
+        self.status.update(appName="Radarr",version=media.APPS["radarr"][2])
+        self.interval = 120
+        self.indexer = dict(id=1,minimumAge=0,maximumSize=0,retention=30,rssSyncInterval=120,
+                            preferIndexerFlags=False,availabilityDelay=0,allowHardcodedSubs=False,
+                            whitelistedHardcodedSubs="private")
+        with patch.dict(media.RADARR_OPTIONS,clear=True):
+            row,_ = media.verified_read(self.db,"radarr",self.docker,"limits")
+            draft = dict(app="radarr",section="limits",source=row["source"],action="set",revision=0,
+                         values=dict(row["values"],retention=90))
+            receipt = media.apply(self.db,media.preview(self.db,draft,self.docker),self.docker)
+        self.indexer["availabilityDelay"] = -14
+        undo = restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),self.docker)
+        self.assertEqual(undo["plan"]["after"]["availabilityDelay"],-14)
+        row,_ = media.verified_read(self.db,"radarr",self.docker,"limits")
+        draft.update(source=row["source"],revision=receipt["id"])
+        for key,value in (("preferIndexerFlags",1),("availabilityDelay",True),("availabilityDelay",-366)):
+            with self.assertRaises(ValueError):
+                media.preview(self.db,dict(draft,values={**row["values"],key:value}),self.docker)
+        original = self.indexer.copy()
+        draft["values"] = dict(row["values"],availabilityDelay=7,preferIndexerFlags=True,allowHardcodedSubs=True)
+        approval = media.preview(self.db,draft,self.docker)
+        self.assertNotIn("private",str(approval))
+        receipt = media.apply(self.db,approval,self.docker)
+        self.assertEqual(self.indexer,dict(original,**draft["values"]))
+        undo = restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),self.docker)
+        media.apply(self.db,undo,self.docker)
+        self.assertEqual(self.indexer,original)
+
     def test_previous_limits_do_not_own_retention(self):
         settings.initialize_settings(self.db)
         self.interval = 120

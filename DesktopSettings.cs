@@ -222,6 +222,11 @@ partial class Dashboard {
             }
         }
         if(value is int) {
+            if(key=="availabilityDelay") {
+                int days=(int)value;
+                if(days==0) return "On availability";
+                return Math.Abs(days)+(Math.Abs(days)==1?" day":" days")+(days<0?" before":" after");
+            }
             if(key=="restartCount") return (int)value==0?"Off":value+" in 15 min";
             if(key=="historyHours") return value+" h";
             if(key=="historyDays") return value+((int)value==1?" day":" days");
@@ -1138,6 +1143,14 @@ partial class Dashboard {
             case "minimumAge":return "Minimum Usenet age (min)";
             case "retention":return "Usenet retention (days)";
             case "maximumSize":return "Max release size (MB)";
+            case "availabilityDelay":return "Availability offset (days)";
+            case "preferIndexerFlags":return "Prefer indexer flags";
+            case "allowHardcodedSubs":return "Allow hardcoded subtitles";
+            case "expandAlbumByDefault":return "Expand albums";
+            case "expandSingleByDefault":return "Expand singles";
+            case "expandEPByDefault":return "Expand EPs";
+            case "expandBroadcastByDefault":return "Expand broadcasts";
+            case "expandOtherByDefault":return "Expand other releases";
             case "dl_limit":return "Download (KiB/s)";
             case "up_limit":return "Upload (KiB/s)";
             case "alt_dl_limit":return "Alternate download (KiB/s)";
@@ -1281,6 +1294,7 @@ partial class Dashboard {
                 else if(p.Key=="theme") options[p.Key]=new object[]{"auto","dark","light"};
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
+                else if(p.Key=="availabilityDelay") bounds[p.Key]=new[]{-365,365};
                 else if(p.Key=="minimumAge" || p.Key=="maximumSize" || p.Key=="retention") bounds[p.Key]=new[]{0,Int32.MaxValue};
                 else if(p.Key.EndsWith("_limit")) bounds[p.Key]=new[]{0,2097151};
                 else { footer.Text="Unsupported application field."; return null; }
@@ -1288,8 +1302,10 @@ partial class Dashboard {
             draft["app"]=n.Str("app"); draft["revision"]=n.Get("revision"); draft["source"]=n.Str("source"); draft["action"]="set";
             if(n.ContainsKey("section")) draft["section"]=n.Str("section");
             impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
+                values.ContainsKey("availabilityDelay")?"A negative offset starts searches earlier, a positive one later. Set an age or size limit to zero to disable it.":
                 n.Str("section")=="limits"?LimitsImpact:
                 n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":
+                n.Str("app")=="lidarr"?"Display and release expansion defaults apply to all Lidarr users.":
                 n.Map("formats").Count>0?"Applies to all users. Examples show 4 March 2025 at 17:30.":
                 "Applies to all application users. Reload the application to see changes.";
             if(n.Items("customFormats").Length>0) impact+=" Custom formats stay unchanged.";
@@ -1298,7 +1314,9 @@ partial class Dashboard {
         if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return null; }
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
         int step=(route=="media" || userGroup) && values.Count>6?38:46;
-        var form=Sheet(caption,201+values.Count*step+(track || route=="compose"?46:0));
+        int expand=route=="media" && n.Str("app")=="lidarr"?values.Keys.Count(k=>k.StartsWith("expand")):0;
+        int rows=expand>0?Math.Max(expand,values.Count-expand):values.Count;
+        var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(expand>0?52:0));
         var head=Caption(caption,Section,Ink);
         head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
         var note=Caption(impact,TextFont,Hint);
@@ -1322,10 +1340,28 @@ partial class Dashboard {
             if(access!="Adopt only" && n.ContainsKey("desired")) option("external","Stop tracking",151);
             y+=46;
         }
+        TabControl tabs=null;
+        if(expand>0) {
+            tabs=new TabControl();
+            tabs.SetBounds(D(18),D(y),D(554),D(44+rows*step));
+            tabs.TabPages.Add("Display");
+            tabs.TabPages.Add("Release types");
+            foreach(TabPage tab in tabs.TabPages) tab.BackColor=Color.White;
+            tabs.SelectedIndex=focus.StartsWith("expand")?1:0;
+            form.Controls.Add(tabs);
+            y+=52+rows*step;
+        }
         foreach(var p in values) {
             string k=p.Key;
+            Control parent=form;
+            int top=y, left=22;
+            if(tabs!=null) {
+                parent=tabs.TabPages[k.StartsWith("expand")?1:0];
+                top=12+parent.Controls.Count/2*step;
+                left=12;
+            } else y+=step;
             var label=Caption(labels[k],TextFont,Ink);
-            label.SetBounds(D(22),D(y),D(319),D(29)); form.Controls.Add(label);
+            label.SetBounds(D(left),D(top),D(tabs==null?319:298),D(29)); parent.Controls.Add(label);
             Control input;
             if(options.ContainsKey(k)) {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
@@ -1338,8 +1374,8 @@ partial class Dashboard {
                 var range=bounds[k];
                 input=new NumericUpDown {Minimum=range[0],Maximum=range[1],Value=Convert.ToDecimal(p.Value)};
             }
-            input.AccessibleName=route=="compose"?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(344),D(y),D(220),D(29));
-            controls[k]=input; form.Controls.Add(input); y+=step;
+            input.AccessibleName=route=="compose"?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(tabs==null?344:312),D(top),D(220),D(29));
+            controls[k]=input; parent.Controls.Add(input);
         }
         var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
         Action<Obj> load=delegate(Obj source) {
@@ -2023,7 +2059,7 @@ partial class Dashboard {
         if(route=="media" && plan.Str("section")=="rss" && !tracking)
             impact="Shorter intervals can start a sync immediately. Longer intervals may delay detection. Restoring the schedule cannot undo downloads or indexer requests.";
         if(route=="media" && plan.Str("section")=="limits" && !tracking)
-            impact=LimitsImpact+" All three limits will be tracked.";
+            impact="All listed release settings will be tracked. Restoring settings cannot undo downloads.";
         var expiry=plan.Map("historyExpiry");
         if(expiry.Count>0) {
             var counts=expiry.Map("rows");

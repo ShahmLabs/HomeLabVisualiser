@@ -520,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/deploy/preview", "/api/deploy/apply",
                              "/api/restart/preview", "/api/restart/apply",
                              "/api/config/preview", "/api/config/apply",
-                             "/api/compose/check-save",
+                             "/api/compose/check-save", "/api/compose/save-backup",
                              "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
@@ -643,6 +643,8 @@ class Handler(BaseHTTPRequestHandler):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/check-save":
                     result = compose.check_save_volume(request,PROBES["Docker"])
+                elif self.path == "/api/compose/save-backup":
+                    result = verification.pocket_backup(db,ROOT,request,PROBES["Docker"])
                 elif self.path == "/api/compose/preview":
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":

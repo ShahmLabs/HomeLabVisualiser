@@ -1,11 +1,14 @@
 """Runs only in the disposable Linux checker, with the source mounted read-only."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import signal
 import sqlite3
 import stat
+import sys
+import tarfile
 
 
 def inventory(copy=False):
@@ -44,7 +47,7 @@ def fail(error):
     raise error
 
 
-def check():
+def check(archive):
     signal.alarm(40)
     if not os.statvfs("/app/save").f_flag & os.ST_RDONLY or not any(
             line.split()[1:3]==["/work","tmpfs"] for line in Path("/proc/mounts").read_text().splitlines()):
@@ -63,6 +66,16 @@ def check():
                 raise ValueError
     if len(databases)!=4 or inventory()!=(entries,size):
         return "Unverified"
+    if archive is not None:
+        # Save the exact hashed files before SQLite rebuilds shared memory.
+        with tarfile.open(fileobj=archive,mode="w:gz",compresslevel=1) as out:
+            for name in ("webview-scroll.cjs","scene-memory.cjs"):
+                script = Path("/app")/name
+                if not stat.S_ISREG(script.lstat().st_mode) or script.stat().st_size>256*1024:
+                    raise ValueError
+                out.add(script,arcname=name,recursive=False)
+            for path in entries:
+                out.add(path,arcname="save/"+str(path),recursive=False)
     for path in databases:
         # SQLite rebuilds the transient shared-memory index from the copied WAL.
         path.with_name(path.name+"-shm").unlink(missing_ok=True)
@@ -83,6 +96,10 @@ def check():
 
 if __name__=="__main__":
     try:
-        print(json.dumps(check()))
+        archive = io.BytesIO() if sys.argv[1:]==["archive"] else None
+        result = check(archive)
+        print(json.dumps(result),flush=True)
+        if archive is not None and isinstance(result,dict):
+            sys.stdout.buffer.write(archive.getbuffer())
     except Exception:
         print(json.dumps("Unverified"))

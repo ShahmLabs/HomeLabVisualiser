@@ -693,21 +693,54 @@ VOLUME_CHECK = threading.Lock()
 CHECK_IMAGE = "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016"
 
 
+def pocketrisu_source(uid,docker):
+    row = next((r for r in docker() if "container:"+r[0]==uid),None)
+    if (not row or row[1]!="/local-pocketrisu" or row[4]!="running" or row[17] is not False or
+            row[6:8]!=["pocketrisu","pocketrisu"] or
+            row[2] not in POCKETRISU_IMAGES or
+            len(row[11])!=3 or not any(m["Destination"]=="/app/save" and m["Type"]=="volume"
+                and m.get("Name")=="pocketrisu_risuai-save" for m in row[11]) or not pocketrisu_scripts(row)):
+        raise ValueError("PocketRisu identity, scripts or save volume changed. Review again.")
+    return row
+
+
+def isolated_checker():
+    return [DOCKER,"--context","desktop-linux","run","--rm","-i","--pull=never","--network=none",
+               "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=40",
+               "--memory=512m","--memory-swap=512m","--cpus=0.5","--log-driver=none",
+               "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m"]
+
+
+def save_archive(row):
+    args = isolated_checker()+["--volumes-from",row[0]+":ro",CHECK_IMAGE,"python","-IB","-","archive"]
+    run = subprocess.run(args,input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
+                         capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)
+    header,_,archive = run.stdout.partition(b"\n")
+    if run.returncode or len(header)>1024 or not archive.startswith(b"\x1f\x8b") or len(archive)>200*1024**2:
+        raise ValueError("The save files changed or failed their database checks.")
+    result = json.loads(header)
+    if result["databases"]!=4 or not re.fullmatch("[a-f0-9]{64}",result["manifest"]):
+        raise ValueError("Save manifest unavailable.")
+    return result,archive
+
+
+def rehearse_save(image,manifest,archive):
+    if image not in POCKETRISU_IMAGES or not re.fullmatch("[a-f0-9]{64}",manifest):
+        raise ValueError("Unrecognized recovery image or manifest.")
+    script = Path(__file__).with_name("check_pocketrisu.cjs").read_text(encoding="utf-8")
+    args = isolated_checker()+["--entrypoint","/usr/bin/timeout",image,"-s","KILL","42",
+                               "node","-e",script,"recovery",manifest,*POCKETRISU_IMAGES[image]]
+    run = subprocess.run(args,input=archive,capture_output=True,timeout=50,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode or run.stdout!=b"Verified":
+        raise ValueError("Archive startup or manifest check failed. The live volume was not mounted.")
+
+
 def check_save_volume(request,docker):
     if set(request)!={"uid"} or not VOLUME_CHECK.acquire(blocking=False):
         raise ValueError("Select one container and wait for any active volume check.")
     try:
-        row = next((r for r in docker() if "container:"+r[0]==request["uid"]),None)
-        if (not row or row[1]!="/local-pocketrisu" or row[4]!="running" or row[17] is not False or
-                row[6:8]!=["pocketrisu","pocketrisu"] or
-                row[2] not in POCKETRISU_IMAGES or
-                len(row[11])!=3 or not any(m["Destination"]=="/app/save" and m["Type"]=="volume"
-                    and m.get("Name")=="pocketrisu_risuai-save" for m in row[11]) or not pocketrisu_scripts(row)):
-            raise ValueError("PocketRisu identity, scripts or save volume changed. Review again.")
-        command = [DOCKER,"--context","desktop-linux","run","--rm","-i","--pull=never","--network=none",
-                   "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=40",
-                   "--memory=512m","--memory-swap=512m","--cpus=0.5","--log-driver=none",
-                   "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m","--volumes-from",row[0]+":ro"]
+        row = pocketrisu_source(request["uid"],docker)
+        command = isolated_checker()+["--volumes-from",row[0]+":ro"]
         try:
             run = subprocess.run(command+[CHECK_IMAGE,"python","-IB","-"],input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
                 capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)

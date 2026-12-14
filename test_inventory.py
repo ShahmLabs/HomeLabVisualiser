@@ -831,6 +831,43 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([(e["uid"],e["change"]) for e in changed["events"] if e["change"]=="task definition changed"],
                          [("task:Example","task definition changed")])
 
+    def test_pocketrisu_rotation_needs_unchanged_source_and_detached_startup(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import verification
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        disk = dict(folder=str(folder),disk=1,dockerDisk=0,id="test",free=1024**3)
+        info = dict(files=7,databases=4,bytes=4096,manifest="a"*64)
+        self.enterContext(patch("verification.recovery_disk",return_value=disk))
+        self.enterContext(patch("deployment.check_locks"))
+        self.enterContext(patch("compose.pocketrisu_source",return_value=["id","name","image"]+[None]*12))
+        self.enterContext(patch("compose.save_archive",return_value=(info,b"private archive")))
+        startup = self.enterContext(patch("compose.rehearse_save"))
+        def backup(action,**args):
+            return verification.pocket_backup(self.db,folder,dict(action=action,disk="test",**args),None)
+        def preview(name):
+            with patch("time.strftime",return_value=name):
+                return backup("plan",uid="container:id")
+        first = preview("pocketrisu-20261215T000001Z.risu")
+        self.assertFalse(list(folder.iterdir()))
+        self.assertEqual(backup("store",**first)["outcome"],"Verified")
+        saved = folder/first["plan"]["name"]
+        self.assertNotIn(b"private archive",saved.read_bytes())
+        startup.assert_called_once_with("image","a"*64,b"private archive")
+        second = preview("pocketrisu-20261215T000002Z.risu")
+        info["manifest"] = "b"*64
+        with self.assertRaises(ValueError):
+            backup("store",**second)
+        third = preview("pocketrisu-20261215T000003Z.risu")
+        self.assertEqual(backup("store",**third)["outcome"],"Verified")
+        self.assertFalse(saved.exists())
+        fourth = preview("pocketrisu-20261215T000004Z.risu")
+        startup.side_effect = ValueError()
+        self.assertEqual(backup("store",**fourth)["outcome"],"Recovery required")
+        startup.side_effect = None
+        self.assertEqual(backup("check")["name"],third["plan"]["name"])
+
     def test_backup_limits_preserve_existing_archives_and_restore_from_history(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

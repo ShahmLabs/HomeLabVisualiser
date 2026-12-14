@@ -27,6 +27,21 @@ if ($Targets -or $RecoveryId) {
             $security.GetSecurityDescriptorSddlForm('Access') -eq $acl.GetSecurityDescriptorSddlForm('Access')
     }
     $source = Get-Partition -DriveLetter $PSScriptRoot[0] | Get-Disk
+    $dockerDisk = $null
+    $settingsPath = Join-Path $env:APPDATA 'Docker\settings-store.json'
+    if (Test-Path -LiteralPath $settingsPath) {
+        try {
+            $location = (Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json).CustomWslDistroDir
+            if ($location -match '^[A-Z]:\\' -and $location -notmatch '\.\.|/') {
+                $diskFile = Get-Item -LiteralPath (Join-Path $location 'disk\docker_data.vhdx') -Force
+                if ($diskFile.PSIsContainer -or ($diskFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw }
+                for ($parent=$diskFile.Directory; $parent; $parent=$parent.Parent) {
+                    if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw }
+                }
+                $dockerDisk = (Get-Partition -DriveLetter $location[0]).DiskNumber
+            }
+        } catch { $dockerDisk = $null }
+    }
     $eligible = @()
     if ($source.UniqueId -and $source.BusType -in 'NVMe','SATA','SAS','ATA') {
         foreach ($part in Get-Partition | Where-Object { $_.DriveLetter -match '^[A-Z]$' -and $_.DiskNumber -ne $source.Number }) {
@@ -42,7 +57,7 @@ if ($Targets -or $RecoveryId) {
             $identity = "$($source.UniqueId)|$($disk.UniqueId)|$($volume.UniqueId)|$folder|$sid"
             $eligible += @{
                 id=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity)))
-                drive=$drive; disk=$disk.Number; sourceDisk=$source.Number; folder=$folder; free=$volume.SizeRemaining
+                drive=$drive; disk=$disk.Number; sourceDisk=$source.Number; dockerDisk=$dockerDisk; folder=$folder; free=$volume.SizeRemaining
             }
         }
     }

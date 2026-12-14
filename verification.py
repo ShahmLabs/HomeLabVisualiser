@@ -20,7 +20,8 @@ from datetime import datetime
 from pathlib import Path
 
 import control
-from compose import POCKETRISU_IMAGES
+import compose
+import deployment
 from discovery import graph, PS, PROBES
 import media
 import maintenance
@@ -319,6 +320,129 @@ def check_archive_digest(path, expected):
     raise ValueError("Archive changed or unavailable. Check it again.")
 
 
+def pocket_crypt(data,*,decrypt=False):
+    # Binary pipes keep the unsealed save out of command arguments and host files.
+    method = "Unprotect" if decrypt else "Protect"
+    script = """$ErrorActionPreference='Stop'
+$buffer=[IO.MemoryStream]::new()
+[Console]::OpenStandardInput().CopyTo($buffer)
+$bytes=[Security.Cryptography.ProtectedData]::METHOD($buffer.ToArray(),[Text.Encoding]::ASCII.GetBytes('Homelab/PocketRisu/1'),'CurrentUser')
+[Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length)
+""".replace("METHOD",method)
+    run = subprocess.run([PS,"-NoProfile","-NonInteractive","-Command",script],input=data,
+                         capture_output=True,timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode or not run.stdout:
+        raise ValueError("PocketRisu encryption check failed. Use the original Windows profile.")
+    return run.stdout
+
+
+def pocket_disk(root,disk_id):
+    disk = recovery_disk(root,disk_id)
+    folder = Path(disk["folder"])
+    if (disk.get("dockerDisk") in (None,disk["disk"]) or not folder.is_dir()
+            or folder.resolve(strict=True)!=folder):
+        raise ValueError("Choose an initialized private recovery folder on a different disk from Docker.")
+    return disk
+
+
+def pocket_read(path):
+    if (path.resolve(strict=True)!=path or path.stat().st_nlink!=1 or
+            not re.fullmatch(r"pocketrisu-\d{8}T\d{6}Z\.risu",path.name) or path.stat().st_size>201*1024**2):
+        raise ValueError("Recovery copy changed or unavailable.")
+    return path.read_bytes()
+
+
+def pocket_backup(db,root,request,docker):
+    action = request.get("action")
+    if action not in ("plan","store","check") or not control.LOCK.acquire(blocking=False):
+        raise ValueError("Choose a recovery action while no other change is running.")
+    try:
+        disk = pocket_disk(root,request.get("disk"))
+        folder = Path(disk["folder"])
+        target = "recovery/pocketrisu/"+disk["id"]
+        last = control.latest(db,target)
+        if action!="check":
+            control.check_recovery(last,"set")
+        verified = db.execute("SELECT plan FROM control_changes WHERE target=? AND outcome='Verified' ORDER BY id DESC LIMIT 1",
+                              (target,)).fetchone()
+        old = json.loads(verified[0]) if verified else None
+        previous = None
+        if old:
+            if not re.fullmatch(r"pocketrisu-\d{8}T\d{6}Z\.risu",old["after"]):
+                raise ValueError("Invalid recovery receipt.")
+            previous = folder/old["after"]
+            sealed = pocket_read(previous)
+            if hashlib.sha256(sealed).hexdigest()!=old["sha256"]:
+                raise ValueError("The last verified recovery copy changed.")
+        if action=="check":
+            if not old:
+                raise ValueError("No verified PocketRisu copy on this disk.")
+            compose.rehearse_save(old["image"],old["manifest"],pocket_crypt(sealed,decrypt=True))
+            return dict(name=previous.name,sha256=old["sha256"],startup="Passed",checked=time.time())
+        if disk["free"]<300*1024**2:
+            raise ValueError("Keep at least 300 MiB free for the new copy.")
+        plan = request.get("plan")
+        fp = request.get("fingerprint")
+        if action=="store" and (not isinstance(plan,dict) or fp!=settings.sign({"pocket":plan}) or
+                plan["expires"]<=time.time() or plan["disk"]!=disk["id"]):
+            raise ValueError("Recovery approval changed or expired.")
+        uid = request.get("uid") if action=="plan" else plan["uid"]
+        deployment.check_locks()
+        row = compose.pocketrisu_source(uid,docker)
+        if not compose.VOLUME_CHECK.acquire(blocking=False):
+            raise ValueError("A save check is already running.")
+        try:
+            info,archive = compose.save_archive(row)
+        finally:
+            compose.VOLUME_CHECK.release()
+        if compose.pocketrisu_source(uid,docker)[13:15]!=row[13:15]:
+            raise ValueError("PocketRisu restarted. Review again.")
+        state = dict(target=target,disk=disk["id"],folder=str(folder),sourceDisk=disk["dockerDisk"],
+                     destinationDisk=disk["disk"],uid=uid,image=row[2],started=row[14],version=last[0] if last else 0,
+                     before=previous.name if previous else None,replace=[dict(name=previous.name,sha256=old["sha256"],
+                     size=len(sealed))] if old else [],**info)
+        if action=="plan":
+            name = time.strftime("pocketrisu-%Y%m%dT%H%M%SZ.risu",time.gmtime())
+            plan = dict(state,after=name,name=name,estimatedBytes=len(archive)+1024,expires=int(time.time())+300)
+            return dict(plan=plan,fingerprint=settings.sign({"pocket":plan}))
+        if any(plan[k]!=v for k,v in state.items()):
+            raise ValueError("Save data, disk or container changed. Review the new copy.")
+        path = folder/plan["after"]
+        encrypted = pocket_crypt(archive)
+        sha = hashlib.sha256(encrypted).hexdigest()
+        deployment.check_locks()
+        destination = pocket_disk(root,plan["disk"])
+        if (destination["folder"]!=str(folder) or destination["dockerDisk"]!=plan["sourceDisk"]
+                or time.time()>=plan["expires"] or path.exists()):
+            raise ValueError("Destination changed or approval expired.")
+        with db:
+            rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(target,time.time(),fp,json.dumps(dict(plan,sha256=sha)),os.getlogin())).lastrowid
+        outcome = "Recovery required"
+        try:
+            with path.open("xb") as stream:
+                stream.write(encrypted)
+                stream.flush()
+                os.fsync(stream.fileno())
+            saved = pocket_read(path)
+            if saved!=encrypted:
+                raise ValueError
+            compose.rehearse_save(row[2],info["manifest"],pocket_crypt(saved,decrypt=True))
+            if previous:
+                pocket_disk(root,plan["disk"])
+                if (hashlib.sha256(pocket_read(previous)).hexdigest()!=plan["replace"][0]["sha256"]
+                        or pocket_read(path)!=encrypted):
+                    raise ValueError
+                previous.unlink()
+            outcome = "Verified"
+        except (OSError,ValueError,subprocess.SubprocessError):
+            pass
+        control.finish(db,rid,outcome)
+        return dict(id=rid,outcome=outcome,name=path.name,sha256=sha,fingerprint=fp)
+    finally:
+        control.LOCK.release()
+
+
 def backup(db,root,request):
     action = request.get("action")
     if action=="disks":
@@ -454,7 +578,7 @@ def endpoint_checks(sources):
     endpoints = {}
     for name,project,port,source,images in (
         ("awac-gateway","local-ai/awac-gateway",11434,"Ollama",("sha256:b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c",)),
-        ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC",POCKETRISU_IMAGES)):
+        ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC",compose.POCKETRISU_IMAGES)):
         matches = [(uid,n) for uid,n in docker.get("nodes",{}).items() if n["kind"]=="container" and n["name"]==name]
         if len(matches)!=1:
             continue

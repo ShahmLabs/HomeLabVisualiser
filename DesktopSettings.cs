@@ -595,7 +595,8 @@ partial class Dashboard {
     Form RecoveryCopySheet(Obj approval) {
         var plan=approval.Map("plan");
         var old=plan.Rows("replace").ToArray();
-        var form=Details("Review backup","Encrypted backup",old.Length>0?
+        bool pocket=plan.Str("target").StartsWith("recovery/pocketrisu/");
+        var form=Details("Review backup",pocket?"PocketRisu · Encrypted backup":"Encrypted backup",old.Length>0?
             "After verification, permanently remove "+old.Length+" older "+(old.Length==1?"copy.":"copies."):
             "Recovery requires this Windows profile. Existing files stay in place.",
             plan.Str("disk")==""?"Data folder":"Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"));
@@ -603,9 +604,11 @@ partial class Dashboard {
         Fact(details,"Private folder",plan.Str("folder"));
         Fact(details,"New file",plan.Str("name"));
         foreach(var row in old) Fact(details,"Replace after check",row.Str("name")+"    ·    "+Capacity(row.Get("size")));
-        Fact(details,"Source","Live inventory and settings at creation · revision "+plan.Str("revision"));
+        Fact(details,"Source",pocket?plan.Str("files")+" save files · "+plan.Str("databases")+" databases · Requires this Windows profile":
+            "Live inventory and settings at creation · revision "+plan.Str("revision"));
         Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
-        Fact(details,"Check after creation","SHA-256, decryption and database startup in memory");
+        Fact(details,"Check after creation",pocket?"Decrypt and start offline without the live volume. Sign-in remains untested.":
+            "SHA-256, decryption and database startup in memory");
         Fact(details,"Approval expires",When(plan.Get("expires")));
         var evidence=DetailPage(form,"Plan details");
         evidence.Columns[0].FillWeight=27;
@@ -613,8 +616,8 @@ partial class Dashboard {
         Fact(evidence,"Fingerprint",approval.Str("fingerprint"));
         if(plan.Str("disk")!="") Fact(evidence,"Destination ID",plan.Str("disk"));
         foreach(var row in old) Fact(evidence,row.Str("name"),row.Str("sha256"));
-        Fact(evidence,"Settings digest",plan.Str("settings"));
-        Fact(evidence,"Version",plan.Str("release"));
+        Fact(evidence,pocket?"Manifest":"Settings digest",plan.Str(pocket?"manifest":"settings"));
+        Fact(evidence,pocket?"Image":"Version",plan.Str(pocket?"image":"release"));
         var save=Command(form,old.Length>0?"Create and replace":"Create and check",22,463,175);
         save.DialogResult=DialogResult.OK; Accent(save); save.BringToFront();
         return form;
@@ -2421,6 +2424,70 @@ partial class Dashboard {
             default: return "Could not verify the Compose hash with the project .env.";
         }
     }
+    async Task CheckPocketSave(Form sheet,Table summary,Obj report,Button volume,Button recheck,Button copy) {
+        volume.Enabled=recheck.Enabled=copy.Enabled=false;
+        var context=sheet.Controls["Context"];
+        var evidence=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Save data").Cells[1];
+        evidence.Value="Named volume    ·    Restore unverified";
+        context.Text="Checking databases and starting an offline copy in memory…";
+        try {
+            var result=await Api("compose/check-save",new {uid=report.Str("uid")});
+            if(sheet.IsDisposed) return;
+            string detail=result.Str("status")=="Passed"
+                ?result.Str("files")+" files verified    ·    "+Capacity(result.Get("bytes"))+"    ·    "+result.Str("databases")+" databases passed"
+                :result.Str("status")+"    ·    Check for active writes and retry.";
+            context.Text=detail;
+            evidence.Value=(result.Str("startup")=="Passed"?"Offline startup passed":"Startup unverified")+"    ·    "+
+                When(result.Get("checked"))+"    ·    No backup created";
+        } catch(Exception ex) {
+            if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Save volume check unavailable.";
+        } finally {
+            if(!sheet.IsDisposed) volume.Enabled=recheck.Enabled=copy.Enabled=true;
+        }
+    }
+    async void PocketBackup(Form sheet,string uid,bool check,string disk="") {
+        var context=sheet.Controls["Context"];
+        string original=context.Text;
+        sheet.Enabled=false;
+        try {
+            if(disk=="") {
+                context.Text="Checking recovery disks�";
+                var disks=(await Api("backups",new {action="disks"})).Rows("disks")
+                    .Where(d=>d.Get("dockerDisk")!=null && d.Str("disk")!=d.Str("dockerDisk") && Directory.Exists(d.Str("folder"))).ToArray();
+                if(sheet.IsDisposed) return;
+                if(disks.Length==0) { context.Text="Create a visualizer recovery copy on a separate disk in Backups first."; return; }
+                if(disks.Length>1) {
+                    sheet.Enabled=true;
+                    context.Text=original;
+                    var menu=new ContextMenuStrip {Font=TextFont};
+                    foreach(var d in disks) menu.Items.Add(d.Str("drive")+"   Disk "+d.Str("disk"),null,
+                        delegate { PocketBackup(sheet,uid,check,d.Str("id")); });
+                    menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+                    menu.Show(Cursor.Position);
+                    return;
+                }
+                disk=disks[0].Str("id");
+            }
+            const string route="compose/save-backup";
+            context.Text=check?"Starting the encrypted copy offline�":"Checking the live save and estimating backup size�";
+            var result=await Api(route,new {action=check?"check":"plan",disk,uid});
+            if(sheet.IsDisposed) return;
+            if(!check) {
+                sheet.Enabled=true;
+                using(var review=RecoveryCopySheet(result)) {
+                    if(review.ShowDialog(sheet)!=DialogResult.OK) { context.Text=original; return; }
+                }
+                sheet.Enabled=false;
+                context.Text="Encrypting and verifying offline startup�";
+                result=await Api(route,new {action="store",disk,plan=result.Map("plan"),fingerprint=result.Str("fingerprint")});
+                if(sheet.IsDisposed) return;
+                if(result.Str("outcome")!="Verified") { context.Text="Recovery required. Check History and the recovery folder."; return; }
+            }
+            context.Text="Offline restore passed   �   "+result.Str("name");
+        } catch(Exception ex) {
+            if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Check History and the recovery disk before retrying.";
+        } finally { if(!sheet.IsDisposed) sheet.Enabled=true; }
+    }
     void InspectOverride(Entry owner) {
         ComposeReview(this,new Obj{{"target",owner.record.Str("reviewTarget")},{"uid",owner.id},{"inspect",true}});
     }
@@ -2467,7 +2534,7 @@ partial class Dashboard {
         var copy=Command(sheet,"Copy review",22,463,123); copy.Enabled=false; copy.BringToFront();
         var template=Command(sheet,"Docker template",155,463,154); template.Enabled=false; template.BringToFront();
         template.Visible=!draft.Yes("inspect");
-        var volume=Command(sheet,"Check save data",155,463,154); volume.Visible=false; volume.BringToFront();
+        var volume=Command(sheet,"Save data ▾",155,463,154); volume.Visible=false; volume.BringToFront();
         var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
         var write=Command(sheet,"Save file…",468,463,116); write.Visible=false; write.BringToFront();
         var recheck=Command(sheet,"Recheck",464,463,112); recheck.Enabled=false; recheck.BringToFront();
@@ -2636,26 +2703,15 @@ partial class Dashboard {
             }
         };
         sheet.Shown+=refresh; recheck.Click+=refresh;
-        volume.Click+=async delegate {
-            volume.Enabled=recheck.Enabled=copy.Enabled=false;
-            var context=sheet.Controls["Context"];
-            var evidence=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Save data").Cells[1];
-            evidence.Value="Named volume    ·    Restore unverified";
-            context.Text="Checking databases and starting an offline copy in memory…";
-            try {
-                var result=await Api("compose/check-save",new {uid=report.Str("uid")});
-                if(sheet.IsDisposed) return;
-                string detail=result.Str("status")=="Passed"
-                    ?result.Str("files")+" files verified    ·    "+Capacity(result.Get("bytes"))+"    ·    "+result.Str("databases")+" databases passed"
-                    :result.Str("status")+"    ·    Check for active writes and retry.";
-                context.Text=detail;
-                evidence.Value=(result.Str("startup")=="Passed"?"Offline startup passed":"Startup unverified")+"    ·    "+
-                    When(result.Get("checked"))+"    ·    No backup created";
-            } catch(Exception ex) {
-                if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Save volume check unavailable.";
-            } finally {
-                if(!sheet.IsDisposed) volume.Enabled=recheck.Enabled=copy.Enabled=true;
-            }
+        volume.Click+=delegate {
+            var menu=new ContextMenuStrip {Font=TextFont};
+            menu.Items.Add("Check live copy").Click+=async delegate {
+                await CheckPocketSave(sheet,summary,report,volume,recheck,copy);
+            };
+            menu.Items.Add("Back up to disk…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),false); };
+            menu.Items.Add("Verify saved backup…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),true); };
+            menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+            menu.Show(volume,0,volume.Height);
         };
         copy.Click+=delegate {
             var text=new StringBuilder(report.Str("target")).Append("    ").AppendLine(When(report.Get("checked")));

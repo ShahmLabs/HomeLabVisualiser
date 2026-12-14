@@ -7,21 +7,23 @@ const sha = data => createHash('sha256').update(data).digest();
 const entries = [];
 let bytes = 0;
 
-function copySave(dir, depth) {
+const restoring = process.argv[1] === 'recovery';
+function checkSave(dir, depth) {
     if (depth > 16) throw Error();
-    fs.mkdirSync(dir);
-    for (const name of fs.readdirSync('/app/' + dir)) {
+    if (!restoring) fs.mkdirSync(dir);
+    const base = restoring ? '' : '/app/';
+    for (const name of fs.readdirSync(base + dir)) {
         const path = dir + '/' + name;
-        const source = '/app/' + path;
+        const source = base + path;
         const stat = fs.lstatSync(source);
         if (entries.length >= 4096) throw Error();
         const key = Buffer.from(path.slice('save/'.length) + '\0');
         if (stat.isDirectory()) {
             entries.push([key, Buffer.alloc(0)]);
-            copySave(path, depth + 1);
+            checkSave(path, depth + 1);
         } else {
             if (!stat.isFile() || stat.nlink !== 1 || (bytes += stat.size) > 192*1024**2) throw Error();
-            fs.copyFileSync(source, path, fs.constants.COPYFILE_EXCL);
+            if (!restoring) fs.copyFileSync(source, path, fs.constants.COPYFILE_EXCL);
             entries.push([key, sha(fs.readFileSync(path))]);
         }
     }
@@ -30,9 +32,14 @@ function copySave(dir, depth) {
 async function check() {
     const mounts = fs.readFileSync('/proc/mounts', 'utf8').split('\n').map(line => line.split(' '));
     if (!mounts.some(([,path,type]) => path === '/work' && type === 'tmpfs') ||
-        !mounts.some(([,path,,flags]) => path === '/app/save' && flags.split(',').includes('ro'))) return;
+        (!restoring && !mounts.some(([,path,,flags]) => path === '/app/save' && flags.split(',').includes('ro')))) return;
     process.chdir('/work');
-    copySave('save', 0);
+    if (restoring) {
+        execFileSync('/usr/bin/tar', ['-xzf','-','--no-same-owner','--no-same-permissions'],
+            {stdio:['inherit','ignore','ignore'],timeout:12000});
+        if (!fs.lstatSync('save').isDirectory()) return;
+    }
+    checkSave('save', 0);
     const manifest = createHash('sha256');
     for (const [name, digest] of entries.sort((a,b) => Buffer.compare(a[0],b[0]))) {
         manifest.update(name).update(digest);
@@ -47,7 +54,7 @@ async function check() {
         ['webview-scroll.cjs',process.argv[3]],
         ['scene-memory.cjs',process.argv[4]]
     ]) {
-        fs.copyFileSync('/app/' + name, name);
+        if (!restoring) fs.copyFileSync('/app/' + name, name);
         if (sha(fs.readFileSync(name)).toString('hex') !== hash) return;
         execFileSync(process.execPath, [name], {stdio:'ignore',timeout:5000});
     }

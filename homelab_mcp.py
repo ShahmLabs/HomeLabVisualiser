@@ -930,6 +930,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
     "config":"Save selected preferences to the canonical Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
@@ -1011,6 +1012,9 @@ def remember(adapter, approval):
     if adapter=="dns":
         view.update(fields(plan,"sha256 proposedSha256 line routeCount routesDigest binding"))
         view["rollback"] = "Failed checks trigger rollback if the file still matches. Conflicts require manual recovery."
+    if adapter=="pocket":
+        view.update(fields(plan,"disk sourceDisk destinationDisk folder replace files bytes databases manifest image estimatedBytes"))
+        view["rollback"] = "No live application changes. Failed checks retain the old copy. Removed copies cannot be recovered."
     if adapter=="recovery":
         view.update(plan,rollback="No live settings change. The new file stays on disk for manual management.")
         if plan.get("replace"):
@@ -1133,6 +1137,17 @@ def compose_checks(model):
     if model.get("historical"):
         result["earlierHashFields"] = model["historical"]["fields"]
     return result
+
+
+@mcp.tool(annotations=LOCAL)
+def homelab_pocketrisu_backup(disk: str, action: Literal["preview","check"]="check") -> dict[str,Any]:
+    """Check the latest encrypted PocketRisu copy without mounting the live volume, or preview a new copy for homelab_apply. Select an initialized private folder from homelab_recovery_disks on a different physical disk from Docker. Review replace carefully."""
+    if action=="check":
+        return api("compose/save-backup",dict(action="check",disk=disk))
+    for uid,node in api("topology")["sources"].get("Docker",{}).get("nodes",{}).items():
+        if node["kind"]=="container" and node["name"]=="local-pocketrisu":
+            return remember("pocket",api("compose/save-backup",dict(action="plan",disk=disk,uid=uid)))
+    raise ToolError("PocketRisu not found.")
 
 
 @mcp.tool(annotations=LOCAL)
@@ -1547,6 +1562,8 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
         approval["confirm"] = view["name"]
     if view["expires"]<=time.time():
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")
+    if route=="pocket":
+        return api("compose/save-backup",dict(action="store",disk=view["disk"],**approval))
     if route=="recovery":
         result = run_backup(dict(action="store",disk=view["disk"],**approval))
         return dict(result,created=True,applied=not result["failed"] and result.get("startup",{}).get("status")=="Passed" and

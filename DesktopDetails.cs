@@ -163,7 +163,8 @@ partial class Dashboard {
         switch(node.Str("kind")) {
             case "container":
                 show("Docker health",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
-                if(node.ContainsKey("restartTarget")) show("Restart policy",PolicyName(node.Str("restartPolicy")));
+                if(node.ContainsKey("restartTarget") || node.ContainsKey("stack")) show("Restart policy",PolicyName(node.Str("restartPolicy")));
+                if(Fresh("Docker") && node.ContainsKey("powerBlocker")) show("Dependency",node.Map("powerBlocker").Str("reason"));
                 var endpoint=snapshot.Map("endpoints").Map(id);
                 if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",
                     Fresh("Docker") && Fresh(endpoint.Str("source"))?endpoint.Str("detail"):"Stale");
@@ -1027,7 +1028,12 @@ partial class Dashboard {
                         var button=Command(f,"Manage ▾",left,463,110); button.BringToFront(); left+=120;
                         button.Click+=delegate {
                             var menu=new ContextMenuStrip {Font=TextFont};
+                            if(node.ContainsKey("stack"))
+                                menu.Items.Add("Service settings").Click+=delegate { f.Close(); ManageStack(id,node); };
                             menu.Items.Add("All settings").Click+=delegate { f.Close(); Navigate("Settings",ownerId:id); };
+                            var blocker=node.Map("powerBlocker");
+                            if(nodes.ContainsKey(blocker.Str("uid")))
+                                menu.Items.Add("Open "+blocker.Str("service")).Click+=delegate { f.Close(); Navigate("Containers",selectId:blocker.Str("uid")); };
                             foreach(string op in node.Items("powerActions")) {
                                 string label=op=="adopt"?"Accept current state":Sentence(op)+" container";
                                 menu.Items.Add(label+"...").Click+=delegate { f.Close(); PreviewContainerAction(id,op); };

@@ -375,7 +375,9 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
-                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions"))
+                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions stack stackService"))
+                if blocker:=n.get("powerBlocker"):
+                    rows[uid]["powerBlocker"] = dict(fields(blocker,"service reason"),componentId=reference(blocker["uid"]))
                 if status=="Current" and uid in samples:
                     sample = samples[uid]
                     rows[uid]["resources"] = dict(observed=stats["observed"],cpuPercent=sample.get("cpu"),

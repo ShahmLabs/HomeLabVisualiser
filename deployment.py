@@ -219,7 +219,7 @@ def verify_services(name,rows,specs,expected):
         raise ValueError("Project identity, health or runtime settings differ from the approved state.")
 
 
-def state(db,name):
+def state(db,name,*,for_power=False):
     last = control.latest(db,"deploy/"+name)
     if not last:
         return 0,{},None
@@ -227,7 +227,11 @@ def state(db,name):
     if result not in ("Verified","Rolled back"):
         raise ValueError("Unfinished deployment. Reconcile the project and receipt before retrying.")
     plan = json.loads(body)
-    return version,plan["after" if result=="Verified" else "before"],plan
+    specs = plan["after" if result=="Verified" else "before"]
+    if not for_power:
+        for key in specs:
+            control.check_recovery(control.latest(db,f"power/{name}/{key}"),"set")
+    return version,specs,plan
 
 
 def latest_projects(db):
@@ -582,17 +586,55 @@ def apply(db,approval):
         control.LOCK.release()
 
 
-def service_state(uid):
+def power_blocker(specs,states,key,action):
+    if action in ("stop","restart"):
+        for other,spec in specs.items():
+            if key in spec.get("depends_on",[]) and states[other][0]!="exited":
+                return dict(service=other,reason=f"Stop {other} first. It depends on {key}.")
+    if action in ("start","restart"):
+        for dep in specs[key].get("depends_on",[]):
+            if states[dep]!=("running","healthy"):
+                return dict(service=dep,reason=f"Start {dep} and wait for a healthy check before starting {key}.")
+
+
+def managed_service(db,name,key,uid,action):
+    version,specs,plan = state(db,name,for_power=True)
+    if key not in specs or "container:"+plan["verified"]["containers"].get(key,"")!=uid:
+        raise IdentityConflict("Select a service from the last verified deployment.")
+    if action!="adopt":
+        for service in specs:
+            if service!=key:
+                control.check_recovery(control.latest(db,f"power/{name}/{service}"),"set")
+    expected = plan["newHashes" if specs==plan["after"] else "oldHashes"]
+    rows,ids,net = current(name,plan["owner"],[(specs,expected)])
+    if dict(containers=ids,network=net)!=plan["verified"]:
+        raise IdentityConflict("Stack resources changed. Check ownership and the saved deployment.")
+    check_storage(plan,ids)
+    services = {r[7]:r for r in rows}
+    blocker = power_blocker(specs,{r[7]:(r[4],r[5]) for r in rows},key,action)
+    if blocker:
+        raise ValueError(blocker["reason"])
+    return services[key],version
+
+
+def service_state(uid,db=None,action=None):
     rows = docker()
     row = next((r for r in rows if "container:"+r[0]==uid),None)
     if (not row or len(row)<23 or row[17] or not re.fullmatch(r"[a-f0-9]{64}",row[19] or "")
-            or f"{row[6]}/{row[7]}" not in RESTART_SERVICES or sum(r[6:8]==row[6:8] for r in rows)!=1):
+            or sum(r[6:8]==row[6:8] for r in rows)!=1):
         raise ValueError("Select a supported, single-instance Compose service.")
+    version = None
+    if f"{row[6]}/{row[7]}" not in RESTART_SERVICES:
+        if db is None or not re.fullmatch(NAME,row[6] or ""):
+            raise ValueError("Choose a supported service or a verified visualizer deployment.")
+        row,version = managed_service(db,row[6],row[7],uid,action)
     if row[22] not in POLICIES or cli("container","inspect","--format",
             "{{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.HostConfig.AutoRemove}}",row[0])!="0 false":
         raise ValueError("Custom retry limits and auto-removal require the Compose owner.")
     identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
                     restarts=row[13],target=f"restart/{row[6]}/{row[7]}")
+    if version is not None:
+        identity["deployment"] = version
     return identity,row[22],row[4],row[5]
 
 
@@ -602,7 +644,7 @@ def restart_state(uid):
 
 
 def power_plan(db,uid,action):
-    identity,policy,state,health = service_state(uid)
+    identity,policy,state,health = service_state(uid,db,action)
     target = "power/"+identity["target"].split("/",1)[1]
     if action!="adopt":
         control.check_recovery(control.latest(db,identity["target"]),"set")
@@ -630,7 +672,7 @@ def power_preview(db,request):
     return dict(plan=plan,fingerprint=sign({"power":plan}))
 
 
-def run_power(plan):
+def run_power(db,plan):
     action,identity = plan["action"],plan["identity"]
     if action=="adopt":
         return "Adopted"
@@ -644,7 +686,7 @@ def run_power(plan):
             if time.monotonic()>=deadline:
                 return "Recovery required"
             time.sleep(1)
-    observed,policy,state,health = service_state(uid)
+    observed,policy,state,health = service_state(uid,db,action)
     if policy!=plan["policy"] or dict(observed,started=identity["started"],restarts=identity["restarts"])!=identity:
         return "Recovery required"
     if action=="stop":
@@ -674,7 +716,7 @@ def power_apply(db,approval):
             outcome = "Recovery required"
             try:
                 if control.latest(db,plan["target"])==(rid,record,"Pending"):
-                    outcome = run_power(plan)
+                    outcome = run_power(db,plan)
             except (OSError,ValueError,subprocess.SubprocessError):
                 pass
             with db:

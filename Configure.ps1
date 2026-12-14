@@ -47,7 +47,7 @@ param(
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
-    [Parameter(ParameterSetName='Preview')][ValidateSet('deploy','config','restart','watch','dns')][string]$Adapter,
+    [Parameter(ParameterSetName='Preview')][ValidateSet('deploy','config','restart','power','watch','dns')][string]$Adapter,
     [Parameter(ParameterSetName='Approve',Mandatory)][psobject]$Approve,
     [Parameter(ParameterSetName='Approve')][ValidateNotNullOrEmpty()][string]$ConfirmName
 )
@@ -137,7 +137,7 @@ if ($ConnectSeerr -or $DisconnectSeerr -or $ConnectQbittorrent -or $DisconnectQb
     }
     try { return Invoke-VisualizerApi "$app/preview" $draft } finally { $draft.Remove('key') }
 }
-if ($Approve -and $Approve.plan.scope -cin 'deploy','restart','config') {
+if ($Approve -and $Approve.plan.scope -cin 'deploy','restart','config','power') {
     if (!$ConfirmName -or $ConfirmName -cne $Approve.plan.name) {
         throw 'Review the signed plan and supply the exact name with -ConfirmName.'
     }
@@ -145,7 +145,7 @@ if ($Approve -and $Approve.plan.scope -cin 'deploy','restart','config') {
         plan=$Approve.plan; fingerprint=$Approve.fingerprint; confirm=$ConfirmName
     }
 }
-if ($ConfirmName) { throw 'Use -ConfirmName only for deployment, restart policy or Compose file approvals.' }
+if ($ConfirmName) { throw 'Use -ConfirmName only for deployment, container action, restart policy or Compose file approvals.' }
 if ($Approve -and $Approve.plan.scope -cin 'watch','dns') {
     return Invoke-VisualizerApi ($Approve.plan.scope+'/apply') $Approve
 }

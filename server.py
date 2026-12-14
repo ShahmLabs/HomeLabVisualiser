@@ -160,22 +160,37 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     network.correlate(sources)
     containers = sources.get("Docker",{}).get("nodes",{})
     if containers:
+        def add_power(node,target):
+            node.pop("powerBlocker",None)
+            if node.get("state") in ("running","exited") and node.get("health") and not node.get("privileged"):
+                last = control.latest(db,"power/"+target)
+                node["powerActions"] = (["adopt"] if last and last[2]=="Recovery required" else
+                                        ["start"] if node["state"]=="exited" else ["restart","stop"])
+
         for edge in sources["Docker"].get("edges",[]):
             if edge["relation"]=="instantiated by" and edge["a"].removeprefix("compose:") in deployment.RESTART_SERVICES:
                 node = containers[edge["b"]]
                 if not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
                     if node.get("health")=="healthy" and node.get("state")=="running":
                         node["restartTarget"] = edge["a"][8:]
-                    if node.get("state") in ("running","exited") and node.get("health"):
-                        last = control.latest(db,"power/"+edge["a"][8:])
-                        node["powerActions"] = (["adopt"] if last and last[2]=="Recovery required" else
-                                                ["start"] if node["state"]=="exited" else ["restart","stop"])
+                    add_power(node,edge["a"][8:])
         for _,target,body,status in deployment.latest_projects(db):
             if status in ("Verified","Rolled back"):
-                for service,cid in json.loads(body)["verified"]["containers"].items():
-                    node = containers.get("container:"+cid)
-                    if node:
-                        node.update(stack=target[7:],stackService=service)
+                plan = json.loads(body)
+                specs = plan["after" if status=="Verified" else "before"]
+                ids = plan["verified"]["containers"]
+                members = {s:containers.get("container:"+cid,{}) for s,cid in ids.items()}
+                states = {s:(n.get("state"),n.get("health")) for s,n in members.items()}
+                for service,node in members.items():
+                    if not node:
+                        continue
+                    node.update(stack=target[7:],stackService=service)
+                    add_power(node,target[7:]+"/"+service)
+                    for action in list(node.get("powerActions",[])):
+                        blocker = deployment.power_blocker(specs,states,service,action)
+                        if blocker:
+                            node["powerActions"].remove(action)
+                            node["powerBlocker"] = dict(blocker,uid="container:"+ids[blocker["service"]])
     report = sources.get("WUD", {})
     coordinator = report.get("nodes",{}).get("coordinator:wud-v19")
     if coordinator:

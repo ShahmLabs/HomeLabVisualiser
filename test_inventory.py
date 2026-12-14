@@ -259,6 +259,24 @@ class InventoryTests(unittest.TestCase):
         removed = self.collect(lambda: [])
         self.assertEqual(removed["incidents"][0]["outcome"], "No longer observed")
 
+    def test_managed_power_follows_receipt_ids_and_dependency_health(self):
+        plan = dict(after={"web":{"depends_on":["db"]},"db":{}},verified={"containers":{"web":"a","db":"b"}})
+        self.db.execute("INSERT INTO control_changes(target,plan,outcome) VALUES('deploy/hv-demo',?,'Verified')",
+                        (json.dumps(plan),))
+        app = ["a","/web","image","web:v1","running","healthy","hv-demo","web","db:service_healthy",{}, {},[],[],0,"a"]
+        db = ["b","/db","image","db:v1","running","healthy","hv-demo","db","",{}, {},[],[],0,"a"]
+        def nodes():
+            return self.collect(lambda:[app,db])["sources"]["Docker"]["nodes"]
+        running = nodes()
+        self.assertEqual(running["container:b"]["powerActions"],[])
+        self.assertEqual(running["container:b"]["powerBlocker"]["uid"],"container:a")
+        app[4],db[5] = "exited","starting"
+        self.assertEqual(nodes()["container:a"]["powerActions"],[])
+        db[5] = "healthy"
+        self.assertEqual(nodes()["container:a"]["powerActions"],["start"])
+        app[0] = "replacement"
+        self.assertNotIn("powerActions",nodes()["container:replacement"])
+
     def test_service_reliability_separates_missing_checks_and_restarts(self):
         app = ["id", "/web","image","web:v1","running",None,"demo","web","db:service_healthy",{}, {},[],[],0,"a"]
         db = ["data","/db","image","db:v1","running","healthy","demo","db","",{}, {},[],[],0,"a"]

@@ -676,13 +676,15 @@ partial class Dashboard {
                 var last=IncidentRun(n,node);
                 if(last!=null) {
                     UpgradeEvidence(f,last,show);
-                    show("Run start",When(last.Num("start")/1000));
+                    if(last.Get("start")!=null) show("Run start",When(last.Num("start")/1000));
                     var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
                     show("Hold reason",String.Join(", ",reasons));
                     if(last.Get("durationMs")!=null) show("Duration",(last.Num("durationMs")/1000).ToString("0.##")+" s");
                     string error=RunError(last);
-                    if(error!="") show("Task result",TaskResult(error,true));
+                    var failure=n.Map("taskFailure");
+                    if(error!="") show(failure.Str("event","Task result"),TaskResult(error,true));
                     else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
+                    if(failure.ContainsKey("check")) show("Check next",failure.Str("check"));
                 }
             } else if(page=="Verification") {
                 if(n.ContainsKey("invalid")) show("Recheck",n.Str("invalid"));

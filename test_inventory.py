@@ -811,13 +811,14 @@ class InventoryTests(unittest.TestCase):
                            task=[dict(Name="Example",triggers=[trigger],registration=registration)])
             return json.loads(scan(self.db, {"Windows":lambda:windows,"Events":lambda:dict(events=batch)}))
 
-        failed = collect("a","2147942401","Daily")
+        failed = collect("a","2147942402","Daily")
+        self.assertEqual(failed["incidents"][0]["taskFailure"]["reason"],"File not found")
         evidence = failed["sources"]["Events"]["nodes"]["execution:example"]
         self.assertEqual(evidence["trigger"],"Time trigger")
         self.assertEqual(evidence["state"],"Action needs review")
         self.assertEqual(evidence["binding"],"Partial definition")
         self.assertIsNone(failed["incidents"][0]["ended"])
-        changed = collect("a","2147942401","Hourly")
+        changed = collect("a","2147942402","Hourly")
         self.assertEqual(changed["sources"]["Events"]["nodes"]["execution:example"]["binding"],
                          "Changed since observation")
         recovered = collect("b","0","Hourly","original")
@@ -825,6 +826,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["state"],"Action returned zero")
         self.assertEqual(current["failedRuns"],1)
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
+        self.assertNotIn("taskFailure",recovered["incidents"][0])
         self.assertEqual(current["binding"],"Matched at observation")
         changed = collect("b","0","Hourly","replacement")
         self.assertEqual(changed["sources"]["Events"]["nodes"]["execution:example"]["binding"],"Changed since observation")

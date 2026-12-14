@@ -329,6 +329,13 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                 row.pop("related",None)
         if incident["uid"].startswith("execution:"):
             row["name"] = task_label(row["name"])
+            if incident.get("evidenceKind")=="Task event" and freshness(snap,"Events")=="Current":
+                node = sources["Events"]["nodes"][incident["uid"]]
+                if node.get("correlation") and incident.get("ended") is None:
+                    row.setdefault("scheduler",dict(componentId=row["componentId"],
+                        runId=reference(incident["uid"]+"\0"+node["correlation"])))
+                    if "taskFailure" in incident:
+                        row["taskFailure"] = incident["taskFailure"]
         if incident.get("possibleTarget"):
             row["possibleTargetId"] = reference(incident["possibleTarget"]["uid"])
             row["possibleTarget"] = fields(incident["possibleTarget"],"via probe")

@@ -430,6 +430,26 @@ def coordinator_runs(current, old, events):
                                      observed=events["observed"])
 
 
+def task_failure(run):
+    for event in reversed(run["events"]):
+        value = str(event.get("result"))
+        if not re.fullmatch(r"[0-9]{1,10}",value) or not 0 < int(value) <= 0xFFFFFFFF:
+            continue
+        code = int(value)
+        failure = dict(record=event["record"],result=value,event=event["label"])
+        if 0x80070000 < code <= 0x8007FFFF:
+            failure["hresult"] = f"0x{code:08X}"
+            message = {2:"File not found",3:"Path not found",5:"Access denied",32:"File in use",
+                       193:"Invalid executable",267:"Invalid directory",1058:"Service disabled",
+                       1314:"Required privilege missing",1326:"Sign-in failed",1385:"Sign-in type denied",
+                       1460:"Timed out"}.get(code & 0xffff)
+            if message:
+                failure["reason"] = message
+            if code in (0x80070002,0x80070003) and event["label"] in ("Start failed","Action launch failed"):
+                failure["check"] = "Check the scheduled executable and working folder under the task account."
+        return failure
+
+
 def incident_context(snapshot):
     """Link open observations at scan time. Never project today's route onto closed incidents."""
     sources = snapshot["sources"]
@@ -488,6 +508,10 @@ def incident_context(snapshot):
             continue
         if node.get("kind") == "execution":
             row.update(evidenceAt=node["lastEvent"],evidenceKind="Task event")
+            run = next((r for r in source.get("runs",{}).get(node.get("name"),[])
+                        if r["correlation"]==node.get("correlation")),None)
+            if run and (failure:=task_failure(run)):
+                row["taskFailure"] = failure
         elif node.get("kind") == "coordinator":
             row.update(evidenceAt=node["finished"],evidenceKind="Report finished")
         if selected and uid in (coordinator,execution):

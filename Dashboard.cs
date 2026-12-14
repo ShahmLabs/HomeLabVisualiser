@@ -1401,6 +1401,7 @@ partial class Dashboard : Form {
                 if(run!=null) {
                     string error=RunError(run);
                     if(run.Items("holds").Length>0) detail="Sync hold · "+run.Rows("holds").Last().Str("category");
+                    else if(i.Map("taskFailure").Str("reason")!="") detail=i.Map("taskFailure").Str("reason")+" · "+TaskResult(error);
                     else if(error!="") detail="Task result · "+TaskResult(error);
                 }
                 Row(i.Str("id"),i,node.Count>0?ComponentName(node):DisplayName(i.Str("name")).Replace("Custom - ",""),detail,

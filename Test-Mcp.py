@@ -163,6 +163,14 @@ async def check(entry):
                 assert cleanup["after"]["count"]==path["user"]["count"]-len(path["duplicates"])
                 assert (await call("apply",fingerprint=cleanup["fingerprint"]))["applied"] is False
                 assert json.loads(prompts[-1].split("\n",1)[1])==cleanup
+            alerts = (await call("settings",query="ramAlert",limit=50))["rows"]
+            targets = [r["target"] for r in alerts if r["adapter"]=="ram" and r["access"]=="Edit" and not r["stored"]][:2]
+            if len(targets)==2:
+                group = await call("preview_ram",targets=targets,percent=85,required=3)
+                assert [r["target"] for r in group["changes"]]==targets
+                assert all(r["after"]==dict(threshold=85,required=3,limit=r["limit"]) for r in group["changes"])
+                assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==group
             monitors = (await call("settings",query="latencyAlert",limit=50))["rows"]
             editable_monitor = next((r for r in monitors if r["access"]=="Edit" and r["stored"] is None),None)
             if editable_monitor:

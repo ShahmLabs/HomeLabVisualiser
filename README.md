@@ -138,6 +138,10 @@ The collector serves API responses only. Earlier browser assets remain in the so
 
 MCP container records include `resources` when Docker inventory and stats are current. The timestamp belongs to the stats sample. `usedBytes` converts Docker's rounded display value. A zero `capBytes` indicates no configured container cap.
 
+**Container resources → Bulk alerts** sets a shared RAM threshold or disables alerts for selected running containers. Select shown uses the current filter. Clearing the filter preserves selections. Review skips unchanged rules. Paused rules with changed caps require individual review. One approval saves up to 50 changes together. Restoring any member previews the entire group with its original values and checks each revision and RAM cap again.
+
+For MCP, use `homelab_settings(query="ramAlert", limit=50)` and pass 2–50 distinct editable targets to `homelab_preview_ram(targets=…, percent=85, required=3)`. Omit unchanged targets. Use zero percent to disable alerts. This only changes the visualizer's local monitoring rules.
+
 Select a running container and choose **RAM alert**, or search for RAM alert in Settings. Choose 1–100% and 1–10 consecutive samples. The approval binds the container, cap and rule revision. High readings open a Stats incident. It clears below the threshold minus five points, with a floor of 1%. Missing samples reset a pending streak. A failed collector cannot prove recovery. A changed cap pauses that rule and a new container ID needs its own rule. Use Load previous for the same cap or set 0 to disable, then preview and approve. The container itself stays unchanged.
 
 Settings lists saved rules by default. A container's Settings and search also include unconfigured rules. Details shows the current cap, any different saved cap and, when available, the consecutive sample count and clearing threshold. Awaiting scan means the saved rule has yet to be confirmed by current measurements. Check History for changes and restore previews.

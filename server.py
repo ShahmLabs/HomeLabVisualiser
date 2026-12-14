@@ -365,16 +365,24 @@ def restore_preview(db,request,docker):
     if route=="path":
         return control.path_preview(db,dict(target=plan["target"],version=version,action="set",
                                             machine=plan["machine"],user=plan["after"]),plan)
-    if route=="latency":
+    if route in ("latency","ram"):
         def previous(i,item):
+            if route=="ram":
+                prior = item["before"] or {}
+                if prior.get("limit",item["limit"])!=item["limit"]:
+                    raise ValueError("The original RAM cap no longer matches. Review a new alert.")
+                return dict(uid=item["uid"],limit=item["limit"],version=i,
+                            percent=prior.get("threshold",0),required=prior.get("required",3))
             return dict(uid=item["uid"],version=i,**(item["before"] or dict(milliseconds=0,required=1)))
         draft = previous(version,plan)
         if "batch" in plan:
             changes = [previous(i,json.loads(body)) for i,body in db.execute("""SELECT id,plan FROM control_changes
-                WHERE target LIKE 'latency/%' AND json_extract(plan,'$.batch')=? ORDER BY id""",(plan["batch"],))]
+                WHERE target LIKE ? AND json_extract(plan,'$.batch')=? ORDER BY id""",(route+"/%",plan["batch"]))]
             if len(changes)!=plan["batchSize"]:
-                raise ValueError("Incomplete latency alert group. Review History.")
+                raise ValueError("Incomplete alert group. Review History.")
             draft = dict(changes=changes)
+        if route=="ram":
+            return control.ram_preview(db,draft,docker)
         return control.latency_preview(db,draft,latency_monitors())
     if route=="assistant":
         prior = plan["before"]
@@ -390,12 +398,6 @@ def restore_preview(db,request,docker):
         else:
             draft = reversal(version,plan)
         return compose.preview(db,draft,docker)
-    if route=="ram":
-        prior = plan["before"] or {}
-        if prior.get("limit",plan["limit"]) != plan["limit"]:
-            raise ValueError("The original RAM cap no longer matches. Review a new alert.")
-        return control.ram_preview(db,dict(uid=plan["uid"],limit=plan["limit"],version=version,
-            percent=prior.get("threshold",0),required=prior.get("required",3)),docker)
     if route=="media":
         if "batch" in plan:
             members = [(i,json.loads(p)) for i,p in db.execute("""SELECT id,plan FROM control_changes
@@ -474,8 +476,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = (65536 if self.path=="/api/latency/apply" else 32768 if self.path=="/api/media/apply" else
-                     16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview") else 4096)
+            limit = (65536 if self.path in ("/api/latency/apply","/api/ram/apply") else 32768 if self.path=="/api/media/apply" else
+                     16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
             request = json.loads(self.rfile.read(size))

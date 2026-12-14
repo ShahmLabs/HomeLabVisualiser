@@ -464,8 +464,8 @@ partial class Dashboard : Form {
                 return;
             }
             if(page=="Compose") { using(var sheet=ComposeSurvey()) sheet.ShowDialog(this); return; }
-            if(page=="Monitors" || page=="Settings" && variableOwner=="latency") {
-                using(var sheet=LatencyGroupSheet()) sheet.ShowDialog(this);
+            if(Board=="Container resources" || page=="Monitors" || page=="Settings" && variableOwner=="latency") {
+                using(var sheet=AlertGroupSheet(Board=="Container resources")) sheet.ShowDialog(this);
                 return;
             }
             if(page=="Media apps") {
@@ -647,8 +647,9 @@ partial class Dashboard : Form {
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=key=="Verification" && selectId=="";
-        review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps" || key=="Monitors";
-        review.Text=key=="Monitors" || key=="Settings" && ownerId=="latency"?"Bulk alerts":key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
+        bool alertsPage=Board=="Container resources" || key=="Monitors" || key=="Settings" && ownerId=="latency";
+        review.Visible=alertsPage || key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
+        review.Text=alertsPage?"Bulk alerts":key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);

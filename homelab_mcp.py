@@ -885,7 +885,7 @@ pending = {}
 
 def remember(adapter, approval):
     plan = approval["plan"]
-    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media","latency"):
+    if adapter not in IMPACT or "changes" in plan and adapter not in ("compose","windows","media","latency","ram"):
         raise ToolError("This adapter does not support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
@@ -927,8 +927,8 @@ def remember(adapter, approval):
         view["archive"] = plan["archive"]
         view["impact"] = "Restore selected visualizer preferences only. " + view["impact"]
     if "changes" in plan:
-        if adapter=="latency":
-            view["changes"] = [fields(c,"target name version before after") for c in plan["changes"]]
+        if adapter in ("ram","latency"):
+            view["changes"] = [fields(c,"target name version limit before after") for c in plan["changes"]]
         elif adapter=="media":
             view["changes"] = [fields(c,"target app version path revision before after health task relatedRevision") for c in plan["changes"]]
             if not plan.get("section"):
@@ -1192,6 +1192,21 @@ def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_ram(targets: list[str], percent: int, required: int) -> dict[str,Any]:
+    """Preview local alerts for 2–50 distinct ramAlert targets from homelab_settings. Use 1–100 percent and 1–10 readings, or zero percent to disable. Omit unchanged targets. Docker limits are unchanged."""
+    if not 2<=len(targets)<=50 or len(set(targets))!=len(targets):
+        raise ToolError("Choose 2–50 different containers.")
+    editors = api("registry")["editors"]
+    changes = []
+    for target in targets:
+        editor = editors.get(target,{})
+        if not editor or target!="ram/"+editor.get("uid",""):
+            raise ToolError("Select editable ramAlert targets.")
+        changes.append(dict(fields(editor,"uid limit version"),percent=percent,required=required))
+    return remember("ram",api("ram/preview",dict(changes=changes)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_latency(targets: list[str], milliseconds: int, required: int) -> dict[str,Any]:
     """Preview one local alert rule for 2–50 exact latencyAlert targets from homelab_settings. Choose 1–60000 ms and 1–10 consecutive readings, or 0 ms to disable existing rules. Omit unchanged targets. No Kuma writes."""
     if not 2<=len(targets)<=50 or len(set(targets))!=len(targets) or not 0<=milliseconds<=60000 or not 1<=required<=10:
@@ -1312,7 +1327,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[str,Any]:
-    """Preview reversal from homelab_history with the same target filter. Any member of a Windows, latency, media or Compose batch restores the entire batch."""
+    """Preview reversal from homelab_history with the same target filter. Any member of a Windows, RAM, latency, media or Compose batch restores the entire batch."""
     data = api("history",{"target":target} if target else None)
     receipt = next((r for r in data["receipts"] if r["id"]==id and r["fingerprint"]==fingerprint),None)
     if not receipt or receipt.get("restore") not in IMPACT:

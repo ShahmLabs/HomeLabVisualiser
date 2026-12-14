@@ -363,9 +363,9 @@ def ram_policy(db, uid):
     return dict(version=last[0],after=plan["after"],before=plan["before"])
 
 
-def ram_preview(db, draft, docker):
+def ram_change(db, draft, containers, grouped):
     uid = draft.get("uid")
-    row = next((r for r in docker() if "container:"+r[0] == uid),None)
+    row = containers.get(uid) if isinstance(uid,str) else None
     if not row or row[20] != draft.get("limit"):
         raise ValueError("Container or RAM limit changed. Refresh resources.")
     current = ram_policy(db,uid)
@@ -378,10 +378,28 @@ def ram_preview(db, draft, docker):
     if threshold and row[4] != "running":
         raise ValueError("Alerts require a running container.")
     after = dict(threshold=threshold,required=required,limit=row[20]) if threshold else None
+    if grouped and current["after"] and current["after"]["limit"]!=row[20]:
+        raise ValueError("A RAM cap changed. Review that rule separately.")
     if current["after"] == after:
         raise ValueError("No changes to preview")
-    plan = dict(target="ram/"+uid,uid=uid,name=row[1].lstrip("/"),limit=row[20],version=current["version"],
-                before=current["after"],after=after,expires=int(time.time())+300)
+    return dict(target="ram/"+uid,uid=uid,name=row[1].lstrip("/"),limit=row[20],version=current["version"],
+                before=current["after"],after=after)
+
+
+def ram_preview(db, draft, docker):
+    containers = {"container:"+r[0]:r for r in docker()}
+    if "changes" in draft:
+        items = draft["changes"]
+        if (draft.keys()!={"changes"} or not isinstance(items,list) or not 2<=len(items)<=50 or
+                not all(isinstance(item,dict) for item in items)):
+            raise ValueError("Choose 2–50 containers.")
+        changes = [ram_change(db,item,containers,True) for item in items]
+        if len({item["uid"] for item in changes})!=len(changes):
+            raise ValueError("Choose each container once.")
+        plan = dict(scope="ram",changes=changes)
+    else:
+        plan = ram_change(db,draft,containers,False)
+    plan["expires"] = int(time.time())+300
     return dict(plan=plan,fingerprint=sign({"ram":plan}))
 
 
@@ -389,22 +407,39 @@ def ram_apply(db, approval, docker):
     plan, fingerprint = approval.get("plan"), approval.get("fingerprint")
     if not isinstance(plan,dict) or fingerprint != sign({"ram":plan}) or plan["expires"] <= time.time():
         raise ValueError("Invalid or expired RAM alert approval")
-    row = next((r for r in docker() if "container:"+r[0] == plan["uid"]),None)
-    if (not row or row[1].lstrip("/") != plan["name"] or row[20] != plan["limit"]
-            or plan["after"] and row[4] != "running"):
-        raise ValueError("Docker state changed. Review the RAM alert again.")
+    changes = plan.get("changes",[plan])
+    containers = {"container:"+r[0]:r for r in docker()}
+    for item in changes:
+        row = containers.get(item["uid"])
+        if (not row or row[1].lstrip("/") != item["name"] or row[20] != item["limit"]
+                or item["after"] and row[4] != "running"):
+            raise ValueError("Docker state changed. Review the RAM alert again.")
     with db:
         db.execute("BEGIN IMMEDIATE")
         now = time.time()
-        if ram_policy(db,plan["uid"])["version"] != plan["version"] or plan["expires"] <= now:
+        if plan["expires"]<=now or any(ram_policy(db,c["uid"])["version"]!=c["version"] for c in changes):
             raise ValueError("Stale or expired RAM alert plan")
-        outcome = "Saved" if plan["after"] else "Disabled"
-        key = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
-            VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fingerprint,json.dumps(plan),os.getlogin(),outcome)).lastrowid
-        saved = ram_policy(db,plan["uid"])
-        if saved["version"] != key or saved["after"] != plan["after"]:
-            raise ValueError("RAM alert verification failed. Transaction rolled back.")
-    return saved
+        receipts = save_alerts(db,plan,fingerprint,now)
+        for item,receipt in zip(changes,receipts):
+            saved = ram_policy(db,item["uid"])
+            if saved["version"] != receipt["id"] or saved["after"] != item["after"]:
+                raise ValueError("RAM alert verification failed. Transaction rolled back.")
+    return dict(receipts=receipts,fingerprint=fingerprint) if "changes" in plan else saved
+
+
+def save_alerts(db,plan,fingerprint,now):
+    changes = plan.get("changes",[plan])
+    receipts = []
+    for item in changes:
+        key = fingerprint
+        if "changes" in plan:
+            item = dict(item,batch=fingerprint,batchSize=len(changes),expires=plan["expires"])
+            key = sign({"batch":fingerprint,"target":item["target"]})
+        outcome = "Saved" if item["after"] else "Disabled"
+        change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+            VALUES(?,?,?,?,?,?,?)""",(item["target"],now,now,key,json.dumps(item),os.getlogin(),outcome)).lastrowid
+        receipts.append(dict(id=change,target=item["target"],outcome=outcome,fingerprint=fingerprint))
+    return receipts
 
 
 def latency_rules(db):
@@ -465,22 +500,13 @@ def latency_apply(db, approval, nodes):
     changes = plan.get("changes",[plan])
     drafts = [dict(uid=item["uid"],version=item["version"],**(item["after"] or dict(milliseconds=0,required=1)))
               for item in changes]
-    receipts = []
     with db:
         db.execute("BEGIN IMMEDIATE")
         checked = latency_preview(db,dict(changes=drafts) if grouped else drafts[0],nodes)["plan"]
         now = time.time()
         if dict(checked,expires=plan["expires"])!=plan or plan["expires"]<=now:
             raise ValueError("Latency rule changed. Preview again.")
-        for item in changes:
-            key = fingerprint
-            if grouped:
-                item = dict(item,batch=fingerprint,batchSize=len(changes),expires=plan["expires"])
-                key = sign({"batch":fingerprint,"target":item["target"]})
-            outcome = "Saved" if item["after"] else "Disabled"
-            change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
-                VALUES(?,?,?,?,?,?,?)""",(item["target"],now,now,key,json.dumps(item),os.getlogin(),outcome)).lastrowid
-            receipts.append(dict(id=change,target=item["target"],outcome=outcome,fingerprint=fingerprint))
+        receipts = save_alerts(db,plan,fingerprint,now)
         saved = latency_rules(db)
         for item,receipt in zip(changes,receipts):
             rule = saved[item["uid"]]

@@ -180,6 +180,31 @@ class SettingsTests(unittest.TestCase):
         settings.apply(self.db,change["rollback"])
         self.assertFalse(poll())
 
+    def test_ram_group_rechecks_caps_and_restores_each_prior_rule(self):
+        import control
+        from server import restore_preview
+        rows = [[str(i),"/app"+str(i),"img","tag","running"]+[None]*15+[i*1024] for i in (1,2)]
+        def docker():
+            return rows
+        drafts = [dict(uid="container:"+r[0],limit=r[20],version=0,percent=85,required=3) for r in rows]
+        prior = control.ram_preview(self.db,dict(drafts[0],percent=60),docker)
+        drafts[0]["version"] = control.ram_apply(self.db,prior,docker)["version"]
+        with self.assertRaises(ValueError):
+            control.ram_preview(self.db,dict(changes=drafts*2),docker)
+        approval = control.ram_preview(self.db,dict(changes=drafts),docker)
+        rows[1][20] = 1
+        with self.assertRaises(ValueError):
+            control.ram_apply(self.db,approval,docker)
+        self.assertEqual(control.ram_policy(self.db,drafts[0]["uid"])["after"]["threshold"],60)
+        rows[1][20] = drafts[1]["limit"]
+        saved = control.ram_apply(self.db,approval,docker)["receipts"]
+        with self.assertRaises(ValueError):
+            control.ram_apply(self.db,approval,docker)
+        undo = restore_preview(self.db,dict(id=saved[1]["id"],fingerprint=approval["fingerprint"]),docker)
+        control.ram_apply(self.db,undo,docker)
+        self.assertEqual(control.ram_policy(self.db,drafts[0]["uid"])["after"]["threshold"],60)
+        self.assertIsNone(control.ram_policy(self.db,drafts[1]["uid"])["after"])
+
     def test_container_ram_alert_is_bound_to_cap_and_identity(self):
         import control
         row = ["id","/web","img","tag","running",None,None,None,None,{}, {},[],[],0,"start",

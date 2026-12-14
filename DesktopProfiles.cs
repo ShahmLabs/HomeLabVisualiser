@@ -346,6 +346,27 @@ partial class Dashboard {
         menu.Show(secondary,0,secondary.Height);
     }
 
+    static Obj UserOverrides(string text,Dictionary<string,object[]> choices) {
+        var draft=new Obj();
+        int line=0;
+        using(var reader=new StringReader(text)) {
+            string raw;
+            while((raw=reader.ReadLine())!=null) {
+                line++;
+                string entry=raw.Trim();
+                if(entry=="" || entry.StartsWith("#")) continue;
+                var match=Regex.Match(entry,@"\A([a-zA-Z_][a-zA-Z_0-9]*)\s*=\s*([a-zA-Z0-9]+)\z");
+                string key=match.Groups[1].Value.ToUpperInvariant(),value=match.Groups[2].Value.ToLowerInvariant();
+                if(!match.Success || !choices.ContainsKey(key) || !choices[key].Contains(value))
+                    throw new FormatException("Line "+line+" requires a supported user preference and a literal value.");
+                if(draft.ContainsKey(key)) throw new FormatException("Repeated preference on line "+line+".");
+                draft[key]=value;
+            }
+        }
+        if(draft.Count==0) throw new FormatException("No user overrides found.");
+        return draft;
+    }
+
     static string ReadEnvironmentFile(string path) {
         using(var file=File.OpenRead(path)) {
             if(file.Length>262144) throw new InvalidDataException();

@@ -1139,14 +1139,31 @@ def homelab_preview_latency(targets: list[str], milliseconds: int, required: int
     return remember("latency",api("latency/preview",dict(changes=changes)))
 
 
+def user_preferences():
+    rows = [r for r in api("windows")["rows"] if r["scope"]=="user"]
+    return {r["key"]:r for r in rows if r["effectiveSource"]!="Unverified" and
+            r.get("outcome") not in ("Pending","Recovery required")},rows
+
+
+@mcp.tool(annotations=READ)
+def homelab_windows_profile() -> dict[str,Any]:
+    """Explicit editable user overrides for homelab_preview_windows. Inherited and unavailable preferences are separate. Excludes PATH, machine values and all unrecognized variables."""
+    editable,rows = user_preferences()
+    return dict(overrides={k:r["user"] for k,r in editable.items() if r["user"] in r["choices"]},
+                inherited=[k for k,r in editable.items() if r["user"] is None],
+                unavailable=[r["key"] for r in rows if r["key"] not in editable])
+
+
 @mcp.tool(annotations=READ)
 def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
-    """Preview Windows user preferences together. Supply changed keys from homelab_settings, e.g. PYTHONUTF8 = "1". Null removes an override. No machine writes."""
-    rows = {r["key"]:r for r in api("windows")["rows"] if r["scope"]=="user"}
-    if not values or not values.keys()<=rows.keys():
-        raise ToolError("Select supported Windows user preferences only.")
+    """Preview Windows user preferences or the overrides from homelab_windows_profile. Matching values are skipped. Null removes an override. No machine writes."""
+    rows,_ = user_preferences()
+    if not values or not values.keys()<=rows.keys() or any(v is not None and v not in rows[k]["choices"] for k,v in values.items()):
+        raise ToolError("Select supported editable Windows user preferences and exact choices only.")
     changes = [dict(target=rows[k]["target"],version=rows[k]["version"],observed=rows[k]["user"],
-                    value=v,action="set") for k,v in values.items()]
+                    value=v,action="set") for k,v in values.items() if rows[k]["user"]!=v]
+    if not changes:
+        raise ToolError("The selected user settings already match.")
     return remember("windows",api("windows/preview",dict(changes=changes)))
 
 

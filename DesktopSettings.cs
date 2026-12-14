@@ -1350,6 +1350,33 @@ partial class Dashboard {
             }
         };
         Button restore=null;
+        if(userGroup) {
+            Command(form,"Import .env",22,y+33,133).Click+=delegate {
+                using(var picker=new OpenFileDialog {Filter="User overrides|*.env;.env",RestoreDirectory=true,Title="Load Windows user overrides"}) {
+                    if(picker.ShowDialog(form)!=DialogResult.OK) return;
+                    try {
+                        var overrides=UserOverrides(ReadEnvironmentFile(picker.FileName),options);
+                        load(overrides);
+                        error.ForeColor=Hint;
+                        error.Text="Loaded "+overrides.Count+" user "+(overrides.Count==1?"override":"overrides")+" into this draft.";
+                    } catch(FormatException ex) { error.ForeColor=Amber; error.Text=ex.Message; }
+                    catch(InvalidDataException) { error.ForeColor=Amber; error.Text="Choose a file no larger than 256 KiB."; }
+                    catch(Exception) { error.ForeColor=Amber; error.Text="Choose a readable UTF-8 file."; }
+                }
+            };
+            Command(form,"Export .env",165,y+33,133).Click+=delegate {
+                var lines=new List<string>();
+                foreach(var field in controls) {
+                    int index=((ComboBox)field.Value).SelectedIndex;
+                    if(index>0) lines.Add(field.Key+"="+options[field.Key][index]);
+                }
+                if(lines.Count==0) { error.ForeColor=Amber; error.Text="All preferences inherit. No overrides to export."; return; }
+                string text="# Windows user overrides only. Inherited preferences are omitted.\r\n"+String.Join("\r\n",lines)+"\r\n";
+                if(SaveEnvironmentFile(form,"windows-user-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"),".env","User overrides",text)) {
+                    error.ForeColor=Hint; error.Text="Saved "+lines.Count+" explicit "+(lines.Count==1?"override.":"overrides.");
+                }
+            };
+        }
         if(route=="compose") {
             if(imported!=null) load(imported);
             Command(form,"Import .env",22,108,136).Click+=delegate { ImportEnvironment(form,n.Str("uid"),n.Map("observed"),load); };
@@ -1407,6 +1434,7 @@ partial class Dashboard {
         form.AcceptButton=preview;
         Button impactCheck=route=="compose"?Command(form,"Check impact",163,y+33,146):null;
         EventHandler submit=async delegate(object sender, EventArgs args) {
+            error.ForeColor=Amber;
             var result=new Obj();
             foreach(var p in controls) {
                 var combo=p.Value as ComboBox;

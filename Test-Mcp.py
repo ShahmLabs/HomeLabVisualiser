@@ -174,9 +174,12 @@ async def check(entry):
                 assert json.loads(prompts[-1].split("\n",1)[1])==selection
             windows = (await call("settings",query="windows",limit=50))["rows"]
             editable = [r for r in windows if r["adapter"]=="windows" and r["scope"]=="User" and r["access"]=="Edit"]
+            profile = await call("windows_profile")
+            assert profile["overrides"]=={r["key"]:r["stored"] for r in editable if r["stored"] is not None}
+            assert set(profile["inherited"])=={r["key"] for r in editable if r["stored"] is None}
             if len(editable)>=2:
                 values = {r["key"]:None if r["stored"] is not None else r["choices"][0] for r in editable[:2]}
-                group = await call("preview_windows",values=values)
+                group = await call("preview_windows",values={**profile["overrides"],**values})
                 assert {r["target"]:r["after"] for r in group["changes"]}=={"user/"+k:v for k,v in values.items()}
                 assert (await call("apply",fingerprint=group["fingerprint"]))["applied"] is False
                 assert json.loads(prompts[-1].split("\n",1)[1])==group

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.138
+# Homelab Visualizer 0.139
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -438,6 +438,8 @@ Choose Compose vs Docker to compare the highest observed declaration for each su
 In Environment, open a container and choose **Files → Save blank template**. The new `.env.example` contains blank assignments for valid variable names across all pages of the filtered results. Use All rows first to include collapsed names. The menu shows the key count. A project candidate by itself is excluded.
 
 **Files → Compare local .env** works with a current Docker snapshot, even for read-only containers. Filter the table by key or reference. Checked rows stay selected when filtered. **Load selected** opens the Compose editor when a single supported service owns the selection. It does not save a draft until you review and approve it.
+
+The **Pass through** rule identifies Compose environment entries that request a same-name input. A bare list key and a null mapping request this lookup. An explicit empty string does not. The original declaration remains available in MCP layers.
 
 In **Environment → Inputs**, select a reference to see whether the input name exists in a new Windows session and whether the target variable was present, absent or empty when Docker created the container. MCP returns these states as `windowsSession` and `containerValue` in `homelab_environment(view="inputs")`. Presence does not establish which source won or whether two values match.
 

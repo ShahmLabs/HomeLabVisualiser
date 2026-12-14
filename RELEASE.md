@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.40
+# Homelab Visualizer 0.41
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.41 preview
+
+The optional **homelab** stdio MCP server connects Codex to the existing per-user collector. It offers 17 scoped tools for live inspection, maintenance and backup checks, local model reviews, acknowledgment and signed single-target changes. It adds no network listener. The live MCP acceptance client declines the confirmation prompt and checks replay rejection. The desktop works without the SDK.
+
+Environment now traces Compose input names to their consumers and shows whether the observed declaration requires a value. Check a selected local file or export a blank, commented input template for one service. No expressions are evaluated. Deployment inputs remain unverified.
+
+An isolated MCP client changed its own scan interval from 60 to 65 seconds, verified the effective value, restored the receipt and verified 60 again. The installed collector stayed at revision 2. Live checks saw 36 running containers, 81 up monitors and two Docker health checks with no probe. AWAC deferred a requested local review. The last encrypted archive matched six tracked sections. The current 50-archive limit prevents creating another one.
 
 ## 0.40 preview
 

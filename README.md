@@ -1,10 +1,20 @@
-# Homelab Visualizer 0.40
+# Homelab Visualizer 0.41
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
 For a down Kuma check, the summary shows a possible container and its Docker probe when the current mapping is unique. The two checks can cover different paths. **Container** opens its resource charts. **Related** lists up to eight other confirmed open incidents on the same container or possible target. Double-click one to select it. The app keeps separate acknowledgments and recovery records and never infers an old route for a closed incident.
 
 Native Windows companion to AWAC. The collector reads infrastructure state. Settings offers reviewed changes to monitoring, selected Windows preferences and supported media apps. AWAC retains control of workloads, model residency and interlocks. See [release notes and test evidence](RELEASE.md) and [phase status](progress.json).
+
+## Codex control over MCP
+
+After the per-user install, run ` .\Register-Mcp.ps1 ` in PowerShell 7 with uv and Codex CLI available. This installs pinned Python wheels into the visualizer's private mcp-runtime and registers the local stdio server as **homelab**. The first setup needs package access or cached wheels. Run it again after an upgrade. Reconnect your MCP client to pick up changes. Before uninstalling or rolling back to a version without MCP, run ` .\Register-Mcp.ps1 -Remove `. Removal preserves the Python runtime. Registration supports -WhatIf.
+
+Call **homelab_status** first. If the collector is offline, **homelab_start** verifies the active release and starts collection for the session. Some Windows hosts end child processes at disconnect. For continuous monitoring, use the independent background startup described below. Search components by source or kind, then use their IDs to inspect neighbors, measurements and evidence. **homelab_local_review** requires an explicit request, a current eligible model ID and AWAC admission. **homelab_verify** and **homelab_maintenance** return saved checks unless run is true. Archive verification checks an existing encrypted backup in place.
+
+Use **homelab_settings** to find an editable target and its exact keys. **homelab_environment** shows masked inventory and Compose inputs. **homelab_preview** accepts changed fields on one target. **homelab_apply** takes only the signed fingerprint in the same session and requests approval through an MCP form. Review the exact changes, expiry and impact. A decline, timeout or missing confirmation prevents submission. Check history and live evidence after submission. **homelab_preview_restore** uses the receipt ID and fingerprint and needs a new approval. Compose changes stay in local drafts. Administrator actions still require the existing Windows broker and local confirmation.
+
+Use only a trusted local MCP client that shows confirmations to the operator. The client can see inventory names and operational metadata and must never auto-answer confirmation forms. No bearer token goes into the registration. MCP cannot run arbitrary commands, accept secret values, read arbitrary files or start a browser.
 
 ## Run
 

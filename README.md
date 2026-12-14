@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.86
+# Homelab Visualizer 0.87
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -55,6 +55,10 @@ For scheduled media backups, use `homelab_media(backup_app="sonarr")` and then `
 **DB startup** reports a separate in-memory test for the active release. **Check archive** runs schema initialization, reconciles pending changes on the copy, reads the settings and saved views, rebuilds the cached inventory as pending and checks SQLite integrity again. **Review** means a change needs recovery or no recognized collector snapshots were restored. **Failed** identifies a startup stage in the details. A dash means there is no startup result for this release. The test does not start collectors, validate credentials, restore applications or replace the live database. MCP returns the result in `homelab_check_backup(name=...)` under `startup`.
 
 The **Settings** column compares the last checked copy with the local database when Backups opens or refreshes. Press Enter and choose Settings to see which sections differ. The comparison covers the latest monitoring and alert revisions, change receipt IDs, fingerprints and outcomes, Compose profiles, saved views and connection versions with expiry dates. It skips credentials and operational samples. Earlier checks without this evidence show Recheck. Partial means at least one section could not be compared. A match cannot establish application state, credential usability or restore success.
+
+To recover specific preferences, choose **Check archive**, press Enter on the checked copy and open **Restore**. The tab appears after a successful database startup test when stored visualizer preferences differ. Select rows with a click or Space and choose **Preview restore**. The app verifies the archive again and compares only explicitly saved scan, alert, backup and history preferences. A difference in section revisions alone does not require a restore. Omitted settings keep their current values. History records the source filename and digest. Restoring earlier limits cannot recover expired data.
+
+With MCP, use `homelab_check_backup(name=…)` and select keys from `preferences`. Supply its name, SHA-256 and current revision to `homelab_preview_backup(name=…, sha256=…, current_revision=…, keys=["pollSeconds"])`. Approve the exact plan through `homelab_apply` to create a new settings revision. A changed file or stale settings revision blocks the operation. The live database stays in place. Credentials, applications, Compose profiles and Windows settings remain unchanged.
 
 **Backups → Limits** shows the file count and storage budget for new local backups. Defaults are 50 archives and 256 MiB. Choose 1–200 files and 32–2048 MiB. The dashboard and `Configure.ps1 -CreateBackup` enforce both limits and require at least 64 MiB of projected free space. The standalone backup script also checks the encrypted output against its optional `-MaxBytes` argument. Use private independent storage for recovery copies.
 
@@ -556,7 +560,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
 | GET or POST /api/maintenance | Read the saved maintenance review or submit {"run":true} to check local evidence. POST {"check":"whispersubs"} for a separate read-only sync check without replacing the saved review |
-| GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
+| GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"}, {"action":"verify","name":"…"} or {"action":"preview","name":"…","sha256":"…","revision":2,"keys":["pollSeconds"]} with the listing's current limits.revision. Submit an approved settings preview to /api/settings/apply |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
 | GET /api/windows/path | Windows search order, duplicate positions and fresh-session comparison. CLI switches -Windows -SearchPath |
 | POST /api/history | Last 50 receipts for one exact registry target. Use `-History -HistoryTarget 'media/sonarr/rss'` or send `{"target":"media/sonarr/rss"}`. Use the registry target or the receipt's targetKey. |

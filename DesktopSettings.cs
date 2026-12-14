@@ -363,7 +363,8 @@ partial class Dashboard {
         using(var sha=System.Security.Cryptography.SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")==hash?broker:null;
     }
-    void AdminSession() {
+    void AdminSession() { AdminSession(null,false); }
+    void AdminSession(Form owner,bool requireDelay) {
         using(var f=Sheet("Windows administrator session",222)) {
             var status=Caption("Checking session…",Section,Ink);
             status.SetBounds(D(22),D(14),D(545),D(32));
@@ -381,7 +382,9 @@ partial class Dashboard {
                     bool online=state.Yes("broker");
                     status.Text=online?"Admin session active":"Admin session offline";
                     string broker=ReviewedBroker();
-                    start.Enabled=!online && broker!=null;
+                    start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
+                    if(online) note.Text="Each change still needs your confirmation. Close the broker console to end the session early.";
+                    else if(!start.Enabled) note.Text="A compatible broker is required before this session can start.";
                     detail.Text=(online?!state.Yes("serviceBroker"):broker==BrokerPath(LegacyBrokerHash))?
                         "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
                         online?"You can read protected schedules and review supported Windows changes.":
@@ -396,7 +399,9 @@ partial class Dashboard {
                 start.Enabled=false;
                 try {
                     string broker=ReviewedBroker();
-                    if(broker==null) { detail.Text="The installed files changed. Check the administrator installation."; return; }
+                    if(broker==null || requireDelay && broker!=BrokerPath(BrokerHash)) {
+                        detail.Text="The installed broker cannot start this session. Check the administrator installation."; return;
+                    }
                     using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                         FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
                         UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
@@ -406,11 +411,12 @@ partial class Dashboard {
                     await Task.Delay(1500);
                     if(!f.IsDisposed && f.Visible) await check();
                 } catch(System.ComponentModel.Win32Exception ex) {
+                    start.Enabled=true;
                     detail.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not start the broker.";
                 } catch(Exception) { detail.Text="Check the installed broker and PowerShell permissions."; }
             };
-            f.ShowDialog(this);
-            if(page=="Startup" && !IsDisposed) LoadSection();
+            f.ShowDialog(owner??this);
+            if(owner==null && page=="Startup" && !IsDisposed) LoadSection();
         }
     }
     async void EditRegistryLimits() {
@@ -635,7 +641,8 @@ partial class Dashboard {
         secondary.Enabled=false;
         footer.Text="Checking the current revision and target…";
         try {
-            var approval=await Api("history/preview",new {id=receipt.Get("id"),fingerprint=receipt.Str("fingerprint")});
+            Func<Task<Obj>> preview=()=>Api("history/preview",new {id=receipt.Get("id"),fingerprint=receipt.Str("fingerprint")});
+            var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
@@ -655,7 +662,7 @@ partial class Dashboard {
                 plan.Str("app")=="qbittorrent"?"Changes transfer limits in both speed modes. Zero removes a limit.":
                 "Restores application preferences for all users.";
             footer.Text="";
-            if(await Confirm(this,"Restore "+name,route,approval,impact)) Reload(true);
+            if(await Confirm(this,"Restore "+name,route,approval,impact,preview)) Reload(true);
         } catch(Exception ex) {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
         } finally { if(!IsDisposed && token==generation) Actions(); }
@@ -990,7 +997,8 @@ partial class Dashboard {
                 var approval=await Api(route+"/preview",body);
                 if(form.IsDisposed || !form.Visible) return;
                 form.Enabled=true;
-                if(await Confirm(form,caption,route,approval,route=="latency"?LatencyImpact:"Reload the app to see changes for all users.")) {
+                if(await Confirm(form,caption,route,approval,route=="latency"?LatencyImpact:"Reload the app to see changes for all users.",
+                    ()=>Api(route+"/preview",body))) {
                     form.Close(); Reload(true);
                 }
             } catch(Exception ex) {
@@ -1390,7 +1398,7 @@ partial class Dashboard {
             draft["target"]=n.Str("target"); draft["version"]=n.Get("version"); draft["observed"]=observed; draft["action"]="set";
             if(startup) draft["binding"]=n.Get("binding");
             if(n.ContainsKey("restore")) previous["value"]=n.Get("restore");
-            impact=startup?(n.Yes("brokerReady")?"":"Preview only. ")+StartupImpact(n):
+            impact=startup?StartupImpact(n):
                 n.Str("scope")=="machine" && n.Get("user")!=null?
                 "Your user override stays "+WindowsValue(n.Get("user"))+". This machine setting affects other users without an override.":
                 n.Str("scope")=="user" && n.Get("machine")!=null?
@@ -1633,7 +1641,7 @@ partial class Dashboard {
                 var approval=await Api(route+"/preview",draft);
                 if(form.IsDisposed || !form.Visible) return;
                 error.Text="";
-                if(await Confirm(form,caption,route,approval,note.Text)) { form.Close(); Reload(true); }
+                if(await Confirm(form,caption,route,approval,note.Text,()=>Api(route+"/preview",draft))) { form.Close(); Reload(true); }
             } catch(Exception ex) {
                 if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
             } finally {
@@ -2228,7 +2236,15 @@ partial class Dashboard {
             if(mediaGroup) {
                 note.Text="Approval unavailable. No settings have changed.";
                 Fact(exact,"Maintenance",plan.Str("requires"));
+            } else if(route=="windows" || route=="startup") {
+                var admin=Command(review,"Admin session",22,463,150);
+                admin.BringToFront();
+                admin.Click+=delegate { AdminSession(review,plan.Str("setting")=="delayed"); };
+                rollback.Text=plan.Str("setting")=="delayed"?"Jellyfin requires the current broker. Check Admin session, then recheck this change.":
+                    "Start an admin session, then recheck this change.";
             }
+            var again=Command(review,"Recheck",mediaGroup?22:184,463,118);
+            again.BringToFront(); again.DialogResult=DialogResult.Retry;
             return review;
         }
         var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
@@ -2241,10 +2257,19 @@ partial class Dashboard {
         };
         return review;
     }
-    async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact) {
-        var plan=approval.Map("plan");
-        using(var review=ApprovalSheet(caption,route,approval,impact)) {
-            if(review.ShowDialog(parent)!=DialogResult.OK) return false;
+    async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact,Func<Task<Obj>> recheck=null) {
+        while(true) {
+            DialogResult choice;
+            using(var review=ApprovalSheet(caption,route,approval,impact)) choice=review.ShowDialog(parent);
+            if(!approval.Map("plan").Yes("previewOnly")) {
+                if(choice!=DialogResult.OK) return false;
+                break;
+            }
+            if(choice!=DialogResult.Retry || recheck==null) return false;
+            parent.Enabled=false;
+            try { approval=await recheck(); }
+            finally { if(!parent.IsDisposed) parent.Enabled=true; }
+            if(parent.IsDisposed || !parent.Visible) return false;
         }
         parent.Enabled=false;
         try {
@@ -2259,7 +2284,7 @@ partial class Dashboard {
                 if(route=="windows" || route=="media") { MessageBox.Show(parent,lines,route=="media"?"Media preferences":"User preferences"); return true; }
                 if(caption.StartsWith("Stage ") && MessageBox.Show(parent,lines+"\n\nPreview restoration of the previous overrides?",
                     "Staging receipts",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
-                    var undo=plan.Rows("changes").Select(item=>new {target=item.Str("target"),source=item.Str("source"),
+                    var undo=approval.Map("plan").Rows("changes").Select(item=>new {target=item.Str("target"),source=item.Str("source"),
                         values=item.Map("before"),version=receipts.Single(r=>r.Str("target")==item.Str("target")).Get("id")}).ToArray();
                     var reversal=await Api("compose/preview",new {changes=undo});
                     parent.Enabled=true;

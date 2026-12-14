@@ -363,6 +363,10 @@ partial class Dashboard : Form {
             SelectionBackColor=Selection,SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
         grid.VirtualMode=true; grid.AccessibleName="Records";
         grid.CellToolTipTextNeeded+=delegate(object s,DataGridViewCellToolTipTextNeededEventArgs e) {
+            if(showOwners && e.ColumnIndex==3 && e.RowIndex>=0 && e.RowIndex<visible.Count) {
+                e.ToolTipText=visible[e.RowIndex].cells[3]=="Read only"?"View all fields":"Show available controls";
+                return;
+            }
             if(page!="Compose" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;
             var row=visible[e.RowIndex];
             if(e.ColumnIndex==0) e.ToolTipText=ComposeName(row.id);
@@ -405,6 +409,11 @@ partial class Dashboard : Form {
             Filter(fromTop:page=="Inventory" || Board=="Container resources");
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(showOwners && e.RowIndex>=0 && e.ColumnIndex==3) {
+                var owner=visible[e.RowIndex];
+                FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
+                return;
+            }
             if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex==4) { ComposeTracking(visible[e.RowIndex]); return; }
             if(showKinds && e.RowIndex>=0 && e.ColumnIndex==0) { OpenEntry(visible[e.RowIndex]); return; }
             if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Address") return;
@@ -900,7 +909,7 @@ partial class Dashboard : Form {
         if(grid.Columns.Cast<DataGridViewColumn>().Select(c=>c.Name).SequenceEqual(names)) return;
         grid.RowCount=0; grid.Columns.Clear();
         for(int i=0;i<names.Length;i++) {
-            int index=names[i]=="Address" || names[i]=="Tracking" || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
+            int index=names[i]=="Address" || names[i]=="Tracking" || (showOwners && names[i]=="Access") || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
                 Name=names[i],HeaderText=names[i],LinkColor=names[i]=="Tracking"?Sea:Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
                 LinkBehavior=names[i]=="Tracking"?LinkBehavior.AlwaysUnderline:LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
             var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;
@@ -930,7 +939,12 @@ partial class Dashboard : Form {
             query=query.Where(r=>String.Equals(r.record.Str("owner"),term.Substring(1),StringComparison.OrdinalIgnoreCase) ||
                 String.Equals(r.cells[1],term.Substring(1),StringComparison.OrdinalIgnoreCase));
         } else if(term.Length!=0 && (page=="Settings" || page=="Environment")) {
-            var tokens=term.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
+            string textFilter=term;
+            if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
+                query=query.Where(r=>r.record.Str("access","Read only")!="Read only");
+                textFilter=term.Substring(7);
+            }
+            var tokens=textFilter.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
             query=query.Where(r=>{
                 string text=String.Join(" ",r.cells)+" "+(page=="Settings"?r.id:r.record.Str("access"))+" "+r.record.Str("owner")+" "+r.record.Str("label")+" "+r.record.Str("scope")+" "+r.record.Str("adapter");
                 if(page=="Environment") text+=" "+r.record.Str("imageComparison")+" "+r.record.Str("imageDefault");

@@ -619,12 +619,12 @@ def homelab_local_review(id: str, model_id: str="",
 
 @mcp.tool(annotations=READ)
 def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
-                     target: str="", component_id: str="") -> dict[str,Any]:
+                     target: str="", component_id: str="", managed_only: bool=False) -> dict[str,Any]:
     """Search typed settings and last applied evidence. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
     index = api("registry")
     rows = []
     for r in index["rows"]:
-        if (review_only and not r["review"]) or (target and target!=r["target"]):
+        if (review_only and not r["review"]) or (target and target!=r["target"]) or (managed_only and r["access"]=="Read only"):
             continue
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if r["adapter"]=="awac":
@@ -642,7 +642,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","deployment","windows","path","tools"]="variables",
+def homelab_environment(query: str="", view: Literal["variables","managed","inputs","review","layers","files","deployment","windows","path","tools"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
     """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
     if view=="tools":
@@ -685,6 +685,8 @@ def homelab_environment(query: str="", view: Literal["variables","inputs","revie
         if "inputs" not in index:
             raise ToolError("Update the collector for Compose input tracing.")
     for r in index["inputs" if view=="inputs" else "rows"]:
+        if view=="managed" and r["access"]=="Read only":
+            continue
         if key:
             name = r["input" if view=="inputs" else "key"]
             if (r.get("uid") and key!=name) or (not r.get("uid") and key.upper()!=name.upper()):

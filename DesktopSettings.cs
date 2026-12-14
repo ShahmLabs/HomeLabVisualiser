@@ -42,19 +42,26 @@ partial class Dashboard {
     void SettingOwners(Obj[] entries) {
         Columns("By owner","Owner","Fields","Settings","Access","Review");
         grid.Columns[0].FillWeight=150; grid.Columns[1].FillWeight=50;
-        grid.Columns[2].FillWeight=205; grid.Columns[3].FillWeight=118; grid.Columns[4].FillWeight=110;
+        grid.Columns[2].FillWeight=205; grid.Columns[3].MinimumWidth=D(154); grid.Columns[4].FillWeight=110;
         var groups=entries.GroupBy(SettingOwner).Where(g=>g.Key=="latency" || g.Any(n=>n.Str("status")!="Default"))
             .OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenByDescending(g=>g.Key=="settings")
             .ThenBy(g=>OwnerTitle(g.Key,g.First()));
         foreach(var group in groups) {
             var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
             var scopes=group.Select(n=>n.Str("adapter")=="ram"?"RAM alert":n.Str("scope")).Distinct();
-            int edits=group.Count(n=>n.Str("access")=="Edit"),drafts=group.Count(n=>n.Str("access")=="Draft");
-            string access=edits>0 && drafts>0?"Edit + draft":edits>0?edits+" editable":drafts>0?"Draft only":
-                group.Any(n=>n.Str("access")=="Preview")?"Preview":group.All(n=>n.Str("access")=="Read only")?"Read only":"Tracking only";
             Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},OwnerTitle(group.Key,group.First()),
-                group.Count().ToString(),String.Join(", ",scopes),access,issues.Length>0?String.Join(", ",issues):"—");
+                group.Count().ToString(),String.Join(", ",scopes),OwnerAccess(group),issues.Length>0?String.Join(", ",issues):"—");
         }
+    }
+    static string OwnerAccess(IEnumerable<Obj> group) {
+        var controls=group.Select(n=>n.Str("access","Read only")).Where(a=>a!="Read only").ToArray();
+        if(controls.Length==0) return "Read only";
+        int edits=controls.Count(a=>a=="Edit"), previews=controls.Count(a=>a=="Preview");
+        if(edits==controls.Length) return edits+" editable";
+        if(previews==controls.Length) return previews+" preview";
+        if(edits+previews==controls.Length) return edits+" edit · "+previews+" preview";
+        if(controls.All(a=>a=="Draft")) return "Stage "+controls.Length+(controls.Length==1?" key":" keys");
+        return controls.Distinct().Count()==1?controls[0]:controls.Length+" controls";
     }
     static string SourceStatus(string status) {
         return status=="Outside allowed roots"?"Outside scan folders":status;
@@ -68,19 +75,16 @@ partial class Dashboard {
         if(showOwners) {
             Columns("By owner","Owner","Entries","Compared","Access","Review");
             grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=68;
-            grid.Columns[2].MinimumWidth=D(97); grid.Columns[3].FillWeight=106; grid.Columns[4].FillWeight=165;
+            grid.Columns[2].MinimumWidth=D(97); grid.Columns[3].MinimumWidth=D(154); grid.Columns[4].FillWeight=165;
             foreach(var group in entries.GroupBy(n=>n.Str("uid","windows")).OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenBy(g=>EnvironmentOwner(g.First()))) {
                 var first=group.First();
                 int compared=group.Count(n=>n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty"
                     || n.Str("status")=="Matches image" || n.Str("status")=="Overrides image");
-                int drafts=group.Count(n=>n.Str("access")=="Draft"), edits=group.Count(n=>n.Str("access")=="Edit");
                 var issues=group.Where(n=>n.Yes("review")).Select(EnvironmentStatus).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
                 if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys.Select(SourceStatus));
-                string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":
-                    group.Any(n=>n.Str("access")=="Tracking only")?"Tracking only":"Read only";
                 Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},EnvironmentOwner(first),
-                    group.Count().ToString(),compared.ToString(),access,reason==""?"—":reason);
+                    group.Count().ToString(),compared.ToString(),OwnerAccess(group),reason==""?"—":reason);
             }
         } else if(CompareWindows) {
             Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source");
@@ -114,6 +118,7 @@ partial class Dashboard {
             Columns("All variables","Variable","Owner",image?"Image default":"Source",mapped?"Configured":"Declared",container?"At creation":"Observed","Status");
             grid.Columns[0].FillWeight=178; grid.Columns[1].FillWeight=122;
             grid.Columns[2].FillWeight=103; grid.Columns[5].FillWeight=112;
+            if(variableOwner=="windows") grid.Columns[0].FillWeight=300;
             grid.Columns[2].Visible=image || !container || entries.Any(n=>n.Str("source")!="Docker");
             grid.Columns[3].Visible=mapped || !single || entries.Any(n=>n.ContainsKey("declared"));
             if(container) grid.Columns[5].MinimumWidth=D(mapped?126:143);

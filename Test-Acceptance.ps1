@@ -145,7 +145,8 @@ try {
             $expected = $compose.($field.target).uid
         } elseif ($field.adapter -eq 'ollama') {
             if ($field.owner -cnotin 'ollama','ollama-cpu' -or $field.target -cne "ollama/$($field.owner)" -or
-                $field.key -cnotlike 'OLLAMA_*' -or $field.access -notin 'Read only','Tracking only' -or
+                ($field.key -cnotlike 'OLLAMA_*' -and $field.key -cnotin 'CUDA_VISIBLE_DEVICES','HIP_VISIBLE_DEVICES','NVIDIA_VISIBLE_DEVICES') -or
+                $field.access -notin 'Read only','Tracking only' -or
                 $field.PSObject.Properties.Name -contains 'effective') {
                 throw 'Invalid Ollama tracking scope'
             }

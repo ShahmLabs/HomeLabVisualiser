@@ -23,6 +23,10 @@ WUD_LIMITS = {f"WUD_REGISTRY_{registry}_PUBLIC_CONCURRENCY":("1","2","3","4")
               for registry in ("HUB","GHCR","LSCR")}
 # Creation evidence only. These keys must never become draft or profile choices.
 OLLAMA_READINGS = {
+    "CUDA_VISIBLE_DEVICES": ("-1","0"),
+    "HIP_VISIBLE_DEVICES": ("-1","0"),
+    "NVIDIA_VISIBLE_DEVICES": ("all","none","void"),
+    "OLLAMA_HOST": ("0.0.0.0:11434","127.0.0.1:11434"),
     "OLLAMA_CONTEXT_LENGTH": ("2048","4096","8192","16384","32768","65536","131072","262144"),
     "OLLAMA_FLASH_ATTENTION": ("0","1","false","true"),
     "OLLAMA_VULKAN": ("0","1","false","true"),

@@ -184,6 +184,9 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(key=="CUDA_VISIBLE_DEVICES" || key=="HIP_VISIBLE_DEVICES")
+            return Val(value)=="-1"?"Hidden (−1)":Val(value)=="0"?"Device 0":Val(value);
+        if(key=="NVIDIA_VISIBLE_DEVICES") return Sentence(Val(value));
         if(key.StartsWith("OLLAMA_") && value is string) {
             string text=(string)value;
             if(key=="OLLAMA_FLASH_ATTENTION" || key=="OLLAMA_VULKAN") return WindowsValue(value);
@@ -1202,6 +1205,10 @@ partial class Dashboard {
     static string LabelFor(string key) {
         switch(key) {
             case "OLLAMA_CONTEXT_LENGTH":return "Context length";
+            case "CUDA_VISIBLE_DEVICES":return "CUDA device mask";
+            case "HIP_VISIBLE_DEVICES":return "HIP device mask";
+            case "NVIDIA_VISIBLE_DEVICES":return "NVIDIA device mask";
+            case "OLLAMA_HOST":return "Listen address";
             case "OLLAMA_FLASH_ATTENTION":return "Flash attention";
             case "OLLAMA_KEEP_ALIVE":return "Keep alive";
             case "OLLAMA_KV_CACHE_TYPE":return "KV cache format";

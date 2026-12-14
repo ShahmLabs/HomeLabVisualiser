@@ -181,6 +181,13 @@ class ComposeOverrides(unittest.TestCase):
         self.read.return_value = ('{"services":{"ollama-cpu":{"environment":{"OLLAMA_KEEP_ALIVE":"private"}}}}',"stamp")
         self.assertEqual(read()["mapped"][key],"Masked")
         self.assertNotIn("private",json.dumps(control.receipts(self.db)))
+        self.row[12].extend(["CUDA_VISIBLE_DEVICES","NVIDIA_VISIBLE_DEVICES"])
+        self.row[18].extend(["CUDA_VISIBLE_DEVICES=-1","NVIDIA_VISIBLE_DEVICES=private"])
+        masks = read()
+        self.assertEqual(masks["observed"]["CUDA_VISIBLE_DEVICES"],"-1")
+        self.assertEqual(masks["observed"]["NVIDIA_VISIBLE_DEVICES"],"Masked")
+        self.assertFalse(masks["canTrack"])
+        self.assertNotIn("private",json.dumps(masks))
         self.run.assert_not_called()
 
     def test_batch_is_atomic_and_can_be_reversed(self):

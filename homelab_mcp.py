@@ -356,7 +356,7 @@ def inventory(snap):
             if n["kind"]=="service":
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
             if n["kind"]=="container":
-                rows[uid].update(fields(n,"restarts restartWindow"))
+                rows[uid].update(fields(n,"restarts restartWindow gpuRequest"))
             if n["kind"] in ("monitor","group"):
                 rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules"))
                 rows[uid]["assignmentsAvailable"] = source.get("assignmentsAvailable",False)

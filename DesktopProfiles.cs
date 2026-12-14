@@ -31,7 +31,8 @@ partial class Dashboard {
             staged=item.Map("mapped");
             string files=item.Str("fileChain")=="Different paths"?"Docker and map list different files":
                 item.Str("fileChain")=="Same paths"?"Same file list":"File list unverified";
-            context="Docker at creation    ·    "+files+"    ·    Local tracking only";
+            string gpu=!disconnected && Fresh("Docker")?nodes.Map(item.Str("uid")).Str("gpuRequest","Unknown"):"Unknown";
+            context="GPU request    "+gpu+"    ·    "+files+"    ·    Tracking only";
         }
         var form=Details("Environment tracking",title,context,status);
         var table=DetailPage(form,"Environment",ollama?"Setting":"Variable","Docker","Tracked",ollama?"Map":"Staged");

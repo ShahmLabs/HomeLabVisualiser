@@ -163,6 +163,8 @@ partial class Dashboard {
         switch(node.Str("kind")) {
             case "container":
                 show("Health check",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
+                if(node.ContainsKey("gpuRequest") && (node.Str("gpuRequest")!="None" || node.Str("name")=="ollama-cpu"))
+                    show("Docker GPU request",Fresh("Docker")?node.Str("gpuRequest"):"Stale");
                 var sample=Stats.Map("samples").Map(id);
                 if(Fresh("Docker") && Fresh("Stats") && sample.Count>0) {
                     show("CPU",Percent(sample,"cpu"));

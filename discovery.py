@@ -31,6 +31,8 @@ FORMAT += """,{{json .RestartCount}},{{json .State.StartedAt}},{{json (index .Co
 FORMAT += """,{{json .HostConfig.Privileged}},[""" + ENV_SELECTION + OLLAMA_VALUES + "null]"
 FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{{json .HostConfig.Memory}},{{json .HostConfig.MemorySwap}},{{json .HostConfig.RestartPolicy.Name}}"""
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
+# Keep device IDs, driver options and host paths out of the collector.
+FORMAT += """,[{{range .HostConfig.DeviceRequests}}[{{eq (json .Capabilities) `[["gpu"]]`}},{{.Count}},{{if .DeviceIDs}}true{{else}}false{{end}}],{{end}}null]"""
 
 
 _script_analysis = {}
@@ -541,6 +543,10 @@ def graph(source, rows):
                 nodes[c].update(restartPolicy=row[22], oomKilled=row[28],
                                 limits=dict(memory=row[20], swapTotal=row[21], reservation=row[23],
                                             nanoCpus=row[24], quota=row[25], period=row[26], cpus=row[27], pids=row[29]))
+            if len(row)>30:
+                requests = row[30][:-1]
+                nodes[c]["gpuRequest"] = ("None" if not requests else "All" if requests==[[True,-1,False]] else
+                                          "Selected" if all(gpu and (count>0 or ids) for gpu,count,ids in requests) else "Unclassified")
             edge(c, "runs on", host)
             edge(c, "uses image", node("image", image))
             if project and service:

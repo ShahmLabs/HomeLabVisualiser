@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.143
+# Homelab Visualizer 0.144
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -468,7 +468,11 @@ Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **O
 
 For persistent data, declare `volumes: {store: {}}` at the top level and `volumes: ["store:/data"]` under the service. Map every volume declared by the image. Each project supports up to eight active named volumes, with one service and one directory per volume. Supported paths are `/data`, `/config`, `/storage`, `/var/lib/<name>` and `/app/data`, `/app/save`, `/app/config` or `/app/storage`.
 
-Review **Storage** for the Docker name and action. Creation requires a free name. Reuse requires matching ownership, creation time, service, directory and image ID. Use a separate migration procedure for image upgrades. Removing a stack keeps its volumes. **Saved stacks → Storage retained** reloads the last configuration for review. Missing, replaced or shared storage blocks reuse. **Rollback restores configuration only.** Keep independent application backups because writes inside volumes survive rollback.
+Review **Storage** for the Docker name and action. Creation requires a free name. Reuse requires matching ownership, creation time, service, directory and image ID. Removing a stack keeps its volumes. **Saved stacks → Storage retained** reloads the last configuration for review. Missing, replaced or shared storage blocks reuse. **Rollback does not undo writes to a reused volume.** Keep independent application backups because writes inside volumes survive rollback.
+
+To upgrade a service with one volume, open the saved stack and change only its image. Keep its mount unchanged. Review **Storage** for the generated destination. After approval, the collector stops the service, copies its volume using the pinned offline Python checker and verifies file hashes, ownership, modes and modification times before starting the new image. Reload the saved stack after upgrading to use the new volume name. History switches back to the original volume. Later writes stay on the copy.
+
+Allow up to 512 MiB, 10,000 entries including the root, 20 levels and 25 seconds for copying and verification. Use ordinary files and directories without links, extended attributes or set-ID bits. Failed copies cannot be reused. Both volumes are on the same Docker host. Keep an independent backup.
 
 To add or remove services, open **Saved stacks** and edit the services mapping. Review lists additions and removals. Existing host ports cannot transfer between services in the same change. The collector verifies the new service set and its health before stopping removed containers by ID. An unexpected network member or changed ownership blocks the operation.
 

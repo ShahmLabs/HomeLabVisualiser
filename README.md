@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.156
+# Homelab Visualizer 0.157
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -480,9 +480,17 @@ In **Compose > Edit draft**, select supported values, then **Check impact > Save
 
 MCP offers `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"TZ":"UTC"})`. Review the exact plan and service name before saving. The authenticated endpoints are `POST /api/config/preview` and `POST /api/config/apply`.
 
+### Start, stop and restart
+
+Open **Containers → Manage** on one of the eleven supported services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
+
+The collector rechecks Docker identity, Compose hash, start time, health and policy under maintenance locks. Stop and restart request graceful shutdown without a forced kill. A timeout can leave Docker processing the operation. Check History and Docker before retrying. After an uncertain result, wait for the approval to expire and the operation to settle, then use **Manage → Accept current state**. This records the observed state without sending another Docker command. Start and restart require a new start time and healthy Docker status for verification. A separate inverse operation can change availability but cannot recover interrupted work.
+
+MCP lists `powerActions` on eligible containers. Use `homelab_preview_container_action(component_id=..., action="restart")` and review the signed plan before applying it. The API accepts `uid` and `action` at `POST /api/power/preview`. The signed response and exact name as `confirm` go to `POST /api/power/apply`.
+
 ### Existing container restart policies
 
-Open **Containers**, inspect a healthy service, then choose **Settings > Restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
+Open **Containers**, inspect a healthy service, then choose **Manage > Docker restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
 
 The supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
 
@@ -811,7 +819,7 @@ In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fil
 
 ## Container restart policies
 
-Open a container and choose **Settings**. The Docker restart policy changes the running container's behavior. **Compose file** shows the saved base policy for supported services. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
+Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. **Compose file** shows the saved base policy for supported services. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
 For MCP, preview a file change with `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"restart":"on-failure"})`. Send the restart policy separately from environment edits. The preview checks the merged Compose model and shows the current Docker policy alongside the file value.
 

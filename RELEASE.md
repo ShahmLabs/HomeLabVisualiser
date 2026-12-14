@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.39
+# Homelab Visualizer 0.40
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.40 preview
+
+Inventory groups components by type and source. Search across the inventory from the group list or narrow the open group. Processes, services, scheduled tasks, containers and monitors show fields specific to the selection. Saved views and full component search remain available. The grouping uses the current snapshot and adds no background polling.
 
 ## 0.39 preview
 

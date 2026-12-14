@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.39
+# Homelab Visualizer 0.40
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -39,6 +39,8 @@ Open **Homelab Visualizer** from Start. The native window uses the existing loca
 Choose **Find** or press **Ctrl+P** from any dashboard page. Type a service, variable, setting or Operations view. Results match all search words, including exact names and keys. For example, `radarr rss` selects the correct schedule in Settings. Use Up and Down to choose, Enter to open or Esc to cancel. Results include up to 60 matches. The first search in each dialog reads setting names from the current Settings page or requests the local registry once.
 
 Open a container's details and choose **Settings** to see the RAM alert, media preferences and Compose fields bound to that exact Docker ID. Environment uses the same ID. A replacement container needs a new selection. Choose All owners or press Esc with the filter empty to leave this scope.
+
+Inventory opens by component type and source. Click a type to open its components. Select **Count** or **Memory (MiB)** to bring the largest values to the top. Within a group, the footer shows when the source was observed. **By kind** or Escape returns to groups. Type in the grouped view to search all components, or use **Show all** for the full list.
 
 Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Search still matches exact component names. Inspect shows raw paths where needed. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.
 

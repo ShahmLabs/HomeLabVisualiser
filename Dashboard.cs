@@ -410,6 +410,10 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
+            if(page=="Monitors") {
+                reviewOnly=!reviewOnly; offset=0; sortField=null;
+                Populate(); Arrange(); return;
+            }
             if(page=="Backups") Edit(new Entry{id="monitoring",record=extra.Map("limits"),cells=new[]{"Backup limits"}},"settings","backupCount");
             else if(Board=="WUD updates") EditRegistryLimits();
             else if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
@@ -998,7 +1002,10 @@ partial class Dashboard : Form {
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
         if(page=="Monitors") {
             var groups=Sources.Map("Kuma").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="group").ToArray();
-            footer.Text=!Fresh("Kuma")?"Kuma data unavailable or stale":rows.Count==0?"No monitors reported":
+            footer.Text=!Fresh("Kuma")?"Kuma data unavailable or stale":reviewOnly?
+                total+" monitors with direct rules    ·    "+query.Count(r=>r.record.Str("state")=="maintenance")+" reporting maintenance"+
+                (total>PageSize?"    ·    "+(offset+1)+"–"+(offset+visible.Count)+" of "+total:""):
+                rows.Count==0?"No monitors reported":
                 rows.Count(r=>r.record.Str("state")=="up")+" / "+rows.Count+" monitors up"+
                 (groups.Length==0?"":"    ·    "+groups.Count(n=>n.Str("state")=="up")+" / "+groups.Length+" groups up")+
                 (total>PageSize?"    ·    "+(offset+1)+"–"+(offset+visible.Count)+" of "+total:term==""?"":"    ·    "+total+" matching");
@@ -1228,20 +1235,25 @@ partial class Dashboard : Form {
         } else if(page=="Operations") {
             OperationRows();
         } else if(page=="Monitors") {
-            Columns("Uptime Kuma","Monitor","State","Check / interval","Latency","Last heartbeat","Alert");
+            bool available=Fresh("Kuma") && Sources.Map("Kuma").Yes("assignmentsAvailable");
+            if(!available) reviewOnly=false;
+            Columns(reviewOnly?"Direct assignments":"Uptime Kuma","Monitor","State",reviewOnly?"Maintenance rule":"Check / interval","Latency","Last heartbeat","Alert");
             var rules=Sources.Map("Kuma").Map("latency");
             grid.Columns[5].Visible=rules.Values.OfType<Obj>().Any(v=>v.Get("after")!=null);
             grid.Columns[0].FillWeight=200;
-            grid.Columns[2].FillWeight=126;
+            grid.Columns[2].FillWeight=reviewOnly?164:126;
             grid.Columns[4].FillWeight=139;
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var policy=rules.Map(p.Key);
+                var assignments=n.Rows("maintenanceRules").ToArray();
+                if(reviewOnly && assignments.Length==0) continue;
                 string alert=policy.Get("after")==null?"—":!Fresh("Kuma")?"Stale":policy.Str("status")=="Monitoring"?
                     policy.Map("after").Str("milliseconds")+" ms":policy.Str("status");
                 string check=n.Str("check").ToUpperInvariant();
                 if(check=="PUSH" || check=="PORT") check=Sentence(check.ToLowerInvariant());
-                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),check+" · "+MonitorInterval(n),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert);
+                string detail=reviewOnly?(assignments.Length==1?MaintenanceRule(assignments[0]):assignments.Length+" rules"):check+" · "+MonitorInterval(n);
+                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),detail,State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert);
             }
         } else if(page=="Incidents" || page=="Overview") {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last evidence");
@@ -1441,6 +1453,9 @@ partial class Dashboard : Form {
             Arrange();
         }
         if(page=="Monitors") {
+            environment.Visible=true;
+            environment.Text=reviewOnly?"Show all":"Maintenance";
+            environment.Enabled=Fresh("Kuma") && Sources.Map("Kuma").Yes("assignmentsAvailable");
             bool saved=r!=null && Sources.Map("Kuma").Map("latency").Map(r.id).Get("after")!=null;
             secondary.Enabled=r!=null && !disconnected && (saved || r.record.Get("latencyKey")!=null &&
                 State(r.id)=="up" && r.record.Get("pingMs")!=null && Fresh("Kuma"));

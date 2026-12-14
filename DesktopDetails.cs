@@ -141,6 +141,12 @@ partial class Dashboard {
         table.Rows.Add(field,value);
     }
 
+    static string MaintenanceRule(Obj rule) {
+        string kind=rule.Str("strategy");
+        string label=kind=="single"?"One-time":Sentence(kind.Replace('-',' '));
+        if(rule.Str("start").Length==16) label=rule.Str("start").Substring(0,10);
+        return label+" · "+(rule.Yes("enabled")?"Enabled":"Disabled");
+    }
     static string MonitorInterval(Obj node) {
         int seconds=(int)node.Num("intervalSeconds");
         if(seconds<=0) return "—";
@@ -176,6 +182,12 @@ partial class Dashboard {
                 show("Interval",MonitorInterval(node));
                 show("Last heartbeat",When(node.Get("heartbeat")));
                 if(State(id)=="up" && node.Get("pingMs")!=null) show("Response time",node.Str("pingMs")+" ms");
+                if(!Fresh("Kuma") || !Sources.Map("Kuma").Yes("assignmentsAvailable")) show("Maintenance rules","Unavailable");
+                else foreach(var rule in node.Rows("maintenanceRules")) {
+                    show("Rule #"+rule.Str("id"),rule.ContainsKey("start")?"One-time · "+(rule.Yes("enabled")?"Enabled":"Disabled"):MaintenanceRule(rule));
+                    if(rule.ContainsKey("start")) show("Window",rule.Str("start").Replace('T',' ')+" – "+
+                        rule.Str("end").Replace('T',' ')+"    ·    "+rule.Str("zone","Time zone unknown"));
+                }
                 var policy=Sources.Map("Kuma").Map("latency").Map(id);
                 if(policy.Get("after")!=null) {
                     show("Latency alert",LatencyRule(policy.Get("after")));

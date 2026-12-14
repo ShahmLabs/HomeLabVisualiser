@@ -1,5 +1,7 @@
 # Homelab Visualizer 0.100
 
+**Monitors → Maintenance** shows monitors with direct Kuma rule assignments. **Inspect** lists each assigned rule and stored dates for one-time windows. An enabled rule may be outside its scheduled window. The State column reports the latest heartbeat. Select **Show all** to return. MCP exposes these assignments via `homelab_components(source="Kuma", kind="monitor", query="maintenanceRules")`. If the optional query fails or exceeds 5,000 links, assignments are unavailable and heartbeat collection continues.
+
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
 For a down Kuma check or an active latency alert, the summary shows a possible container and its Docker probe when the current mapping is unique. A slow response can still pass a Docker check. MCP status includes the inferred route and probe state alongside the possible target ID. **Container** opens its resource charts. **Related** lists up to eight other confirmed open incidents on the same container or possible target. Double-click one to select it. The app keeps separate acknowledgments and recovery records and never infers an old route for a closed incident.

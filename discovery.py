@@ -109,6 +109,28 @@ const rows = db.prepare(`
     ) LIMIT 5001
 `).all();
 const monitors = new Set(rows.filter(m=>m.type !== 'group').map(m=>m.id));
+let assignments = null;
+try {
+    const links = db.prepare(`
+        SELECT mm.monitor_id, a.id, a.active, a.strategy, a.start_date, a.end_date, a.timezone
+        FROM monitor_maintenance mm LEFT JOIN maintenance a ON a.id=mm.maintenance_id
+        ORDER BY mm.monitor_id, a.id LIMIT 5001
+    `).all();
+    if (links.length<=5000 && links.every(r=>Number.isSafeInteger(r.id) && [0,1].includes(r.active))) {
+        assignments = Object.create(null);
+        const date = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/;
+        for (const r of links) {
+            const strategy = ['manual','single','cron','recurring-interval','recurring-weekday','recurring-day-of-month'].includes(r.strategy) ? r.strategy : 'other';
+            const rule = {id:r.id,enabled:!!r.active,strategy};
+            if (strategy==='single' && date.test(r.start_date) && date.test(r.end_date)) {
+                rule.start = r.start_date;
+                rule.end = r.end_date;
+                if (r.timezone==='SAME_AS_SERVER') rule.zone = 'Kuma server';
+            }
+            (assignments[r.monitor_id] ??= []).push(rule);
+        }
+    }
+} catch { /* Older Kuma schemas may still provide working heartbeat data. */ }
 const history = [];
 const since = Math.floor(Date.now()/1000)-86400;
 let last = Number(process.argv[1]) || 0;
@@ -146,7 +168,7 @@ for (const row of rows) {
         row.protocol = url ? url.protocol.slice(0,-1) : 'tcp';
     } catch {}
 }
-console.log(JSON.stringify({rows,history,cursor,limited}));
+console.log(JSON.stringify({rows,history,cursor,limited,assignments}));
 """
 
 
@@ -378,12 +400,15 @@ def graph(source, rows):
         now = time.time()
         ids = {}
         batch = rows if isinstance(rows,dict) else dict(rows=rows)
+        assignments = batch.get("assignments")
         rows = batch["rows"]
         for row in rows:
             kind = "group" if row["type"] == "group" else "monitor"
             ids[row["id"]] = node(kind, row["name"], str(row["id"]), state=monitor_state(row, now),
                                   check=row["type"], heartbeat=row["heartbeat"],
                                   intervalSeconds=row["interval"], pingMs=row["ping"])
+            if assignments and str(row["id"]) in assignments:
+                nodes[ids[row["id"]]]["maintenanceRules"] = assignments[str(row["id"])]
             if row.get("hostHash"):
                 nodes[ids[row["id"]]].update(hostHash=row["hostHash"], port=row["port"], protocol=row["protocol"])
                 if row.get("latencyKey"):
@@ -391,7 +416,7 @@ def graph(source, rows):
         for row in rows:
             if row["parent"] in ids:
                 edge(ids[row["id"]], "grouped under", ids[row["parent"]])
-        return dict(nodes=nodes, edges=edges, observed=now, cursor=batch.get("cursor"),
+        return dict(nodes=nodes, edges=edges, observed=now, assignmentsAvailable=assignments is not None, cursor=batch.get("cursor"),
                     history=batch.get("history",[]), limited=batch.get("limited",False))
 
     host = node("host", HOST)

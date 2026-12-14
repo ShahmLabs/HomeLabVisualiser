@@ -293,6 +293,9 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                                         if n["kind"]==kind))
     result["kumaAllUp"] = None
     if result["monitors"] and result["collectors"]["Kuma"]["status"]=="Current":
+        if sources["Kuma"].get("assignmentsAvailable"):
+            result["monitorsWithMaintenance"] = sum(n["kind"]=="monitor" and bool(n.get("maintenanceRules"))
+                                                    for n in sources["Kuma"]["nodes"].values())
         issues = [(uid,n) for uid,n in sources["Kuma"]["nodes"].items()
                   if n["kind"] in ("monitor","group") and n.get("state")!="up"]
         result["kumaAllUp"] = not issues
@@ -351,7 +354,8 @@ def inventory(snap):
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow"))
             if n["kind"] in ("monitor","group"):
-                rows[uid].update(fields(n,"check intervalSeconds heartbeat"))
+                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules"))
+                rows[uid]["assignmentsAvailable"] = source.get("assignmentsAvailable",False)
             if n["kind"]=="dns":
                 rows[uid].update(fields(n,"ttl"))
             if n["kind"]=="proxy":
@@ -399,7 +403,7 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)

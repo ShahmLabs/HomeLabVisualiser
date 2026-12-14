@@ -188,6 +188,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
+        if(target=="dns/Corefile") return "CoreDNS TTL";
         if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
@@ -498,6 +499,7 @@ partial class Dashboard {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Cannot check recovery disks.";
         } finally { if(!IsDisposed) review.Enabled=true; }
     }
+    const string DnsImpact="CoreDNS reloads automatically. Cached answers may keep the old TTL.";
     Form DnsTtlSheet(string id,Obj node) {
         var form=Sheet("CoreDNS · Review TTL",342);
         var heading=Caption(node.Str("name")+"    ·    A record",Section,Ink);
@@ -514,17 +516,18 @@ partial class Dashboard {
         var routes=new ListBox {AccessibleName="Matching proxy names",BackColor=Paper,ForeColor=Ink,
             BorderStyle=BorderStyle.None,IntegralHeight=false,HorizontalScrollbar=true};
         routes.SetBounds(D(22),D(159),D(546),D(76));
-        var note=Caption("Export only. The live Corefile stays unchanged.",TextFont,Hint);
+        var note=Caption("",TextFont,Hint);
         note.SetBounds(D(22),D(240),D(546),D(34));
         form.Controls.AddRange(new Control[]{heading,label,ttl,current,status,routes,note});
         var review=Command(form,"Check DNS",22,286,130); Accent(review);
         var save=Command(form,"Save patch",162,286,130);
+        var apply=Command(form,"Review change",302,286,150);
         var close=Command(form,"Close",466,286,102); close.DialogResult=DialogResult.Cancel;
         form.CancelButton=close; form.AcceptButton=review;
         Obj draft=null;
         EventHandler reset=delegate {
-            draft=null; routes.Items.Clear(); save.Enabled=false; review.Enabled=ttl.Value!=old;
-            note.Text="Export only. The live Corefile stays unchanged.";
+            draft=null; routes.Items.Clear(); apply.Enabled=save.Enabled=false; review.Enabled=ttl.Value!=old;
+            note.Text="Saving a patch leaves live DNS unchanged.";
             status.Text=review.Enabled?"Check both zones and find matching proxy names.":"Enter a different TTL to check the change.";
         };
         ttl.ValueChanged+=reset; reset(null,null);
@@ -538,9 +541,23 @@ partial class Dashboard {
                 status.Text="UDP and TCP verified    ·    "+old+" s → "+result.Str("after")+" s    ·    Corefile line "+result.Str("line")+
                     (result.Num("skipped")>0?"\r\nSkipped proxy entries    "+result.Str("skipped"):"");
                 draft=result; save.Enabled=true;
+                apply.Enabled=result.Num("skipped")==0;
             } catch(Exception ex) {
                 if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"DNS review unavailable. Check Docker and proxy access.";
             } finally { if(!form.IsDisposed) ttl.Enabled=review.Enabled=true; }
+        };
+        apply.Click+=async delegate {
+            ttl.Enabled=review.Enabled=save.Enabled=apply.Enabled=false;
+            try {
+                var approval=await Api("dns/preview",new {uid=id,sha256=node.Str("sha256"),ttl=(int)ttl.Value});
+                if(!form.IsDisposed && await Confirm(form,"CoreDNS TTL","dns",approval,DnsImpact)) {
+                    form.Close(); Reload(true);
+                }
+            } catch(Exception ex) {
+                if(!form.IsDisposed) { reset(null,null); status.Text=ex is ApiError?ex.Message:"Check History and refresh DNS before retrying."; }
+            } finally {
+                if(!form.IsDisposed) { ttl.Enabled=review.Enabled=true; save.Enabled=apply.Enabled=draft!=null; }
+            }
         };
         save.Click+=delegate {
             if(draft!=null && SaveEnvironmentFile(form,"Corefile-"+draft.Str("zone").Substring(2)+"-"+draft.Str("after")+"s",
@@ -766,6 +783,7 @@ partial class Dashboard {
                 route=="assistant"?AssistantImpact:
                 route=="latency"?LatencyImpact:
                 route=="watch"?WatchImpact:
+                route=="dns"?DnsImpact:
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
                 route=="startup"?StartupImpact(plan):
                 route=="path"?PathImpact:
@@ -2365,6 +2383,7 @@ partial class Dashboard {
         if(route=="ram") target=ramGroup?plan.Items("changes").Length+" containers":ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
         if(route=="watch") target=plan.Str("name");
+        if(route=="dns") target=plan.Str("name")+"    ·    "+plan.Str("routeCount")+" matching proxy names";
         if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
@@ -2485,6 +2504,11 @@ partial class Dashboard {
                 changes.Rows.Add("User entry "+p.Str("position"),plan.Yes("restoreEntries")?"Absent":description,
                     plan.Yes("restoreEntries")?description:"Removed");
             }
+        } else if(route=="dns") {
+            changes.Rows.Add("A record TTL",plan.Str("before")+" s",plan.Str("after")+" s");
+            Fact(exact,"Corefile line",plan.Str("line"));
+            Fact(exact,"Original SHA-256",plan.Str("sha256"));
+            Fact(exact,"New SHA-256",plan.Str("proposedSha256"));
         } else if(route=="watch") {
             changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
         } else if(route=="startup") {
@@ -2554,6 +2578,7 @@ partial class Dashboard {
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(trial?"An interruption or conflicting edit may need recovery. Check History for the result.":
+            route=="dns"?"Failed checks trigger rollback unless the file changed. Allow up to 90 seconds.":
             plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup || ramGroup?"Restoring any receipt reverses the whole group with a new approval.":

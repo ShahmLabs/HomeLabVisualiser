@@ -376,6 +376,8 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="dns":
+        return verification.dns_preview(db,dict(uid=plan["uid"],sha256=plan["proposedSha256"],ttl=plan["before"]))
     if route=="watch":
         return control.watch_preview(db,dict(target=plan["target"],enabled=bool(plan["before"])),watch_nodes())
     if route=="path":
@@ -480,7 +482,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/assistant/preview", "/api/assistant/apply",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
-                             "/api/dns/review",
+                             "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
                              "/api/watch/preview", "/api/watch/apply",
@@ -574,6 +576,10 @@ class Handler(BaseHTTPRequestHandler):
                     result = compose.survey(db,PROBES["Docker"])
                 elif self.path == "/api/dns/review":
                     result = verification.review_dns(request)
+                elif self.path == "/api/dns/preview":
+                    result = verification.dns_preview(db,request)
+                elif self.path == "/api/dns/apply":
+                    result = verification.dns_apply(db,request)
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                     if result["model"].get("aliasChanges"):

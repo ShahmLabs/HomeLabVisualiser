@@ -80,7 +80,49 @@ def dns_templates(text, digest):
     return dict(nodes=nodes, edges=[], observed=time.time())
 
 
-def ttl_patch(text, digest, uid, ttl):
+def commit_corefile(path, expected, data):
+    """Keep the existing NTFS file identity, owner and ACL. No nontransactional fallback."""
+    import msvcrt
+    import os
+    from ctypes import wintypes
+    if path.resolve(strict=True)!=path:
+        raise ValueError("Linked Corefile")
+    ktm = ctypes.WinDLL("ktmw32",use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32",use_last_error=True)
+    ktm.CreateTransaction.restype = kernel.CreateFileTransactedW.restype = wintypes.HANDLE
+    invalid = wintypes.HANDLE(-1).value
+    tx = ktm.CreateTransaction(None,None,0,0,0,5000,None)
+    if tx in (None,invalid):
+        raise ctypes.WinError(ctypes.get_last_error())
+    tx = wintypes.HANDLE(tx)
+    try:
+        # Read/write, no concurrent writers or renames, existing file only, never follow a final link.
+        handle = kernel.CreateFileTransactedW(str(path),0xc0000000,1,None,3,0x00200000,None,tx,None,None)
+        if handle == invalid:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            fd = msvcrt.open_osfhandle(handle,os.O_RDWR|os.O_BINARY)
+        except OSError:
+            kernel.CloseHandle(wintypes.HANDLE(handle))
+            raise
+        with os.fdopen(fd,"r+b") as stream:
+            info = os.fstat(fd)
+            if (info.st_size>262144 or info.st_nlink!=1 or info.st_file_attributes & 0x400 or
+                    hashlib.sha256(stream.read(262145)).hexdigest()!=expected):
+                raise ValueError("Corefile changed or linked")
+            stream.seek(0)
+            stream.write(data)
+            stream.truncate()
+            stream.seek(0)
+            if stream.read()!=data:
+                raise ValueError("Corefile transaction readback failed")
+        if not ktm.CommitTransaction(tx):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(tx)
+
+
+def ttl_patch(text, digest, uid, ttl, *, include_bytes=False):
     if type(ttl) is not int or not 0 <= ttl <= 2147483647:
         raise ValueError("Enter a TTL from 0 to 2147483647 seconds")
     templates = dns_templates(text,digest)
@@ -120,6 +162,8 @@ def ttl_patch(text, digest, uid, ttl):
     encoding = "utf-8" if hashlib.sha256(text.encode()).hexdigest()==digest else "utf-8-sig"
     if hashlib.sha256(text.encode(encoding)).hexdigest()!=digest:
         raise ValueError("Corefile fingerprint changed")
+    if include_bytes:
+        return text.encode(encoding),candidate.encode(encoding)
     return templates,dict(zone=nodes[uid]["name"],before=old,after=ttl,line=index+1,sha256=digest,
         proposedSha256=hashlib.sha256(candidate.encode(encoding)).hexdigest(),
         patch="".join(difflib.unified_diff(lines,changed,"a/Corefile","b/Corefile",n=1)))

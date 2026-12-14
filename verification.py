@@ -4,6 +4,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -494,7 +495,7 @@ def dns_binding(docker, address):
     uid, = ids
     node = docker["nodes"][uid]
     edges = docker["edges"]
-    if (node.get("privileged") is not False or node["state"]!="running"
+    if (node.get("privileged") is not False or node["state"]!="running" or node.get("health")!="healthy"
             or [e["a"] for e in edges if e["b"]==uid and e["relation"]=="instantiated by"]!=["compose:private-dns/coredns"]
             or [e["b"] for e in edges if e["a"]==uid and e["relation"]=="uses image"]!=
                ["image:sha256:72ac66121c747b7cb5fc9034e7f3e93454a01094630f54e3b08e972ce937802d"]
@@ -529,12 +530,114 @@ def review_dns(request):
                                   and "dns:*."+n["name"].partition(".")[2]==uid)
         result["skipped"] = proxy["skipped"]
         result["checked"] = checks[uid]["observed"]
+        result["binding"] = checks[uid]["fingerprint"]
         result["answers"] = checks[uid]["answers"]
         if network.read_config(network.COREFILE)[1]!=digest:
             raise ValueError("Corefile changed during review")
         return result
     finally:
         LOCK.release()
+
+
+DNS_TARGET = "dns/Corefile"
+
+
+def dns_preview(db,request):
+    last = control.latest(db,DNS_TARGET)
+    control.check_recovery(last,"set")
+    review = review_dns(request)
+    if review["skipped"] or review["before"]>2147483647:
+        raise ValueError("DNS deployment needs complete proxy coverage and a reversible TTL.")
+    media.check_updates()
+    plan = {key:review[key] for key in ("before","after","sha256","proposedSha256","binding","line")}
+    plan.update(routeCount=len(review["routes"]),routesDigest=digest(review["routes"]))
+    plan.update(target=DNS_TARGET,scope="dns",action="set",uid=request["uid"],name=review["zone"],
+                key=review["zone"]+" TTL (s)",path=str(network.COREFILE),version=last[0] if last else 0,
+                expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=settings.sign({"dns":plan}))
+
+
+def dns_reloaded(plan,expected):
+    # Wait for CoreDNS's own 30 s reload cycle and 5 s jitter. Never restart the container.
+    text,stamp = network.read_config(network.COREFILE)
+    if stamp!=expected:
+        return False
+    dns = network.dns_templates(text,stamp)
+    uid = plan["uid"]
+    template = dns["nodes"][uid]
+    deadline = time.monotonic()+39
+    while time.monotonic()<deadline:
+        try:
+            if network.local_dns_answer(template,"UDP")["ttl"]==template["ttl"]:
+                docker = graph("Docker",PROBES["Docker"]())
+                binding = dns_binding(docker,template["address"])
+                if not binding or digest([plan["sha256"],binding])!=plan["binding"]:
+                    return False
+                checks = dns_checks({"Docker":docker,"DNS":dns},probe=True)
+                if all(c["status"]=="Passed" for c in checks.values()):
+                    return network.read_config(network.COREFILE)[1]==expected
+        except (OSError,ValueError):
+            pass
+        time.sleep(1)
+    return False
+
+
+def dns_apply(db,request):
+    plan = request.get("plan")
+    fingerprint = request.get("fingerprint")
+    if (not isinstance(plan,dict) or not isinstance(fingerprint,str) or
+            not secrets.compare_digest(fingerprint,settings.sign({"dns":plan})) or plan["expires"]<=time.time()):
+        raise ValueError("Invalid or expired DNS approval")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Another change is being verified")
+    try:
+        current = dns_preview(db,dict(uid=plan["uid"],sha256=plan["sha256"],ttl=plan["after"]))["plan"]
+        if dict(current,expires=plan["expires"],nonce=plan["nonce"])!=plan:
+            raise ValueError("DNS settings, routes or container changed. Preview again.")
+        text,stamp = network.read_config(network.COREFILE)
+        original,candidate = network.ttl_patch(text,stamp,plan["uid"],plan["after"],include_bytes=True)
+        if stamp!=plan["sha256"] or hashlib.sha256(candidate).hexdigest()!=plan["proposedSha256"]:
+            raise ValueError("Corefile changed before approval")
+        sealed = control.protect_token(original.hex())
+        if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
+            raise ValueError("DNS backup verification failed")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if time.time()>=plan["expires"]:
+                raise ValueError("DNS approval expired")
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(DNS_TARGET,time.time(),fingerprint,
+                json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
+        try:
+            with maintenance.LOCKS["Coordinator"].open("rb"), maintenance.LOCKS["Managed update"].open("rb"):
+                outcome = deploy_dns(plan,original,candidate)
+        except OSError:
+            outcome = "Unchanged"
+        control.finish(db,change,outcome)
+        return dict(id=change,target=DNS_TARGET,fingerprint=fingerprint,outcome=outcome)
+    finally:
+        control.LOCK.release()
+
+
+def deploy_dns(plan,original,candidate):
+    stamp = plan["sha256"]
+    try:
+        network.commit_corefile(network.COREFILE,stamp,candidate)
+    except (OSError,ValueError):
+        return "Unchanged"
+    try:
+        if dns_reloaded(plan,plan["proposedSha256"]):
+            return "Verified"
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+        pass
+    try:
+        # The transaction checks the exact candidate under its write lock before restoring.
+        network.commit_corefile(network.COREFILE,plan["proposedSha256"],original)
+        if dns_reloaded(plan,stamp):
+            return "Restored"
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+        pass
+    return "Recovery required"
 
 
 def dns_checks(sources, probe=False):

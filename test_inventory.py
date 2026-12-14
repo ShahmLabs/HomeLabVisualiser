@@ -105,6 +105,31 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             change(text.replace("errors","import external",1))
 
+        from unittest.mock import patch
+        from pathlib import Path
+        import verification as v,server
+        request = dict(uid="dns:*.home.arpa",sha256=digest(text),ttl=120)
+        locks = dict.fromkeys(("Coordinator","Managed update"),Path(__file__))
+        with (patch.object(v,"review_dns",return_value=dict(draft,skipped=0,binding="local",routes=[])) as review,
+              patch.object(v.maintenance,"LOCKS",locks),patch.object(v.media,"check_updates"),
+              patch.object(v.control,"protect_token",side_effect=lambda value,**kw:value),
+              patch.object(network,"read_config",return_value=(text,digest(text))),
+              patch.object(network,"commit_corefile") as write,
+              patch.object(v,"dns_reloaded",side_effect=[False,True,True])):
+            approval = v.dns_preview(self.db,request)
+            self.assertEqual(v.dns_apply(self.db,approval)["outcome"],"Restored")
+            self.assertEqual(write.call_args.args[1:],(draft["proposedSha256"],text.encode("utf-8-sig")))
+            with self.assertRaises(ValueError):
+                v.dns_apply(self.db,approval)
+            self.assertEqual(write.call_count,2)
+            receipt = v.dns_apply(self.db,v.dns_preview(self.db,request))
+            self.assertEqual(receipt["outcome"],"Verified")
+            server.restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),None)
+            review.assert_called_with(dict(request,ttl=60,sha256=draft["proposedSha256"]))
+            write.side_effect = ValueError("Concurrent edit")
+            self.assertEqual(v.deploy_dns(approval["plan"],b"old",b"new"),"Unchanged")
+            self.assertEqual(write.call_count,4)
+
     def test_dns_answers_are_bound_to_local_publications_and_corefile(self):
         from pathlib import Path
         from unittest.mock import patch

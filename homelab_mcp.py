@@ -423,14 +423,24 @@ def homelab_components(query: str="", kind: str="", source: str="", offset: int=
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)
 
 
-@mcp.tool(annotations=READ)
-def homelab_review_dns(component_id: str, ttl: int) -> dict[str,Any]:
-    """Review a CoreDNS A template TTL in seconds using an ID from homelab_components(kind="dns"). Checks live UDP and TCP against the current file. Returns a reversible patch and matching proxy names. No deployment."""
+def dns_request(component_id, ttl):
     nodes = api("topology")["sources"].get("DNS",{}).get("nodes",{})
     for uid,node in nodes.items():
         if node["kind"]=="dns" and reference(uid)==component_id:
-            return api("dns/review",dict(uid=uid,sha256=node["sha256"],ttl=ttl))
+            return dict(uid=uid,sha256=node["sha256"],ttl=ttl)
     raise ToolError("Select a current DNS template.")
+
+
+@mcp.tool(annotations=READ)
+def homelab_review_dns(component_id: str, ttl: int) -> dict[str,Any]:
+    """Check live DNS and return a patch and matching proxy names. Use an ID from homelab_components(kind="dns"). TTL in seconds. No deployment."""
+    return api("dns/review",dns_request(component_id,ttl))
+
+
+@mcp.tool(annotations=LOCAL)
+def homelab_preview_dns(component_id: str, ttl: int) -> dict[str,Any]:
+    """Prepare a CoreDNS wildcard A TTL change in seconds for approval. Use an ID from homelab_components(kind="dns")."""
+    return remember("dns",api("dns/preview",dns_request(component_id,ttl)))
 
 
 @mcp.tool(annotations=READ)
@@ -910,6 +920,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
     "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
     "settings":"Local collector and archive limits. Check the next scan and stored settings.",
@@ -963,6 +974,9 @@ def remember(adapter, approval):
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
     view["rollback"] = "Preview a restore from the resulting receipt. Recheck current state before approving."
+    if adapter=="dns":
+        view.update(fields(plan,"sha256 proposedSha256 line routeCount routesDigest binding"))
+        view["rollback"] = "Failed checks trigger rollback if the file still matches. Conflicts require manual recovery."
     if adapter=="recovery":
         view.update(plan,rollback="No live settings change. The new file stays on disk for manual management.")
         if plan.get("replace"):

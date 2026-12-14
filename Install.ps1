@@ -3,7 +3,7 @@ param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$Brok
 $ErrorActionPreference = 'Stop'
 if ($BrokerOnly) {
     if ($Portable -or $Rollback -or $StartAtLogon) { throw 'Use -BrokerOnly separately from the dashboard installation.' }
-    $hash = 'F4F3201A4B5005EC3C75923290B559CF8A61AE07F5134A528009DABB33EE1D71'
+    $hash = '51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A'
     $source = Join-Path $PSScriptRoot 'WindowsBroker.ps1'
     $folder = 'C:\Program Files\HomelabVisualizer'
     $target = Join-Path $folder ('WindowsBroker-' + $hash.Substring(0,8) + '.ps1')

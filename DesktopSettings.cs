@@ -374,7 +374,7 @@ partial class Dashboard {
             default: Edit(r,"ram"); break;
         }
     }
-    const string BrokerHash="F4F3201A4B5005EC3C75923290B559CF8A61AE07F5134A528009DABB33EE1D71";
+    const string BrokerHash="51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A";
     const string LegacyBrokerHash="FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
     const string PowerShellPath=@"C:\Program Files\PowerShell\7\pwsh.exe";
     static string BrokerPath(string hash) {
@@ -397,6 +397,13 @@ partial class Dashboard {
         using(var f=AdminSheet(requireDelay)) f.ShowDialog(owner??this);
         if(owner==null && page=="Startup" && !IsDisposed) LoadSection();
     }
+    static void RequestBroker(string broker,bool single) {
+        using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+            FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
+            UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
+            Arguments="-NoLogo -NoProfile -File \""+broker+"\" "+(single?"-SingleAction":"-Minutes 60")
+        })) {}
+    }
     Form AdminSheet(bool requireDelay) {
         var f=Sheet("Windows administrator session",222);
         var status=Caption("Checking session…",Section,Ink);
@@ -407,10 +414,16 @@ partial class Dashboard {
         detail.SetBounds(D(22),D(103),D(545),D(51));
         f.Controls.AddRange(new Control[]{status,note,detail});
         var close=Command(f,"Close",464,164,102); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
-        var duration=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Admin session duration"};
-        duration.Items.AddRange(new[]{"1 hour","4 hours","8 hours"}); duration.SelectedIndex=0; duration.Enabled=false;
-        duration.SetBounds(D(22),D(167),D(128),D(30)); f.Controls.Add(duration);
-        var start=Command(f,"Start session",160,164,152); start.Enabled=false;
+        var start=Command(f,"Start 1-hour session",22,164,205); start.Enabled=false;
+        var end=Command(f,"End session",237,164,147); end.Visible=false;
+        var timer=new System.Windows.Forms.Timer {Interval=1000};
+        double expires=0;
+        timer.Tick+=delegate {
+            var left=TimeSpan.FromSeconds(Math.Max(0,expires-Now));
+            status.Text=left.TotalSeconds>0?"Admin access · "+left.ToString(@"hh\:mm\:ss")+" remaining":"Admin session expired";
+            if(left.TotalSeconds<=0) { timer.Stop(); end.Visible=false; }
+        };
+        f.Disposed+=delegate { timer.Dispose(); };
         Func<Task> check=async delegate {
             try {
                 var state=await Api("startup",null,true);
@@ -418,14 +431,18 @@ partial class Dashboard {
                 bool online=state.Yes("broker");
                 status.Text=online?"Admin session active":"Admin session offline";
                 string broker=ReviewedBroker();
-                duration.Enabled=start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
-                duration.Visible=start.Visible=!online;
-                if(online) note.Text="Each change still needs your confirmation. Close the broker console to end the session early.";
-                else if(!start.Enabled) note.Text="A compatible broker is required before this session can start.";
+                start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
+                start.Visible=!online;
+                expires=state.Num("sessionExpires");
+                end.Visible=timer.Enabled=online && expires>0 && broker==BrokerPath(BrokerHash);
+                if(online) note.Text="Only the Windows broker runs as administrator. Each change still needs your approval.";
+                else note.Text=start.Enabled?"Only the Windows broker runs as administrator. Each change needs your approval. Access expires after one hour.":"A compatible broker is required before this session can start.";
+                if(state.Str("sessionMode")=="single") note.Text="One admin action is available. The broker exits after the request or when time runs out.";
                 detail.Text=online && !state.Yes("serviceBroker") && broker==BrokerPath(BrokerHash)?
                     "The current broker is installed. Start a new session after this one ends to enable Jellyfin boot delay.":
                     (online?!state.Yes("serviceBroker"):broker==BrokerPath(LegacyBrokerHash))?
                     "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
+                    state.Str("sessionMode")=="single"?"Protected schedules require a separate admin session.":
                     online?"You can read protected schedules and review supported Windows changes.":
                     start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
                     "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
@@ -435,25 +452,33 @@ partial class Dashboard {
         };
         f.Shown+=async delegate { await check(); };
         start.Click+=async delegate {
-            duration.Enabled=start.Enabled=false;
+            start.Enabled=false;
             try {
                 string broker=ReviewedBroker();
-                int minutes=new[]{60,240,480}[duration.SelectedIndex];
                 if(broker==null || requireDelay && broker!=BrokerPath(BrokerHash)) {
                     detail.Text="The installed broker cannot start this session. Check the administrator installation."; return;
                 }
-                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                    FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
-                    UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
-                    Arguments="-NoLogo -NoProfile -File \""+broker+"\" -Minutes "+minutes
-                })) {}
+                RequestBroker(broker,false);
                 status.Text="Waiting for the broker…"; detail.Text="";
                 await Task.Delay(1500);
                 if(!f.IsDisposed && f.Visible) await check();
             } catch(System.ComponentModel.Win32Exception ex) {
-                duration.Enabled=start.Enabled=true;
+                start.Enabled=true;
                 detail.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not start the broker.";
             } catch(Exception) { detail.Text="Check the installed broker and PowerShell permissions."; }
+        };
+        end.Click+=async delegate {
+            end.Enabled=false;
+            try {
+                string broker=ReviewedBroker();
+                if(broker!=BrokerPath(BrokerHash)) return;
+                using(var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                    FileName=PowerShellPath,UseShellExecute=false,CreateNoWindow=true,
+                    Arguments="-NoLogo -NoProfile -File \""+broker+"\" -EndSession"
+                })) await Task.Run(()=>process.WaitForExit(4000));
+                if(!f.IsDisposed) await check();
+            } catch(Exception) { if(!f.IsDisposed) status.Text="Check the broker console to end access."; }
+            finally { if(!f.IsDisposed) end.Enabled=true; }
         };
         return f;
     }
@@ -2973,8 +2998,22 @@ partial class Dashboard {
                 var admin=Command(review,"Admin session",22,463,150);
                 admin.BringToFront();
                 admin.Click+=delegate { AdminSession(review,plan.Str("setting")=="delayed"); };
-                rollback.Text=plan.Str("setting")=="delayed"?"Jellyfin requires the current broker. Check Admin session, then recheck this change.":
-                    "Start an admin session, then recheck this change.";
+                var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
+                once.Enabled=ReviewedBroker()==BrokerPath(BrokerHash);
+                once.Click+=async delegate {
+                    once.Enabled=admin.Enabled=false;
+                    try {
+                        var broker=ReviewedBroker();
+                        if(broker!=BrokerPath(BrokerHash)) return;
+                        RequestBroker(broker,true);
+                        await Task.Delay(1500);
+                        if(!review.IsDisposed) review.DialogResult=DialogResult.Retry;
+                    } catch(System.ComponentModel.Win32Exception ex) {
+                        rollback.Text=ex.NativeErrorCode==1223?"UAC canceled. Nothing changed.":"Windows could not start the broker.";
+                    } finally { if(!review.IsDisposed) once.Enabled=admin.Enabled=true; }
+                };
+                rollback.Text=once.Enabled?"Allow once requests UAC for this change. Admin session covers one hour.":
+                    "Install the current broker for one-action access and Jellyfin boot delay.";
             }
             var again=Command(review,"Recheck",mediaGroup?22:184,463,118);
             again.BringToFront(); again.DialogResult=DialogResult.Retry;

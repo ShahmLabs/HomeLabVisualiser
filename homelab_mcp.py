@@ -157,7 +157,7 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("F4F3201A4B5005EC3C75923290B559CF8A61AE07F5134A528009DABB33EE1D71",
+BROKER_HASHES = ("51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A",
                  "FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB")
 
 
@@ -193,7 +193,9 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
                   installed="Unavailable" if not broker else "Current" if broker[1]==BROKER_HASHES[0] else "Legacy")
     if broker:
         result["scriptSha256"] = broker[1]
-    if include_schedules and state["broker"]:
+    if state.get("sessionExpires"):
+        result.update(sessionExpires=state["sessionExpires"],sessionMode=state["sessionMode"])
+    if include_schedules and state["broker"] and state.get("sessionMode")!="single":
         data = api("schedules")
         if not -5<=time.time()-data["observed"]<90:
             raise ToolError("The administrator schedule snapshot is stale.")
@@ -212,14 +214,16 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=WRITE)
-async def homelab_request_admin_session(ctx: Context, minutes: Literal[60,240,480]=60) -> dict[str,Any]:
-    """Only on explicit operator request, ask for confirmation and Windows UAC to start a local broker for one, four or eight hours. Never renew or retry automatically. Each change requires its own preview and approval."""
+async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, single_action: bool=False) -> dict[str,Any]:
+    """Only on explicit operator request, confirm and request UAC for one change (single_action=true) or one hour. Never renew or retry automatically. Each change requires its own preview and approval."""
     status = homelab_admin_status()
     if not status["canRequest"]:
         return dict(status,requested=False)
     deadline = time.monotonic()+120
-    details = dict(minutes=minutes,scriptSha256=status["scriptSha256"],broker=status["installed"],
-                   permissions="Read protected schedules and review machine preferences and sign-in tasks.",
+    if single_action and status["installed"]!="Current":
+        raise ToolError("One-action access requires the current protected broker.")
+    details = dict(minutes=5 if single_action else minutes,singleAction=single_action,scriptSha256=status["scriptSha256"],broker=status["installed"],
+                   permissions="One machine or startup change." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
                    jellyfinDelay=status["installed"]=="Current",
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
                    stop="Close the broker console to end early.")
@@ -232,7 +236,8 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60,240,48
         raise ToolError("The reviewed broker changed or confirmation expired. No session requested.")
     script = broker[0]
     try:
-        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -File "{script}" -Minutes {minutes}',str(script.parent),7)
+        mode = "-SingleAction" if single_action else "-Minutes 60"
+        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -File "{script}" {mode}',str(script.parent),7)
     except OSError as exc:
         if exc.winerror==1223:
             return dict(requested=False,reason="Windows confirmation cancelled")

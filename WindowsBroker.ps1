@@ -4,9 +4,12 @@ param(
     [Parameter(ParameterSetName='Client')][switch]$Client,
     [Parameter(ParameterSetName='Check')][switch]$Check,
     [Parameter(ParameterSetName='Startup')][switch]$Startup,
-    [Parameter(ParameterSetName='Server')][ValidateRange(1,480)][int]$Minutes=60
+    [Parameter(ParameterSetName='End')][switch]$EndSession,
+    [Parameter(ParameterSetName='Server')][ValidateRange(1,60)][int]$Minutes=60,
+    [Parameter(ParameterSetName='Server')][switch]$SingleAction
 )
 $ErrorActionPreference = 'Stop'
+$startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $name = 'HomelabVisualizer.Preferences.' + $identity.User.Value
 $encoding = [Text.UTF8Encoding]::new($false,$true)
@@ -119,17 +122,22 @@ if ($Startup) {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
         $reply = Read-BrokerMessage $pipe 1500
-        $online = $reply -cin 'Ready','Ready+delay'
+        if ($reply -cmatch '^Ready\+delay\|(\d{10})\|(single|session)$') {
+            $expires = [long]$Matches[1]
+            $mode = $Matches[2]
+            $online = $expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        } else { $online = $reply -cin 'Ready','Ready+delay' }
         $pipe.Write($encoding.GetBytes('ack'))
     } catch { $online = $false } finally { $pipe.Dispose() }
-    @{rows=@($rows); broker=$online; serviceBroker=($online -and $reply -ceq 'Ready+delay')} | ConvertTo-Json -Depth 4 -Compress
+    @{rows=@($rows); broker=$online; serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
+      sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
     return
 }
-if ($Client -or $Check) {
+if ($Client -or $Check -or $EndSession) {
     $connection = [IO.Pipes.NamedPipeClientStream]::new('.',$name,'InOut','Asynchronous','Identification')
     try {
         $connection.Connect(1500)
-        $body = if ($Check) { 'status' } else { [Console]::In.ReadToEnd() }
+        $body = if ($Check) { 'status' } elseif ($EndSession) { 'end-session' } else { [Console]::In.ReadToEnd() }
         $connection.Write($encoding.GetBytes($body))
         $reply = Read-BrokerMessage $connection 80000 8192
         $connection.Write($encoding.GetBytes('ack'))
@@ -197,7 +205,7 @@ function Invoke-StartupPreference($Plan) {
     $answer = (New-Object -ComObject WScript.Shell).Popup($message,60,'Homelab Visualizer · Startup approval',0x134)
     if ($answer -ne 6) { return 'Declined' }
     $item = Get-StartupSetting $Plan.key
-    if (!(Test-StartupState $item $Plan $Plan.before) -or
+    if (!(Test-StartupState $item $Plan $Plan.before) -or (Test-Expired) -or
         $Plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { return 'Stale' }
     Write-BrokerReceipt $Plan 'Pending'
     $outcome = 'Recovery required'
@@ -254,10 +262,18 @@ function Get-MaintenanceSchedules {
     return @{observed=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); rows=@($rows); expected=$tasks.Count} |
         ConvertTo-Json -Depth 4 -Compress
 }
+function Test-Expired {
+    return $limit.IsCancellationRequested -or [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $expires
+}
 function Invoke-MachinePreference([string]$Body) {
+    if (Test-Expired) { return 'Stale' }
+    if ($Body -ceq 'end-session') { $limit.Cancel(); return 'Ended' }
     if ($Body -ceq 'status') { return 'Ready' }
-    if ($Body -ceq 'startup-status') { return 'Ready+delay' }
-    if ($Body -ceq 'schedules') { return Get-MaintenanceSchedules }
+    if ($Body -ceq 'startup-status') { return "Ready+delay|$expires|$mode" }
+    if ($Body -ceq 'schedules') {
+        if ($SingleAction) { return 'Rejected' }
+        return Get-MaintenanceSchedules
+    }
     $plan = ConvertFrom-Json -InputObject $Body -AsHashtable -Depth 3
     if ($plan -isnot [Collections.IDictionary] -or
         !$plan.Contains('before') -or !$plan.Contains('after') -or $plan.key -isnot [string] -or
@@ -282,7 +298,7 @@ function Invoke-MachinePreference([string]$Body) {
                    [Environment]::NewLine + $plan.fingerprint
         $answer = (New-Object -ComObject WScript.Shell).Popup($message,60,'Homelab Visualizer · Machine approval',0x134)
         if ($answer -ne 6) { return 'Declined' }
-        if ($plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -or
+        if ((Test-Expired) -or $plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -or
             !(Test-MachinePreference $registry $plan.key $plan.before)) { return 'Stale' }
         Write-BrokerReceipt $plan 'Pending'
         try {
@@ -310,13 +326,21 @@ $security.AddAccessRule([IO.Pipes.PipeAccessRule]::new([Security.Principal.Secur
 $security.AddAccessRule([IO.Pipes.PipeAccessRule]::new($identity.User,'ReadWrite','Allow'))
 $security.AddAccessRule([IO.Pipes.PipeAccessRule]::new([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'),'FullControl','Allow'))
 $server = [IO.Pipes.NamedPipeServerStreamAcl]::Create($name,'InOut',1,'Message','Asynchronous',1024,1024,$security)
-$limit = [Threading.CancellationTokenSource]::new([TimeSpan]::FromMinutes($Minutes))
+$mode = if ($SingleAction) { 'single' } else { 'session' }
+if ($SingleAction) { $Minutes = [Math]::Min($Minutes,5) }
+$expires = $startedAt + $Minutes * 60
+$remaining = [Math]::Max(0L,$expires - [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+$limit = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($remaining))
 try {
     "Waiting for local preference approvals for up to $Minutes minutes."
     while (!$limit.IsCancellationRequested) {
         try {
             $server.WaitForConnectionAsync($limit.Token).GetAwaiter().GetResult() | Out-Null
-            $result = Invoke-MachinePreference (Read-BrokerMessage $server 3000)
+            $message = Read-BrokerMessage $server 3000
+            try { $result = Invoke-MachinePreference $message }
+            finally {
+                if ($SingleAction -and $message -cnotin 'status','startup-status','schedules') { $limit.Cancel() }
+            }
             $server.Write($encoding.GetBytes($result))
             Read-BrokerMessage $server 2000 | Out-Null
         } catch {

@@ -124,6 +124,10 @@ partial class Dashboard {
             }
         }
         chartRows=rows.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])>=end-seconds).ToArray();
+        if(Latency && uid!="" && chartRows.Length>0 && chartRows.All(r=>r[1]==null)) {
+            plots[0].AccessibleName="Status";
+            plotNames[0].Text=latestReading[0]="Status   "+(fresh?Sentence(reading.Str("state")):"Stale");
+        }
         for(int i=0;i<(Latency?1:2);i++) {
             var values=chartRows.Where(r=>r[i+1]!=null).Select(r=>Convert.ToDouble(r[i+1])).ToArray();
             string stat=values.Length==0?"No readings":"Peak "+FormatReading(values.Max());
@@ -152,6 +156,7 @@ partial class Dashboard {
 
     static PlotModel ChartModel(object[][] rows,double end,int seconds,double gap,int column,bool latency,double dpi) {
         var color=ChartColor(column==1 && !latency?Blue:Sea);
+        bool statusOnly=latency && rows.All(r=>r[1]==null);
         var model=new PlotModel {
             PlotAreaBorderThickness=new OxyThickness(0),Background=OxyColors.White,
             PlotMargins=new OxyThickness((latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
@@ -167,7 +172,7 @@ partial class Dashboard {
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=6*dpi
         });
         model.Axes.Add(new LinearAxis {
-            Position=AxisPosition.Left,Minimum=-max*0.08,Maximum=max*1.08,MajorStep=max/2,StartPosition=latency?0.18:0,
+            Position=AxisPosition.Left,Minimum=-max*0.08,Maximum=max*1.08,MajorStep=max/2,StartPosition=latency?0.18:0,IsAxisVisible=!statusOnly,
             LabelFormatter=y=>y.ToString("0.#")+(latency?" ms":"%"),
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=7*dpi,
             MajorGridlineStyle=LineStyle.Solid,MajorGridlineColor=ChartColor(Line),MajorGridlineThickness=dpi
@@ -195,7 +200,7 @@ partial class Dashboard {
         model.Series.Add(endpoints);
         if(latency) {
             model.Axes.Add(new LinearAxis {Key="checks",Position=AxisPosition.Left,IsAxisVisible=false,
-                Minimum=0,Maximum=1,EndPosition=0.18,IsPanEnabled=false,IsZoomEnabled=false});
+                Minimum=0,Maximum=1,EndPosition=statusOnly?1:0.18,IsPanEnabled=false,IsZoomEnabled=false});
             // Draw failures last so a nearby successful check cannot cover them at 24h.
             foreach(string state in checkStates) {
                 var checks=new ScatterSeries {YAxisKey="checks",BinSize=0,

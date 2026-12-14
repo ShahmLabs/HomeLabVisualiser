@@ -174,6 +174,14 @@ def record(db, source, current, settings, old, docker=None):
         if source == "Docker":
             service_readings(db,current,old,settings,readings)
         if source == "Kuma":
+            batch = current.pop("history",[])
+            current["historyRead"] = len(batch)
+            # Newest first, at most one point per second. Historical observations never drive incidents.
+            states = ("down","up","pending","maintenance")
+            db.executemany("INSERT OR IGNORE INTO heartbeats VALUES(?,?,?,?)", (
+                ("monitor:"+str(mid), stamp, ping if status==1 else None, states[status])
+                for mid,stamp,status,ping in batch if now-86400 <= stamp <= now
+            ))
             db.executemany("INSERT OR IGNORE INTO heartbeats VALUES(?,?,?,?)", (
                 (uid, node["heartbeat"], node.get("pingMs") if node["state"] == "up" else None, node["state"])
                 for uid, node in current["nodes"].items()

@@ -27,7 +27,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, task_events
+from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, kuma, task_events
 from environment import profiles, save_profile
 from monitoring import acknowledge, docker_event, history, incident_context, initialize, recent_activity, record, task_runs, trend
 
@@ -70,6 +70,11 @@ def scan(db, probes=PROBES, prior=None, *, routine=False):
                                FROM snapshot WHERE source='Events'""").fetchone()
         if anchor and all(type(n) is int and n>0 for n in anchor):
             probes = dict(probes, Events=partial(task_events,anchor))
+    if probes.get("Kuma") is kuma:
+        cursor = db.execute("""SELECT json_extract(body,'$.cursor[0]'),json_extract(body,'$.cursor[1]')
+                               FROM snapshot WHERE source='Kuma'""").fetchone()
+        if cursor and all(type(n) is int and n>0 for n in cursor):
+            probes = dict(probes, Kuma=partial(kuma,cursor))
     with ThreadPoolExecutor(max_workers=3) as pool:
         pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
     if prior is not None:

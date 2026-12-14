@@ -72,7 +72,7 @@ def docker_stats():
 KUMA_QUERY = """
 const {DatabaseSync} = require('node:sqlite');
 const db = new DatabaseSync('/app/data/kuma.db', {readOnly:true});
-db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF');
+db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF; BEGIN');
 const rows = db.prepare(`
     SELECT m.id, m.name, m.parent, m.type, m.active, m.interval,
            CASE m.type WHEN 'port' THEN m.hostname WHEN 'http' THEN m.url END AS target,
@@ -82,6 +82,25 @@ const rows = db.prepare(`
         SELECT id FROM heartbeat WHERE monitor_id=m.id ORDER BY id DESC LIMIT 1
     ) LIMIT 5001
 `).all();
+const monitors = new Set(rows.filter(m=>m.type !== 'group').map(m=>m.id));
+const history = [];
+const since = Math.floor(Date.now()/1000)-86400;
+let last = Number(process.argv[1]) || 0;
+const at = Number(process.argv[2]);
+if (last && !db.prepare('SELECT 1 FROM heartbeat WHERE id=? AND unixepoch(time)=?').get(last,at)) last = 0;
+let cursor = last ? [last,at] : null;
+let limited = false;
+const query = db.prepare(`
+    SELECT id, monitor_id, unixepoch(time) AS stamp, status, ping
+    FROM heartbeat WHERE id > ? ORDER BY id DESC LIMIT 120001
+`);
+let count = 0;
+for (const item of query.iterate(last)) {
+    if (!count && Number.isSafeInteger(item.stamp)) cursor = [item.id,item.stamp];
+    if (++count > 120000) { limited = item.stamp >= since; break; }
+    if (item.stamp < since || !monitors.has(item.monitor_id) || ![0,1,2,3].includes(item.status)) continue;
+    history.push([item.monitor_id,item.stamp,item.status,Number.isFinite(item.ping) && item.ping>=0 ? item.ping : null]);
+}
 db.close();
 const {createHash} = require('node:crypto');
 for (const row of rows) {
@@ -100,16 +119,17 @@ for (const row of rows) {
         row.protocol = url ? url.protocol.slice(0,-1) : 'tcp';
     } catch {}
 }
-console.log(JSON.stringify(rows));
+console.log(JSON.stringify({rows,history,cursor,limited}));
 """
 
 
-def kuma():
-    rows = json.loads(run(DOCKER, "--context", "desktop-linux", "exec", "local-uptime-kuma",
-                          "node", "-e", KUMA_QUERY))
-    if len(rows) > 5000:
+def kuma(cursor=None):
+    args = tuple(map(str,cursor)) if cursor else ()
+    batch = json.loads(run(DOCKER, "--context", "desktop-linux", "exec", "local-uptime-kuma",
+                           "node", "-e", KUMA_QUERY, *args))
+    if len(batch["rows"]) > 5000:
         raise ValueError("Kuma inventory exceeds collection limit")
-    return rows
+    return batch
 
 
 SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
@@ -316,6 +336,8 @@ def graph(source, rows):
     if source == "Kuma":
         now = time.time()
         ids = {}
+        batch = rows if isinstance(rows,dict) else dict(rows=rows)
+        rows = batch["rows"]
         for row in rows:
             kind = "group" if row["type"] == "group" else "monitor"
             ids[row["id"]] = node(kind, row["name"], str(row["id"]), state=monitor_state(row, now),
@@ -326,7 +348,8 @@ def graph(source, rows):
         for row in rows:
             if row["parent"] in ids:
                 edge(ids[row["id"]], "grouped under", ids[row["parent"]])
-        return dict(nodes=nodes, edges=edges, observed=now)
+        return dict(nodes=nodes, edges=edges, observed=now, cursor=batch.get("cursor"),
+                    history=batch.get("history",[]), limited=batch.get("limited",False))
 
     host = node("host", HOST)
     if source == "WSL":

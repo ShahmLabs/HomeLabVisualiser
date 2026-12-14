@@ -156,6 +156,26 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trend(self.db, dict(request, seconds=999999))
 
+    def test_kuma_history_resumes_without_replaying_old_incidents(self):
+        import time
+        from unittest.mock import patch
+        from discovery import kuma
+        from monitoring import trend
+        now = int(time.time())
+        row = dict(id=4,name="Proxy",type="http",active=1,parent=None,status=1,interval=60,heartbeat=now,ping=9)
+        batch = dict(rows=[row],cursor=[27,now],history=[
+            [4,now,1,9],[4,now-60,0,50],[4,now-120,3,None],[4,now-90000,1,2]])
+        with patch("discovery.run",return_value=json.dumps(batch)) as query:
+            first = json.loads(scan(self.db,{"Kuma":kuma}))
+            self.assertNotIn("history",first["sources"]["Kuma"])
+            self.assertFalse(first["incidents"])
+            query.return_value = json.dumps(dict(batch,history=[]))
+            again = json.loads(scan(self.db,{"Kuma":kuma}))
+            self.assertEqual(query.call_args.args[-2:],("27",str(now)))
+            self.assertEqual(again["sources"]["Kuma"]["historyRead"],0)
+        self.assertEqual(trend(self.db,dict(uid="monitor:4",seconds=86400))["points"],
+                         [(now-120,None,"maintenance"),(now-60,None,"down"),(now,9,"up")])
+
     def test_kuma_gaps_and_maintenance_do_not_clear_outage(self):
         import time
         now = int(time.time())

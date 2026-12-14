@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.49
+# Homelab Visualizer 0.50
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -28,7 +28,7 @@ Use only a trusted local MCP client that shows confirmations to the operator. Th
 
 ## Run
 
-Use Windows 11 with .NET Framework 4.8, Python 3.13 including pythonw.exe on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. The native dashboard includes no browser. The release includes both OxyPlot 2.2.0 libraries and their MIT license for offline use. A first source build downloads missing .NET Framework libraries from NuGet and checks the SHA-256 of each DLL before compiling.
+Use Windows 11 with .NET Framework 4.8, Python 3.13 including pythonw.exe on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. The native dashboard includes no browser. Releases include OxyPlot 2.2.0 and PyYAML 6.0.3 for offline use. PyYAML runs from its ZIP archive, which includes its license. The first source build downloads missing libraries from NuGet and PyPI and checks their SHA-256 hashes. Run `.\Build-Desktop.ps1` before invoking Python tests directly on a new checkout.
 
 For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the dashboard leaves collection running. Source installs compile the dashboard with the Windows .NET Framework C# compiler. The release ZIP includes the compiled application.
 
@@ -228,9 +228,13 @@ The owner map is D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.js
 
 For the standalone-migration and unowned-services JSON stacks, an explicit review runs local Docker Compose config against the mapped files. It disables automatic .env loading and env_file resolution. Unrecognized overlays, external inputs and [Compose variable interpolation](https://docs.docker.com/reference/compose-file/interpolation/) are unsupported. The proposed override goes to standard input. The comparison checks the entire resolved model for unrelated changes. The local process handles private configuration in memory. The local view gets selected preferences and comparison results. No native project output, environment dump or command diagnostics are exported. Do not enable tracebacks with local variable dumps when inspecting private configuration.
 
+The mapped **local-proxy**, **local-webui** and **whispersubs-worker** stacks also support YAML comparisons. The reviewer checks each layer before invoking Compose with interpolation and environment file resolution disabled. It rejects anchors, duplicate YAML keys and external file directives. A simple environment reference can remain unresolved. In that case the Compose hash stays unknown. A missing swap limit is distinct from a verified combined memory and swap limit.
+
+The Preferences tab labels supported image defaults when the local image ID matches Docker. MCP returns these under `inherited`. The `portChanges` field identifies changed container ports without returning host addresses. An omitted host address leaves the default binding uncertain. No reachability check runs.
+
 The comparison uses selected runtime fields. A differing configuration hash needs investigation and cannot identify a specific change. Masked values, application behavior, network aliases and full security settings remain unverified. Check maintenance refreshes the WUD artifact and interlock evidence used for this point-in-time report. Download review saves the comparison, target identifiers, proposed preferences and impact counts. Keep it private.
 
-When a hash differs, the app checks a bounded set of local JSON snapshots. It submits selected historical RAM and swap limits, names and network aliases as [Compose merge overrides](https://docs.docker.com/reference/compose-file/merge/) to the current project's hash calculation. A matching candidate reproduces the label. It cannot establish when or how the container was deployed. The current comparison still shows the difference.
+For the two JSON stacks, when a hash differs, the app checks a bounded set of local JSON snapshots. It submits selected historical RAM and swap limits, names and network aliases as [Compose merge overrides](https://docs.docker.com/reference/compose-file/merge/) to the current project's hash calculation. A matching candidate reproduces the label. It cannot establish when or how the container was deployed. The current comparison still shows the difference.
 
 The owner script requires an explicit recreation and provides no automatic rollback. This review grants no deployment permission. No owner script, lifecycle command or file replacement runs. Resolve differences, verify backups and rollback, coordinate maintenance and obtain separate approval before any production change.
 

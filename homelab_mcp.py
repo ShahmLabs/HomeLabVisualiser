@@ -717,6 +717,12 @@ def homelab_update_reports() -> dict[str,Any]:
                 reportsUnavailable=bool(source.get("automaticUnavailable") or source.get("error") or not source))
 
 
+@mcp.tool(annotations=READ)
+def homelab_sync_check() -> dict[str,Any]:
+    """Time the visualizer's read-only AWAC status and telemetry calls. Compare separate Windows task evidence with up to 20 Kuma checks matched by WhisperSubs name. Check current flags. Timeouts count retained runs overlapping a sync log timeout. These reads cannot identify a past failed pipe or verify a maintenance change."""
+    return api("maintenance",{"check":"whispersubs"})
+
+
 @mcp.tool(annotations=LOCAL)
 def homelab_maintenance(run: bool=False, query: str="", offset: int=0) -> dict[str,Any]:
     """Read the last maintenance review or request a fresh one. Recovery evidence never authorizes deployments."""

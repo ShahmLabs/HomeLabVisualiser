@@ -500,9 +500,12 @@ class Handler(BaseHTTPRequestHandler):
                     verification.run(db,ROOT,json.loads(latest),PROBES)
                     result = verification.report(db,ROOT,json.loads(latest))
                 elif self.path == "/api/maintenance":
-                    if request != {"run":True}:
+                    if request == {"check":"whispersubs"}:
+                        result = maintenance.sync_check(json.loads(latest))
+                    elif request == {"run":True}:
+                        result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
+                    else:
                         raise ValueError("Expected a maintenance review request")
-                    result = maintenance.run(db,json.loads(latest),PROBES["Docker"])
                 elif self.path == "/api/history":
                     target = request.get("target")
                     if set(request)!={"target"} or not isinstance(target,str) or not 1 <= len(target) <= 512:

@@ -305,6 +305,67 @@ def task_evidence(snapshot):
                 runner=tasks.get(discovery.WUD_TASK,{}).get("state","Unknown"))
 
 
+SYNC_READS = discovery.AWAC_CLIENT + """
+import time
+checks = {}
+for name,pipe,action in (('status','AWAC-Production','status'),('telemetry','AWAC-Telemetry','telemetry')):
+    start = time.monotonic()
+    try:
+        reply = client(pipe,{'action':action},timeout=3)
+        data = reply.get('result')
+        if reply.get('ok') is not True:
+            result = 'Rejected'
+        elif not isinstance(data,dict):
+            result = 'Invalid reply'
+        elif name=='status':
+            result = ('Ready' if data.get('ready') is True and data.get('fault') is False and
+                      'target' in data and data['target'] is None and data.get('mode') in ('normal','maintenance')
+                      else 'Review controller')
+        elif data.get('WhisperSubs')=='Closed | 0 ticket(s)':
+            result = 'WhisperSubs closed'
+        elif str(data.get('WhisperSubs','')).startswith('Open | '):
+            result = 'WhisperSubs open'
+        else:
+            result = 'Workload unknown'
+    except TimeoutError:
+        result = 'Timed out'
+    except Exception:
+        result = 'Unavailable'
+    checks[name] = dict(result=result,durationMs=round((time.monotonic()-start)*1000),observed=time.time())
+print(json.dumps(checks))
+"""
+
+
+def sync_check(snapshot):
+    if not REVIEW.acquire(blocking=False):
+        raise ValueError("A maintenance check is already in progress.")
+    try:
+        try:
+            checks = json.loads(discovery.run(sys.executable,"-I","-c",SYNC_READS,timeout=10))
+        except (OSError,ValueError,subprocess.SubprocessError):
+            checks = {key:dict(result="Unavailable") for key in ("status","telemetry")}
+    finally:
+        REVIEW.release()
+    sources = snapshot["sources"]
+    events = sources.get("Events",{})
+    uid = "execution:"+discovery.SYNC_TASK.casefold()
+    node = events.get("nodes",{}).get(uid,{})
+    runs = events.get("runs",{}).get(node.get("name"),[])
+    timed = [r for r in runs if "durationMs" in r]
+    task = dict(current=bool(node) and fresh(snapshot,events),observed=events.get("observed"),lastEvent=node.get("lastEvent"),
+                outcome=node.get("state","Unknown"),binding=node.get("binding","Unavailable"),retained=len(runs),timed=len(timed),
+                gap=events.get("gap"),logAvailable="syncLog" in events)
+    if task["logAvailable"]:
+        task["timeouts"] = sum(any(h["category"]=="Pipe read timeout" for h in r.get("holds",[])) for r in timed)
+    kuma = sources.get("Kuma",{})
+    monitors = [dict(name=n["name"].split(" | ",1)[1][:120] if "://" not in n["name"] else "Monitor",
+                     state=n["state"],heartbeat=n.get("heartbeat"))
+                for n in kuma.get("nodes",{}).values() if n["kind"]=="monitor" and n["name"].startswith("WhisperSubs | ")]
+    return dict(checked=time.time(),reads=checks,task=task,
+                kuma=dict(current=fresh(snapshot,kuma),observed=kuma.get("observed"),total=len(monitors),
+                          up=sum(m["state"]=="up" for m in monitors),rows=sorted(monitors,key=lambda m:m["state"]=="up")[:20]))
+
+
 def review(snapshot, docker):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance review is already in progress.")

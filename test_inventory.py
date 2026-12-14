@@ -534,8 +534,30 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(result["syncLog"]["timeouts"],1)
         self.assertEqual(result["runs"][task][0]["holds"][1]["category"],"Other hold")
         self.assertTrue(result["nodes"]["execution:"+task.lower()]["review"])
+        import maintenance
+        events.append(dict(events[2],run="partial",record=7,result="1"))
+        with patch.object(discovery,"run",return_value="{}"):
+            evidence = maintenance.sync_check(dict(sources={"Events":collect()}))
+        self.assertEqual([evidence["task"][k] for k in ("retained","timed","timeouts")],[2,1,1])
+        self.assertFalse(evidence["kuma"]["current"])
         events.extend([dict(events[0],run="two",record=5),dict(events[3],run="two",record=6)])
         self.assertFalse(any("holds" in run for run in collect()["runs"][task]))
+
+    def test_sync_check_retains_independent_evidence_without_raw_replies(self):
+        import io
+        import maintenance
+        from contextlib import redirect_stdout
+        from unittest.mock import Mock, patch
+        pipe = Mock()
+        pipe.client.side_effect = [TimeoutError("private"),dict(ok=True,result={"WhisperSubs":"Open | 1 ticket(s)","secret":"private"})]
+        output = io.StringIO()
+        with patch.dict("sys.modules",win_pipe=pipe),patch("sys.path",[]),redirect_stdout(output):
+            exec(maintenance.SYNC_READS,{})
+        self.assertNotIn("private",output.getvalue())
+        results = json.loads(output.getvalue())
+        self.assertEqual(results["status"]["result"],"Timed out")
+        self.assertEqual(results["telemetry"]["result"],"WhisperSubs open")
+        self.assertEqual([call.args[1]["action"] for call in pipe.client.call_args_list],["status","telemetry"])
 
     def test_time_trigger_and_action_are_distinct_from_scheduler_completion(self):
         def collect(correlation,code,trigger,registration=None):

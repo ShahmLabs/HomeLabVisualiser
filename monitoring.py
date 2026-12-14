@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import WUD_TASK
+from discovery import SYNC_TASK, WUD_TASK
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -675,13 +675,12 @@ def task_runs(current, old, windows=None):
         current["runs"].setdefault(run["task"], []).append(run)
     holds = current.pop("syncHolds")
     if holds is not None:
-        task = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
-        runs = current["runs"].get(task,[])
+        runs = current["runs"].get(SYNC_TASK,[])
         for hold in holds:
             matches = [r for r in runs if "durationMs" in r and r["start"] <= hold["at"] <= r["end"]]
             if len(matches) == 1:
                 matches[0].setdefault("holds",[]).append(hold)
-        current["syncLog"] = dict(task=task,entries=len(holds),
+        current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),
             timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
             latest=max((h["at"] for h in holds),default=None))
     execution_evidence(current,old,windows or {})

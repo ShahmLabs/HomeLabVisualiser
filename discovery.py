@@ -160,6 +160,7 @@ def kuma(cursor=None, *, latest_only=False):
 
 
 SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
+SYNC_TASK = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
 
 
 def sync_holds():
@@ -541,10 +542,13 @@ def graph(source, rows):
                 preferences=values, choices=PREFERENCES, gaps=gaps, environmentFiles=files)
 
 
-AWAC = """
+AWAC_CLIENT = """
 import json, sys
 sys.path.insert(0, r'C:\\Program Files\\AWAC')
 from win_pipe import client
+"""
+
+AWAC = AWAC_CLIENT + """
 reply = client('AWAC-Telemetry', {'action': 'telemetry'}, timeout=3)
 if reply.get('ok') is not True:
     raise RuntimeError('Telemetry unavailable')

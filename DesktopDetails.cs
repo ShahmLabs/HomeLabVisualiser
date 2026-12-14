@@ -281,6 +281,42 @@ partial class Dashboard {
             Navigate("Operations",selectId:tasks[0]);
         });
     }
+    void SyncCheckPage(Form form) {
+        var table=DetailPage(form,"Check sync");
+        bool running=false;
+        table.VisibleChanged+=async delegate {
+            if(!table.Visible || running) return;
+            running=true;
+            table.Rows.Clear();
+            Fact(table,"AWAC","Reading controller status and telemetry…");
+            try {
+                var data=await Api("maintenance",new {check="whispersubs"});
+                if(form.IsDisposed || table.IsDisposed) return;
+                var task=data.Map("task");
+                var kuma=data.Map("kuma");
+                table.Rows.Clear();
+                Fact(table,"Windows task",task.Yes("current")?task.Str("outcome")+"    ·    "+When(task.Get("lastEvent")):"No current task evidence");
+                Fact(table,"Timeout overlap",!task.Yes("current") || !task.Yes("logAvailable") || task.Num("timed")==0?"Unknown":
+                    task.Str("timeouts")+" of "+task.Str("timed")+" timed runs    ·    "+task.Str("retained")+" retained");
+                foreach(string key in new[]{"status","telemetry"}) {
+                    var read=data.Map("reads").Map(key);
+                    Fact(table,"AWAC "+key,read.Str("result","Unavailable")+(read.Get("durationMs")==null?"":
+                        "    ·    "+read.Str("durationMs")+" ms    ·    "+When(read.Get("observed"))));
+                }
+                Fact(table,"Kuma by name",!kuma.Yes("current")?"No current monitor evidence":kuma.Num("total")==0?"No WhisperSubs matches":
+                    kuma.Str("up")+" of "+kuma.Str("total")+" up    ·    "+When(kuma.Get("observed")));
+                if(kuma.Yes("current")) foreach(var monitor in kuma.Rows("rows").Where(m=>m.Str("state")!="up"))
+                    Fact(table,monitor.Str("name"),Sentence(monitor.Str("state"))+"    ·    "+When(monitor.Get("heartbeat")));
+                Fact(table,"Scope","These reads use the visualizer account. They cannot identify which read timed out during an earlier task.");
+                table.ClearSelection();
+            } catch(Exception ex) {
+                if(!table.IsDisposed) {
+                    table.Rows.Clear();
+                    Fact(table,"Sync check",ex is ApiError?ex.Message:"Unavailable. Check the collector.");
+                }
+            } finally { running=false; }
+        };
+    }
     void IncidentEvidence(Form f,Obj incident,Action<string,string> show,Action<string,int,Action> action) {
         if(incident.Get("ended")!=null) return;
         if(incident.Num("priorOpenings")>0)
@@ -661,6 +697,9 @@ partial class Dashboard {
                 }
             }
             if(component) {
+                if((kind=="execution" || kind=="task") &&
+                   String.Equals(node.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase))
+                    SyncCheckPage(f);
                 if(kind=="coordinator" && (!incident || CurrentIncident(n))) CoordinatorDetails(f,node,show,action);
                 var links=(from s in Sources from e in ((Obj)s.Value).Rows("edges")
                            where e.Str("a")==id || e.Str("b")==id

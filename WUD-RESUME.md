@@ -20,4 +20,6 @@ The script checks the live mobile host and a queued negative case before offerin
 
 On verification failure the procedure restores the drain and stop requests first, then the original runner, readiness script and manifest. Inspect `operation.log` and `plan.json` in the fingerprint-specific recovery directory. If interrupted or marked recovery required, hold further changes until the current files are reconciled against both sets of hashes.
 
-For a later reversal obtain a fresh approval covering current file hashes and job state. Under the same locks, restore the two archived requests only if no newer request exists. Restore each original V19 file only when its current digest matches the approved replacement. Verify all five original hashes, the package manifest and the paused state. Preserve the recovery directory for audit.
+For a later reversal, run `./Review-WudResume.ps1 -Rollback <original-fingerprint>` with the same script and account. This read-only preview checks the original plan, successful readiness record, archived originals, current package and absence of newer HEVC requests. Review current job activity and obtain fresh approval for the reversal fingerprint. Repeat with the same `-Rollback` value and the **new** `-Expires` and `-Approve` values.
+
+Under the same locks the reversal restores both requests before the V19 files and verifies all five hashes and the package manifest. It keeps the replaced versions and a separate log under the reversal fingerprint. Retain both recovery folders. Confirm the next coordinator check honors the pause.

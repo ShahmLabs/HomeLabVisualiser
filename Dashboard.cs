@@ -1049,6 +1049,7 @@ partial class Dashboard : Form {
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
+        if(page=="Verification") Arrange();
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
         if(page=="Operations") {

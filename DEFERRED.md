@@ -8,6 +8,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 
 | Item | Current evidence | Completion check |
 | --- | --- | --- |
+| SHAHM Maintenance - Updates | The December 15 01:00 run returned 1. The task runs at Highest. WinGet rejected eight user-scoped upgrades with 0x8A15007D in the matching Updates log. JetBrains Toolbox passed verification. | Separate user-scope updates from elevated work. Review the exact task changes before applying. Verify installed versions and the next scheduled run. |
 | WUD automatic updates | The last eight reports name AWAC Mobile Web. The AWAC readiness check also rejected an HEVC drain. Two hold files refer to the December 8 OpenCode acceptance run. | The [resume plan](WUD-RESUME.md) needs exact approval. Confirm a scheduled preflight and its report after the change. |
 | Seerr, qBittorrent and Jellyfin | All three report disconnected. Jellyfin's public identity, service socket and stored preferences were verified. | Connect through native credential entry, verify live reads and test renewal before expiry. Confirm Jellyfin session counts and runtime values before considering a service restart. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The active legacy Windows broker lacks the new action. | Approve a current broker fingerprint, verify the protected task and rehearse rollback. |

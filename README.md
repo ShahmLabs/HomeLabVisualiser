@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.42
+# Homelab Visualizer 0.43
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -120,7 +120,11 @@ Use Operations for full-screen health, storage, workload and filtered dashboards
 
 Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
 
-A separate Docker events client follows lifecycle and health changes. It requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 entries and serves the latest 50. Event-triggered Docker refreshes reuse the other collectors' original observations. The engine's own buffer can lose events. Full scans continue after gaps. The activity panel polls each second while visible.
+Open **Operations → Docker activity** or choose **Docker activity** from Collectors. Search by event or container. Select **Container** to open charts for a matching current Docker ID. If there is no current match, the table shows the first 12 characters of the ID. Inspect shows the full ID, Docker timestamp and receipt sequence. Delay measures the difference between source time and receipt, including replay and differences between clocks. The activity table refreshes once a second while visible.
+
+The watcher requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 events and serves the latest 50. It also retains 50 notices covering interrupted streams, malformed or oversized lines, timestamps more than five seconds ahead and checkpoints outside the replay window. A checkpoint records a completed stream window or an orderly shutdown. Repeated notices within a minute count attempts, including replay. Rejected payloads are discarded. The number of missing events is unknown. Full scans continue after gaps.
+
+Use **homelab_activity** to read events, stream notices or observed inventory changes over MCP. Filter by component ID to avoid matching another container that reused a name. The inventory and stream have separate sequences. Listening describes the running watcher, with no guarantee that the engine retained every event.
 
 Operations → Live verification checks the installed files against the local installation manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads fresh Docker and Kuma results. It does not trigger health probes. The database stores ten reports. The latest is shown with its check version and time. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check. Valid results apply only to the named observation. An unknown Docker probe, a green heartbeat and an application transaction are different kinds of evidence.
 
@@ -357,7 +361,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/media/check-backup | Use `-Media -CheckMediaBackup @{app=$app.app;id=$app.backups[0].id}` with an app from `(.\Configure.ps1 -Media).apps`. The server resolves the selected copy against the current application, version and backup list. No file path is accepted |
 | POST /api/media/preview | Supply app, revision, source, action and all editable values for set. For RSS use section "rss", revision and source from the app's rss object and values containing only rssSyncInterval. For section "limits", use revision and source from the limits object and values containing both minimumAge and maximumSize as nonnegative 32-bit integers. CLI -MediaDraft accepts a hashtable |
 | POST /api/windows/apply, /api/media/apply | Submit the exact approved preview. CLI -Approve selects the route from the signed plan. Actions are set, adopt and external |
-| GET /api/activity | Docker stream state, recent events and AI counters |
+| GET /api/activity | Docker stream state, checkpoint, recent events with delayMs, retained notices and AI counters. CLI -Activity |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |
 | POST /api/explain | Supply id, fingerprint, topic, endpoint, model, digest and optional refresh. Topics are health, resources, dependencies, operations, configuration, faster and lighter. Endpoint is loopback or https |
 | GET /api/views | Local bookmarks and operator notes |

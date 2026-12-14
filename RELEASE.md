@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.35
+# Homelab Visualizer 0.36
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,16 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.36 preview
+
+Monitors starts with up to 24 hours of read-only Kuma history and resumes from a local checkpoint. The collector reads up to 120,000 recent records. The chart shows status for checks without latency. Earlier failures stay in history.
+
+Task Scheduler reads stop at the last matching record ID and timestamp. Timeline focuses on one run with an optional Needs review filter. Operations → Collectors shows duration and labels cached network observations.
+
+In Settings, choose Homelab Visualizer to set a minimum gap between routine network inventories. Zero preserves the existing schedule. Other collectors keep their normal intervals. Older releases can read the original monitoring and alert fields.
+
+The portable preview identified a sync hold with a pipe read timeout and a blocked WUD preflight. Neither service was changed. A two-service Compose preview was reviewed without saving. Performance under sustained gaming and inference workloads remains unverified.
 
 ## 0.35 preview
 

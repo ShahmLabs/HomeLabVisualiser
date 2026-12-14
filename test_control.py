@@ -248,6 +248,36 @@ class ComposeOverrides(unittest.TestCase):
             self.assertIn("--no-interpolate",call.args[0])
             self.assertIn("--no-env-resolution",call.args[0])
 
+    def test_webui_project_input_is_only_used_for_a_bounded_hash_check(self):
+        path = compose.ROOTS[0]/"open-webui"/"compose.yaml"
+        def check(**kwargs):
+            return compose.project_config("local-webui",[path],webui_input=True,**kwargs)
+        self.enterContext(patch.dict(compose.os.environ))
+        compose.os.environ.pop("WEBUI_SECRET_KEY",None)
+        line = "WEBUI_SECRET_KEY=example-value\n"
+        self.read.return_value = (line,"stamp")
+        with self.assertRaises(ValueError):
+            check()
+        with self.assertRaises(ValueError):
+            check(hashes=True,overlay={"services":{}})
+        with patch.dict(compose.os.environ,WEBUI_SECRET_KEY="other"), self.assertRaises(ValueError):
+            check(hashes=True)
+        self.read.return_value = (line+"COMPOSE_FILE=other\n","stamp")
+        with self.assertRaises(ValueError):
+            check(hashes=True)
+        self.run.assert_not_called()
+        self.read.return_value = (line,"stamp")
+        self.run.return_value = SimpleNamespace(stdout="open-webui "+"a"*64+"\n",stderr="")
+        self.assertEqual(check(hashes=True),{"open-webui":"a"*64})
+        args = self.run.call_args.args[0]
+        self.assertEqual(args[-2:],["--hash","open-webui"])
+        self.assertEqual(args[args.index("--env-file")+1],str(path.parent/".env"))
+        self.assertNotIn("example-value"," ".join(args))
+        self.assertNotIn("WEBUI_SECRET_KEY",self.run.call_args.kwargs["env"])
+        self.read.side_effect = [(line,"stamp"),(line,"changed")]
+        with self.assertRaises(ValueError):
+            check(hashes=True)
+
     def test_yaml_review_rejects_ambiguous_layers_before_compose(self):
         path = compose.ROOTS[0]/"open-webui"/"compose.yaml"
         for fields in ("image: first\n    image: second","env_file: .env","extends: other","ports: !override []",

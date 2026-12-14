@@ -1294,6 +1294,7 @@ partial class Dashboard {
                 lines.Add("Aliases    ·    "+String.Join(", ",model.Rows("aliasChanges").Select(a=>a.Str("alias")+" ("+a.Str("side")+")")));
             else if(history.Count!=0) lines.Add("Earlier hash match    ·    "+EarlierFields(history));
             if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
+            if(model.ContainsKey("projectInput")) lines.Add(ProjectInputResult(model));
             string status=item.Str("recoveryEvidence");
             if(status=="Checked") lines.Add("Images and archive checksum match the receipt. Restore untested.");
             else if(status=="Recheck") lines.Add("Check recovery to refresh the receipt, image and archive evidence.");
@@ -1377,6 +1378,13 @@ partial class Dashboard {
             }
         }
     }
+    static string ProjectInputResult(Obj model) {
+        switch(model.Str("projectInput")) {
+            case "Reproduced": return "The project .env reproduced the running Compose hash.";
+            case "Different": return "The project .env produced a different Compose hash.";
+            default: return "Could not verify the Compose hash with the project .env.";
+        }
+    }
     void ComposeReview(Form parent,Obj draft) {
         using(var sheet=ComposeReviewSheet(draft)) sheet.ShowDialog(parent);
     }
@@ -1448,6 +1456,7 @@ partial class Dashboard {
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
                 }
                 if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
+                if(model.ContainsKey("projectInput")) show("Project input",ProjectInputResult(model));
                 if(appConfig.Count>0) {
                     if(!prefs.Columns.Contains("PhotoPrism")) prefs.Columns.Add("PhotoPrism","PhotoPrism");
                     show("PhotoPrism config",appConfig.Str("status")=="Matches"?"Matches Docker for the checked fields.":

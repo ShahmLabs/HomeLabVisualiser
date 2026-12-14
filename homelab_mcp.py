@@ -821,7 +821,7 @@ async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
 
 def compose_checks(model):
     checks = model.get("checks",{})
-    result = fields(model,"reason portChanges")
+    result = fields(model,"reason portChanges projectInput")
     if model.get("aliasChanges"):
         result["aliasChanges"] = []
         for item in model["aliasChanges"]:
@@ -1044,7 +1044,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
     if adapter=="compose":
         review = api("compose/review",draft)
         view = remember(adapter,approval)
-        view["comparison"] = fields(review["model"],"checks mapped changed siblings reason")
+        view["comparison"] = fields(review["model"],"checks mapped changed siblings reason projectInput")
         if "applicationConfig" in review:
             view["applicationConfig"] = review["applicationConfig"]
         return view

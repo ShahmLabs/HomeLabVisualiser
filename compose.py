@@ -213,16 +213,25 @@ def checked_service(draft, services):
     return target,after,current
 
 
-def project_config(project,paths,overlay=None,hashes=False):
+def project_config(project,paths,overlay=None,hashes=False,webui_input=False):
     args = [DOCKER,"--context","desktop-linux","compose","-p",project,"--project-directory",str(paths[0].parent)]
+    if webui_input:
+        if (project!="local-webui" or paths[0]!=ROOTS[0]/"open-webui"/"compose.yaml"
+                or not hashes or overlay is not None or "WEBUI_SECRET_KEY" in os.environ):
+            raise ValueError
+        dotenv = paths[0].parent/".env"
+        text,stamp = read_config(dotenv)
+        if not re.fullmatch(r"WEBUI_SECRET_KEY=[A-Za-z0-9+/=_-]{1,4096}(?:\r?\n)?",text):
+            raise ValueError
+        args.extend(("--env-file",str(dotenv)))
     for path in paths:
         args.extend(("-f",str(path)))
     if overlay:
         args.extend(("-f","-"))
     args.extend(("config","--no-env-resolution"))
-    if project in YAML_STACKS:
+    if project in YAML_STACKS and not webui_input:
         args.append("--no-interpolate")
-    args.extend(("--hash","*") if hashes else ("--format","json"))
+    args.extend(("--hash","open-webui" if webui_input else "*") if hashes else ("--format","json"))
     env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
     env["COMPOSE_DISABLE_ENV_FILE"] = "1"
     body = overlay if isinstance(overlay,str) else json.dumps(overlay) if overlay else ""
@@ -230,6 +239,8 @@ def project_config(project,paths,overlay=None,hashes=False):
                             env=env,cwd=Path(__file__).parent,capture_output=True,check=True,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     if len(result.stdout) > 2**20 or result.stderr.strip():
+        raise ValueError
+    if webui_input and (not re.fullmatch(r"open-webui [a-f0-9]{64}\n?",result.stdout) or read_config(dotenv)[1]!=stamp):
         raise ValueError
     if hashes:
         return dict(line.split() for line in result.stdout.splitlines() if line)
@@ -516,6 +527,16 @@ def compare_project(row,item,values,cache=None):
         if paths not in cache:
             cache[paths] = read_project(project,paths)
         base,hashes,unresolved = cache[paths]
+    project_input = None
+    # Use the project input only for a hash comparison. Model and override renders stay uninterpolated.
+    if (project=="local-webui" and service=="open-webui" and unresolved==1 and set(base["services"])=={service}
+            and base["services"][service].get("environment",{}).get("WEBUI_SECRET_KEY")=="${WEBUI_SECRET_KEY}"
+            and re.fullmatch("[a-f0-9]{64}",row[19] or "")):
+        try:
+            hashes = project_config(project,paths,hashes=True,webui_input=True)
+            project_input = "Reproduced" if hashes[service]==row[19] else "Different"
+        except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+            project_input = "Unverified"
     checks,inherited,port_changes = compare_model(row,base,item["observed"],hashes)
     aliases = alias_changes(row,base)
     checks["Network aliases"] = not aliases if aliases is not None else None
@@ -532,7 +553,9 @@ def compare_project(row,item,values,cache=None):
             return dict(reason="The merged project changed outside the selected preferences.",checks=checks)
     services = base["services"]
     result = dict(checks=checks,mapped=mapped,inherited=inherited,changed=changed,siblings=len(services)-1)
-    if not unresolved:
+    if project_input:
+        result["projectInput"] = project_input
+    if not unresolved or hashes:
         result["requires"] = sorted(services[service].get("depends_on",{}))
         result["usedBy"] = sorted(name for name,spec in services.items() if service in spec.get("depends_on",{}))
         if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}",s) for s in result["requires"]+result["usedBy"]):
@@ -547,7 +570,7 @@ def compare_project(row,item,values,cache=None):
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
                 result["aliasDraft"] = None
     notes = []
-    if unresolved:
+    if unresolved and not hashes:
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:
         notes.append("Memory matches. The map omits the combined memory and swap limit.")

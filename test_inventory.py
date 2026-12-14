@@ -1023,11 +1023,17 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual((first["state"],first["reportedAt"],first["observed"]),("Running",now-3600,now-15))
             self.assertEqual(second["state"],"Unavailable")
             with patch("maintenance.runner_matches",return_value=True):
-                waits = maintenance.wait_check(snapshot)["reportedWaits"]
+                windows["nodes"]["queued"] = dict(task,name=r"\Folder\HEVC worker",state="Queued")
+                windows["nodes"]["controller"] = dict(task,name=r"\Custom - AWAC - Controller")
+                check = maintenance.wait_check(snapshot)
+                self.assertEqual(check["otherBusy"],[dict(name="HEVC worker",state="Queued",source="Windows",
+                                                          observed=now-15,rule="Would wait")])
+                waits = check["reportedWaits"]
                 self.assertEqual([w["rule"] for w in waits],["Would wait","Unknown"])
                 task["state"] = "Ready"
                 self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Idle at check")
             with patch("maintenance.runner_matches",return_value=False):
+                self.assertEqual(maintenance.wait_check(snapshot)["otherBusy"][0]["rule"],"Unknown")
                 self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Unknown")
             windows["nodes"]["other"] = dict(task,name="\\Other\\"+mobile)
             self.assertEqual(maintenance.task_evidence(snapshot)["reportedWaits"][0]["state"],"Ambiguous")

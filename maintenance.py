@@ -331,7 +331,9 @@ def task_evidence(snapshot):
             continue
         if task["state"] == "Running" and name in (r"\Custom - AWAC - Controller",discovery.WUD_TASK):
             continue
-        busy.append(dict(name=name,state=task["state"]))
+        protected = name in broker_names
+        busy.append(dict(name=name,state=task["state"],source="Broker" if protected else "Windows",
+                         observed=broker if protected else source["observed"]))
     wud = snapshot["sources"].get("WUD",{})
     reports = wud.get("automatic",[]) if fresh(snapshot,wud) and not wud.get("automaticUnavailable") else []
     waits = []
@@ -360,7 +362,7 @@ def task_evidence(snapshot):
                 except (*READ_ERRORS,subprocess.SubprocessError):
                     pass
         waits.append(wait)
-    return dict(windows=source.get("observed") if current else None,broker=broker,busy=busy[:50],reportedWaits=waits,
+    return dict(windows=source.get("observed") if current else None,broker=broker,busy=busy[:50],busyCount=len(busy),reportedWaits=waits,
                 runner=tasks.get(discovery.WUD_TASK,{}).get("state","Unknown"))
 
 
@@ -550,8 +552,15 @@ def wait_check(snapshot):
                 wait["rule"] = "Unknown"
             else:
                 wait["rule"] = "Would wait" if wait["state"] in ("Running","Queued") else "Idle at check"
+        identified = {w["name"].casefold() for w in waits if "observed" in w}
+        others = []
+        for task in tasks["busy"]:
+            leaf = task["name"].rsplit("\\",1)[-1]
+            if leaf.casefold() not in identified:
+                others.append(dict(task,name=leaf[:120],rule="Would wait" if matched else "Unknown"))
         return dict(checked=time.time(),reportedAt=reports[0]["finished"],runnerMatches=matched,
-                    reportedWaits=waits,windows=tasks["windows"],broker=tasks["broker"])
+                    reportedWaits=waits,otherBusy=others,omitted=tasks["busyCount"]-len(tasks["busy"]),
+                    windows=tasks["windows"],broker=tasks["broker"])
     finally:
         REVIEW.release()
 

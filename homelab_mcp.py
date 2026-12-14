@@ -772,7 +772,7 @@ def homelab_sync_check() -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_only: bool=False) -> dict[str,Any]:
-    """Read the last maintenance review or request a fresh one. Use waits_only=true alone for a focused check of recognized tasks named by the latest WUD attempt. rule compares a sampled state at observed with the verified runner, not the state at reportedAt. Missing coverage and zero busyCount cannot establish readiness. Lock access cannot identify a holder. Recovery evidence never authorizes deployments."""
+    """Read the last maintenance review or request a fresh one. Use waits_only=true alone for reportedWaits and otherBusy tasks matching the scheduled WUD rule. observed is the sample time. Other busy tasks are not attributed to the earlier report. Missing coverage and zero busyCount cannot establish readiness. Lock access cannot identify a holder. Recovery evidence never authorizes deployments."""
     if waits_only:
         if run or query or offset:
             raise ToolError("Use waits_only alone to check the latest reported tasks.")
@@ -780,7 +780,7 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_onl
     report = api("maintenance",{"run":True} if run else None)
     rows = (fields(r,"name policy state health receipt started runtime recovery archive database bytes") for r in report.get("rows",[]))
     return dict(page(rows,query,offset,20),**fields(report,"checked finished runnerMatches baseline policyCount attempts unresolved locks"),
-                busyCount=len(report["tasks"]["busy"]) if "tasks" in report else None,
+                busyCount=report["tasks"].get("busyCount",len(report["tasks"]["busy"])) if "tasks" in report else None,
                 **fields(report.get("tasks",{}),"windows broker runner reportedWaits"),
                 markers={k:v["state"] for k,v in report.get("markers",{}).items()})
 

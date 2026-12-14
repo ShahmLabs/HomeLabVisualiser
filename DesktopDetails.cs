@@ -335,7 +335,7 @@ partial class Dashboard {
         }
         show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
         show("Reported wait",WaitNames(node));
-        if(node.Items("waitingFor").Length>0) WaitCheckPage(f,node);
+        if(node.Yes("timeout")) WaitCheckPage(f,node);
         if(node.Items("waitingFor").Contains("Custom - AWAC - WhisperSubs Kuma Maintenance")) SyncCheckPage(f);
         var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
         table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=170;
@@ -362,10 +362,10 @@ partial class Dashboard {
         var table=DetailPage(form,"Check waits");
         bool running=false;
         table.VisibleChanged+=async delegate {
-            if(!table.Visible || running) return;
+            if(!table.Visible || running || form.Disposing || table.Disposing) return;
             running=true;
             table.Rows.Clear();
-            Fact(table,"Scheduler","Checking reported tasks and the WUD runner…");
+            Fact(table,"Scheduler","Checking scheduled tasks and the WUD runner…");
             try {
                 var data=await Api("maintenance",new {check="waits"});
                 if(form.IsDisposed || table.IsDisposed) return;
@@ -388,8 +388,15 @@ partial class Dashboard {
                     if(sample.Count>0) Fact(table,"Skipped starts",sample.Str("skipped")+" for one instance    ·    "+
                         When(sample.Get("first"))+" – "+When(sample.Get("latest")));
                 }
-                if(data.Rows("reportedWaits").Any(w=>w.Str("rule")=="Would wait"))
-                    Fact(table,"Next step","Review busy tasks with the AWAC owner before retrying updates.");
+                foreach(var task in data.Rows("otherBusy"))
+                    Fact(table,"Other busy task",DisplayName(task.Str("name"))+"    ·    "+task.Str("state")+"    ·    "+
+                        task.Str("source")+" "+When(task.Get("observed"))+"    ·    "+task.Str("rule"));
+                if(data.Num("omitted")>0) Fact(table,"More busy tasks",data.Str("omitted")+" outside the sample");
+                if(data.Get("windows")==null || data.Get("broker")==null)
+                    Fact(table,"Missing readings",data.Get("windows")==null?
+                        (data.Get("broker")==null?"Windows and protected tasks":"Windows tasks"):"Protected tasks");
+                if(data.Rows("reportedWaits").Concat(data.Rows("otherBusy")).Any(w=>w.Str("rule")=="Would wait"))
+                    Fact(table,"Next step","Check busy tasks with their owners before retrying updates.");
                 Fact(table,"Scope","Sampled states only. They cannot confirm the cause of an earlier timeout or clear an update.");
                 table.ClearSelection();
             } catch(Exception ex) {
@@ -404,7 +411,7 @@ partial class Dashboard {
         var table=DetailPage(form,"Check sync");
         bool running=false;
         table.VisibleChanged+=async delegate {
-            if(!table.Visible || running) return;
+            if(!table.Visible || running || form.Disposing || table.Disposing) return;
             running=true;
             table.Rows.Clear();
             Fact(table,"AWAC","Reading controller status and telemetry…");

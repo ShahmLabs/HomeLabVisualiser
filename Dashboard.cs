@@ -1460,7 +1460,7 @@ partial class Dashboard : Form {
         environment.Enabled=page=="Windows" || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
         if(page=="Overview" && r!=null && CurrentIncident(r.record)) {
             var check=nodes.Map(r.record.Str("uid"));
-            if(check.Str("kind")=="coordinator" && check.Items("waitingFor").Length>0) {
+            if(check.Str("kind")=="coordinator" && check.Yes("timeout")) {
                 environment.Visible=true; environment.Text="Check waits";
             } else if(String.Equals(check.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase)) {
                 environment.Visible=true; environment.Text="Check sync";

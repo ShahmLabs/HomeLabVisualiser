@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.60
+# Homelab Visualizer 0.61
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -16,7 +16,7 @@ Native Windows companion to AWAC. The collector reads infrastructure state. Sett
 
 After the per-user install, run ` .\Register-Mcp.ps1 ` in PowerShell 7 with uv and Codex CLI available. This installs pinned Python wheels into the visualizer's private mcp-runtime and registers the local stdio server as **homelab**. The first setup needs package access or cached wheels. Run it again after an upgrade. Reconnect your MCP client to pick up changes. Before uninstalling or rolling back to a version without MCP, run ` .\Register-Mcp.ps1 -Remove `. Removal preserves the Python runtime. Registration supports -WhatIf.
 
-Call **homelab_status** first. If the collector is offline, **homelab_start** verifies the active release and starts collection for the session. Some Windows hosts end child processes at disconnect. For continuous monitoring, use the independent background startup described below. Search components by source or kind, then use their IDs to inspect neighbors, measurements and evidence. **homelab_local_review** requires an explicit request, a current eligible model ID and AWAC admission. **homelab_verify** and **homelab_maintenance** return saved checks unless run is true. Archive verification checks an existing encrypted backup in place.
+Call **homelab_status** first. If the collector is offline, **homelab_start** verifies the active release and starts collection for the session. Some Windows hosts end child processes at disconnect. For continuous monitoring, use the independent background startup described below. Search components by source or kind, then use their IDs to inspect neighbors, measurements and evidence. **homelab_local_review** returns local evidence when the model ID is omitted. For inference, request a review explicitly with a current eligible model ID. AWAC checks admission before generation. **homelab_verify** and **homelab_maintenance** return saved checks unless run is true. Archive verification checks an existing encrypted backup in place.
 
 Use **homelab_settings** to find an editable target and its exact keys. **homelab_environment** shows masked inventory and Compose inputs. **homelab_preview** accepts changed fields on one target. **homelab_apply** takes only the signed fingerprint in the same session and requests approval through an MCP form. Review the exact changes, expiry and impact. A decline, timeout or missing confirmation prevents submission. Check history and live evidence after submission. **homelab_preview_restore** uses the receipt ID and fingerprint and needs a new approval. Compose changes stay in local drafts. Administrator actions still require the existing Windows broker and local confirmation.
 
@@ -273,6 +273,12 @@ Preview staging and approve the exact fingerprint to store the override in local
 Open a service draft and choose **Profiles** to store up to 50 named sets of supported choices. Profiles belong to a project unless you select All projects. Save profile creates an immutable entry. Save derived uses an existing base in this project or a shared base. Explicit choices override inherited values. Removing a referenced base is blocked. Load into draft updates matching fields in the current editor and leaves the rest unchanged. Profile names are visible locally. Keep secrets out of them.
 
 ## Local assistant
+
+Use `homelab_local_review(id=component_id, topic="operations")` for observations with evidence IDs, sources, timestamps and suggested checks. This reads the local inventory without contacting the model. The WUD coordinator brief includes the latest maintenance timeout, any unique scheduler timing match and retained overlap counts. These are historical observations. A timing match cannot establish a cause.
+
+For a ranked review, choose an eligible resident model ID from `homelab_components(kind="model")` and pass `model_id`. The gateway defaults to loopback. Set `endpoint="https"` for AWAC HTTPS or `refresh=true` to bypass the cache. Changing resident models, devices, context sizes or placement epochs invalidates the previous ranking.
+
+In **homelab_status**, `awac.availableForBrief` describes the last current telemetry sample. Check `awac.briefHold` when unavailable and `localAI` for this collector's review counts. A stable normal, RP, RP-Intel or large profile can serve an already resident 4B model. Before a new request the collector rechecks live controller readiness, workload gates, maintenance, training and placement. AWAC retains admission control.
 
 New RAM alert requires a current running container, an explicit memory cap, no existing active rule and at least six Docker samples in the last hour. The peak must be at most 90%. The lower bound is five percentage points above the rounded-up peak or 60%, whichever is higher. The upper bound is ten points above that minimum, capped at 95%. The result must cite the observed peak. Changes affect only the visualizer alert. Use `Configure.ps1 -Brief <component-id>` for evidence. Add `-Explain` with a hashtable of topic, endpoint, model, digest and evidence fingerprint to request a review.
 

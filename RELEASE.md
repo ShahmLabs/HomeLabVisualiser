@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.60
+# Homelab Visualizer 0.61
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.61 preview
+
+The assistant accepts a stable AWAC profile that already serves a resident 4B model alongside a larger model. It still checks live admission and rejects changes in resident placement. MCP can return cited local evidence with no inference, select either gateway, request a fresh ranking and report review counts. Deferrals distinguish model discovery, placement, gateway and controller checks.
+
+A portable review used the existing 4B model with the 12B model still resident under AWAC's RP profile. One attempt initially deferred. A later request ranked the WUD coordinator evidence and its repeat used the cache. Both placements stayed at epoch 550. No model lifecycle, workload or maintenance command was issued. The RP-Intel and large profile cases were checked in isolation only.
 
 ## 0.60 preview
 

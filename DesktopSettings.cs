@@ -2360,7 +2360,7 @@ partial class Dashboard {
             var context=sheet.Controls["Context"];
             var evidence=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Save data").Cells[1];
             evidence.Value="Named volume    ·    Restore unverified";
-            context.Text="Checking a temporary copy of the save volume in memory…";
+            context.Text="Checking databases and starting an offline copy in memory…";
             try {
                 var result=await Api("compose/check-save",new {uid=report.Str("uid")});
                 if(sheet.IsDisposed) return;
@@ -2368,7 +2368,8 @@ partial class Dashboard {
                     ?result.Str("files")+" files verified    ·    "+Capacity(result.Get("bytes"))+"    ·    "+result.Str("databases")+" databases passed"
                     :result.Str("status")+"    ·    Check for active writes and retry.";
                 context.Text=detail;
-                evidence.Value="Memory copy    ·    "+result.Str("status")+"    ·    "+When(result.Get("checked"))+"    ·    Restore unverified";
+                evidence.Value=(result.Str("startup")=="Passed"?"Offline startup passed":"Startup unverified")+"    ·    "+
+                    When(result.Get("checked"))+"    ·    No backup created";
             } catch(Exception ex) {
                 if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Save volume check unavailable.";
             } finally {

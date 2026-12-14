@@ -74,7 +74,11 @@ def check():
                 return "Database check failed"
         finally:
             db.close()
-    return dict(files=sum(v is not None for v in entries.values()),bytes=size,databases=len(databases))
+    manifest = hashlib.sha256()
+    for name,digest in sorted((bytes(path),digest) for path,digest in entries.items()):
+        manifest.update(name+b"\0"+(digest or b""))
+    return dict(files=sum(v is not None for v in entries.values()),bytes=size,databases=len(databases),
+                manifest=manifest.hexdigest())
 
 
 if __name__=="__main__":

@@ -696,23 +696,32 @@ def check_save_volume(request,docker):
                     and m.get("Name")=="pocketrisu_risuai-save" for m in row[11]) or not pocketrisu_scripts(row)):
             raise ValueError("PocketRisu identity, scripts or save volume changed. Review again.")
         command = [DOCKER,"--context","desktop-linux","run","--rm","-i","--pull=never","--network=none",
-                   "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=16",
-                   "--memory=448m","--memory-swap=448m","--cpus=0.5","--log-driver=none",
-                   "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m","--volumes-from",row[0]+":ro",
-                   CHECK_IMAGE,"python","-IB","-"]
+                   "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=40",
+                   "--memory=512m","--memory-swap=512m","--cpus=0.5","--log-driver=none",
+                   "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m","--volumes-from",row[0]+":ro"]
         try:
-            run = subprocess.run(command,input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
+            run = subprocess.run(command+[CHECK_IMAGE,"python","-IB","-"],input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
                 capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)
             result = json.loads(run.stdout) if not run.returncode else None
         except (OSError,subprocess.SubprocessError,ValueError):
             result = None
         if not result:
             raise ValueError("Isolated checker unavailable. Verify the local Python image and Docker capacity.")
+        startup = "Unverified"
+        if isinstance(result,dict) and re.fullmatch("[a-f0-9]{64}",str(result.get("manifest"))):
+            try:
+                run = subprocess.run(command+["--entrypoint","/usr/bin/timeout",row[2],"-s","KILL","30",
+                    "node","-",result["manifest"]],input=Path(__file__).with_name("check_pocketrisu.cjs").read_bytes(),
+                    capture_output=True,timeout=38,creationflags=subprocess.CREATE_NO_WINDOW)
+                if not run.returncode and run.stdout==b"Verified":
+                    startup = "Passed"
+            except (OSError,subprocess.SubprocessError):
+                pass
         if not any(r[0]==row[0] and r[4]=="running" and r[13:15]==row[13:15] for r in docker()):
             raise ValueError("PocketRisu changed during verification. Review again.")
         if not isinstance(result,dict) or any(type(result.get(k)) is not int for k in ("files","bytes","databases")):
             return dict(status="Database check failed" if result=="Database check failed" else "Unverified",checked=time.time())
-        return dict(status="Passed",checked=time.time(),files=result["files"],bytes=result["bytes"],databases=result["databases"])
+        return dict(status="Passed",startup=startup,checked=time.time(),files=result["files"],bytes=result["bytes"],databases=result["databases"])
     finally:
         VOLUME_CHECK.release()
 

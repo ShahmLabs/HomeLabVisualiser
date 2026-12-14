@@ -1107,7 +1107,7 @@ def compose_checks(model):
 
 @mcp.tool(annotations=LOCAL)
 def homelab_check_pocketrisu(component_id: str) -> dict[str,Any]:
-    """Check the local-pocketrisu save volume using its current container ID from homelab_components. Runs a disposable offline checker on a memory copy. Verifies file hashes and SQLite quick checks. No durable backup or application restore."""
+    """Check local-pocketrisu using its current ID from homelab_components. Status covers hashes and SQLite checks. Startup separately checks the pinned app on a matching memory copy with networking disabled. No durable backup, login or live restore."""
     for uid,node in api("topology")["sources"].get("Docker",{}).get("nodes",{}).items():
         if node["kind"]=="container" and node["name"]=="local-pocketrisu" and reference(uid)==component_id:
             return api("compose/check-save",dict(uid=uid))

@@ -490,6 +490,17 @@ class ComposeOverrides(unittest.TestCase):
             self.assertIn("--network=none",args)
             self.assertIn("--read-only",args)
             self.assertIn("--rm",args)
+            checked = dict(files=12,bytes=4096,databases=4,manifest="a"*64)
+            for marker,expected in ((b"Verified","Passed"),(b"","Unverified")):
+                self.run.side_effect = [SimpleNamespace(returncode=0,stdout=json.dumps(checked)),
+                                        SimpleNamespace(returncode=0,stdout=marker)]
+                result = compose.check_save_volume(request,self.docker)
+                self.assertEqual((result["status"],result["startup"]),("Passed",expected))
+                self.assertNotIn("manifest",result)
+                startup = self.run.call_args.args[0]
+                self.assertIn(self.row[2],startup)
+                self.assertIn("--network=none",startup)
+                self.assertIn("id:ro",startup)
 
     def test_read_only_kuma_review_exposes_network_gap_without_enabling_drafts(self):
         path = compose.REVIEW_PROJECTS["local-monitoring"]

@@ -52,7 +52,7 @@ if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user ins
 if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected linked installation root.'
 }
-$files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
+$files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','WindowsBroker.ps1','local_ai.py','network.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'

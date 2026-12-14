@@ -139,7 +139,7 @@ class ComposeOverrides(unittest.TestCase):
 
     def test_yaml_review_rejects_ambiguous_layers_before_compose(self):
         path = compose.ROOTS[0]/"open-webui"/"compose.yaml"
-        for fields in ("image: first\n    image: second","env_file: .env","extends: other",
+        for fields in ("image: first\n    image: second","env_file: .env","extends: other","ports: !override []",
                        "image: &name tag","environment:\n      TZ: ${UNSUPPORTED:-UTC}"):
             self.read.return_value = ("services:\n  web:\n    "+fields,"hash")
             with self.assertRaises(ValueError):

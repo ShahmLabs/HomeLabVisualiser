@@ -4,9 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 
 from network import read_config
 
+sys.path.insert(0, str(Path(__file__).with_name("PyYAML.zip")))
 ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/private-dns"), Path("D:/Docker/rustdesk"))
 OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
              Path("D:/Docker/Maintenance/Container-Renames/overrides"))
@@ -75,10 +77,54 @@ def save_profile(db, draft):
         return profiles(db)
 
 
+class SingleQuoted(str):
+    """Preserve quoting for interpolation evidence without retaining source text in the inventory."""
+
+
+def yaml_document(text, *, inventory=False):
+    import yaml
+
+    class StrictLoader(yaml.SafeLoader):
+        def construct_scalar(self,node):
+            value = super().construct_scalar(node)
+            return SingleQuoted(value) if node.style=="'" else value
+
+        def compose_node(self,parent,index):
+            if self.check_event(yaml.AliasEvent) or self.peek_event().anchor is not None:
+                raise ValueError
+            return super().compose_node(parent,index)
+
+        def construct_mapping(self,node,deep=False):
+            for key,value in node.value:
+                if key.tag=="tag:yaml.org,2002:merge":
+                    raise ValueError
+                # Port replacement does not affect environment precedence.
+                if inventory and key.value=="ports" and value.tag=="!override" and isinstance(value,yaml.SequenceNode):
+                    value.tag="tag:yaml.org,2002:seq"
+            result = super().construct_mapping(node,deep)
+            if len(result) != len(node.value) or not all(isinstance(k,str) for k in result):
+                raise ValueError
+            return result
+
+    try:
+        return yaml.load(text,Loader=StrictLoader)
+    except (yaml.YAMLError,OverflowError) as exc:
+        raise ValueError("Unsupported Compose YAML") from exc
+
+
+def compose_document(text):
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result)!=len(pairs):
+            raise ValueError("Duplicate Compose key")
+        return result
+    return json.loads(text,object_pairs_hook=unique) if text.lstrip().startswith("{") else yaml_document(text,inventory=True)
+
+
 def literal(key, value, quoted=False, references=None):
     if value is None:
         return "null"
-    single_quoted = quoted and value.startswith("'")
+    single_quoted = isinstance(value,SingleQuoted) or quoted and value.startswith("'")
     if quoted and len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
         value = value[1:-1]
     if value == "":
@@ -96,6 +142,7 @@ def literal(key, value, quoted=False, references=None):
 def declarations(lines, quoted=True, references=None):
     result = {}
     for line in lines:
+        single_quoted = isinstance(line,SingleQuoted)
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -108,62 +155,24 @@ def declarations(lines, quoted=True, references=None):
         name = name.strip()
         if name in result:
             raise ValueError("Duplicate environment key")
-        result[name] = literal(name, value, quoted, references) if sep else "unresolved"
+        result[name] = literal(name, value, quoted, None if single_quoted else references) if sep else "unresolved"
     return result
 
 
-def service_block(text, service, references=None):
-    if text.lstrip().startswith("{"):
-        spec = json.loads(text).get("services", {}).get(service, {})
-        env, files = spec.get("environment", {}), spec.get("env_file", [])
-        if isinstance(env, list):
-            keys = declarations(env, quoted=False, references=references)
-        else:
-            keys = {k: literal(k, v, references=references) for k, v in env.items() if KEY.fullmatch(k)}
-        return keys, [files] if isinstance(files, str) else files
-
-    # Only support conventional block mappings and lists. Skip ambiguous YAML.
-    keys, files = {}, []
-    services = selected = False
-    section = ""
-    for line in text.splitlines():
-        value = line.strip()
-        if not value or value.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip(" "))
-        if indent == 0:
-            services = value == "services:"
-            selected = False
-        elif services and indent == 2:
-            selected = value == service + ":"
-            section = ""
-        elif selected and indent == 4:
-            section, _, rest = value.partition(":")
-            if section == "env_file" and rest.strip():
-                files.append(rest.strip().strip("'\""))
-            if section == "<<" or section == "environment" and rest.strip():
-                raise ValueError("Unsupported mapping")
-        elif selected and section in ("env_file", "environment"):
-            if indent != 6:
-                raise ValueError("Unsupported nesting")
-            if section == "env_file":
-                files.append(value.removeprefix("- ").strip("'\""))
-            elif value.startswith("- "):
-                line = value[2:].strip()
-                single_quoted = line.startswith("'")
-                if len(line) >= 2 and line[0] in "'\"" and line[-1] == line[0]:
-                    line = line[1:-1]
-                entry = declarations([line], quoted=False, references=None if single_quoted else references)
-                if keys.keys() & entry.keys():
-                    raise ValueError("Duplicate environment key")
-                keys.update(entry)
-            else:
-                key, sep, raw = value.partition(":")
-                if not sep or key in keys or not KEY.fullmatch(key) or raw.strip().startswith(("|", ">")):
-                    raise ValueError("Unsupported YAML")
-                raw = raw.strip()
-                keys[key] = "null" if raw in ("", "null", "~") else literal(key, raw, True, references)
-    return keys, files
+def service_block(data, service, references=None):
+    spec = data.get("services", {}).get(service, {})
+    if "include" in data or "extends" in spec:
+        raise ValueError("External Compose inputs are not resolved")
+    env, files = spec.get("environment", {}), spec.get("env_file", [])
+    if isinstance(env, list):
+        keys = declarations(env, quoted=False, references=references)
+    else:
+        keys = {}
+        for key,value in env.items():
+            if not KEY.fullmatch(key) or value is not None and not isinstance(value,(str,int,float)):
+                raise ValueError("Unsupported environment entry")
+            keys[key] = literal(key,str(value) if type(value) is int else value,references=references)
+    return keys, [files] if isinstance(files, str) else files
 
 
 def compare_settings(entries, nodes, preferences):
@@ -212,6 +221,10 @@ def compose_inventory(rows):
             raise ValueError("Outside allowed roots or limit")
         return read_config(path)[0]
 
+    @lru_cache(maxsize=96)
+    def document(path):
+        return compose_document(read(path))
+
     for row in rows[128:]:
         if row[7] and row[15]:
             count = row[15].count(",")+1
@@ -250,7 +263,7 @@ def compose_inventory(rows):
                     skip("Unsupported file type",role,path)
                     continue
                 references = {}
-                env, files = service_block(read(path), service, references)
+                env, files = service_block(document(path), service, references)
                 if not isinstance(files,list):
                     raise ValueError
                 evidence("container:"+cid,role,path,keys=env)

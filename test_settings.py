@@ -347,12 +347,12 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(preferences(keys,matches),{"S6_VERBOSITY":"0"})
 
     def test_masked_compose_declarations_and_empty_values(self):
-        from environment import declarations, service_block
+        from environment import compose_document, declarations, service_block
         self.assertEqual(declarations(["TOKEN=private", "EMPTY=", "PASS"]),
                          {"TOKEN": "masked", "EMPTY": "empty", "PASS": "unresolved"})
         with self.assertRaises(ValueError):
             declarations(['TOKEN="abc', 'private', 'end"'])
-        keys, files = service_block("""services:
+        keys, files = service_block(compose_document("""services:
   web:
     env_file: app.env
     environment:
@@ -360,11 +360,30 @@ class EnvironmentTests(unittest.TestCase):
       EMPTY: ""
   worker:
     environment:
-      OTHER: private""", "web")
+      OTHER: private"""), "web")
         self.assertEqual(files, ["app.env"])
         self.assertEqual(keys, {"TOKEN": "masked", "EMPTY": "empty"})
-        keys, _ = service_block('{"services":{"db":{"environment":{"TOKEN":"secret","PASS":null}}}}', "db")
+        keys, _ = service_block(compose_document('{"services":{"db":{"environment":{"TOKEN":"secret","PASS":null}}}}'), "db")
         self.assertEqual(keys, {"TOKEN": "masked", "PASS": "null"})
+
+    def test_compose_inventory_reads_flow_maps_and_rejects_ambiguous_sources(self):
+        from environment import compose_document, service_block
+        text = """services:
+    'web':
+        environment: {TZ: UTC, TOKEN: private, S6_VERBOSITY: 0, EMPTY: "", LANG: null}
+        env_file: [first.env, second.env]
+"""
+        keys, files = service_block(compose_document(text),"web")
+        self.assertEqual(keys,dict(TZ="UTC",TOKEN="masked",S6_VERBOSITY="0",EMPTY="empty",LANG="null"))
+        self.assertEqual(files,["first.env","second.env"])
+        ports = text+"        ports: !override []\n"
+        self.assertEqual(service_block(compose_document(ports),"web"),(keys,files))
+        with self.assertRaises(ValueError):
+            compose_document("services:\n  web:\n    environment: !override []")
+        for data in ('{"services":{}, "services":{}}', "services:\n  web: &alias {}",
+                     "services:\n  web:\n    environment:\n      TZ: UTC\n      TZ: Etc/UTC"):
+            with self.assertRaises(ValueError):
+                compose_document(data)
 
     def test_outside_roots_and_traversal(self):
         from environment import compose_inventory
@@ -377,10 +396,10 @@ class EnvironmentTests(unittest.TestCase):
             read.assert_not_called()
 
     def test_only_known_environment_literals_are_comparable(self):
-        from environment import declarations, service_block
+        from environment import compose_document, declarations, service_block
         self.assertEqual(declarations(["TZ='UTC'", "TOKEN=UTC", 'LANG=${LOCALE}', "AIO_LOG_LEVEL=private"]),
                          dict(TZ="UTC", TOKEN="masked", LANG="masked", AIO_LOG_LEVEL="masked"))
-        keys, _ = service_block('services:\n  web:\n    environment:\n      - "S6_VERBOSITY=0"\n      - TZ="UTC"', "web")
+        keys, _ = service_block(compose_document('services:\n  web:\n    environment:\n      - "S6_VERBOSITY=0"\n      - TZ="UTC"'), "web")
         self.assertEqual(keys, dict(S6_VERBOSITY="0", TZ="masked"))
         with self.assertRaises(ValueError):
             declarations(["TZ=UTC", "TZ=other"])

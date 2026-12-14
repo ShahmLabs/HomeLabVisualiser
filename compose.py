@@ -6,20 +6,18 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
-import sys
 import threading
 import time
 
 import control
 import maintenance
 from discovery import DOCKER, image_defaults
-from environment import ROOTS, OVERRIDES, PREFERENCES, preferences
+from environment import ROOTS, OVERRIDES, PREFERENCES, preferences, yaml_document
 from network import read_config
 from settings import sign
 
 MAP = Path("D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json")
 YAML_STACKS = {"local-proxy":"nginx-proxy-manager","local-webui":"open-webui","whispersubs-worker":"whispersubs-worker"}
-sys.path.insert(0, str(Path(__file__).with_name("PyYAML.zip")))
 
 
 def deployment_map():
@@ -337,24 +335,6 @@ def compare_model(row,model,observed,hashes):
         "Compose hash":hashes[service] == row[19] if row[19] and service in hashes else None,
     }
     return checks,inherited,port_changes
-
-
-def yaml_document(text):
-    import yaml
-
-    class StrictLoader(yaml.SafeLoader):
-        def compose_node(self,parent,index):
-            if self.check_event(yaml.AliasEvent) or self.peek_event().anchor is not None:
-                raise ValueError
-            return super().compose_node(parent,index)
-
-        def construct_mapping(self,node,deep=False):
-            result = super().construct_mapping(node,deep)
-            if len(result) != len(node.value) or not all(isinstance(k,str) for k in result):
-                raise ValueError
-            return result
-
-    return yaml.load(text,Loader=StrictLoader)
 
 
 def yaml_inputs(data):

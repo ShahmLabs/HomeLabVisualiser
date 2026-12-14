@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Working list for 0.131. Reconcile this list against the original plan and installed system at handoff.
+Working list for 0.132. Reconcile this list against the original plan and installed system at handoff.
 
 ## Open operational work
 
@@ -10,7 +10,7 @@ Working list for 0.131. Reconcile this list against the original plan and instal
 | Seerr, qBittorrent and Jellyfin | All three report disconnected. Jellyfin's public identity, service socket and stored preferences were verified. | Connect through native credential entry and verify live reads. Confirm Jellyfin session counts and runtime values before considering a service restart. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The active legacy Windows broker lacks the new action. | Approve a current broker fingerprint, verify the protected task and rehearse rollback. |
 | CoreDNS deployment | Both zones passed UDP and TCP checks. Patch application and reversal were verified on a copy. | Verify a protected writer, reload, answers and rollback before enabling live edits. |
-| Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The deployed CPU service differs from the map in its creation hash and aliases. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
+| Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The archived CPU name and network settings reproduced its creation hash. The old DNS alias is absent from the current map. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
 
 ## Outstanding acceptance and coverage
 

@@ -424,6 +424,20 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["related"],[3])
         self.assertEqual(other["related"],[1])
         self.assertEqual(closed,prior)
+        monitor.update(source="Latency",last_seen=now-10)
+        kuma["nodes"]["monitor:1"].update(state="up",heartbeat=now-12,intervalSeconds=30)
+        kuma["latency"] = {"monitor:1":dict(status="Alert",heartbeat=now-12)}
+        slow,_,other = report()
+        self.assertEqual(slow["evidenceAt"],now-12)
+        self.assertEqual(slow["possibleTarget"],current["possibleTarget"])
+        self.assertEqual(other["related"],[1])
+        kuma["nodes"]["monitor:1"]["intervalSeconds"] = 5
+        self.assertNotIn("related",report()[2])
+        kuma["nodes"]["monitor:1"]["intervalSeconds"] = 30
+        kuma["latency"]["monitor:1"]["status"] = "No sample"
+        self.assertNotIn("possibleTarget",report()[0])
+        monitor.update(source="Kuma",last_seen=now)
+        kuma["nodes"]["monitor:1"]["state"] = "down"
         pressure["last_seen"] -= 30
         self.assertNotIn("related",report()[0])
         kuma["nodes"]["monitor:1"]["state"] = "maintenance"

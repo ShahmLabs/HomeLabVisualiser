@@ -436,11 +436,19 @@ def incident_context(snapshot):
         recent = [t for t in changes[uid] if 0 <= onset-t <= 900]
         if recent:
             row["changeAt"] = max(recent)
-        if not fresh(snapshot,source) or source["observed"] != row["last_seen"]:
+        if not fresh(snapshot,source):
             continue
         node = source.get("nodes",{}).get(uid,{})
         if name=="Latency":
-            row.update(evidenceAt=node.get("heartbeat"),evidenceKind="Kuma heartbeat")
+            # A repeated heartbeat keeps Alert active without advancing last_seen.
+            policy = source.get("latency",{}).get(uid,{})
+            stamp = node.get("heartbeat")
+            if (policy.get("status")!="Alert" or node.get("state")!="up" or not stamp
+                    or policy.get("heartbeat")!=stamp or not 0<=source["observed"]-stamp<=2*node.get("intervalSeconds",0)):
+                continue
+            row.update(evidenceAt=stamp,evidenceKind="Kuma heartbeat")
+        elif source["observed"] != row["last_seen"]:
+            continue
         if node.get("kind") == "execution":
             row.update(evidenceAt=node["lastEvent"],evidenceKind="Task event")
         elif node.get("kind") == "coordinator":
@@ -448,7 +456,7 @@ def incident_context(snapshot):
         if selected and uid in (coordinator,execution):
             row["updateWindow"] = {k:selected[k] for k in ("started","finished","state","timeout")}
             groups[coordinator].append(row)
-        if name=="Kuma" and uid in targets and source["nodes"].get(uid,{}).get("state")=="down":
+        if uid in targets and (name=="Latency" or name=="Kuma" and node.get("state")=="down"):
             row["possibleTarget"] = targets[uid]
             groups[targets[uid]["uid"]].append(row)
         elif name in ("Stats","Docker","Restarts") and containers.get(uid,{}).get("kind")=="container":

@@ -315,6 +315,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
             row["name"] = task_label(row["name"])
         if incident.get("possibleTarget"):
             row["possibleTargetId"] = reference(incident["possibleTarget"]["uid"])
+            row["possibleTarget"] = fields(incident["possibleTarget"],"via probe")
         rows.append(row)
     return dict(result,openCount=len(opened),incidents=page(rows,"",incident_offset,20))
 

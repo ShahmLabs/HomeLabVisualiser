@@ -287,13 +287,15 @@ partial class Dashboard {
     bool CurrentIncident(Obj incident) {
         string source=incident.Str("source");
         if(source=="Restarts") source="Docker";
-        if(source=="Latency") return !disconnected && incident.Get("ended")==null && Fresh("Kuma") &&
-            Sources.Map("Kuma").Map("latency").Map(incident.Str("uid")).Str("status")=="Alert";
+        bool latency=source=="Latency";
+        if(latency) source="Kuma";
         if(disconnected || incident.Get("ended")!=null || !Fresh(source) ||
-           incident.Num("last_seen")!=Sources.Map(source).Num("observed")) return false;
+           (!latency && incident.Num("last_seen")!=Sources.Map(source).Num("observed"))) return false;
         if(source=="Kuma") {
             var monitor=nodes.Map(incident.Str("uid"));
-            if(monitor.Str("state")!="down" || Now-monitor.Num("heartbeat")>2*monitor.Num("intervalSeconds")) return false;
+            if(monitor.Str("state")!=(latency?"up":"down") || Now-monitor.Num("heartbeat")>2*monitor.Num("intervalSeconds")) return false;
+            if(latency && (incident.Num("evidenceAt")!=monitor.Num("heartbeat") ||
+                Sources.Map("Kuma").Map("latency").Map(incident.Str("uid")).Str("status")!="Alert")) return false;
             var target=incident.Map("possibleTarget");
             if(target.Count>0 && (!Fresh("Docker") || (target.Str("via")=="proxy" && !Fresh("Proxy")))) return false;
         }
@@ -384,7 +386,8 @@ partial class Dashboard {
             string uid=target.Str("uid"),probe=target.Str("probe");
             show("Possible target",ComponentName(nodes.Map(uid))+(target.Str("via")=="proxy"?" via proxy":" via network alias"));
             show("Docker probe",Sentence(probe)+"    ·    "+When(Sources.Map("Docker").Get("observed")));
-            show("Check next",probe=="healthy"?"Compare Kuma’s route with the passing container check. They may test different paths.":
+            show("Check next",incident.Str("source")=="Latency"?"Compare response time with CPU and memory at the same time. Kuma still reached the service.":
+                probe=="healthy"?"Compare Kuma’s route with the passing container check. They may test different paths.":
                 probe=="unhealthy"?"Both checks failed. Review the container’s health check and recent restarts.":
                 "Verify the route and the service response. Docker has no conclusive result.");
             action("Container",106,()=>Navigate("Containers",selectId:uid));

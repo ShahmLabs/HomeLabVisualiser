@@ -614,9 +614,9 @@ partial class Dashboard {
                 foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":
                     p.Key=="control_changes"?"Change receipts":Sentence(p.Key),Val(p.Value));
             } else if(CompareWindows) {
-                show("Machine",WindowsValue(n.Get("machine")));
-                show("User",WindowsValue(n.Get("user")));
-                show("New session",WindowsValue(n.Get("session"))+"    ·    "+When(n.Get("observedAt")));
+                show("Machine",WindowsValue(n.Get("machine"),n.Str("key")));
+                show("User",WindowsValue(n.Get("user"),n.Str("key")));
+                show("New session",WindowsValue(n.Get("session"),n.Str("key"))+"    ·    "+When(n.Get("observedAt")));
                 show("Inventory process",n.Str("probe")+"    ·    "+When(n.Get("probeAt")));
                 if(n.Yes("typed")) {
                     foreach(var field in extra.Rows("rows").Where(r=>r.Str("adapter")=="windows" && r.Str("key")==n.Str("key"))) {

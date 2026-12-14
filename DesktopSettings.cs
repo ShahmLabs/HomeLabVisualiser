@@ -88,8 +88,8 @@ partial class Dashboard {
             grid.Columns[4].MinimumWidth=D(109);
             grid.Columns[6].MinimumWidth=D(96);
             foreach(var n in extra.Rows("windowsScopes").OrderByDescending(n=>n.Yes("typed")).ThenBy(n=>n.Str("key"))) {
-                Row("windows/"+n.Str("key"),n,n.Str("key"),"Windows",WindowsValue(n.Get("machine")),WindowsValue(n.Get("user")),
-                    WindowsValue(n.Get("session")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status"));
+                Row("windows/"+n.Str("key"),n,n.Str("key"),"Windows",WindowsValue(n.Get("machine"),n.Str("key")),WindowsValue(n.Get("user"),n.Str("key")),
+                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status"));
             }
         } else if(compareFiles) {
             Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");
@@ -148,7 +148,8 @@ partial class Dashboard {
         string s=value as string;
         return s=="masked" || s=="empty" || s=="null" || s=="unresolved"?Sentence(s):Val(value);
     }
-    static string WindowsValue(object value) {
+    static string WindowsValue(object value,string key="") {
+        if(key=="COMPOSE_PARALLEL_LIMIT" || key=="COMPOSE_PROGRESS") return Val(value);
         string s=value as string;
         return s=="1" || s=="true"?"On":s=="0" || s=="false"?"Off":Val(value);
     }
@@ -265,7 +266,7 @@ partial class Dashboard {
             if(n.Str("key")=="backupMiB") return v+" MiB";
             if(n.Str("key").EndsWith("Percent")) return (int)v==0?"Off":v+"%";
         }
-        if(n.Str("adapter")=="windows") return WindowsValue(v);
+        if(n.Str("adapter")=="windows") return WindowsValue(v,n.Str("key"));
         return Val(v);
     }
     Form Sheet(string caption,int h) {
@@ -1231,6 +1232,8 @@ partial class Dashboard {
             case "memswap_limit":return "Memory and swap limit";
             case "container_name":return "Container name";
             case "DOCKER_CLI_HINTS":return "Docker CLI hints";
+            case "COMPOSE_PARALLEL_LIMIT":return "Compose parallel operations";
+            case "COMPOSE_PROGRESS":return "Compose progress output";
             case "POWERSHELL_TELEMETRY_OPTOUT":return "PowerShell telemetry opt-out";
             case "DOTNET_CLI_TELEMETRY_OPTOUT":return ".NET telemetry opt-out";
             case "PYTHONUTF8":return "Python UTF-8 mode";
@@ -1405,7 +1408,7 @@ partial class Dashboard {
                 n.Str("scope")=="machine" && n.Get("user")!=null?
                 "Your user override stays "+WindowsValue(n.Get("user"))+". This machine setting affects other users without an override.":
                 n.Str("scope")=="user" && n.Get("machine")!=null?
-                "Removing your override restores the machine value ("+WindowsValue(n.Get("machine"))+") for new sessions.":
+                "Removing your override restores the machine value ("+WindowsValue(n.Get("machine"),variable)+") for new sessions.":
                 "Existing processes keep their environment. User overrides take priority over machine settings.";
         } else if(route=="compose") {
             if(n.Get("uid")==null) { Inspect(r); return null; }
@@ -1514,7 +1517,10 @@ partial class Dashboard {
             Control input;
             if(options.ContainsKey(k)) {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
+                string preference=userGroup?k:n.Str("key",focus);
                 foreach(var v in options[k]) combo.Items.Add(route=="media" || route=="assistant"?LimitValue(k,v):
+                    route=="windows" && (preference=="COMPOSE_PARALLEL_LIMIT" || preference=="COMPOSE_PROGRESS")?
+                        (v==null?"Inherit":Val(v)):
                     route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
                     v==null && (omitNull || userGroup)?"Inherit":Val(v));
                 combo.SelectedIndex=Array.IndexOf(options[k],p.Value);
@@ -2022,7 +2028,7 @@ partial class Dashboard {
             object v=fields[key];
             if(target=="media/jellyfin") return JellyfinValue(key,v);
             if(target=="user/PATH") return fields.Map(key).Str("count")+" entries";
-            if(target.StartsWith("user/") || target.StartsWith("machine/")) return WindowsValue(v);
+            if(target.StartsWith("user/") || target.StartsWith("machine/")) return WindowsValue(v,target.Split('/')[1]);
             return LimitValue(key,v);
         };
         if(change.ContainsKey("recoveryReceipt"))
@@ -2114,8 +2120,8 @@ partial class Dashboard {
             changes.Columns[0].FillWeight=210;
             foreach(var item in plan.Rows("changes")) {
                 string label=LabelFor(item.Str("key"));
-                changes.Rows.Add(label,WindowsValue(item.Get("before")),WindowsValue(item.Get("after")),
-                    item.Get("effective")==null?"Unset":WindowsValue(item.Get("effective"))+" · "+item.Str("originAfter"));
+                changes.Rows.Add(label,WindowsValue(item.Get("before"),item.Str("key")),WindowsValue(item.Get("after"),item.Str("key")),
+                    item.Get("effective")==null?"Unset":WindowsValue(item.Get("effective"),item.Str("key"))+" · "+item.Str("originAfter"));
                 Fact(exact,label,item.Str("key")+"\nUser "+Val(item.Get("before"))+" → "+Val(item.Get("after"))+"   ·   Machine "+Val(item.Map("source").Get("machine"))+
                     "   ·   New session "+Val(item.Get("effectiveBefore"))+" → "+Val(item.Get("effective")));
             }
@@ -2176,8 +2182,8 @@ partial class Dashboard {
             impact=StartupImpact(plan);
             changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));
         } else if(route=="windows" && !userGroup) {
-            changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
-            changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
+            changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before,plan.Str("key")),WindowsValue(after,plan.Str("key")));
+            changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore"),plan.Str("key")),WindowsValue(plan.Get("effective"),plan.Str("key")));
             changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
         } else if(route=="latency") {
             changes.Rows.Add("Latency alert",LatencyRule(before),LatencyRule(after));

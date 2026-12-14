@@ -1276,8 +1276,8 @@ partial class Dashboard : Form {
             Columns("","Preference","Scope","Stored","New session","Source","Desired");
             grid.Columns[3].MinimumWidth=D(111); grid.Columns[4].MinimumWidth=D(94); grid.Columns[5].MinimumWidth=D(97);
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
-                WindowsValue(n.Get(n.Str("scope"))),WindowsValue(n.Get("effective")),n.Str("effectiveSource"),
-                n.ContainsKey("desired")?WindowsValue(n.Get("desired")):"Untracked");
+                WindowsValue(n.Get(n.Str("scope")),n.Str("key")),WindowsValue(n.Get("effective"),n.Str("key")),n.Str("effectiveSource"),
+                n.ContainsKey("desired")?WindowsValue(n.Get("desired"),n.Str("key")):"Untracked");
         } else if(page=="Startup") {
             Columns(extra.Yes("broker")?"Admin session active":"Admin session offline","Startup setting","Enabled","When","Publisher / build","State");
             grid.Columns[0].FillWeight=152; grid.Columns[1].FillWeight=70; grid.Columns[2].FillWeight=135;

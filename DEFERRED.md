@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.151 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.152 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -17,7 +17,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 | WUD automatic updates | The last eight reports name AWAC Mobile Web. The AWAC readiness check also rejected an HEVC drain. Two hold files refer to the December 8 OpenCode acceptance run. | The [resume plan](WUD-RESUME.md) needs exact approval. Confirm a scheduled preflight and its report after the change. |
 | Seerr, qBittorrent and Jellyfin | All three report disconnected. Jellyfin's public identity, service socket and stored preferences were verified. | Connect through native credential entry, verify live reads and test renewal before expiry. Confirm Jellyfin session counts and runtime values before considering a service restart. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The new restricted broker is installed. No startup setting was changed. | Verify the authorized delay change and rollback in a maintenance window. |
-| Docker health probes | PocketRisu and AWAC Gateway probe drafts passed their individual checks. PocketRisu had zero server archives. A temporary copy passed four SQLite checks. Offline startup opened a copied database and served the patched UI. | Verify independent backup, recovery from that backup and sign-in. Obtain owner approval before either service recreation. Preserve AWAC control of its generated override. |
+| Docker health probes | PocketRisu and AWAC Gateway probe drafts passed their individual checks. PocketRisu had zero server archives. A temporary copy passed four SQLite checks. Offline startup with the December 12 image and updated UI scripts opened a copied database and served the patched UI. | Verify independent backup, recovery from that backup and sign-in. Obtain owner approval before either service recreation. Preserve AWAC control of its generated override. |
 | CoreDNS deployment | The protected writer, automatic reload and reversal passed on an isolated copy. Both live zones passed UDP and TCP checks. | Live change and History reversal require separate exact approvals. Verify remote clients in a maintenance window. |
 | Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The archived CPU name and network settings reproduced its creation hash. The old DNS alias is absent from the current map. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
 

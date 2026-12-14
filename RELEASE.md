@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.151
+# Homelab Visualizer 0.152
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.152 preview
+
+Containers and Verification offer a direct probe test for eligible PocketRisu and AWAC Gateway containers. Both live command tests passed. The revised PocketRisu image and its two matching script hashes passed isolated startup with four copied databases. Neither container was recreated. Endpoint sample counts remain separate from Docker reliability scores.
 
 ## 0.151 preview
 

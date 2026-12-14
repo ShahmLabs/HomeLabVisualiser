@@ -201,6 +201,11 @@ partial class Dashboard {
         if(page=="Overview") { Navigate("Incidents"); return; }
         if(Board=="Maintenance review") { ReadOperation("maintenance",true); return; }
         if(Board=="Scheduled tasks") { ReadOperation("schedules"); return; }
+        if(Board=="Collectors") { board.SelectedItem="Docker activity"; Navigate("Operations"); return; }
+        if(Board=="Docker activity") {
+            if(r!=null && nodes.ContainsKey(r.record.Str("uid"))) Navigate("Containers",selectId:r.record.Str("uid"));
+            return;
+        }
         if(page=="Environment") {
             if(variableOwner.StartsWith("container:")) { EnvironmentFiles(); return; }
             compareFiles=!compareFiles; offset=0; sortField=null;

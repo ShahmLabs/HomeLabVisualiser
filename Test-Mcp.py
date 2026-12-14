@@ -29,6 +29,9 @@ async def check(entry):
 
             status = await call("status")
             assert status["collectors"]
+            assert "dockerStream" in status
+            assert "status" in await call("activity",view="notices")
+            assert "rows" in await call("activity",view="events")
             nodes = await call("components",kind="container",limit=1)
             if nodes["rows"]:
                 id = nodes["rows"][0]["id"]

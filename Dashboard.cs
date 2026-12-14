@@ -232,6 +232,8 @@ partial class Dashboard : Form {
             if(showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].record.Yes("review"))
                 e.CellStyle.ForeColor=Amber;
             if(Board=="Maintenance review" && value=="open") return;
+            if(Board=="Docker activity" && e.ColumnIndex==1 && e.RowIndex>=0 && e.RowIndex<visible.Count &&
+                (visible[e.RowIndex].record.ContainsKey("reason") || value=="probe unhealthy")) e.CellStyle.ForeColor=Amber;
             if(page=="Environment" && value=="masked" && e.ColumnIndex>=2 && !showOwners) {
                 e.Value="•••"; e.CellStyle.ForeColor=Hint;
             }
@@ -445,6 +447,7 @@ partial class Dashboard : Form {
         chartRequest++; chartUid=null;
         map.Visible=page=="Topology map";
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;
+        activityTimer.Enabled=Board=="Docker activity";
         SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":page=="Environment"?"Find variable or owner":"Filter  ·  Ctrl+F");
         updatingRows=true;
         rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Text=filter;
@@ -452,6 +455,7 @@ partial class Dashboard : Form {
         search.SelectAll();
         subtitle.Text="Loading…"; footer.Text=""; Actions(); Arrange();
         if(Board=="Maintenance review") ReadOperation("maintenance");
+        else if(Board=="Docker activity") ReadOperation("activity");
         else if(endpoints.ContainsKey(page)) LoadSection();
         else if(snapshot.Count!=0) Populate();
         else Reload(true);
@@ -596,6 +600,7 @@ partial class Dashboard : Form {
     }
     string freshness="";
     async void Reload(bool force) {
+        if(force && Board=="Docker activity") ReadOperation("activity");
         if(force && Board=="Maintenance review") { ReadOperation("maintenance"); return; }
         if(force && endpoints.ContainsKey(page)) { LoadSection(); return; }
         if(reading) return;
@@ -728,6 +733,10 @@ partial class Dashboard : Form {
             });
             if(Board=="Collectors" && col.Name=="Duration")
                 query=reverse?query.OrderByDescending(r=>r.record.Num("durationMs")):query.OrderBy(r=>r.record.Num("durationMs"));
+            else if(Board=="Docker activity" && (col.Name=="Received" || col.Name=="Delay")) {
+                Func<Entry,double> key=r=>r.record.Num(col.Name=="Delay"?"delayMs":r.record.ContainsKey("reason")?"lastSeen":"received");
+                query=reverse?query.OrderByDescending(key):query.OrderBy(key);
+            }
             else query=reverse?query.OrderByDescending(r=>r.cells[i],order):query.OrderBy(r=>r.cells[i],order);
             col.HeaderCell.SortGlyphDirection=reverse?SortOrder.Descending:SortOrder.Ascending;
         }
@@ -800,6 +809,13 @@ partial class Dashboard : Form {
             footer.Text=extra.Count==0?"No saved review. Choose Check maintenance.":(old?"Historical":"Last review")+"   ·   "+When(extra.Get("checked"))+"   ·   "+extra.Str("baseline");
         }
         if(Board=="Service reliability") footer.Text="Passing samples / total samples    ·    Score averages available checks    ·    —  Insufficient evidence";
+        if(Board=="Docker activity") {
+            string state=extra.Str("status","Connecting…");
+            footer.ForeColor=extra.Yes("stale") || state.StartsWith("Disconnected")?Amber:Hint;
+            if(extra.Yes("stale")) footer.Text="Activity unavailable    ·    Previous events may be stale    ·    F5 to retry";
+            else if(extra.Count>0) footer.Text=state+"    ·    "+(rows.Count==0?"No events recorded":total<rows.Count?footer.Text:
+                extra.Items("events").Length+" events    ·    "+extra.Items("notices").Length+" stream notices");
+        }
         if(Board=="Scheduled tasks" && extra.ContainsKey("observed")) footer.Text="Broker snapshot   ·   "+When(extra.Get("observed"))+"   ·   "+extra.Items("rows").Length+" of "+extra.Str("expected")+" tasks";
     }
 
@@ -1032,7 +1048,7 @@ partial class Dashboard : Form {
         views.Visible=page=="Inventory";
         inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
-            (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");
+            (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":"Environment";
         environment.Visible=page=="Containers" || page=="Environment" || page=="Compose";
@@ -1075,10 +1091,11 @@ partial class Dashboard : Form {
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
         if(page=="Operations") {
-            secondary.Text=Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
+            secondary.Text=Board=="Collectors"?"Docker activity":Board=="Docker activity"?"Container":Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
                 Board=="Container resources"?"RAM alert":"Topology";
-            secondary.Visible=Board!="Collectors" && Board!="Recent changes";
-            secondary.Enabled=Board=="Maintenance review" || Board=="Scheduled tasks" || (r!=null && nodes.ContainsKey(r.id));
+            secondary.Visible=Board!="Recent changes";
+            secondary.Enabled=Board=="Collectors" || Board=="Maintenance review" || Board=="Scheduled tasks" ||
+                (r!=null && nodes.ContainsKey(Board=="Docker activity"?r.record.Str("uid"):r.id));
         }
         if(page=="Environment") {
             string access=r==null?"Read only":r.record.Str("access","Read only");

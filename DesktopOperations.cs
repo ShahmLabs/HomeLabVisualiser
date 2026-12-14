@@ -5,13 +5,19 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
     readonly ComboBox board=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Operations view",Visible=false };
+    readonly Timer activityTimer=new Timer {Interval=1000};
     string Board { get { return page=="Operations"?board.Text:""; } }
     void CreateOperations() {
         board.Items.AddRange(new[]{"Scheduled tasks","Task verification","Maintenance review","Workloads","WUD updates",
-            "Container resources","Service reliability","Dependencies","Storage and backups","Scripts","Recent changes","Collectors"});
+            "Container resources","Service reliability","Dependencies","Storage and backups","Scripts","Recent changes","Docker activity","Collectors"});
         board.SelectedIndex=0;
         toolbar.Controls.Add(board);
         board.SelectionChangeCommitted+=delegate { if(page=="Operations") { Navigate(page); board.Focus(); } };
+        activityTimer.Tick+=delegate {
+            if(Visible && Enabled && WindowState!=FormWindowState.Minimized && Board=="Docker activity")
+                ReadOperation("activity",automatic:true);
+        };
+        FormClosed+=delegate { activityTimer.Dispose(); };
     }
     static string DateLabel(string value) {
         DateTime time;
@@ -50,24 +56,57 @@ partial class Dashboard {
         double bytes=Convert.ToDouble(value);
         return bytes>=1073741824?(bytes/1073741824).ToString("0.##")+" GiB":(bytes/1048576).ToString("0.##")+" MiB";
     }
-    async void ReadOperation(string path,bool run=false) {
+    bool readingActivity;
+    async void ReadOperation(string path,bool run=false,bool automatic=false) {
+        if(automatic && readingActivity) return;
         int token=++generation;
-        secondary.Enabled=false;
-        footer.Text="Reading "+Board+"…";
+        if(path=="activity") readingActivity=true;
+        if(!automatic) {
+            secondary.Enabled=false;
+            footer.Text="Reading "+Board+"…";
+        }
         try {
             var data=await Api(path,run?new {run=true}:null);
             if(token!=generation || IsDisposed) return;
+            if(automatic && !extra.Yes("stale") && Json.Encode(data)==Json.Encode(extra)) return;
             extra=data;
             Populate();
         } catch(Exception ex) {
-            if(token==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Read failed. Check the collector and refresh.";
+            if(token==generation && !IsDisposed) {
+                if(path=="activity") { extra["stale"]=true; Populate(); }
+                else footer.Text=ex is ApiError?ex.Message:"Read failed. Check the collector and refresh.";
+            }
         } finally {
-            if(token==generation && !IsDisposed) Actions();
+            if(token==generation && !IsDisposed) {
+                if(path=="activity") readingActivity=false;
+                if(!automatic) Actions();
+            }
+        }
+    }
+    static string EventDelay(Obj item) {
+        double ms=item.Num("delayMs");
+        if(item.Get("delayMs")==null) return "—";
+        if(ms<0) return "Clock ahead";
+        return ms<1000?ms+" ms":ms<60000?(ms/1000).ToString("0.#")+" s":(ms/60000).ToString("0.#")+" min";
+    }
+    static string EventName(string action) {
+        switch(action) {
+            case "create":return "Created";
+            case "destroy":return "Removed";
+            case "start":return "Started";
+            case "stop":return "Stopped";
+            case "die":return "Exited";
+            case "restart":return "Restarted";
+            case "pause":return "Paused";
+            case "unpause":return "Resumed";
+            case "rename":return "Renamed";
+            default:return Sentence(action.Replace("health_status: ","Probe "));
         }
     }
     void OperationRows() {
         if(Board=="Collectors") {
-            Columns("","Collector","Status","Observed","Duration","Components","Links","Error");
+            Columns("","Collector","Status","Observed","Duration","Nodes","Links","Error");
+            grid.Columns[0].FillWeight=122;
             grid.Columns[2].FillWeight=154; grid.Columns[5].FillWeight=64;
             foreach(var p in Sources.OrderBy(p=>Fresh(p.Key)).ThenByDescending(p=>(p.Value as Obj).Num("durationMs"))) {
                 var s=(Obj)p.Value;
@@ -75,6 +114,22 @@ partial class Dashboard {
                     (s.Num("durationMs")/1000).ToString("0.##")+" s";
                 Row("source/"+p.Key,s,p.Key,!Fresh(p.Key)?s.Yes("pending")?"Pending":"Stale":s.Yes("reused")?"Cached":"Current",
                     When(s.Get("observed")),duration,s.Map("nodes").Count.ToString(),s.Items("edges").Length.ToString(),s.Str("error","—"));
+            }
+            return;
+        }
+        if(Board=="Docker activity") {
+            Columns("","Container","Event","Received","Delay");
+            grid.Columns[1].FillWeight=160; grid.Columns[2].FillWeight=135;
+            foreach(var e in extra.Rows("events").Concat(extra.Rows("notices"))
+                    .OrderByDescending(r=>r.Num(r.ContainsKey("reason")?"lastSeen":"received"))) {
+                if(e.ContainsKey("reason")) {
+                    string count=e.Num("occurrences")>1?"  ×"+e.Str("occurrences"):"";
+                    Row("notice/"+e.Str("sequence"),e,"Event stream",e.Str("reason")+count,When(e.Get("lastSeen")),"—");
+                } else {
+                    string uid=e.Str("uid"),id=uid.StartsWith("container:")?uid.Substring(10):uid;
+                    string name=nodes.ContainsKey(uid)?ComponentName(nodes.Map(uid)):"ID "+id.Substring(0,Math.Min(id.Length,12));
+                    Row("docker/"+e.Str("sequence"),e,name,EventName(e.Str("action")),When(e.Get("received")),EventDelay(e));
+                }
             }
             return;
         }
@@ -161,6 +216,19 @@ partial class Dashboard {
         }
     }
     void OperationDetail(Form f,Action<string,string> add,Obj n) {
+        if(Board=="Docker activity") {
+            if(n.ContainsKey("reason")) {
+                add("First seen",When(n.Get("observed")));
+                add("Attempts",n.Str("occurrences"));
+                add("Coverage","Events may be missing. Replays can repeat a rejected record.");
+            } else {
+                add("Docker time",When(n.Get("observed")));
+                add("Sequence",n.Str("sequence"));
+                add("Container ID",n.Str("uid").Replace("container:",""));
+                add("Delay","Includes time spent waiting for replay and differences between clocks.");
+            }
+            return;
+        }
         if(Board=="Maintenance review") {
             var tasks=extra.Map("tasks");
             add("Windows scan",When(tasks.Get("windows"))); add("Broker scan",When(tasks.Get("broker")));

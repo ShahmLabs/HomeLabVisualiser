@@ -137,6 +137,9 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs effective")
+    activity = api("activity")
+    result["dockerStream"] = dict(status=activity["status"],lastReceipt=next((r["received"] for r in activity["events"]),None),
+                                  lastNotice=next(iter(activity.get("notices",[])),None))
     result["collectors"] = {k:dict(fields(s,"observed durationMs"),status=freshness(snap,k)) for k,s in sources.items()}
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
     result["awac"] = fields(controller,"state maintenance training workloads transition availability residency")
@@ -172,6 +175,34 @@ def inventory(snap):
             rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=label,source=name,
                              freshness=status,observed=source.get("observed"))
     return rows
+
+
+@mcp.tool(annotations=READ)
+def homelab_activity(view: Literal["events","notices","changes"]="events", component_id: str="",
+                     query: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
+    """Docker lifecycle receipts, stream interruptions or observed inventory changes. Delay includes replay and clock differences. Notices count attempts, not distinct lost events."""
+    data = api("activity")
+    result = fields(data,"status ai busy checkpoint")
+    if view=="notices":
+        if component_id:
+            raise ToolError("Stream notices apply to the collector as a whole.")
+        if "notices" not in data:
+            raise ToolError("Update the collector to read stream interruptions.")
+        return dict(result,**page(data["notices"],query,offset,limit))
+    snap = api("topology")
+    components = inventory(snap)
+    rows = []
+    for event in (data["events"] if view=="events" else snap.get("events",[])):
+        uid = event["uid"]
+        identity = reference(uid)
+        if component_id and component_id!=identity:
+            continue
+        node = components.get(uid)
+        row = fields(event,"sequence observed source change action received delayMs")
+        row.update(componentId=identity,currentName=node["name"] if node else None,
+                   freshness=node["freshness"] if node else "No current observation")
+        rows.append(row)
+    return dict(result,**page(rows,query,offset,limit))
 
 
 @mcp.tool(annotations=READ)

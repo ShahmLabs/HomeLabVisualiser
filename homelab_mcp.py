@@ -622,9 +622,15 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","deployment","windows","path"]="variables",
+def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","deployment","windows","path","tools"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names."""
+    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
+    if view=="tools":
+        if key or component_id:
+            raise ToolError("Search Windows PATH tools by name using query.")
+        report = api("windows/path/tools")
+        return dict(page(report.get("tools",[]),query,offset,limit),
+                    **fields(report,"status observed matches user machine"))
     if view=="path":
         if key or component_id:
             raise ToolError("PATH is a Windows report. Filter by scope or status using query.")

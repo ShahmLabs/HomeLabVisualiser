@@ -134,7 +134,35 @@ def path_folder(folder):
         return "Not checked"
 
 
-def path_report(db, *, inspect=True):
+PATH_TOOLS = ("docker.exe","docker-compose.exe","kubectl.exe","wsl.exe","ollama.exe","nvidia-smi.exe",
+              "ffmpeg.exe","ffprobe.exe","git.exe","pwsh.exe","python.exe","py.exe","pip.exe",
+              "node.exe","dotnet.exe","ssh.exe","curl.exe","gsudo.exe")
+
+
+def path_tools(rows, folders):
+    tools = []
+    for name in PATH_TOOLS:
+        hits, skipped = [], []
+        for row, folder in zip(rows, folders):
+            entry = dict(scope=row["scope"],position=row["position"])
+            if row["state"]=="Folder":
+                try:
+                    info = (Path(folder)/name).lstat()
+                    if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        skipped.append(entry)
+                    elif stat.S_ISREG(info.st_mode):
+                        hits.append(entry)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    skipped.append(entry)
+            elif row["state"] in ("Not checked","Linked"):
+                skipped.append(entry)
+        tools.append(dict(name=name,hits=hits,skipped=skipped))
+    return tools
+
+
+def path_report(db, *, inspect=True, tools=False):
     last = latest(db,"user/PATH")
     result = dict(target="user/PATH",version=last[0] if last else 0,observed=time.time(),rows=[],duplicates=[],missingPositions=[])
     try:
@@ -159,6 +187,8 @@ def path_report(db, *, inspect=True):
                 if scope=="user":
                     result["duplicates"].append(dict(position=index,first=first))
             result["rows"].append(row)
+    if tools:
+        result["tools"] = path_tools(result["rows"], (machine+";"+user).split(";"))
     result["status"] = (last[2] if last and last[2] in ("Recovery required","Pending") else
                         "Unverified" if not matches else "Duplicates" if result["duplicates"] else
                         "Missing folder" if result["missingPositions"] else "Current")

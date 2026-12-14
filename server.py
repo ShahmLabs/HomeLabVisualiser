@@ -590,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local_host():
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/alerts", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
-                         "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
+                         "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification", "/api/windows/path/tools",
                          "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
             if not self.authorized():
                 return self.send_error(401)
@@ -635,8 +635,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(media.registry(db,containers,PROBES["Docker"])).encode())
                     if self.path == "/api/startup":
                         return self.respond(json.dumps(control.startup_registry(db)).encode())
-                    if self.path == "/api/windows/path":
-                        return self.respond(json.dumps(control.path_report(db)).encode())
+                    if self.path in ("/api/windows/path","/api/windows/path/tools"):
+                        return self.respond(json.dumps(control.path_report(db,tools=self.path.endswith("/tools"))).encode())
                     if self.path == "/api/windows":
                         return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/history":

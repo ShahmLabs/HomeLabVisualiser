@@ -15,6 +15,7 @@ param(
     [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Windows')][switch]$SearchPath,
+    [Parameter(ParameterSetName='Windows')][switch]$PathTools,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
     [Parameter(ParameterSetName='Schedules',Mandatory)][switch]$Schedules,
     [Parameter(ParameterSetName='Maintenance',Mandatory)][switch]$Maintenance,
@@ -102,6 +103,7 @@ if ($Registry -and $null -ne $AssistantDraft) {
 if ($Registry -and $null -ne $RamDraft) { return Invoke-VisualizerApi 'ram/preview' $RamDraft }
 if ($Registry) { return Invoke-VisualizerApi 'registry' }
 if ($Environment) { return Invoke-VisualizerApi 'environment' }
+if ($Windows -and $PathTools) { return Invoke-VisualizerApi 'windows/path/tools' }
 if ($Windows -and $SearchPath) { return Invoke-VisualizerApi 'windows/path' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Startup) { return Invoke-VisualizerApi 'startup' }

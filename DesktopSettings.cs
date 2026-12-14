@@ -514,7 +514,7 @@ partial class Dashboard {
         int token=generation;
         searchPath.Enabled=false;
         try {
-            var report=await Api("windows/path");
+            var report=await Api("windows/path/tools");
             if(!IsDisposed && generation==token) using(var sheet=PathSheet(report)) sheet.ShowDialog(this);
         } catch(Exception ex) {
             if(!IsDisposed && generation==token) footer.Text=ex is ApiError?ex.Message:"Could not read PATH. Refresh and try again.";
@@ -568,6 +568,7 @@ partial class Dashboard {
             bool review=scope=="Review";
             var list=DetailPage(f,Sentence(scope),review?"Entry":"Order","Folder","Finding");
             list.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+            list.Columns[1].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
             list.Columns[0].FillWeight=65; list.Columns[1].FillWeight=235;
             foreach(var row in report.Rows("rows").OrderByDescending(r=>r.Str("scope")=="user")) {
                 string source=row.Str("scope"),state=row.Str("state");
@@ -578,6 +579,7 @@ partial class Dashboard {
                 string finding=copy?"Copy of "+row.Str("first"):"";
                 if(state!="Folder") finding+=(copy?" · ":"")+state;
                 int index=list.Rows.Add((review?Sentence(source)+" ":"")+row.Str("position"),entry,finding==""?"—":finding);
+                list.Rows[index].Cells[1].ToolTipText=entry;
                 int position=(int)row.Num("position");
                 if(source=="user" && missing.Contains(position)) list.Rows[index].Tag=position;
             }
@@ -591,10 +593,37 @@ partial class Dashboard {
             list.SelectionChanged+=select;
             list.VisibleChanged+=select;
         }
+        Button preview=null;
         if(report.Yes("matches") && (status=="Duplicates" || recovery)) {
-            var preview=Command(f,recovery?"Review recovery":"Deduplicate…",408,463,172); preview.BringToFront(); Accent(preview);
+            preview=Command(f,recovery?"Review recovery":"Deduplicate…",408,463,172); preview.BringToFront(); Accent(preview);
             preview.Click+=delegate { reviewPath(0); };
         }
+        var tools=DetailPage(f,"Tools","Executable","Entry","Folder","Skipped");
+        tools.Columns[2].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
+        tools.Columns[0].FillWeight=102; tools.Columns[1].FillWeight=79;
+        tools.Columns[2].FillWeight=201; tools.Columns[3].FillWeight=63;
+        Func<Obj,string> place=row=>Sentence(row.Str("scope"))+" "+row.Str("position");
+        foreach(var tool in report.Rows("tools").OrderByDescending(t=>t.Items("hits").Length).ThenBy(t=>t.Str("name"))) {
+            var skipped=tool.Rows("skipped").Select(place).ToArray();
+            foreach(var hit in tool.Rows("hits").DefaultIfEmpty()) {
+                string folder=hit==null?"No confirmed match":
+                    (hit.Str("scope")=="user"?user:machine)[(int)hit.Num("position")-1];
+                if(folder.StartsWith(home,StringComparison.OrdinalIgnoreCase)) folder="~\\"+folder.Substring(home.Length);
+                string label=folder.Length<=38?folder:"…"+folder.Substring(folder.Length-33);
+                int index=tools.Rows.Add(tool.Str("name"),hit==null?"—":place(hit),label,skipped.Length);
+                tools.Rows[index].Cells[2].ToolTipText=folder;
+                tools.Rows[index].Cells[3].ToolTipText=String.Join(", ",skipped);
+            }
+        }
+        var note=Caption("Stored order only. Linked and unreadable locations are skipped.",TextFont,Hint);
+        note.SetBounds(D(22),D(463),D(560),D(36)); note.Visible=false;
+        f.Controls.Add(note); note.BringToFront();
+        tools.VisibleChanged+=delegate {
+            note.Visible=tools.Visible;
+            history.Visible=!tools.Visible;
+            remove.Visible=!tools.Visible && canRemove;
+            if(preview!=null) preview.Visible=!tools.Visible;
+        };
         return f;
     }
     async void PreviewRestore(Obj receipt) {

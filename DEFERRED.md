@@ -1,6 +1,8 @@
 # Homelab Visualizer follow-up
 
-Working list for 0.140. Reconcile this list against the original plan and installed system at handoff.
+Handoff for 0.140 on December 14, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff. WUD automatic updates was the only open incident.
+
+The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Open operational work
 

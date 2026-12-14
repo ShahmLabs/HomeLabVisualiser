@@ -8,6 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
+import stat
 import statistics
 import subprocess
 import sys
@@ -150,6 +151,95 @@ def homelab_start() -> dict[str,Any]:
         except ToolError:
             pass
     raise ToolError("No collector response after launch.")
+
+
+POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
+BROKER_HASHES = ("F4F3201A4B5005EC3C75923290B559CF8A61AE07F5134A528009DABB33EE1D71",
+                 "FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB")
+
+
+def reviewed_broker():
+    # Use only the same administrator-installed scripts accepted by the dashboard.
+    try:
+        for digest in BROKER_HASHES:
+            script = Path(r"C:\Program Files\HomelabVisualizer") / ("WindowsBroker-"+digest[:8]+".ps1")
+            try:
+                script.lstat()
+            except FileNotFoundError:
+                continue
+            for file in (script,POWERSHELL):
+                if any(p.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT for p in (file,*file.parents)):
+                    return None
+                if not file.is_file():
+                    return None
+            with script.open("rb") as stream:
+                if hashlib.file_digest(stream,"sha256").hexdigest().upper()==digest:
+                    return script,digest
+            return None
+    except OSError:
+        return None
+
+
+@mcp.tool(annotations=READ)
+def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
+    """Check the active Windows broker and the reviewed launcher separately. No UAC. Optionally list protected maintenance schedules while online. A missing row is unknown. Use a componentId with homelab_task_runs for execution history when available."""
+    state = api("startup")
+    broker = reviewed_broker()
+    result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
+                  canRequest=bool(broker and not state["broker"]),
+                  installed="Unavailable" if not broker else "Current" if broker[1]==BROKER_HASHES[0] else "Legacy")
+    if broker:
+        result["scriptSha256"] = broker[1]
+    if include_schedules and state["broker"]:
+        data = api("schedules")
+        if not -5<=time.time()-data["observed"]<90:
+            raise ToolError("The administrator schedule snapshot is stale.")
+        sources = api("topology")["sources"]
+        links = {n["name"].casefold():reference(uid) for source in ("Windows","Events")
+                 for uid,n in sources.get(source,{}).get("nodes",{}).items() if n["kind"] in ("task","execution")}
+        rows = []
+        for task in data["rows"]:
+            name = task["name"]
+            item = dict(fields(task,"state missed lastResult triggers lastRun nextRun"),name=task_label(name))
+            if name.casefold() in links:
+                item["componentId"] = links[name.casefold()]
+            rows.append(item)
+        result["schedules"] = dict(expected=data["expected"],observed=data["observed"],rows=rows)
+    return result
+
+
+@mcp.tool(annotations=WRITE)
+async def homelab_request_admin_session(ctx: Context) -> dict[str,Any]:
+    """Only on explicit operator request, ask for confirmation and Windows UAC to start one 60-minute local broker. Never renew or retry automatically. Each change requires its own preview and approval."""
+    status = homelab_admin_status()
+    if not status["canRequest"]:
+        return dict(status,requested=False)
+    deadline = time.monotonic()+120
+    details = dict(minutes=60,scriptSha256=status["scriptSha256"],broker=status["installed"],
+                   permissions="Read protected schedules and review machine preferences and sign-in tasks.",
+                   jellyfinDelay=status["installed"]=="Current",
+                   changes="None. Each write still needs a signed plan and separate Windows confirmation.",
+                   stop="Close the broker console to end early.")
+    if not await confirm(ctx,"Request Windows administrator permission for Homelab Visualizer?",details):
+        return dict(requested=False,reason="Confirmation declined")
+    if api("startup")["broker"]:
+        return dict(requested=False,online=True)
+    broker = reviewed_broker()
+    if not broker or broker[1]!=details["scriptSha256"] or time.monotonic()>=deadline:
+        raise ToolError("The reviewed broker changed or confirmation expired. No session requested.")
+    script = broker[0]
+    try:
+        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -File "{script}" -Minutes 60',str(script.parent),7)
+    except OSError as exc:
+        if exc.winerror==1223:
+            return dict(requested=False,reason="Windows confirmation cancelled")
+        raise ToolError("Windows could not start the reviewed broker. Check homelab_admin_status.") from None
+    time.sleep(1.5)
+    try:
+        live = api("startup")
+    except ToolError:
+        return dict(requested=True,online=None,reason="Check homelab_admin_status before continuing.")
+    return dict(requested=True,online=live["broker"],jellyfinDelayOnline=live["serviceBroker"])
 
 
 def scheduler_window(snap, report):

@@ -21,6 +21,7 @@ async def check(entry):
             await session.initialize()
             tools = {t.name:t for t in (await session.list_tools()).tools}
             assert set(tools["homelab_apply"].inputSchema["properties"])=={"fingerprint"}
+            assert not tools["homelab_request_admin_session"].inputSchema.get("properties")
 
             async def call(name,**args):
                 result = await session.call_tool("homelab_"+name,args)
@@ -39,6 +40,16 @@ async def check(entry):
                 assert status["kumaAllUp"] is (issues==0) and len(status["kumaReview"])==min(issues,10)
             else:
                 assert status["kumaAllUp"] is None
+            broker = await call("admin_status",include_schedules=True)
+            if broker["online"]:
+                assert not broker["canRequest"] and broker["schedules"]["expected"]==7
+                assert all(set(row)<={"name","state","missed","lastResult","triggers","lastRun","nextRun","componentId"}
+                           for row in broker["schedules"]["rows"])
+            elif broker["canRequest"]:
+                assert (await call("request_admin_session"))["requested"] is False
+                details = json.loads(prompts.pop().split("\n",1)[1])
+                assert details["minutes"]==60 and details["scriptSha256"]==broker["scriptSha256"]
+                assert details["jellyfinDelay"]==(broker["installed"]=="Current")
             residency = (await call("settings",target="awac/residency"))["rows"]
             assert residency and residency[0]["key"]=="awacProfile"
             assert all(r["access"]=="Read only" and "desired" not in r for r in residency)

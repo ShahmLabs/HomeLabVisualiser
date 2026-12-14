@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.55
+# Homelab Visualizer 0.56
 
 December 14, 2026 · Windows per-user preview
 
@@ -6,7 +6,13 @@ December 14, 2026 · Windows per-user preview
 
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
-The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.56 preview
+
+Startup and MCP can preview a change to the JellyfinServer delayed startup flag. The live read found the service running with the delay off. JetBrains Toolbox also allowed a preview. The busy Steam task allowed tracking only. Offline previews cannot become approvals when the broker starts.
+
+The per-user update leaves the administrator installation unchanged. The previous broker still handles its original settings. The new broker is required for service changes. Service change and reversal were exercised with an isolated adapter. Live writes and next-boot timing remain unverified.
 
 ## 0.55 preview
 

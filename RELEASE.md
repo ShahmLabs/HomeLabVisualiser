@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.32
+# Homelab Visualizer 0.33
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.33 preview
+
+Tracking previews and new receipts show the saved baseline before and after adoption or removal. The app verifies the receipt and baseline together before committing. Review a changed application or sign-in task identity before editing its tracked settings.
+
+Settings and Environment can open the selected target's History. A current restore receipt remains available after more than 50 unrelated changes. The preview still checks the original fingerprint and reads the current target. Blocked media settings link to the related indexer history.
+
+Live acceptance now compares scoped history with the global receipt list. Installation, live acceptance, desktop interactions and production writes remain unverified for this version.
 
 ## 0.32 preview
 

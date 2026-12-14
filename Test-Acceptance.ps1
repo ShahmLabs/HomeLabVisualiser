@@ -64,6 +64,15 @@ try {
     if (!$eligible.Count) { Write-Warning 'No uniquely bound Compose preferences.' }
     $history = .\Configure.ps1 -Portable:$Portable -History
     if ($windows.rows.Count -ne 8 -or $null -eq $history.receipts) { throw 'Incomplete settings registry' }
+    if ($history.receipts.Count) {
+        $latest = $history.receipts[0]
+        $scoped = .\Configure.ps1 -Portable:$Portable -History -HistoryTarget $latest.targetKey
+        if (!$scoped.receipts.Count -or $scoped.receipts.Count -gt 50 -or
+            ($scoped.receipts | Where-Object { $_.targetKey -cne $latest.targetKey }) -or
+            !($scoped.receipts | Where-Object { $_.id -eq $latest.id -and $_.fingerprint -ceq $latest.fingerprint })) {
+            throw 'Target history does not agree with the recent change receipts.'
+        }
+    }
     $supported = @($media.apps | Where-Object supported)
     $intervals = @($media.apps | Where-Object { $_.rss.supported })
     foreach ($item in $intervals) {

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.41
+# Homelab Visualizer 0.42
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.42 preview
+
+The 22 MCP tools now include profile management, multi-service Compose staging and drift tracking. Settings, environment variables and declaration layers can be filtered by the same container ID. File IDs connect declarations across services without exposing local paths. History includes the approved values and changes to tracking. A batch restore covers every member.
+
+Live reads found 274 environment declarations and six Compose input references. Two services had overrides outside the accepted source directories. Their coverage remains partial. The MCP acceptance client also checks that a declined two-service request shows the exact targets and staged values when two suitable services are available.
 
 ## 0.41 preview
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.41
+# Homelab Visualizer 0.42
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -13,6 +13,12 @@ After the per-user install, run ` .\Register-Mcp.ps1 ` in PowerShell 7 with uv a
 Call **homelab_status** first. If the collector is offline, **homelab_start** verifies the active release and starts collection for the session. Some Windows hosts end child processes at disconnect. For continuous monitoring, use the independent background startup described below. Search components by source or kind, then use their IDs to inspect neighbors, measurements and evidence. **homelab_local_review** requires an explicit request, a current eligible model ID and AWAC admission. **homelab_verify** and **homelab_maintenance** return saved checks unless run is true. Archive verification checks an existing encrypted backup in place.
 
 Use **homelab_settings** to find an editable target and its exact keys. **homelab_environment** shows masked inventory and Compose inputs. **homelab_preview** accepts changed fields on one target. **homelab_apply** takes only the signed fingerprint in the same session and requests approval through an MCP form. Review the exact changes, expiry and impact. A decline, timeout or missing confirmation prevents submission. Check history and live evidence after submission. **homelab_preview_restore** uses the receipt ID and fingerprint and needs a new approval. Compose changes stay in local drafts. Administrator actions still require the existing Windows broker and local confirmation.
+
+Pass the same container ID to **homelab_settings** and **homelab_environment** with `component_id`. Use `key` for an exact variable name. The `layers` view returns declarations and their priority. Search for the returned file ID in this view to see other consumers without exposing the path. The `inputs` view matches input names. An observed declaration alone cannot prove what the original deployment used.
+
+**homelab_profiles** shows inherited Compose values. **homelab_save_profile** and **homelab_remove_profile** require confirmation. Choose a project explicitly or use an empty project for a shared profile. A derived profile must use a base from its project or a shared base. **homelab_preview_compose** takes one to eight exact targets and either shared values or a profile ID. Check skipped profile keys before approval. A changed source, unsupported explicit field or unchanged target blocks the batch. Staging and restoring a batch are each one local transaction. Restoring any member includes the entire batch.
+
+**homelab_preview_tracking** proposes adopting current Windows, startup or media values or ending local tracking. Review all fields on that target. Approval updates the local registry only. Tracking changes have no automatic undo. History includes the prior desired values.
 
 Use only a trusted local MCP client that shows confirmations to the operator. The client can see inventory names and operational metadata and must never auto-answer confirmation forms. No bearer token goes into the registration. MCP cannot run arbitrary commands, accept secret values, read arbitrary files or start a browser.
 

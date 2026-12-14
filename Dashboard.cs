@@ -1226,6 +1226,14 @@ partial class Dashboard : Form {
         title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":latency?"Latency alerts":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
         showOwners=GroupSettings;
         if(showOwners) { SettingOwners(entries); return; }
+        if(variableOwner=="dns") {
+            Columns("CoreDNS","Wildcard A record","Corefile TTL","UDP and TCP","Last applied","Status","Access");
+            grid.Columns[0].FillWeight=175;
+            grid.Columns[3].Visible=entries.Any(n=>n.ContainsKey("lastApplied"));
+            foreach(var n in entries) Row(n.Str("target")+"/ttl",n,n.Str("owner"),SettingValue(n,"stored"),
+                SettingValue(n,"effective"),SettingValue(n,"lastApplied"),n.Str("status"),n.Str("access"));
+            return;
+        }
         if(variableOwner=="awac") {
             title.Text="AWAC";
             Columns("Model placement","Setting","Expected","Observed","Status");

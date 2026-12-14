@@ -656,6 +656,8 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
         if r["adapter"]=="ollama":
             row.update(fields(r,"creation mapped mappedFile fileChain"))
+        if r["adapter"]=="dns":
+            row.update(fields(r,"line checkedAt"),componentId=reference(r["dnsUid"]))
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if r.get("monitorUid"):
@@ -1366,6 +1368,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             raise ToolError("Use an exact choice from homelab_settings.")
     if adapter=="settings":
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
+    elif adapter=="dns":
+        draft = dict(fields(editor,"uid sha256"),ttl=values["ttl"])
     elif adapter=="assistant":
         digest = editor["digests"].get(values["model"]) if "model" in values else editor["values"]["modelDigest"]
         draft = dict(version=editor["version"],modelDigest=digest,values={**fields(editor["values"],"model endpoint"),**values})

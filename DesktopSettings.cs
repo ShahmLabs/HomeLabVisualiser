@@ -28,6 +28,7 @@ partial class Dashboard {
         return adapter=="media" || adapter=="compose"?field.Str("target"):adapter;
     }
     string OwnerTitle(string id,Obj field) {
+        if(id=="dns") return "CoreDNS";
         if(id=="latency") return "Latency alerts";
         if(id=="watch") return "Service alerts";
         if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
@@ -265,6 +266,7 @@ partial class Dashboard {
     }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
+        if(n.Str("adapter")=="dns") return n.Str(field)+" s";
         object v=n[field];
         if(n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
         if(n.Str("adapter")=="awac") {
@@ -1354,6 +1356,10 @@ partial class Dashboard {
                 }
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
+                if(route=="dns") {
+                    using(var sheet=DnsTtlSheet(editor.Str("uid"),editor)) sheet.ShowDialog(this);
+                    break;
+                }
                 if(route=="ollama") {
                     ComposeTracking(new Entry{id=target,record=editor});
                     break;
@@ -1393,6 +1399,7 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "ttl":return "A record TTL";
             case "OLLAMA_CONTEXT_LENGTH":return "Context length";
             case "CUDA_VISIBLE_DEVICES":return "CUDA device mask";
             case "HIP_VISIBLE_DEVICES":return "HIP device mask";

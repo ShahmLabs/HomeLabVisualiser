@@ -124,6 +124,16 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(write.call_count,2)
             receipt = v.dns_apply(self.db,v.dns_preview(self.db,request))
             self.assertEqual(receipt["outcome"],"Verified")
+            import registry
+            rows = {}
+            def setting(adapter,target,key,owner,*args,**kwargs):
+                rows[owner] = kwargs
+                return kwargs
+            registry.dns_settings(self.db,{},setting)
+            self.assertEqual(rows["*.home.arpa"]["status"],"Drift")
+            self.assertEqual(rows["*.home.arpa"]["lastApplied"],120)
+            self.assertNotIn("effective",rows["*.home.arpa"])
+            self.assertNotIn("desired",rows["*.lab.home.arpa"])
             server.restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),None)
             review.assert_called_with(dict(request,ttl=60,sha256=draft["proposedSha256"]))
             write.side_effect = ValueError("Concurrent edit")

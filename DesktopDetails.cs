@@ -807,6 +807,7 @@ partial class Dashboard {
                     if(n.ContainsKey("desired") && SettingValue(n,"effective")!=SettingValue(n,"desired") &&
                         SettingValue(n,"stored")!=SettingValue(n,"desired")) show(n.Str("adapter")=="compose"?"Staged":"Desired",SettingValue(n,"desired"));
                     if(n.Str("adapter")=="watch") show("Windows service",n.Str("owner")+"    ·    "+n.Str("serviceState"));
+                    if(n.Str("adapter")=="dns" && n.ContainsKey("checkedAt")) show("UDP and TCP",When(n.Get("checkedAt")));
                     if(n.Str("adapter")=="ram") {
                         show("RAM cap",RamCap(n.Get("limit")));
                         if(n.Str("status")=="Cap changed") show("Saved cap",RamCap(n.Map("stored").Get("limit")));

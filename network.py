@@ -122,17 +122,16 @@ def commit_corefile(path, expected, data):
         kernel.CloseHandle(tx)
 
 
-def ttl_patch(text, digest, uid, ttl, *, include_bytes=False):
-    if type(ttl) is not int or not 0 <= ttl <= 2147483647:
-        raise ValueError("Enter a TTL from 0 to 2147483647 seconds")
+def ttl_layout(text, digest):
     templates = dns_templates(text,digest)
     nodes = templates["nodes"]
     zones = ("home.arpa","lab.home.arpa")
-    if set(nodes)!={"dns:*."+zone for zone in zones} or uid not in nodes:
+    if set(nodes)!={"dns:*."+zone for zone in zones}:
         raise ValueError("Unsupported DNS zones")
     lines = text.splitlines(keepends=True)
     content = [(i,line.strip()) for i,line in enumerate(lines) if line.strip()]
     expected = []
+    positions = {}
     for zone in zones:
         key = "dns:*."+zone
         node = nodes[key]
@@ -141,8 +140,7 @@ def ttl_patch(text, digest, uid, ttl, *, include_bytes=False):
             expected.extend(["template IN "+kind+" "+zone+" {",
                              'match "^[^.]+[.]'+zone.replace(".","[.]")+'[.]$"'])
             if kind=="A":
-                if key==uid:
-                    position = len(expected)
+                positions[key] = len(expected)
                 expected.append('answer "{{ .Name }} %d IN A %s"'%(node["ttl"],node["address"]))
             else:
                 expected.append("rcode NOERROR")
@@ -150,10 +148,21 @@ def ttl_patch(text, digest, uid, ttl, *, include_bytes=False):
         expected.append("}")
     if [line for _,line in content]!=expected or any(c in text for c in "\v\f\x85\u2028\u2029"):
         raise ValueError("Corefile differs from the supported two-zone configuration")
+    return templates,{key:content[pos][0] for key,pos in positions.items()}
+
+
+def ttl_patch(text, digest, uid, ttl, *, include_bytes=False):
+    if type(ttl) is not int or not 0 <= ttl <= 2147483647:
+        raise ValueError("Enter a TTL from 0 to 2147483647 seconds")
+    templates,positions = ttl_layout(text,digest)
+    nodes = templates["nodes"]
+    if uid not in nodes:
+        raise ValueError("Unsupported DNS zone")
     old = nodes[uid]["ttl"]
     if ttl==old:
         raise ValueError("Choose a different TTL")
-    index = content[position][0]
+    index = positions[uid]
+    lines = text.splitlines(keepends=True)
     changed = lines.copy()
     changed[index] = lines[index].replace(f" {old} IN A ",f" {ttl} IN A ")
     candidate = "".join(changed)

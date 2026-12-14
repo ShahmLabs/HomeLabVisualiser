@@ -10,11 +10,13 @@ import control
 from discovery import image_defaults
 from environment import KEY, OLLAMA_READINGS, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
 import local_ai
+import network
 from network import fresh
 import media
 import qbittorrent
 import seerr
 import settings
+import verification
 
 INPUT_RULES = {"":"Direct", "?":"Must be set", ":?":"Must be nonempty", "-":"Default if unset",
                ":-":"Default if unset or empty", "+":"Alternate if set", ":+":"Alternate if nonempty"}
@@ -245,6 +247,55 @@ def ram_status(snapshot, uid, policy, limit, running):
                 effective=rule, sampledAt=stats["observed"], consecutive=state["count"], clearBelow=state["clear"])
 
 
+def dns_settings(db,snapshot,field):
+    sources = snapshot.get("sources",{})
+    last = control.latest(db,verification.DNS_TARGET)
+    if not last and "DNS" not in sources:
+        return
+    try:
+        dns,positions = network.ttl_layout(*network.read_config(network.COREFILE))
+    except (OSError,ValueError):
+        dns,positions = {"nodes":{}},{}
+    checks = verification.dns_checks(dict(sources,DNS=dns))
+    previous = {}
+    if fresh(snapshot,sources.get("Docker",{})):
+        for version,body in db.execute("SELECT version,results FROM verification ORDER BY id DESC LIMIT 10"):
+            report = json.loads(body)
+            if any(item.get("source")=="DNS" for item in report.values()):
+                if version==verification.VERSION:
+                    previous = report
+                break
+    blocked = last and last[2] in ("Pending","Recovery required")
+    for zone in ("*.home.arpa","*.lab.home.arpa"):
+        uid = "dns:"+zone
+        node = dns["nodes"].get(uid)
+        editable = node and node["ttl"]<=2147483647 and not blocked
+        row = field("dns","dns/"+zone,"ttl",zone,"CoreDNS",str(network.COREFILE),
+                    "Wildcard A answers · automatic reload",dict(node,uid=uid) if editable else None,
+                    dnsUid=uid,min=0,max=2147483647)
+        applied = db.execute("""SELECT json_extract(plan,'$.after'),finished FROM control_changes
+            WHERE target=? AND outcome='Verified' AND json_extract(plan,'$.uid')=? ORDER BY id DESC LIMIT 1""",
+            (verification.DNS_TARGET,uid)).fetchone()
+        if applied:
+            row.update(desired=applied[0],lastApplied=applied[0],appliedAt=applied[1])
+        if node:
+            row.update(stored=node["ttl"],line=positions[uid]+1)
+            probe = previous.get(uid,{})
+            if probe.get("fingerprint")==checks[uid]["fingerprint"] and probe.get("observed") and fresh(snapshot,probe):
+                if probe["status"]=="Passed":
+                    row.update(effective=node["ttl"],effectiveSource="UDP and TCP",checkedAt=probe["observed"])
+                elif probe["status"]=="Failed":
+                    row["status"] = "Mismatch"
+        if blocked:
+            row["status"] = last[2]
+        elif not node:
+            row["status"] = "Unavailable"
+        elif applied and node["ttl"]!=applied[0]:
+            row["status"] = "Drift"
+        elif "status" not in row:
+            row["status"] = "Matches" if "effective" in row else "Configured"
+
+
 def read(db, docker, snapshot, variables_only=False):
     rows, editors, missing = [], {}, []
     media_sources = {}
@@ -261,6 +312,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "assistant": ("values","version","choices","digests"),
                 "latency": ("uid","version","after","binding","canEnable"),
                 "watch": ("uid","version"),
+                "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
@@ -276,6 +328,7 @@ def read(db, docker, snapshot, variables_only=False):
         return row
 
     if not variables_only:
+        dns_settings(db,snapshot,field)
         config = settings.read(db)
         config["schema"] = settings.SCHEMA
         retained = {}
@@ -583,7 +636,7 @@ def read(db, docker, snapshot, variables_only=False):
         elif adapter == "ram":
             if "sampledAt" in row:
                 row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
-        elif adapter not in ("compose","latency","awac","ollama"):
+        elif adapter not in ("compose","latency","awac","ollama","dns"):
             if target not in history:
                 last = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
                                      ORDER BY id DESC LIMIT 1""",(target,)).fetchone()

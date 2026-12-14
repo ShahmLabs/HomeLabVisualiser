@@ -29,6 +29,13 @@ async def check(entry):
 
             status = await call("status")
             assert status["collectors"]
+            if status["collectors"]["Windows"]["status"]=="Current":
+                assert status["collectors"]["Windows"]["taskRead"] in ("Full","Rechecked")
+                tasks = (await call("components",kind="task",limit=1))["rows"]
+                if tasks:
+                    schedule = (await call("task_runs",component_id=tasks[0]["id"]))["schedule"]
+                    assert schedule["componentId"]==tasks[0]["id"] and "principal" not in schedule
+                    assert all(set(t)<={"kind","start","repeat","enabled"} for t in schedule["triggers"])
             cost = status["collectorResources"]
             assert cost["status"]=="Current" and cost["scans"]>=1
             assert 0<cost["workingSetMiB"]["latest"]<=cost["workingSetMiB"]["peak"]

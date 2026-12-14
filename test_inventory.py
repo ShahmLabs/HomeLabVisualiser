@@ -427,27 +427,33 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse(any("holds" in run for run in collect()["runs"][task]))
 
     def test_time_trigger_and_action_are_distinct_from_scheduler_completion(self):
-        def collect(correlation,code,trigger):
+        def collect(correlation,code,trigger,registration=None):
             batch = [dict(task="Example",run=correlation,record=i,at=i*1000,event=event,
                           result=code if event==201 else None)
                      for i,event in enumerate([107,100,200,201,102],1 if correlation=="a" else 6)]
             windows = dict(resources=dict(total=100,free=50,cpu=0),
-                           task=[dict(Name="Example",triggers=[trigger])])
+                           task=[dict(Name="Example",triggers=[trigger],registration=registration)])
             return json.loads(scan(self.db, {"Windows":lambda:windows,"Events":lambda:dict(events=batch)}))
 
         failed = collect("a","2147942401","Daily")
         evidence = failed["sources"]["Events"]["nodes"]["execution:example"]
         self.assertEqual(evidence["trigger"],"Time trigger")
         self.assertEqual(evidence["state"],"Action needs review")
+        self.assertEqual(evidence["binding"],"Partial definition")
         self.assertIsNone(failed["incidents"][0]["ended"])
         changed = collect("a","2147942401","Hourly")
         self.assertEqual(changed["sources"]["Events"]["nodes"]["execution:example"]["binding"],
                          "Changed since observation")
-        recovered = collect("b","0","Hourly")
+        recovered = collect("b","0","Hourly","original")
         current = recovered["sources"]["Events"]["nodes"]["execution:example"]
         self.assertEqual(current["state"],"Action returned zero")
         self.assertEqual(current["failedRuns"],1)
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
+        self.assertEqual(current["binding"],"Matched at observation")
+        changed = collect("b","0","Hourly","replacement")
+        self.assertEqual(changed["sources"]["Events"]["nodes"]["execution:example"]["binding"],"Changed since observation")
+        self.assertEqual([(e["uid"],e["change"]) for e in changed["events"] if e["change"]=="task definition changed"],
+                         [("task:Example","task definition changed")])
 
     def test_backup_limits_preserve_existing_archives_and_restore_from_history(self):
         from pathlib import Path

@@ -19,10 +19,10 @@ partial class Dashboard {
         };
         FormClosed+=delegate { activityTimer.Dispose(); };
     }
-    static string DateLabel(string value) {
+    static string DateLabel(string value,bool year=false) {
         DateTime time;
         return DateTime.TryParse(value,Inv,System.Globalization.DateTimeStyles.AssumeLocal,out time) && time.Year>=1970?
-            time.ToLocalTime().ToString("dd MMM  HH:mm:ss"):"—";
+            time.ToLocalTime().ToString(year?"dd MMM yyyy  HH:mm:ss":"dd MMM  HH:mm:ss"):"—";
     }
     Obj IncidentRun(Obj incident,Obj node) {
         if(node.Str("kind")!="execution" || !CurrentIncident(incident)) return null;
@@ -200,8 +200,9 @@ partial class Dashboard {
             foreach(var task in extra.Rows("rows")) Row("broker/"+task.Str("name"),task,DisplayName(task.Str("name")),
                 task.Str("state"),SchedulerResult(task),DateLabel(task.Str("lastRun")),DateLabel(task.Str("nextRun")),"Broker");
         } else if(Board=="Task verification") {
-            Columns("","Task","Last outcome","Runs","Review","Last event");
-            grid.Columns[1].FillWeight=168; grid.Columns[4].FillWeight=125;
+            Columns("","Task","Last outcome","Runs","Review","Last event","Definition");
+            grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=174;
+            grid.Columns[2].FillWeight=60; grid.Columns[4].FillWeight=133; grid.Columns[5].FillWeight=110;
         } else if(Board=="Service reliability") Columns("","Container","Score","Running","Stable","Probe","Dependencies");
         else if(Board=="Container resources") Columns("","Container","CPU","RAM","RAM cap","Reserved","RAM alert");
         else if(Board=="Storage and backups") Columns("","Storage","Kind","Capacity","Free","State","Restore test");
@@ -217,7 +218,10 @@ partial class Dashboard {
             if(Board=="Scheduled tasks" && kind=="task") {
                 Row(p.id,n,name,state,SchedulerResult(n),DateLabel(n.Str("lastRun")),DateLabel(n.Str("nextRun")),source);
             } else if(Board=="Task verification" && kind=="execution") {
-                Row(p.id,n,name,state,n.Str("retainedRuns"),n.Str("failedRuns"),When(n.Get("lastEvent")));
+                string binding=n.Str("binding");
+                string status=!Fresh("Windows") || !Fresh("Events")?"Stale":binding=="Matched at observation"?"Matched":
+                    binding=="Changed since observation"?"Changed":binding=="Partial definition"?"Partial":"Unavailable";
+                Row(p.id,n,name,state,n.Str("retainedRuns"),n.Str("failedRuns"),When(n.Get("lastEvent")),status);
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {
                 Row(p.id,n,name,Sentence(kind),state,source,When(kind=="coordinator"?n.Get("finished"):Sources.Map(source).Get("observed")));
             } else if(Board=="WUD updates" && (kind=="update" || kind=="coordinator")) {
@@ -243,6 +247,37 @@ partial class Dashboard {
             }
         }
     }
+    static string TaskDuration(string raw) {
+        if(raw=="") return "—";
+        try {
+            var span=System.Xml.XmlConvert.ToTimeSpan(raw);
+            if(span==TimeSpan.Zero) return "0 s";
+            if(span.Ticks%TimeSpan.TicksPerSecond!=0) return raw;
+            return String.Join(" ",new[]{span.Days+" d",span.Hours+" h",span.Minutes+" min",span.Seconds+" s"}
+                .Where(part=>!part.StartsWith("0 ")));
+        } catch(FormatException) { return raw; }
+        catch(OverflowException) { return raw; }
+    }
+    void TaskSchedule(Form f,Obj task) {
+        var schedule=DetailPage(f,"Current schedule");
+        Fact(schedule,"Windows scan",Fresh("Windows")?When(Sources.Map("Windows").Get("observed")):"Stale");
+        foreach(var trigger in task.Rows("schedule")) {
+            string kind=Words(trigger.Str("kind"));
+            string enabled=trigger.Get("enabled")==null?"Unknown":trigger.Yes("enabled")?"Enabled":"Disabled";
+            string start=DateLabel(trigger.Str("start"),true),repeat=TaskDuration(trigger.Str("repeat"));
+            Fact(schedule,kind,enabled+(start=="—"?"":"   ·   from "+start)+(repeat=="—"?"":"   ·   every "+repeat));
+        }
+        if(task.Items("schedule").Length==0) Fact(schedule,"Triggers","None reported");
+        string overlap=task.Str("overlap");
+        Fact(schedule,"If already running",overlap=="IgnoreNew"?"Skip new run":overlap=="Parallel"?"Run in parallel":
+            overlap=="Queue"?"Queue next run":overlap=="StopExisting"?"Stop existing run":"Unknown");
+        string timeout=TaskDuration(task.Str("timeout"));
+        Fact(schedule,"Time limit",timeout=="0 s"?"Unlimited":timeout);
+        if(task.Num("retryCount")>0) Fact(schedule,"Retries",task.Str("retryCount"));
+        if(task.Yes("catchUp")) Fact(schedule,"Missed start","Run when available");
+        if(task.Yes("networkRequired")) Fact(schedule,"Network","Required");
+        if(task.Yes("idleRequired")) Fact(schedule,"Idle computer","Required");
+    }
     void OperationDetail(Form f,Action<string,string> add,Obj n) {
         if(Board=="Docker activity") {
             if(n.ContainsKey("reason")) {
@@ -263,7 +298,17 @@ partial class Dashboard {
             add("Runner",tasks.Str("runner"));
             add("Lock status","A marker alone does not establish an active lock or permission to deploy.");
         }
-        foreach(string key in new[]{"principal","runLevel","logonType","timeout","overlap","missed","retryCount","triggers",
+        if(n.Str("kind")=="task" && n.ContainsKey("schedule")) TaskSchedule(f,n);
+        else if(n.ContainsKey("triggers")) {
+            foreach(string key in new[]{"triggers","timeout","overlap","retryCount"})
+                if(n.Get(key)!=null) add(LabelFor(key),Val(n.Get(key)));
+        }
+        if(n.Str("kind")=="execution") {
+            var task=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().FirstOrDefault(item=>
+                item.Str("kind")=="task" && String.Equals(item.Str("name"),n.Str("name"),StringComparison.OrdinalIgnoreCase));
+            if(task!=null && task.ContainsKey("schedule")) TaskSchedule(f,task);
+        }
+        foreach(string key in new[]{"principal","runLevel","logonType","missed",
             "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","device","context",
             "transition","workloads","availability","training","availableForBrief","residency","gates",
             "policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})

@@ -1,7 +1,8 @@
 param([switch]$ReuseAnalysis)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$scriptCache = if ($ReuseAnalysis) { [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable } else { @{} }
+$cache = if ($ReuseAnalysis) { [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable } else { @{} }
+$scriptCache = $cache.scripts ?? @{}
 
 function Get-ScriptEvidence([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path)
@@ -52,12 +53,29 @@ function Get-ScriptEvidence([string]$Path) {
     return $result
 }
 
-function Get-TaskInventory {
-    $scheduler = New-Object -ComObject Schedule.Service
-    $scheduler.Connect()
-    $folders = @{}
+function Get-TaskIndex($scheduler) {
+    # Read hidden tasks as well. XML can contain private action arguments and stays in this process.
+    try {
+        $folders = [Collections.Generic.Queue[object]]::new()
+        $folders.Enqueue($scheduler.GetFolder('\'))
+        $items = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        while ($folders.Count) {
+            $folder = $folders.Dequeue()
+            foreach ($sub in $folder.GetFolders(0)) { $folders.Enqueue($sub) }
+            foreach ($task in $folder.GetTasks(1)) {
+                $xml = $task.Xml
+                if (!$xml) { return $null }
+                $fingerprint = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::Unicode.GetBytes($xml))
+                $items.Add($task.Path,[Convert]::ToHexString($fingerprint))
+            }
+        }
+        return $items
+    } catch { return $null }
+}
+
+function Get-TaskDefinitions {
     foreach ($task in Get-ScheduledTask) {
-        $item = @{
+        @{
             Name = $task.TaskPath + $task.TaskName
             state = [string]$task.State
             principal = $task.Principal.UserId
@@ -86,24 +104,46 @@ function Get-TaskInventory {
                 $entry
             })
         }
-        try {
-            if (!$folders.ContainsKey($task.TaskPath)) {
-                $folders[$task.TaskPath] = $scheduler.GetFolder(($task.TaskPath -replace '(?<=.)\\$',''))
-            }
-            $info = $folders[$task.TaskPath].GetTask($task.TaskName)
-            $item.lastResult = '0x{0:X8}' -f [int]$info.LastTaskResult
-            $item.missed = $info.NumberOfMissedRuns
-            if ($info.LastRunTime.Year -gt 1900) { $item.lastRun = $info.LastRunTime.ToString('o') }
-            if ($info.NextRunTime.Year -gt 1900) { $item.nextRun = $info.NextRunTime.ToString('o') }
-        } catch {
-            $item.runDetails = 'Unavailable'
-        }
-        $item
     }
 }
 
 $os = Get-CimInstance Win32_OperatingSystem
-$tasks = @(Get-TaskInventory)
+$scheduler = New-Object -ComObject Schedule.Service
+$scheduler.Connect()
+$index = Get-TaskIndex $scheduler
+$reuse = $ReuseAnalysis -and $index -and $cache.tasks.Count -eq $index.Count -and
+    !($cache.tasks | Where-Object { !$_.registration -or $_.registration -cne $index[$_.Name] })
+if ($reuse) {
+    $tasks = $cache.tasks
+} else {
+    $tasks = @(Get-TaskDefinitions)
+    # Only bind a definition when its registration matched on both sides of the CIM read.
+    if ($index) {
+        $confirmed = Get-TaskIndex $scheduler
+        foreach ($item in $tasks) {
+            $digest = $index[$item.Name]
+            if ($digest -and $confirmed -and $confirmed[$item.Name] -ceq $digest) { $item.registration = $digest }
+        }
+    }
+}
+$states = 'Unknown','Disabled','Queued','Ready','Running'
+$folders = @{}
+foreach ($item in $tasks) {
+    try {
+        $dir = [IO.Path]::GetDirectoryName($item.Name)
+        if (!$folders.ContainsKey($dir)) { $folders[$dir] = $scheduler.GetFolder($dir) }
+        $info = $folders[$dir].GetTask([IO.Path]::GetFileName($item.Name))
+        if ($reuse) { $item.state = $states[[int]$info.State] ?? 'Unknown' }
+        $item.lastResult = '0x{0:X8}' -f [int]$info.LastTaskResult
+        $item.missed = $info.NumberOfMissedRuns
+        if ($info.LastRunTime.Year -gt 1900) { $item.lastRun = $info.LastRunTime.ToString('o') }
+        if ($info.NextRunTime.Year -gt 1900) { $item.nextRun = $info.NextRunTime.ToString('o') }
+    } catch {
+        $item.Remove('registration')
+        if (!$item.state) { $item.state = 'Unknown' }
+        $item.runDetails = 'Unavailable'
+    }
+}
 $scripts = @{}
 foreach ($action in $tasks.actions) {
     if (!$action.script -or $scripts.Contains($action.script) -or $scripts.Count -ge 64) { continue }
@@ -153,6 +193,7 @@ try {
           created=$process.CreationDate.ToUniversalTime().ToString('o'); workingSet=$process.WorkingSetSize}
     })
     task = $tasks
+    taskRead = if ($reuse) { 'Rechecked' } else { 'Full' }
     scripts = $scripts
     environment = @{
         machine = @([Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment').GetValueNames())

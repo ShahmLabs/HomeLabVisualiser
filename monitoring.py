@@ -717,11 +717,15 @@ def execution_evidence(current, old, windows):
         observed = events[-1]["at"]/1000
         previous = old.get("nodes",{}).get(uid,{})
         key = run["correlation"]
-        bound = previous.get("definition") if previous.get("correlation") == key else definition
+        same_run = previous.get("correlation")==key
+        bound = previous.get("definition") if same_run else definition
+        registration = windows["nodes"][task].get("registration") if task else None
+        original = previous.get("registration") if same_run else registration
         binding = ("Unavailable" if not definition or not bound else
-                   "Changed since observation" if definition != bound else "Matched at observation")
+                   "Changed since observation" if definition!=bound or original and registration and original!=registration else
+                   "Matched at observation" if original and registration else "Partial definition")
         current["nodes"][uid] = dict(kind="execution",name=name,state=state,trigger=run.get("trigger","Unknown"),
-            correlation=key, lastEvent=observed, definition=bound, binding=binding, checkVersion=2,
+            correlation=key, lastEvent=observed, definition=bound, registration=original, binding=binding, checkVersion=3,
             failedRuns=sum(bool(r.get("holds")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
             retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
             binding == "Changed since observation")

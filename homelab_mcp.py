@@ -180,7 +180,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     result["collectors"] = {}
     for name, source in sources.items():
         status = freshness(snap,name)
-        keys = "observed durationMs waitMs cpuMs" if status == "Current" and "waitMs" in source else "observed"
+        keys = "observed durationMs waitMs cpuMs taskRead" if status == "Current" and "waitMs" in source else "observed"
         result["collectors"][name] = dict(fields(source,keys),status=status)
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
     result["awac"] = fields(controller,"state maintenance training workloads transition availability residency profile")
@@ -389,7 +389,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
 @mcp.tool(annotations=READ)
 def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
                       offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List retained scheduler runs for a task or execution ID (including Events incidents). Pass a runId for its paged timeline. Times are Unix seconds. Scheduler completion alone cannot verify application success."""
+    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. Completion alone cannot verify application success."""
     snap = api("topology")
     events = snap["sources"].get("Events",{})
     task = next((n["name"] for source in ("Events","Windows")
@@ -401,6 +401,14 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
     check = events.get("nodes",{}).get(uid,{})
     result = dict(name=task_label(task),freshness=freshness(snap,"Events"),**fields(events,"observed gap"),
                   check=fields(check,"state binding lastEvent retainedRuns failedRuns"))
+    windows = snap["sources"].get("Windows",{})
+    definition = next(((key,n) for key,n in windows.get("nodes",{}).items() if n["kind"]=="task"
+                       and n["name"].casefold()==task.casefold()),None)
+    if definition:
+        key,node = definition
+        result["schedule"] = dict(fields(node,"state lastRun nextRun lastResult missed runDetails timeout overlap retryCount catchUp networkRequired idleRequired actionTypes"),
+                                  componentId=reference(key),freshness=freshness(snap,"Windows"),observed=windows.get("observed"),
+                                  fingerprintAvailable=bool(node.get("registration")),triggers=node.get("schedule"))
     rows = []
     for run in events.get("runs",{}).get(check.get("name",task),[]):
         holds = run.get("holds",[])

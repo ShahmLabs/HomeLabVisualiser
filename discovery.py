@@ -31,12 +31,15 @@ FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus
 
 
 _script_analysis = {}
+_task_definitions = []
 
 
 def windows():
-    global _script_analysis
+    global _script_analysis, _task_definitions
     rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
-                          input_text=json.dumps(_script_analysis)))
+                          input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions))))
+    live = {"state","lastResult","missed","lastRun","nextRun","runDetails"}
+    _task_definitions = [{k:v for k,v in task.items() if k not in live} for task in rows["task"]]
     # Keep only derived facts from the last inventory. The collector rechecks paths and hashes every read.
     _script_analysis = {s["sha256"]: {k:s[k] for k in ("sha256","analysis","commandCount","tryBlocks","operations")}
                         for s in rows["scripts"].values() if s["analysis"] == "PowerShell AST"}
@@ -319,6 +322,15 @@ def tailscale():
             for p in data["Peer"].values()]
 
 
+def task_trigger(text):
+    # The scheduler can omit start boundaries and return an unnamed trigger class.
+    match = re.fullmatch(r"([A-Za-z]{0,48}) enabled=(True|False|) start=([0-9T.Z:+-]{0,48}) repeat=([P0-9DTHMS.]{0,32})",text)
+    if not match:
+        return dict(kind="Unknown")
+    kind,enabled,start,repeat = match.groups()
+    return dict(kind=kind or "Other",enabled=enabled=="True" if enabled else None,start=start or None,repeat=repeat or None)
+
+
 def graph(source, rows):
     if source == "WUD":
         return update_report(*rows)
@@ -397,12 +409,14 @@ def graph(source, rows):
             if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
                 edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind in ("resources", "process", "serviceObserved", "serviceLinks", "scripts", "environment", "storage"):
+            if kind in ("resources", "process", "serviceObserved", "serviceLinks", "scripts", "environment", "storage", "taskRead"):
                 continue
             for item in items:
                 name = item["Name"]
                 details = {k: v for k, v in item.items() if k != "Name"}
                 actions = details.pop("actions", [])
+                if kind=="task":
+                    details["schedule"] = [task_trigger(t) for t in item.get("triggers",[])]
                 uid = node(kind, name, **details)
                 edge(uid, "runs on" if kind != "disk" else "attached to", host)
                 if kind == "service" and item.get("pid") and item["pid"] in processes:
@@ -479,7 +493,8 @@ def graph(source, rows):
             if len(matches) > 1:
                 for uid in matches:
                     nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
-        return dict(nodes=nodes, edges=edges, samples={host: sample}, environment=environment, observed=time.time())
+        return dict(nodes=nodes, edges=edges, samples={host: sample}, environment=environment, observed=time.time(),
+                    taskRead=rows.get("taskRead","Full"))
     else:
         for row in rows:
             cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started = row[:15]

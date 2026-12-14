@@ -556,6 +556,8 @@ partial class Dashboard {
                     }
                 }
                 if(Board=="Collectors") {
+                    if(n.Get("taskRead")!=null) show("Task definitions",n.Str("taskRead")=="Rechecked"?
+                        "Fingerprints matched. Windows refreshed run details.":"Full read from Windows");
                     if(CollectorTime(n,"cpuMs")!="—")
                         show("Check CPU","Worker and direct child CPU time across cores. This can exceed run time.");
                     show("CPU chart","Backend and direct scan commands as a share of host CPU between scans.");

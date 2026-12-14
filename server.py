@@ -111,6 +111,9 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None):
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
                     if not before or not after:
                         change = "added" if not before else "removed"
+                    elif (before.get("kind")=="task" and before.get("registration") and after.get("registration")
+                          and before["registration"]!=after["registration"]):
+                        change = "task definition changed"
                     elif (any(before.get(k) != after.get(k) for k in ("sha256", "environment", "emptyKeys", "digest"))
                           or "limits" in before and "limits" in after and
                           any(before.get(k) != after.get(k) for k in ("limits","restartPolicy"))):

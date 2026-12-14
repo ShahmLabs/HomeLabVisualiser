@@ -14,13 +14,16 @@ import qbittorrent
 import seerr
 import settings
 
+INPUT_RULES = {"":"Direct", "?":"Must be set", ":?":"Must be nonempty", "-":"Default if unset",
+               ":-":"Default if unset or empty", "+":"Alternate if set", ":+":"Alternate if nonempty"}
+
 
 def environment(snapshot, index):
     """Compare like-for-like observations only. Never resolve interpolations from the host."""
     now = time.time()
     sources = snapshot.get("sources", {})
     lifetime = 2*(snapshot.get("effective") or {}).get("pollSeconds",60)+30
-    rows, missing = [], list(index["missing"])
+    rows, inputs, missing = [], [], list(index["missing"])
     drafts = {(index["editors"][r["target"]]["uid"],r["key"]):r for r in index["rows"]
               if r["adapter"]=="compose" and r["access"]=="Draft"}
     for name in ("Docker","Windows"):
@@ -48,6 +51,8 @@ def environment(snapshot, index):
         known = docker.get("preferences",{}).get(uid,{})
         image = defaults.get(images.get(uid))
         gaps = docker.get("gaps",{}).get(uid,{})
+        candidates = {k:v for item in files.get(uid,[]) if item["scope"]=="interpolation candidate"
+                      for k,v in item["keys"].items()}
         chain = {}
         for item in files.get(uid,[]):
             for key,value in item["keys"].items():
@@ -62,6 +67,16 @@ def environment(snapshot, index):
                     declaration["inputs"] = names
                     if len(names)==1:
                         declaration["reference"] = names[0]
+                    if rank!="Candidate":
+                        for name,operator in item.get("inputRules",{}).get(key,[]):
+                            if name not in names or operator not in INPUT_RULES:
+                                continue
+                            candidate = ("Empty" if candidates.get(name)=="empty" else
+                                         "Unresolved" if candidates.get(name)=="unresolved" else
+                                         "Listed" if name in candidates else "Unknown" if gaps else "No entry")
+                            inputs.append(dict(uid=uid,key=key,input=name,rule=INPUT_RULES[operator],
+                                               candidate=candidate,scope=item["scope"],rank=rank,
+                                               coverage="Stale" if "Docker" in missing else "Partial" if gaps else "Observed"))
                 chain.setdefault(key,[]).append(declaration)
         for key in sorted(runtime | chain.keys() | (image or {}).keys()):
             entries = chain.get(key,[])
@@ -144,7 +159,7 @@ def environment(snapshot, index):
                        observedAt=windows.get("observed"),status="Stale" if stale else "Name only",review=stale)
             row["observed" if scope=="process" else "declared"] = "Masked"
             rows.append(row)
-    return dict(rows=rows,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images)
+    return dict(rows=rows,inputs=inputs,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images)
 
 
 def ram_status(snapshot, uid, policy, limit, running):

@@ -10,7 +10,7 @@ ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/private-dns"), Path("D:/Dock
 OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
              Path("D:/Docker/Maintenance/Container-Renames/overrides"))
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
-REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?::?[-+?][^{}$\r\n]*)?\}")
+REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?:(:?[-+?])[^{}$\r\n]*)?\}")
 PREFERENCES = {
     "TZ": ("Asia/Amman", "UTC", "Etc/UTC"),
     "LANG": ("C", "C.UTF-8", "en_US.UTF-8"),
@@ -83,12 +83,12 @@ def literal(key, value, quoted=False, references=None):
     if value == "":
         return "empty"
     if references is not None and isinstance(value, str) and not single_quoted and "${" in value:
-        # Ignore ambiguous, escaped or nested expressions. Keep names only.
+        # Never keep defaults, alternate values or error messages.
         remainder = REFERENCE.sub("", value)
         if not any(token in remainder for token in ("$", "{", "}", "\\", "'", '"')) and not re.search(r"(^|\s)#", value):
-            names = list(dict.fromkeys(REFERENCE.findall(value)))
-            if 1 <= len(names) <= 16:
-                references[key] = names[0] if len(names) == 1 else names
+            rules = list(dict.fromkeys(REFERENCE.findall(value)))
+            if 1 <= len(rules) <= 16:
+                references[key] = rules
     return value if value in PREFERENCES.get(key, ()) else "masked"
 
 
@@ -212,6 +212,14 @@ def compose_inventory(rows):
         def skip(reason, count=1):
             skipped[reason] = skipped.get(reason, 0) + count
 
+        def record(scope,path,keys,rules):
+            references = {}
+            for key,uses in rules.items():
+                names = list(dict.fromkeys(name for name,operator in uses))
+                references[key] = names[0] if len(names)==1 else names
+            entries.append(dict(uid="container:"+cid,scope=scope,path=str(path),keys=keys,
+                                references=references,inputRules=rules))
+
         for index, label in enumerate(paths[:12]):
             path = Path(label)
             try:
@@ -226,7 +234,7 @@ def compose_inventory(rows):
                 references = {}
                 env, files = service_block(read(path), service, references)
                 if env:
-                    entries.append(dict(uid="container:"+cid, scope="environment", path=str(path), keys=env, references=references))
+                    record("environment",path,env,references)
                 if index == 0:
                     files = [*files, ".env"]
                 for pos, filename in enumerate(files):
@@ -247,8 +255,7 @@ def compose_inventory(rows):
                         if not default:
                             skip("Missing env_file")
                         continue
-                    entries.append(dict(uid="container:"+cid, scope="interpolation candidate" if default else "env_file",
-                                        path=str(source), keys=keys, references=references))
+                    record("interpolation candidate" if default else "env_file",source,keys,references)
             except OSError:
                 skip("File unavailable")
             except (ValueError, TypeError, AttributeError, RecursionError):

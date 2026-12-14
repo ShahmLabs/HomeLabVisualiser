@@ -67,7 +67,7 @@ partial class Dashboard : Form {
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
-        views = ActionButton("Views"), alerts=ActionButton("Alerts off");
+        views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
@@ -185,7 +185,7 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,alerts,ownerList});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList});
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
         tray.Icon=Icon;
@@ -197,6 +197,7 @@ partial class Dashboard : Form {
         tray.BalloonTipClicked+=delegate { showLog(notifiedIncident); };
         tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
+        inputs.Click+=delegate { ComposeInputs(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
         for(int i=0;i<4;i++) {
@@ -360,7 +361,7 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,review,brief,views,alerts}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,review,brief,views,inputs,alerts}) if(b.Visible) {
             int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
@@ -1029,6 +1030,7 @@ partial class Dashboard : Form {
         var r=Selected;
         alerts.Visible=page=="Incidents";
         views.Visible=page=="Inventory";
+        inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);

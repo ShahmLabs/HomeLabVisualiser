@@ -363,7 +363,16 @@ class EnvironmentTests(unittest.TestCase):
         docker = dict(nodes={"container:id":node},environment=entries,observed=time())
         snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
         index = dict(missing=[],rows=[],editors={},broker=False)
-        rows = {r["key"]:r for r in registry.environment(snapshot,index)["rows"]}
+        result = registry.environment(snapshot,index)
+        rows = {r["key"]:r for r in result["rows"]}
+        self.assertEqual([(i["input"],i["rule"],i["candidate"],i["rank"]) for i in result["inputs"]],[
+            ("ZONE","Default if unset or empty","Listed","Highest observed"),
+            ("ACCESS","Must be nonempty","No entry","Highest observed"),
+            ("HOST","Direct","No entry","Highest observed"),
+            ("PORT","Default if unset or empty","No entry","Highest observed"),
+            ("OLD_ZONE","Direct","No entry","Overridden"),
+            ("LOCALE","Direct","No entry","Highest observed")])
+        self.assertNotIn("private",str(result))
         self.assertEqual(rows["TZ"]["reference"],"ZONE")
         self.assertEqual(rows["ROUTE"]["inputs"],["HOST","PORT"])
         self.assertEqual(rows["ROUTE"]["declarations"][0]["inputs"],["HOST","PORT"])
@@ -372,6 +381,10 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(rows["TZ"]["declarations"][1]["rank"],"Overridden")
         self.assertEqual(rows["ZONE"]["status"],"Candidate")
         self.assertNotIn("LOCALE",rows)
+        docker["gaps"]={"container:id":{"Missing env_file":1}}
+        partial = registry.environment(snapshot,index)["inputs"]
+        self.assertEqual((partial[1]["coverage"],partial[1]["candidate"]),("Partial","Unknown"))
+        self.assertEqual(partial[0]["candidate"],"Listed")
 
     def test_override_order_and_absolute_env_file(self):
         from environment import compose_inventory

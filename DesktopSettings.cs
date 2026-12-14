@@ -106,6 +106,7 @@ partial class Dashboard {
                 string key=n.Str("key"),source=n.Str("source");
                 string id=n.Str("uid",source)+"/"+key;
                 string status=n.Str("status");
+                if(status=="Candidate") status="Project .env";
                 if(image && status=="Matches") status="Matches file";
                 if(image && status=="Differs") status="Differs from file";
                 Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,

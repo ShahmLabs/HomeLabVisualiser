@@ -10,6 +10,62 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
     List<Entry> environmentMatches;
+    void ComposeInputs() {
+        var links=extra.Rows("inputs").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner)
+            .OrderBy(n=>n.Str("rank")=="Overridden").ThenByDescending(n=>n.Str("rule").StartsWith("Must"))
+            .ThenBy(n=>n.Str("input")).ThenBy(EnvironmentOwner).ToArray();
+        if(links.Length==0) return;
+        using(var f=Sheet("Compose inputs",445)) {
+            f.ClientSize=new Size(D(882),D(445));
+            var hint=Caption("Project .env entries are possible inputs. The source used at deployment is unknown.",TextFont,Hint);
+            hint.SetBounds(D(21),D(11),D(840),D(32));
+            var table=ReviewTable("Compose input references");
+            table.SetBounds(D(21),D(51),D(840),D(285));
+            table.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+            table.AutoSizeRowsMode=DataGridViewAutoSizeRowsMode.AllCells;
+            table.DefaultCellStyle.Padding=new Padding(D(7),D(7),D(6),D(7));
+            foreach(string field in new[]{"Input","Rule","Project .env","Container","Variable"}) {
+                int col=table.Columns.Add(field,field);
+                table.Columns[col].SortMode=DataGridViewColumnSortMode.NotSortable;
+            }
+            table.Columns[0].FillWeight=150; table.Columns[4].FillWeight=182;
+            table.Columns[2].FillWeight=84; table.Columns[3].FillWeight=123;
+            table.Columns[1].FillWeight=119;
+            foreach(var item in links) {
+                string coverage=item.Str("coverage"),evidence=item.Str("candidate");
+                int i=table.Rows.Add(item.Str("input"),item.Str("rule"),evidence,EnvironmentOwner(item),item.Str("key"));
+                if(item.Str("rank")=="Overridden") table.Rows[i].DefaultCellStyle.ForeColor=Hint;
+                if(coverage!="Observed" || (item.Str("rule").StartsWith("Must") && evidence!="Listed"))
+                    table.Rows[i].Cells[2].Style.ForeColor=Amber;
+            }
+            var status=Caption("",Small,Hint); status.SetBounds(D(21),D(342),D(840),D(32));
+            f.Controls.AddRange(new Control[]{hint,table,status});
+            var open=Command(f,"Show variable",21,388,148); Accent(open);
+            var candidate=Command(f,"Show input",180,388,134);
+            var close=Command(f,"Close",750,388,111); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
+            Action update=delegate {
+                if(table.CurrentRow==null) return;
+                var item=links[table.CurrentRow.Index];
+                status.Text=(item.Str("scope")=="environment"?"Compose":"Env file")+"    ·    "+item.Str("rank")+
+                    (item.Str("coverage")=="Observed"?"":"    ·    "+item.Str("coverage"))+"    ·    "+item.Str("key");
+                candidate.Visible=item.Str("input")!=item.Str("key") && item.Str("candidate")!="No entry" && item.Str("candidate")!="Unknown";
+            };
+            table.CurrentCellChanged+=delegate { update(); };
+            f.Shown+=delegate { table.CurrentCell=table[0,0]; update(); table.Focus(); };
+            Action<string> show=delegate(string field) {
+                if(table.CurrentRow==null) return;
+                var link=links[table.CurrentRow.Index];
+                f.Close(); FilterVariables("="+link.Str(field),ownerId:link.Str("uid"));
+            };
+            open.Click+=delegate { show("key"); };
+            candidate.Click+=delegate { show("input"); };
+            table.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) show("key"); };
+            table.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; show("key"); }
+            };
+            f.ShowDialog(this);
+        }
+    }
     void EnvironmentFiles() {
         string uid=variableOwner;
         var menu=new ContextMenuStrip {Font=TextFont};
@@ -19,6 +75,8 @@ partial class Dashboard {
         toggle.Click+=delegate {
             compareFiles=!compareFiles; offset=0; sortField=null; expandedKeys=false; Populate();
         };
+        if(extra.Rows("inputs").Any(n=>n.Str("uid")==uid))
+            menu.Items.Add("Compose inputs").Click+=delegate { ComposeInputs(); };
         var compare=menu.Items.Add("Compare local .env…");
         compare.Enabled=!disconnected && nodes.ContainsKey(uid) && Fresh("Docker");
         compare.Click+=delegate {

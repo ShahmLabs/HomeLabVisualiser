@@ -148,6 +148,12 @@ try {
         }
     }
     $variables = .\Configure.ps1 -Portable:$Portable -Environment
+    foreach ($ref in $variables.inputs) {
+        $owner = $variables.rows | Where-Object { $_.uid -eq $ref.uid -and $_.key -ceq $ref.key }
+        if (!$owner -or !($owner.declarations | Where-Object { $_.inputs -ccontains $ref.input -and $_.rank -eq $ref.rank })) {
+            throw 'Compose input does not match the container declaration'
+        }
+    }
     if (@($variables.rows | Where-Object adapter -eq windows).Count -ne $windows.rows.Count -or
         @($variables.rows | Where-Object { $_.access -ne 'Read only' -and !$variables.editors.($_.target) }).Count -or
         @($variables.rows | Where-Object { $_.uid -and $_.access -notin 'Read only','Draft' }).Count) {
@@ -229,6 +235,7 @@ try {
         RegistryFields=$index.rows.Count; RegistryMissing=$index.missing.Count
         EnvironmentRows=$variables.rows.Count; EnvironmentReview=@($variables.rows | Where-Object review).Count
         EnvironmentDrafts=@($variables.rows | Where-Object access -eq Draft).Count
+        InputReferences=@($variables.inputs).Count
         QbittorrentConnection=$qb.connection.state
         MediaJobs=@($media.apps | ForEach-Object { if ($_.tasks) { $_.tasks.psobject.Properties.Name } }).Count
         ScheduledBackups=@($media.apps | ForEach-Object { if ($_.backups) { $_.backups } }).Count

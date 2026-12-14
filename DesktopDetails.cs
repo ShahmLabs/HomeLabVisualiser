@@ -370,6 +370,17 @@ partial class Dashboard {
                 bool env=page=="Environment";
                 if(env) {
                     bool container=n.ContainsKey("uid");
+                    if(container) {
+                        var uses=extra.Rows("inputs").Where(link=>link.Str("uid")==n.Str("uid") && link.Str("rank")=="Highest observed").ToArray();
+                        foreach(var link in uses.Where(link=>link.Str("key")==n.Str("key")))
+                            show("Input",link.Str("input")+"    ·    "+link.Str("rule")+"\nProject .env    "+link.Str("candidate"));
+                        if(n.Rows("declarations").Any(d=>d.Str("rank")=="Candidate")) {
+                            var targets=uses.Where(link=>link.Str("input")==n.Str("key") && link.Str("key")!=n.Str("key"))
+                                .Select(link=>link.Str("key")+"    ·    "+link.Str("rule")).ToArray();
+                            if(targets.Length>0) show("Referenced by",String.Join("\n",targets));
+                            if(!n.ContainsKey("inputs")) show("Project .env","Listed as a possible input. The deployment source is unverified.");
+                        }
+                    }
                     show(container?"At creation":"Observed",SettingValue(n,"observed"));
                     if(!container || n.ContainsKey("declared"))
                         show(n.Str("source")=="environment"?"Compose":n.Str("source")=="env_file"?"Env file":"Declared",SettingValue(n,"declared"));

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.121
+# Homelab Visualizer 0.122
 
 Under **Verification → Run checks**, show all results and inspect **Windows shortcuts**. The collector compares the link targets, arguments and working folders with the current release. A missing optional registration is expected when startup was never configured. Windows may identify the link used to launch the collector. Invoking a Startup link manually can give the same result as signing in. This check cannot establish whether Task Manager or policy allows automatic launch. Use `homelab_verify(run=True, local_only=True)` to refresh verification and return the local checks. Diagnostics record the last result under `verificationAtRun.shortcuts`. The separate `startupConfigured` flag reflects the installation manifest.
 
@@ -552,6 +552,8 @@ GET /api/settings returns the schema, current saved revision and most recent rec
 ## Windows and media settings
 
 Use Settings → Windows or Media apps. Review the current owner, scope, effective value and impact. Edit a target or a group of user preferences, preview the exact diff and approve the matching fingerprint within five minutes. Opening settings or previewing never changes the target. The server rechecks identity, values and revision, serializes approved Windows and media writes, journals the attempt and reads back the result. History lists the latest 50 receipts including local monitoring revisions. Protect the local account and database. These records are local evidence and can be modified by that account.
+
+**Windows → User settings** groups preferences by Docker, Terminal and telemetry, and Python and pip. Preview, Undo edits and Inherit all cover every group. For plain Compose output without an interactive menu, preview `homelab_preview_windows(values={"COMPOSE_ANSI":"never","COMPOSE_MENU":"false"})`. The editor supports auto, never and always for formatting and true or false for the menu. See [Docker Compose environment variables](https://docs.docker.com/compose/how-tos/environment-variables/envvars/).
 
 Choose **Windows → Compare scopes** to see one row per variable. Machine and User show the stored settings. New session shows what Windows returns from CreateEnvironmentBlock. Probe reports whether the name appeared in the inventory process at its last scan. Select **Inspect** for both timestamps. For unsupported keys, only presence and new-session emptiness are reported. A shared name alone does not prove the value or source. MCP exposes the same comparison through `homelab_environment(view="windows", key="Path")`. Omit the key to page through all names.
 

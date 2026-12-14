@@ -20,6 +20,8 @@ KEYS = {
     "DOCKER_CLI_HINTS": ("Docker CLI hints", ("false", "true")),
     "COMPOSE_PARALLEL_LIMIT": ("Compose parallel operations", ("1", "2", "4", "8", "16")),
     "COMPOSE_PROGRESS": ("Compose progress output", ("auto", "plain", "tty", "json", "quiet")),
+    "COMPOSE_ANSI": ("Compose terminal formatting", ("auto", "never", "always")),
+    "COMPOSE_MENU": ("Compose interactive menu", ("false", "true")),
     "POWERSHELL_TELEMETRY_OPTOUT": ("PowerShell telemetry opt-out", ("0", "1")),
     "DOTNET_CLI_TELEMETRY_OPTOUT": (".NET CLI telemetry opt-out", ("0", "1")),
     "PYTHONUTF8": ("Python UTF-8 mode", ("0", "1")),

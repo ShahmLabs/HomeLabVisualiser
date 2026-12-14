@@ -1329,6 +1329,8 @@ partial class Dashboard {
             case "DOCKER_CLI_HINTS":return "Docker CLI hints";
             case "COMPOSE_PARALLEL_LIMIT":return "Compose parallel operations";
             case "COMPOSE_PROGRESS":return "Compose progress output";
+            case "COMPOSE_ANSI":return "Compose terminal formatting";
+            case "COMPOSE_MENU":return "Compose interactive menu";
             case "POWERSHELL_TELEMETRY_OPTOUT":return "PowerShell telemetry opt-out";
             case "DOTNET_CLI_TELEMETRY_OPTOUT":return ".NET telemetry opt-out";
             case "PYTHONUTF8":return "Python UTF-8 mode";
@@ -1561,13 +1563,18 @@ partial class Dashboard {
         bool track=draft.ContainsKey("action");
         if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return null; }
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
-        int step=userGroup?34:route=="media" && values.Count>6?38:46;
-        int expand=route=="media" && n.Str("app")=="lidarr"?values.Keys.Count(k=>k.StartsWith("expand")):0;
-        int rows=expand>0?Math.Max(expand,values.Count-expand):values.Count;
+        int step=userGroup || (route=="media" && values.Count>6)?38:46;
+        bool lidarr=route=="media" && n.Str("app")=="lidarr" && values.Keys.Any(k=>k.StartsWith("expand"));
+        Func<string,string> group=k=>lidarr?(k.StartsWith("expand")?"Release types":"Display"):
+            k.StartsWith("COMPOSE_") || k.StartsWith("DOCKER_")?"Docker":
+            k.StartsWith("PYTHON") || k.StartsWith("PIP_")?"Python and pip":"Terminal and telemetry";
+        var groups=values.Keys.GroupBy(group).ToList();
+        bool grouped=lidarr || (userGroup && groups.Count>1);
+        int rows=grouped?groups.Max(g=>g.Count()):values.Count;
         bool sizeBackups=route=="settings" && page=="Backups" && variableOwner=="" &&
             values.ContainsKey("backupCount") && extra.Num("maximumCopies")>0;
         if(sizeBackups) rows++;
-        var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(expand>0?52:0));
+        var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(grouped?52:0));
         var head=Caption(caption,Section,Ink);
         head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
         var note=Caption(impact,TextFont,Hint);
@@ -1604,35 +1611,38 @@ partial class Dashboard {
             if(access!="Adopt only" && n.ContainsKey("desired")) option("external","Stop tracking",151);
             y+=46;
         }
-        TabControl tabs=null;
-        if(expand>0) {
-            tabs=new TabControl { DrawMode=TabDrawMode.OwnerDrawFixed };
-            tabs.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
-                bool selected=e.Index==tabs.SelectedIndex;
-                using(var brush=new SolidBrush(selected?Selection:Header)) e.Graphics.FillRectangle(brush,e.Bounds);
-                TextRenderer.DrawText(e.Graphics,tabs.TabPages[e.Index].Text,TextFont,e.Bounds,selected?Sea:Ink,
-                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
-                e.DrawFocusRectangle();
-            };
-            tabs.SetBounds(D(18),D(y),D(554),D(44+rows*step));
-            tabs.TabPages.Add("Display");
-            tabs.TabPages.Add("Release types");
-            foreach(TabPage tab in tabs.TabPages) tab.BackColor=Surface;
-            tabs.SelectedIndex=focus.StartsWith("expand")?1:0;
-            form.Controls.Add(tabs);
+        var pages=new Dictionary<string,Panel>();
+        if(grouped) {
+            string selected=values.ContainsKey(focus)?group(focus):groups[0].Key;
+            int width=552/groups.Count;
+            foreach(var g in groups) {
+                var tab=new RadioButton { Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
+                    Text=g.Key,TextAlign=ContentAlignment.MiddleCenter,BackColor=Header,ForeColor=Ink };
+                tab.FlatAppearance.BorderSize=0;
+                tab.FlatAppearance.CheckedBackColor=Selection;
+                tab.FlatAppearance.MouseOverBackColor=Line;
+                tab.SetBounds(D(22+pages.Count*width),D(y),D(width-6),D(35));
+                form.Controls.Add(tab);
+                var panel=new Panel {Visible=false};
+                panel.SetBounds(D(22),D(y+49),D(546),D(rows*step));
+                form.Controls.Add(panel);
+                pages[g.Key]=panel;
+                tab.CheckedChanged+=delegate { panel.Visible=tab.Checked; tab.ForeColor=tab.Checked?Sea:Ink; };
+                tab.Checked=g.Key==selected;
+            }
             y+=52+rows*step;
         }
         foreach(var p in values) {
             string k=p.Key;
             Control parent=form;
             int top=y, left=22;
-            if(tabs!=null) {
-                parent=tabs.TabPages[k.StartsWith("expand")?1:0];
-                top=12+parent.Controls.Count/2*step;
-                left=12;
+            if(grouped) {
+                parent=pages[group(k)];
+                top=parent.Controls.Count/2*step;
+                left=0;
             } else y+=step;
             var label=Caption(labels[k],TextFont,Ink);
-            label.SetBounds(D(left),D(top),D(tabs==null?319:298),D(29)); parent.Controls.Add(label);
+            label.SetBounds(D(left),D(top),D(319),D(29)); parent.Controls.Add(label);
             Control input;
             if(options.ContainsKey(k)) {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
@@ -1640,7 +1650,7 @@ partial class Dashboard {
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(route=="media" || route=="assistant"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
-                    route=="windows" && (preference=="COMPOSE_PARALLEL_LIMIT" || preference=="COMPOSE_PROGRESS")?
+                    route=="windows" && (preference=="COMPOSE_PARALLEL_LIMIT" || preference=="COMPOSE_PROGRESS" || preference=="COMPOSE_ANSI")?
                         (v==null?"Inherit":Val(v)):
                     route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
                     v==null && (omitNull || userGroup)?"Inherit":Val(v));
@@ -1650,7 +1660,7 @@ partial class Dashboard {
                 var range=bounds[k];
                 input=new NumericUpDown {Minimum=range[0],Maximum=range[1],Value=Convert.ToDecimal(p.Value)};
             }
-            input.AccessibleName=route=="compose" || userGroup?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(tabs==null?344:312),D(top),D(220),D(29));
+            input.AccessibleName=route=="compose" || userGroup?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(grouped?322:344),D(top),D(220),D(29));
             controls[k]=input; parent.Controls.Add(input);
         }
         var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);

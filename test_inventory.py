@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 
-from server import cached_snapshot, initialize, scan
+from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
@@ -273,6 +273,8 @@ class InventoryTests(unittest.TestCase):
         first = collect()
         self.assertNotIn("sensitive", str(first))
         self.assertEqual(len(first["incidents"]), 1)
+        self.assertIsNone(json.loads(alert_feed(cached_snapshot(self.db)))["effective"])
+        self.assertIsNone(json.loads(alert_feed(json.dumps(dict(first,collectorError="Timeout")).encode()))["effective"])
         self.assertEqual(first["sources"]["Kuma"]["edges"][0]["b"], "group:3")
         for status, active, heartbeat, state in [
             (1, 1, now - 180, "stale"), (1, 1, now + 180, "stale"),
@@ -283,8 +285,14 @@ class InventoryTests(unittest.TestCase):
             result = collect()
             self.assertEqual(result["sources"]["Kuma"]["nodes"]["monitor:4"]["state"], state)
             self.assertIsNone(result["incidents"][0]["ended"])
+            feed = json.loads(alert_feed(json.dumps(result).encode()))
+            self.assertEqual(feed["sources"]["Kuma"]["nodes"],{"monitor:4":dict(state=state,heartbeat=heartbeat)})
+            self.assertNotIn("name",feed["incidents"][0])
+            self.assertNotIn("symptom",feed["incidents"][0])
         row.update(status=1, active=1, heartbeat=now)
-        self.assertEqual(collect()["incidents"][0]["outcome"], "Recovered")
+        recovered = collect()
+        self.assertEqual(recovered["incidents"][0]["outcome"], "Recovered")
+        self.assertEqual(json.loads(alert_feed(json.dumps(recovered).encode()))["incidents"][0]["outcome"],"Recovered")
 
     def test_incident_links_require_current_evidence_and_preserve_disagreement(self):
         import time

@@ -53,9 +53,7 @@ partial class Dashboard : Form {
     static readonly Font TextFont = new Font("Segoe UI",10), Strong = new Font("Segoe UI Semibold",10),
         Small = new Font("Segoe UI",9), Section = new Font("Segoe UI Semibold",12);
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-    readonly HttpClient client = new HttpClient(new HttpClientHandler {
-        AllowAutoRedirect=false, UseProxy=false, AutomaticDecompression=DecompressionMethods.GZip
-    }) { Timeout=TimeSpan.FromSeconds(115) };
+    readonly CollectorClient connection=new CollectorClient();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval=5000 };
     readonly Table grid = new Table();
     readonly Button priorPage=ActionButton("Previous"), nextPage=ActionButton("Next"), ownerList=ActionButton("All owners");
@@ -72,13 +70,14 @@ partial class Dashboard : Form {
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
-    string notifiedIncident="";
+    string initialIncident;
+    bool keepOnClose;
     readonly Dictionary<string,Button> nav = new Dictionary<string,Button>();
     readonly Button[] counters = new Button[4];
     readonly List<Entry> rows = new List<Entry>();
     List<Entry> visible = new List<Entry>();
     string[] matchedIds=new string[0];
-    string page = "Overview", tag, sortField;
+    string page = "Overview", sortField;
     bool reverse, reading, disconnected, updatingRows;
     int generation;
     Obj snapshot = new Obj(), extra = new Obj(), nodes = new Obj(), owners = new Obj();
@@ -127,16 +126,84 @@ partial class Dashboard : Form {
         string suffix = BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Root))).Substring(0,20);
         using (var wake = new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabWindow-"+suffix,out first)) {
             if (!first) { wake.Set(); return; }
-            using (var form = new Dashboard()) {
+            using (var session = new DesktopSession())
+            using (var sync = new WindowsFormsSynchronizationContext()) {
                 var listener=ThreadPool.RegisterWaitForSingleObject(wake,delegate {
-                    if (form.IsHandleCreated && !form.IsDisposed) form.BeginInvoke((Action)delegate {
-                        if (form.WindowState==FormWindowState.Minimized) form.WindowState=FormWindowState.Normal;
-                        form.Activate();
-                    });
+                    sync.Post(delegate { session.Open(null); },null);
                 },null,-1,false);
-                Application.Run(form);
-                listener.Unregister(null);
+                try { Application.Run(session); }
+                finally { listener.Unregister(null); }
             }
+        }
+    }
+
+    sealed class DesktopSession : ApplicationContext {
+        readonly System.Windows.Forms.Timer poll=new System.Windows.Forms.Timer { Interval=15000 };
+        readonly NotifyIcon icon=new NotifyIcon { Text="Homelab Visualizer",Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath) };
+        readonly ContextMenuStrip menu=new ContextMenuStrip();
+        AlertSession background;
+        CollectorClient feed;
+        public DesktopSession() : base(new Dashboard()) {
+            menu.Items.Add("Open dashboard",null,delegate { Open(null); });
+            menu.Items.Add("Incidents",null,delegate { Open(""); });
+            var mute=menu.Items.Add("Mute for one hour");
+            menu.Opening+=delegate { mute.Text=background!=null && background.Until("")>Now?"Resume alerts":"Mute for one hour"; };
+            mute.Click+=delegate { if(background!=null) background.mutes[""]=background.Until("")>Now?Now:Now+3600; };
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Exit alerts",null,delegate { if(background!=null) ExitThread(); });
+            icon.ContextMenuStrip=menu;
+            icon.DoubleClick+=delegate { Open(""); };
+            icon.BalloonTipClicked+=delegate { if(background!=null) Open(background.notifiedIncident); };
+            poll.Tick+=delegate { Check(); };
+        }
+        protected override void OnMainFormClosed(object sender,EventArgs e) {
+            var closed=(Dashboard)MainForm;
+            if(!closed.keepOnClose) { base.OnMainFormClosed(sender,e); return; }
+            background=closed.notifications;
+            MainForm=null;
+            feed=new CollectorClient();
+            icon.Visible=true;
+            Check();
+        }
+        async void Check() {
+            poll.Stop();
+            var current=feed;
+            if(current==null) return;
+            try {
+                var data=await current.Api("alerts");
+                if(feed!=current) return;
+                if(data!=null) {
+                    icon.Text=data.Get("effective")==null?"Homelab · Waiting for collector":"Homelab · "+background.scope+" alerts";
+                    Notify(icon,background,data);
+                }
+            } catch(Exception) {
+                if(feed!=current) return;
+                current.Reset();
+                icon.Text="Homelab · Collector unavailable";
+            }
+            if(feed==current) poll.Start();
+        }
+        public void Open(string incident) {
+            if(MainForm!=null) {
+                if(MainForm.WindowState==FormWindowState.Minimized) MainForm.WindowState=FormWindowState.Normal;
+                MainForm.Activate();
+                return;
+            }
+            if(background==null) return;
+            poll.Stop(); feed.Dispose(); feed=null; icon.Visible=false;
+            var window=new Dashboard { notifications=background,initialIncident=incident };
+            background=null;
+            MainForm=window;
+            window.tray.Visible=true;
+            window.Show();
+            window.Activate();
+        }
+        protected override void Dispose(bool disposing) {
+            if(disposing) {
+                if(feed!=null) { feed.Dispose(); feed=null; }
+                poll.Dispose(); icon.Dispose(); menu.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -189,14 +256,14 @@ partial class Dashboard : Form {
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath});
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
-        alerts.Click+=delegate { AlertMenu(); };
+        alerts.Click+=delegate { AlertMenu().Show(alerts,0,alerts.Height); };
         tray.Icon=Icon;
         Action<string> showLog=delegate(string selection) {
             if(!Enabled) return;
             if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
             Activate(); Navigate("Incidents",selectId:selection);
         };
-        tray.BalloonTipClicked+=delegate { showLog(notifiedIncident); };
+        tray.BalloonTipClicked+=delegate { showLog(notifications.notifiedIncident); };
         tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
         inputs.Click+=delegate { ComposeInputs(); };
@@ -346,7 +413,9 @@ partial class Dashboard : Form {
         };
         Shown+=delegate {
             SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
-            Navigate("Overview"); timer.Start();
+            if(tray.Visible) AlertLabel();
+            Navigate(initialIncident==null?"Overview":"Incidents",selectId:initialIncident??"");
+            timer.Start();
         };
         timer.Tick+=delegate {
             if(nextResume>0 && Now>=nextResume) AlertLabel();
@@ -355,9 +424,12 @@ partial class Dashboard : Form {
         Resize+=delegate {
             bool restore=timer.Interval==15000 && WindowState!=FormWindowState.Minimized;
             timer.Interval=WindowState==FormWindowState.Minimized?15000:5000;
-            if(restore) { tag=null; Reload(false); }
+            if(restore) { connection.Reset(); Reload(false); }
         };
-        FormClosed+=delegate { tray.Dispose(); timer.Dispose(); client.Dispose(); };
+        FormClosed+=delegate(object s,FormClosedEventArgs e) {
+            keepOnClose=e.CloseReason==CloseReason.UserClosing && tray.Visible && notifications.keep;
+            tray.Dispose(); timer.Dispose(); connection.Dispose();
+        };
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
@@ -419,43 +491,53 @@ partial class Dashboard : Form {
         get { return new DirectoryInfo(Folder).Name.StartsWith("release-") ? Root :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HomelabVisualizer"); }
     }
-    string authorization;
-    int port;
-    void Session() {
-        var info=Json.Parse(File.ReadAllText(Path.Combine(DataFolder,"session.json")));
-        int nextPort=Convert.ToInt32(info["port"]);
-        string hex=info.Str("protected");
-        if(hex.Length>4096 || hex.Length%2!=0 || nextPort<1 || nextPort>65535) throw new InvalidDataException();
-        byte[] bytes=new byte[hex.Length/2];
-        for(int i=0;i<bytes.Length;i++) bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
-        authorization=Encoding.Unicode.GetString(ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
-        if(authorization.Length!=43) throw new InvalidDataException();
-        port=nextPort;
-    }
     class ApiError : Exception { public ApiError(string message):base(message) {} }
-    async Task<Obj> Api(string route, object body=null, bool force=false) {
-        if(authorization==null || force) Session();
-        using(var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,
-            "http://127.0.0.1:"+port+"/api/"+route)) {
-            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",authorization);
-            if(body!=null) {
-                req.Content=new StringContent(Json.Encode(body),Encoding.UTF8,"application/json");
-                req.Content.Headers.ContentType.CharSet=null;
-            }
-            if(route=="topology" && !force && tag!=null) req.Headers.TryAddWithoutValidation("If-None-Match",tag);
-            using(var response=await client.SendAsync(req).ConfigureAwait(false)) {
-                if(response.StatusCode==HttpStatusCode.NotModified) return null;
-                if(response.StatusCode==HttpStatusCode.Unauthorized) authorization=null;
-                if(response.Content.Headers.ContentLength>16777216) throw new InvalidDataException();
-                string payload=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if(route=="views" && body==null && response.IsSuccessStatusCode)
-                    return new Obj{{"views",new JavaScriptSerializer().DeserializeObject(payload)}};
-                var data=Json.Parse(payload);
-                if(!response.IsSuccessStatusCode) throw new ApiError(data.Str("error","Request refused"));
-                if(route=="topology") tag=Convert.ToString(response.Headers.ETag);
-                return data;
+    sealed class CollectorClient : IDisposable {
+        readonly HttpClient client = new HttpClient(new HttpClientHandler {
+            AllowAutoRedirect=false, UseProxy=false, AutomaticDecompression=DecompressionMethods.GZip
+        }) { Timeout=TimeSpan.FromSeconds(115) };
+        string authorization, tag;
+        int port;
+        void Session() {
+            var info=Json.Parse(File.ReadAllText(Path.Combine(DataFolder,"session.json")));
+            int nextPort=Convert.ToInt32(info["port"]);
+            string hex=info.Str("protected");
+            if(hex.Length>4096 || hex.Length%2!=0 || nextPort<1 || nextPort>65535) throw new InvalidDataException();
+            byte[] bytes=new byte[hex.Length/2];
+            for(int i=0;i<bytes.Length;i++) bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
+            authorization=Encoding.Unicode.GetString(ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser));
+            if(authorization.Length!=43) throw new InvalidDataException();
+            port=nextPort;
+        }
+        public async Task<Obj> Api(string route, object body=null, bool force=false) {
+            if(authorization==null || force) Session();
+            using(var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,
+                "http://127.0.0.1:"+port+"/api/"+route)) {
+                req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",authorization);
+                if(body!=null) {
+                    req.Content=new StringContent(Json.Encode(body),Encoding.UTF8,"application/json");
+                    req.Content.Headers.ContentType.CharSet=null;
+                }
+                if((route=="topology" || route=="alerts") && !force && tag!=null) req.Headers.TryAddWithoutValidation("If-None-Match",tag);
+                using(var response=await client.SendAsync(req).ConfigureAwait(false)) {
+                    if(response.StatusCode==HttpStatusCode.NotModified) return null;
+                    if(response.StatusCode==HttpStatusCode.Unauthorized) authorization=null;
+                    if(response.Content.Headers.ContentLength>16777216) throw new InvalidDataException();
+                    string payload=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    if(route=="views" && body==null && response.IsSuccessStatusCode)
+                        return new Obj{{"views",new JavaScriptSerializer().DeserializeObject(payload)}};
+                    var data=Json.Parse(payload);
+                    if(!response.IsSuccessStatusCode) throw new ApiError(data.Str("error","Request refused"));
+                    if(route=="topology" || route=="alerts") tag=Convert.ToString(response.Headers.ETag);
+                    return data;
+                }
             }
         }
+        public void Reset() { authorization=tag=null; }
+        public void Dispose() { client.Dispose(); }
+    }
+    Task<Obj> Api(string route,object body=null,bool force=false) {
+        return connection.Api(route,body,force);
     }
     static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
         {"Environment","environment"},{"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
@@ -514,6 +596,8 @@ partial class Dashboard : Form {
     }
     sealed class AlertSession {
         public string scope="";
+        public string notifiedIncident="";
+        public bool keep;
         public int quietMinutes=5;
         public readonly Dictionary<string,double> mutes=new Dictionary<string,double>();
         readonly Dictionary<string,double> cooldowns=new Dictionary<string,double>();
@@ -570,24 +654,31 @@ partial class Dashboard : Form {
         double now=Now;
         nextResume=notifications.mutes.Values.Where(t=>t>now).DefaultIfEmpty().Min();
         string scope=notifications.scope;
-        alerts.Text=scope==""?"Alerts off":notifications.Until("")>now?"Muted":scope=="All"?"Alerts on":scope+" alerts";
+        alerts.Text=scope==""?"Alerts off":notifications.Until("")>now?"Muted":scope=="All"?"Alerts on":
+            scope=="Restarts"?"Restart alerts":scope=="Events"?"Event alerts":scope+" alerts";
         if(page=="Incidents") Populate();
         Arrange();
     }
-    void AlertMenu() {
+    ContextMenuStrip AlertMenu() {
         var menu=new ContextMenuStrip {Font=TextFont};
         menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
-        menu.Items.Add("While this window is open").Enabled=false;
+        bool filtered=notifications.scope!="" && notifications.scope!="All";
+        var sources=new ToolStripMenuItem(filtered?notifications.scope+" only":"One source") {Checked=filtered};
         foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Restarts","Windows","Stats","Events","WUD"}) {
             var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==notifications.scope};
             option.Click+=delegate {
                 if(scope==notifications.scope) return;
-                notifications=new AlertSession {scope=scope,quietMinutes=notifications.quietMinutes};
-                tray.Visible=scope!=""; AlertLabel(); CheckAlerts(snapshot);
+                notifications=new AlertSession {scope=scope,quietMinutes=notifications.quietMinutes,keep=scope!="" && notifications.keep};
+                tray.Visible=scope!=""; AlertLabel(); Notify(tray,notifications,snapshot);
             };
-            menu.Items.Add(option);
+            if(scope=="" || scope=="All") menu.Items.Add(option);
+            else sources.DropDownItems.Add(option);
         }
+        menu.Items.Add(sources);
         menu.Items.Add(new ToolStripSeparator());
+        var keep=new ToolStripMenuItem("Keep alerts in tray on close") { Checked=notifications.keep,Enabled=tray.Visible };
+        keep.Click+=delegate { notifications.keep=!notifications.keep; };
+        menu.Items.Add(keep);
         var cooldown=new ToolStripMenuItem("Cooldown   "+notifications.quietMinutes+" min");
         foreach(int minutes in new[]{1,5,15}) {
             var option=new ToolStripMenuItem(minutes+" min") { Checked=minutes==notifications.quietMinutes };
@@ -625,14 +716,14 @@ partial class Dashboard : Form {
         mute.Click+=delegate { notifications.mutes[""]=notifications.Until("")>Now?Now:Now+3600; AlertLabel(); };
         var test=menu.Items.Add("Test notification");
         test.Enabled=tray.Visible && notifications.Until("")<=Now;
-        test.Click+=delegate { notifiedIncident=""; tray.ShowBalloonTip(5000,"Homelab Visualizer","Test notification. Click to open Incidents.",ToolTipIcon.Info); };
-        menu.Show(alerts,0,alerts.Height);
+        test.Click+=delegate { notifications.notifiedIncident=""; tray.ShowBalloonTip(5000,"Homelab Visualizer","Test notification. Click to open Incidents.",ToolTipIcon.Info); };
+        return menu;
     }
-    void CheckAlerts(Obj data) {
+    static void Notify(NotifyIcon tray,AlertSession notifications,Obj data) {
         if(!tray.Visible) return;
         var changes=notifications.Changes(data,Now);
         if(changes.Count>0) {
-            notifiedIncident=changes.Count==1?changes[0].Str("id"):"";
+            notifications.notifiedIncident=changes.Count==1?changes[0].Str("id"):"";
             var lines=changes.GroupBy(i=>i.Str("source")+(i.Get("ended")!=null?" recovered":" open")).Select(g=>g.Key+" · "+g.Count());
             tray.ShowBalloonTip(8000,"Homelab incidents",String.Join("   /   ",lines),ToolTipIcon.Info);
         }
@@ -645,15 +736,20 @@ partial class Dashboard : Form {
         if(reading) return;
         reading=true;
         try {
-            var data=await Api("topology",null,force);
+            bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
+            var data=await Api(compact?"alerts":"topology",null,force);
             if(IsDisposed) return;
+            if(compact) {
+                if(data!=null) Notify(tray,notifications,data);
+                return;
+            }
             if(data!=null) {
                 snapshot=data; nodes=new Obj(); owners=new Obj();
                 foreach(var source in Sources) foreach(var item in (source.Value as Obj).Map("nodes")) {
                     if(item.Key.StartsWith("host:") && source.Key!="Windows" && owners.Str(item.Key)=="Windows") continue;
                     nodes[item.Key]=item.Value; owners[item.Key]=source.Key;
                 }
-                CheckAlerts(data);
+                Notify(tray,notifications,data);
                 if(WindowState==FormWindowState.Minimized) return;
             }
             disconnected=false;
@@ -670,7 +766,7 @@ partial class Dashboard : Form {
             freshness=next;
         } catch(Exception) {
             if(IsDisposed) return;
-            disconnected=true; authorization=null; tag=null; status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
+            disconnected=true; connection.Reset(); status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
         } finally { reading=false; }
     }
 

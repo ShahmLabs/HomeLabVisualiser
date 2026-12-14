@@ -187,9 +187,25 @@ def compressed(body):
     return gzip.compress(body, compresslevel=3, mtime=0)
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def etag(body):
     return 'W/"' + hashlib.sha256(body).hexdigest() + '"'
+
+
+@lru_cache(maxsize=1)
+def alert_feed(body):
+    snapshot = json.loads(body)
+    if snapshot.get("collectorError") or snapshot.get("effective") is None:
+        return b'{"effective":null}'
+    fields = ("id","uid","source","opened","last_seen","ended","outcome","acknowledged")
+    incidents = [{k:r.get(k) for k in fields} for r in snapshot["incidents"]]
+    kuma = snapshot["sources"].get("Kuma",{})
+    ids = {r["uid"] for r in incidents if r["source"] in ("Kuma","Latency")}
+    nodes = {uid:dict(state=n.get("state"),heartbeat=n.get("heartbeat"))
+             for uid,n in kuma.get("nodes",{}).items() if uid in ids}
+    latency = {uid:dict(status=item.get("status")) for uid,item in kuma.get("latency",{}).items() if uid in ids}
+    return json.dumps(dict(effective=True,incidents=incidents,sources=dict(Kuma=dict(nodes=nodes,latency=latency))),
+                      separators=(",",":")).encode()
 
 
 def consume_docker(db, pipe):
@@ -550,7 +566,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
+        if self.path in ("/api/topology", "/api/alerts", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
                          "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
             if not self.authorized():
@@ -560,14 +576,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(json.dumps(control.maintenance_schedules()).encode())
                 except ValueError as exc:
                     return self.respond(json.dumps({"error":str(exc)}).encode(), status=503)
-            if self.path == "/api/topology":
-                body = latest
+            if self.path in ("/api/topology","/api/alerts"):
+                body = latest if self.path=="/api/topology" else alert_feed(latest)
                 tag = etag(body)
                 if self.headers.get("If-None-Match") == tag:
                     self.send_response(304)
                     self.send_header("ETag", tag)
                     self.end_headers()
                     return
+                if self.path=="/api/alerts":
+                    return self.respond(body,tag=tag)
                 use_gzip = "gzip" in {v.strip().lower() for v in self.headers.get("Accept-Encoding", "").split(",")}
                 return self.respond(compressed(body) if use_gzip else body, tag=tag, encoded=use_gzip)
             try:

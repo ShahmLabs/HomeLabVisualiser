@@ -33,6 +33,8 @@ try {
     $uri = 'http://127.0.0.1:' + [int]$instance.port + '/api/topology'
     $denied = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri $uri -SkipHttpErrorCheck
     if ($denied.StatusCode -ne 401) { throw 'Unauthorized request was not rejected' }
+    $alerts = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri ([uri]::new([uri]$uri,'/api/alerts')) -SkipHttpErrorCheck
+    if ($alerts.StatusCode -ne 401) { throw 'Unauthorized incident feed request was not rejected' }
     foreach ($path in '/','/index.html','/app.js','/style.css','/topology.mjs') {
         $legacy = Invoke-WebRequest -NoProxy -MaximumRedirection 0 -TimeoutSec 5 -Uri ([uri]::new([uri]$uri,$path)) -SkipHttpErrorCheck
         if ($legacy.StatusCode -ne 404 -or [string]$legacy.Headers['Content-Type'] -notmatch 'application/json') {

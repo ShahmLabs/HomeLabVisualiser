@@ -334,10 +334,10 @@ partial class Dashboard {
                 if(n.Get("ended")==null && n.Get("acknowledged")==null)
                     action("Acknowledge",132,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
                 IncidentEvidence(f,n,show,action);
-                if(kind=="execution") {
-                    var last=Sources.Map("Events").Map("runs").Rows(node.Str("name")).OrderByDescending(r=>r.Num("end")+r.Num("start")).FirstOrDefault();
+                if(kind=="execution" && n.Get("ended")==null && CurrentIncident(n)) {
+                    var last=Sources.Map("Events").Map("runs").Rows(node.Str("name")).FirstOrDefault(r=>r.Str("correlation")==node.Str("correlation"));
                     if(last!=null) {
-                        show("Latest run",When(last.Num("start")/1000));
+                        show("Run start",When(last.Num("start")/1000));
                         var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
                         show("Hold reason",String.Join(", ",reasons));
                         if(last.Get("durationMs")!=null) show("Duration",(last.Num("durationMs")/1000).ToString("0.##")+" s");

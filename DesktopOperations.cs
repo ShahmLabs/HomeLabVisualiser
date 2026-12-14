@@ -147,17 +147,47 @@ partial class Dashboard {
             if(n.Get(key)!=null) add(LabelFor(key),Val(n.Get(key)));
         if(n.Get("allocatedVRAM")!=null) add("Allocated VRAM",Capacity(n.Get("allocatedVRAM")));
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
-        var runs=Sources.Map("Events").Map("runs").Rows(n.Str("name")).ToArray();
+        var source=Sources.Map("Events");
+        var runs=source.Map("runs").Rows(n.Str("name")).ToArray();
         add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
+        if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
-        var events=DetailPage(f,"Timeline","Time","Event","Result");
-        events.Columns[0].FillWeight=94; events.Columns[1].FillWeight=159;
-        foreach(var run in runs.OrderByDescending(r=>r.Num("end")+r.Num("start"))) {
-            int i=events.Rows.Add(When(run.Num("start")/1000),run.Str("outcome"),run.Get("durationMs")==null?"—":(run.Num("durationMs")/1000).ToString("0.##")+" s");
-            events.Rows[i].DefaultCellStyle.Font=Strong; events.Rows[i].DefaultCellStyle.BackColor=Paper;
-            if(run.Str("trigger")!="") events.Rows.Add("Trigger",run.Str("trigger"),"");
-            foreach(var hold in run.Rows("holds")) events.Rows.Add(When(hold.Num("at")/1000),hold.Str("category"),"Hold");
-            foreach(var e in run.Rows("events")) events.Rows.Add(When(e.Num("at")/1000),e.Str("label")+"  #"+e.Str("record"),e.Str("result"));
-        }
+        var events=DetailPage(f,"Timeline","Time","Event","Record","Result");
+        events.SetBounds(D(22),D(170),D(682),D(267));
+        events.Columns[0].FillWeight=128; events.Columns[1].FillWeight=165;
+        foreach(DataGridViewColumn c in events.Columns) c.SortMode=DataGridViewColumnSortMode.NotSortable;
+        var picker=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Task run",Visible=false};
+        picker.SetBounds(D(22),D(131),D(508),D(30));
+        var review=new CheckBox {Text="Needs review",AutoSize=true,Visible=false};
+        review.Location=new System.Drawing.Point(D(546),D(133));
+        f.Controls.AddRange(new Control[]{picker,review});
+        var issues=runs.Where(r=>r.Items("holds").Length>0 || new[]{"Action needs review","Start failed","Terminated"}.Contains(r.Str("outcome"))).ToArray();
+        events.VisibleChanged+=delegate {
+            picker.Visible=events.Visible;
+            review.Visible=events.Visible && issues.Length>0 && issues.Length<runs.Length;
+        };
+        Obj[] choices=runs;
+        picker.SelectedIndexChanged+=delegate {
+            events.Rows.Clear();
+            if(picker.SelectedIndex<0) return;
+            var run=choices[picker.SelectedIndex];
+            foreach(var e in run.Rows("events").Concat(run.Rows("holds")).OrderBy(e=>e.Num("at")))
+                events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),e.Str("result"));
+            events.ClearSelection();
+        };
+        Action list=delegate {
+            picker.Items.Clear();
+            choices=review.Checked?issues:runs;
+            foreach(var run in choices) {
+                var first=run.Rows("events").FirstOrDefault();
+                string time=When((run.Get("start")!=null?run.Num("start"):first.Num("at"))/1000);
+                string result=run.Items("holds").Length>0?"Sync hold":run.Str("outcome");
+                string duration=run.Get("durationMs")==null?"":"    ·    "+(run.Num("durationMs")/1000).ToString("0.##")+" s";
+                picker.Items.Add(time+"    ·    "+result+duration);
+            }
+            picker.SelectedIndex=Math.Max(0,Array.FindIndex(choices,r=>r.Str("correlation")==n.Str("correlation")));
+        };
+        review.CheckedChanged+=delegate { list(); };
+        list();
     }
 }

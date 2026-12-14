@@ -845,6 +845,11 @@ partial class Dashboard {
                     } else if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
+                if(n.ContainsKey("fileValue")) {
+                    show("Base file",SettingValue(n,"fileValue")+(n.Yes("fileDiffers")?"    ·    Differs from Docker":""));
+                    string service=n.Str("target");
+                    action("Edit file",99,()=>Edit(new Entry{id=service,record=extra.Map("editors").Map(service),cells=new[]{ComposeName(service)}},"config",n.Str("key")));
+                }
                 if(n.ContainsKey("trackingStatus")) {
                     show("Tracked",LimitValue(n.Str("key"),n.Str("tracked","—")));
                     show("Service baseline",n.Str("trackingStatus"));
@@ -853,10 +858,10 @@ partial class Dashboard {
                 else if(env && HasVariableSources(n)) action("Source files",135,()=>ShowEnvironmentSources(n.Str("uid")));
                 else if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));
                 else if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
-                    action(n.Str("adapter")=="ollama"?"Compare":n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",135,()=>OpenEntry(row));
+                    action(n.Str("adapter")=="ollama"?"Compare":n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",n.ContainsKey("fileValue")?103:135,()=>OpenEntry(row));
                 if(env) {
-                    action("Same key",116,()=>FilterVariables("="+n.Str("key")));
-                    if(variableOwner=="") action("Same owner",133,()=>FilterVariables("",ownerId:n.Str("uid","windows")));
+                    action("Same key",100,()=>FilterVariables("="+n.Str("key")));
+                    if(variableOwner=="") action("Same owner",116,()=>FilterVariables("",ownerId:n.Str("uid","windows")));
                 } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose" || n.Str("adapter")=="ollama")
                     action("Find consumers",161,()=>Navigate("Environment","="+n.Str("key")));
                 if(n.ContainsKey("blockingTarget"))

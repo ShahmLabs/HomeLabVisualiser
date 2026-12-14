@@ -1731,6 +1731,16 @@ partial class Dashboard {
                 n.Str("scope")=="user" && n.Get("machine")!=null?
                 "Removing your override restores the machine value ("+WindowsValue(n.Get("machine"),variable)+") for new sessions.":
                 "Existing processes keep their environment. User overrides take priority over machine settings.";
+        } else if(route=="config") {
+            if(n.Map("fileValues").Count==0) return null;
+            caption=ComposeName(r.id)+" · Base file";
+            impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
+            foreach(var p in n.Map("fileValues")) {
+                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
+                options[p.Key]=Sources.Map("Docker").Map("choices").Items(p.Key);
+                values[p.Key]=p.Value;
+            }
+            draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
         } else if(route=="compose") {
             if(n.Get("uid")==null) { Inspect(r); return null; }
             caption=ComposeName(r.id);
@@ -2023,8 +2033,10 @@ partial class Dashboard {
                 var combo=p.Value as ComboBox;
                 if(combo!=null && combo.SelectedIndex<0) {error.Text="Choose a supported value."; return;}
                 object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
+                if(route=="config" && Object.Equals(v,values[p.Key])) continue;
                 if(v!=null || !omitNull) result[p.Key]=v;
             }
+            if(route=="config" && result.Count==0) { error.Text="Change a saved value to preview it."; return; }
             if(userGroup) {
                 var changes=n.Rows("rows").Where(row=>row.Str("scope")=="user" && result.ContainsKey(row.Str("key")) &&
                     !Object.Equals(row.Get("user"),result[row.Str("key")])).Select(row=>new {

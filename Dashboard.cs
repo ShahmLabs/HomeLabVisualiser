@@ -118,7 +118,7 @@ partial class Dashboard : Form {
     readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
         views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact"),
-        searchPath=ActionButton("PATH"), serviceAlerts=ActionButton("Bulk alerts");
+        searchPath=ActionButton("PATH"), serviceAlerts=ActionButton("Bulk alerts"), editFile=ActionButton("Edit file");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
@@ -331,7 +331,8 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts,editFile});
+        editFile.Click+=delegate { if(Selected!=null) Edit(Selected,"config"); };
         serviceAlerts.Visible=false;
         serviceAlerts.Click+=delegate { using(var sheet=AlertGroupSheet(false,true)) sheet.ShowDialog(this); };
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
@@ -389,8 +390,9 @@ partial class Dashboard : Form {
             var row=visible[e.RowIndex];
             if(e.ColumnIndex==0) e.ToolTipText=ComposeName(row.id);
             if(e.ColumnIndex==1) e.ToolTipText=Val(row.record.Get("observed"));
-            if(e.ColumnIndex==2) e.ToolTipText=Val(row.record.Get("desired"));
-            if(e.ColumnIndex==3) e.ToolTipText=Words(row.record.Str("policy"));
+            if(e.ColumnIndex==2) e.ToolTipText=Val(row.record.Get("fileValues"));
+            if(e.ColumnIndex==3) e.ToolTipText=Val(row.record.Get("desired"));
+            if(e.ColumnIndex==4) e.ToolTipText=Words(row.record.Str("policy"));
         };
         grid.CellValueNeeded+=delegate(object s, DataGridViewCellValueEventArgs e) {
             if(e.RowIndex<visible.Count && e.ColumnIndex<visible[e.RowIndex].cells.Length) e.Value=visible[e.RowIndex].cells[e.ColumnIndex];
@@ -437,7 +439,7 @@ partial class Dashboard : Form {
                 FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
                 return;
             }
-            if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex==4) { ComposeTracking(visible[e.RowIndex]); return; }
+            if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name=="Tracking") { ComposeTracking(visible[e.RowIndex]); return; }
             if(showKinds && e.RowIndex>=0 && e.ColumnIndex==0) { OpenEntry(visible[e.RowIndex]); return; }
             if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Address") return;
             var url=Service(visible[e.RowIndex].id);
@@ -452,7 +454,7 @@ partial class Dashboard : Form {
         grid.KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.KeyCode!=Keys.Enter) return;
             e.SuppressKeyPress=true;
-            if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 && Selected!=null)
+            if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Tracking" && Selected!=null)
                 ComposeTracking(Selected);
             else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 &&
                     Selected!=null && Selected.record.ContainsKey("reviewTarget"))
@@ -604,15 +606,15 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         bool services=ScopedInventory && viewFilter.Str("kind")=="service";
-        bool compact=services && w<D(920);
+        bool compact=(services || page=="Compose") && w<D(920);
         if(services) secondary.Text=compact?"Map":"Topology map";
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
+        foreach(var b in new[]{primary,editFile,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
             int size=Math.Max(D(compact?54:b==searchPath?64:90),TextRenderer.MeasureText(b.Text,Strong).Width+D(compact?18:26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
-        if(page=="Windows") width=Math.Min(right,D(239));
+        if(page=="Windows" || page=="Compose") width=Math.Min(right,D(239));
         if((page=="Containers" || page=="Monitors" || page=="Incidents" || page=="Overview" || page=="Media apps") && right-width<D(125)) width=right;
             if((page=="Environment" && showOwners || ScopedInventory) && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
@@ -1422,9 +1424,9 @@ partial class Dashboard : Form {
                     n.Yes("unavailable")?"Unavailable":n.Str("state",n.Yes("idle")?"Idle":"Busy"));
             }
         } else if(page=="Compose") {
-            Columns("Service drafts","Service","Docker","Staged","Policy","Tracking");
-            grid.Columns[0].FillWeight=153; grid.Columns[1].FillWeight=201; grid.Columns[2].FillWeight=75; grid.Columns[3].FillWeight=116;
-            grid.Columns[4].MinimumWidth=D(103);
+            Columns("Compose services","Service","Docker","Base file","Staged","Policy","Tracking");
+            grid.Columns[0].FillWeight=153; grid.Columns[1].FillWeight=220; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=116;
+            grid.Columns[5].MinimumWidth=D(103);
             var services=extra.GroupBy(p=>ServiceName(p.Key.Split('/')[2])).OrderBy(g=>g.Key);
             foreach(var group in services) foreach(var p in group) {
                 var n=p.Value as Obj;
@@ -1433,7 +1435,9 @@ partial class Dashboard : Form {
                 string values=String.Join("  ·  ",n.Map("observed").OrderByDescending(v=>v.Key=="TZ").Select(v=>
                     (v.Key=="S6_VERBOSITY"?"s6":v.Key=="AIO_LOG_LEVEL" || v.Key=="PHOTOPRISM_LOG_LEVEL"?"Log":
                      v.Key.StartsWith("PHOTOPRISM_")?"Workers":v.Key)+" "+v.Value));
+                int saved=n.Map("fileValues").Count;
                 Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,
+                    saved==0?"—":n.Items("fileDifferences").Length>0?"Differs":saved==n.Map("observed").Count?"Matches":"Partial",
                     n.Yes("sourceChanged")?"Review":count==0?"Inherit":count==1?"1 key":count+" keys",
                     policy=="AutomaticRequestedNotEnabled"?"Auto off":policy=="CustomSourcePending"?"Source pending":Words(policy),
                     n.Str("trackingStatus",n.ContainsKey("uid")?"Track":"Unavailable"));
@@ -1501,6 +1505,8 @@ partial class Dashboard : Form {
         inputs.Text=page=="Compose"?"Deploy…":page=="Media apps"?"Retries":"Inputs";
         inputs.Visible=page=="Compose" || page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         searchPath.Visible=page=="Windows";
+        editFile.Visible=page=="Compose";
+        editFile.Enabled=r!=null && r.record.Map("fileValues").Count>0;
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);

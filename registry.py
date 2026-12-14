@@ -7,6 +7,7 @@ import time
 
 import compose
 import control
+import deployment
 from discovery import image_defaults
 from environment import KEY, OLLAMA_READINGS, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
 import local_ai
@@ -178,6 +179,9 @@ def environment(snapshot, index):
             draft = drafts.get((uid,key))
             if draft and draft.get("effective")==observed and status!="Stale":
                 row.update(adapter="compose",target=draft["target"],access="Draft")
+                if "fileValue" in draft:
+                    row.update(fileValue=draft["fileValue"],fileDiffers=draft["fileDiffers"])
+                    row["review"] |= draft["fileDiffers"]
                 for field in ("tracked","trackingStatus","replaced"):
                     if field in draft:
                         row[field] = draft[field]
@@ -341,7 +345,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
                 "ram": ("uid","limit","version","before","after","running"),
-                "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
+                "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues"),
                 "windows": ("version","target","scope","user","machine","choices"),
                 "path": ("version","target","user","machine","duplicates"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged","setting","brokerReady"),
@@ -510,7 +514,7 @@ def read(db, docker, snapshot, variables_only=False):
                                 fileChain=service["fileChain"])
                     if tracked:
                         row.update(tracked=tracked.get(key),trackingStatus=service["trackingStatus"],replaced=service["replaced"])
-            for target,item in sorted(compose.registry(db,containers).items()):
+            for target,item in sorted(deployment.compose_settings(db,containers).items()):
                 staged = item.get("desired",{})
                 observed = item.get("observed",{})
                 tracked = item.get("tracked",{})
@@ -531,6 +535,11 @@ def read(db, docker, snapshot, variables_only=False):
                                 containerUid=item.get("uid"))
                     if key in observed:
                         row["effective"] = observed[key]
+                    if key in item.get("fileValues",{}):
+                        row.update(fileValue=item["fileValues"][key],fileDiffers=key in item["fileDifferences"])
+                        row["impact"] = "Edit the base file or stage a draft. Docker keeps its current value until recreation."
+                        if row["fileDiffers"]:
+                            row["status"] = "File differs"
                     if key in staged:
                         row["desired"] = staged[key]
                     if key in tracked:
@@ -655,7 +664,7 @@ def read(db, docker, snapshot, variables_only=False):
         row["review"] = row.get("trackingStatus") in ("Drift","Replaced","Unavailable") or row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates","Missing folder",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
                                          "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale",
-                                         "Unexpected","Memory hold")
+                                         "Unexpected","Memory hold","File differs")
         if adapter == "settings":
             if config.get("approved") and row["key"] in config["storedKeys"]:
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])

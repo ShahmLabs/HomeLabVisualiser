@@ -659,6 +659,8 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         if (review_only and not r["review"]) or (target and target!=r["target"]) or (managed_only and r["access"]=="Read only"):
             continue
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
+        if "fileValue" in r:
+            row.update(fields(r,"fileValue fileDiffers"))
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
         if r["adapter"]=="ollama":
@@ -734,7 +736,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed fileValue fileDiffers desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 

@@ -16,7 +16,7 @@ import maintenance
 import network
 from compose import CHECK_IMAGE
 from discovery import DOCKER, docker
-from environment import compose_document, declarations, PREFERENCES
+from environment import compose_document, declarations, preferences, PREFERENCES
 from settings import sign
 
 OWNER = "io.homelab.visualizer.owner"
@@ -650,9 +650,17 @@ def compose_settings(db,rows):
         try:
             if path not in files:
                 files[path] = json.loads(network.read_config(path)[0])["services"]
-            policy = files[path][service].get("restart")
+            spec = files[path][service]
+            policy = spec.get("restart")
             if policy in POLICIES:
                 item["fileRestartPolicy"] = policy
+            env = spec.get("environment",{})
+            if isinstance(env,list):
+                env = preferences([entry.partition("=")[0] for entry in env],env)
+            saved = {k:env[k] for k in item["observed"] if env.get(k) in PREFERENCES[k]}
+            if saved:
+                item["fileValues"] = saved
+                item["fileDifferences"] = [k for k,v in saved.items() if item["observed"][k]!=v]
         except (OSError,KeyError,ValueError,TypeError,AttributeError):
             continue
     return services

@@ -17,6 +17,18 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_base_file_comparison_filters_unrecognized_and_duplicate_preferences(self):
+        target = "compose/unowned-services/kavita"
+        path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+        env = ["TZ=UTC","LANG=C","LANG=C","S6_VERBOSITY=unsupported","TOKEN=hidden"]
+        doc = json.dumps(dict(services=dict(kavita=dict(environment=env))))
+        item = dict(policy="ManualRegistry",owner=dict(state="Same files",files=[str(path)]),
+                    observed=dict(TZ="Asia/Amman",LANG="C",S6_VERBOSITY="1"))
+        with patch.object(compose,"registry",return_value={target:item}), patch("network.read_config",return_value=(doc,"")):
+            row = deployment.compose_settings(None,[])[target]
+        self.assertEqual(row["fileValues"],{"TZ":"UTC"})
+        self.assertEqual(row["fileDifferences"],["TZ"])
+
     def test_compose_restart_policy_is_separate_from_environment_and_reversible(self):
         spec = dict(restart="unless-stopped",environment={"restart":"unchanged","TZ":"UTC"})
         raw = json.dumps(dict(services=dict(web=spec,other=spec)),indent=2).replace("\n","\r\n").encode()

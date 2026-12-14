@@ -157,6 +157,15 @@ partial class Dashboard : Form {
         var b=new Button { Text=text,Font=Strong,FlatStyle=FlatStyle.Flat,BackColor=Surface,
             ForeColor=Sea,UseMnemonic=false,Cursor=Cursors.Hand,AutoEllipsis=true };
         b.FlatAppearance.BorderColor=Line;
+        // WinForms draws disabled flat buttons with system text over the dark surface.
+        b.Paint+=delegate(object sender,PaintEventArgs e) {
+            if(b.Enabled || b.TextAlign!=ContentAlignment.MiddleCenter || SystemInformation.HighContrast) return;
+            var area=b.ClientRectangle;
+            area.Inflate(-b.FlatAppearance.BorderSize,-b.FlatAppearance.BorderSize);
+            using(var brush=new SolidBrush(b.BackColor)) e.Graphics.FillRectangle(brush,area);
+            TextRenderer.DrawText(e.Graphics,b.Text,b.Font,area,Hint,TextFormatFlags.HorizontalCenter|
+                TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+        };
         return b;
     }
     static void Accent(Button b) {

@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.140 on December 14, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff. WUD automatic updates was the only open incident.
+Handoff for 0.141 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -17,7 +17,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 
 ## Administration priorities
 
-- Deploy Docker Compose files directly from the native dashboard and MCP. Support new stacks and updates to existing stacks, including overrides and environment files. Validate the resolved configuration, preview changes and affected services, obtain approval, deploy, verify health and support rollback.
+- Extend **Compose → Deploy** beyond visualizer-owned stateless stacks. Creation, updates, overrides, non-secret inputs and reversal passed isolated checks. Still open are owner-managed stacks, persistent data, secret references, service additions and removals within a running stack, and production acceptance under the live maintenance locks.
 - Give administrators a way to change every configurable setting and manage every discovered resource. Treat read-only access as a temporary gap. Show what blocks editing and how to enable it. Preserve existing write access through upgrades and provide a direct action through the owning system when it controls the configuration.
 
 ## Outstanding acceptance and coverage

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.43
+# Homelab Visualizer 0.44
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.44 preview
+
+Operations and MCP distinguish elapsed probe time from queue delay. Windows inventory, task events and network inventory share one worker. Two other workers handle the remaining sources. Successful script analysis and public certificate metadata are reused in memory only after a fresh content hash match. Network inventory queries the local Windows CIM providers directly for addresses, routes and sockets.
+
+In a short on-host comparison with live probes and an in-memory inventory database, the 0.43 routine scan took 6.68 seconds and consumed 6.06 CPU seconds across the process tree. Two 0.44 routine scans took 5.82 and 5.63 seconds, consuming 5.22 and 4.41 CPU seconds. The first 0.44 scan took 6.30 seconds. All 62 script results matched between cold and warm reads. The network comparison matched 8 interfaces with addresses, 64 routes and 93 TCP listeners. UDP groups and TCP states varied between reads. These samples do not establish long-running or gaming performance.
 
 ## 0.43 preview
 

@@ -112,6 +112,11 @@ partial class Dashboard {
                 show("Interval",node.Num("intervalSeconds")>0?node.Str("intervalSeconds")+" s":"");
                 show("Last heartbeat",When(node.Get("heartbeat")));
                 if(State(id)=="up" && node.Get("pingMs")!=null) show("Response time",node.Str("pingMs")+" ms");
+                var policy=Sources.Map("Kuma").Map("latency").Map(id);
+                if(policy.Get("after")!=null) {
+                    show("Latency alert",LatencyRule(policy.Get("after")));
+                    show("Alert state",Fresh("Kuma")?policy.Str("status"):"Stale");
+                }
                 var history=snapshot.Map("summaries").Map(id);
                 if(history.Num("checks")>0) show("Observed up",history.Str("passing")+" of "+history.Str("checks")+" scans since "+When(history.Get("since")));
                 break;
@@ -207,6 +212,8 @@ partial class Dashboard {
 
     bool CurrentIncident(Obj incident) {
         string source=incident.Str("source");
+        if(source=="Latency") return !disconnected && incident.Get("ended")==null && Fresh("Kuma") &&
+            Sources.Map("Kuma").Map("latency").Map(incident.Str("uid")).Str("status")=="Alert";
         if(disconnected || incident.Get("ended")!=null || !Fresh(source) ||
            incident.Num("last_seen")!=Sources.Map(source).Num("observed")) return false;
         if(source=="Kuma") {
@@ -485,6 +492,8 @@ partial class Dashboard {
                         if(n.ContainsKey("consecutive")) show("Consecutive highs",n.Str("consecutive")+" of "+n.Map("stored").Str("required"));
                         if(n.ContainsKey("clearBelow")) show("Clears below",n.Str("clearBelow")+"%");
                     }
+                    if(n.Str("adapter")=="latency" && n.Get("stored")!=null && n.Get("consecutive")!=null)
+                        show("Consecutive highs",n.Str("consecutive")+" of "+n.Map("stored").Str("required"));
                     if(n.Str("adapter")=="windows") show("Precedence",n.Str("precedence"));
                     foreach(var count in n.Map("retained")) show(HistoryLabel(count.Key),Convert.ToInt32(count.Value).ToString("N0")+" stored");
                     show("Effect",n.Str("impact"));
@@ -516,7 +525,7 @@ partial class Dashboard {
                 Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));
                 Fact(origin,"Target",n.Str("target")); Fact(origin,"Read",When(n.Get("observedAt")));
                 if(!env) foreach(string key in new[]{"stored","effective","desired","default"})
-                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram"?SettingValue(n,key):Val(n.Get(key)));
+                    if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram" || n.Str("adapter")=="latency"?SettingValue(n,key):Val(n.Get(key)));
                 if(n.Get("source")!=null) Fact(origin,"Source",Val(n.Get("source")));
                 Fact(origin,"Runtime",n.Str("runtimeSource")); Fact(origin,"Registry",n.Str("path"));
                 if(n.Str("adapter")=="windows") Fact(origin,"Purpose",n.Str("label"));
@@ -558,7 +567,9 @@ partial class Dashboard {
                     var diff=DetailPage(f,tracking?"Tracking":"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
                     if(tracking) TrackingDiff(diff,n);
-                    else if(n.Str("target").StartsWith("ram/")) {
+                    else if(n.Str("target").StartsWith("latency/")) {
+                        diff.Rows.Add("Latency alert",LatencyRule(n.Get("before")),LatencyRule(n.Get("after")));
+                    } else if(n.Str("target").StartsWith("ram/")) {
                         diff.Rows.Add("RAM alert",RamRule(n.Get("before")),RamRule(n.Get("after")));
                         diff.Rows.Add("Bound RAM cap",RamCap(before.Get("limit")),RamCap(after.Get("limit")));
                     } else foreach(string key in before.Keys.Union(after.Keys))

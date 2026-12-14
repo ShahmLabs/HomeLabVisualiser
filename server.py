@@ -307,6 +307,10 @@ def save_view(db, request):
     return {"saved": True}
 
 
+def latency_monitors():
+    return graph("Kuma",kuma(latest_only=True))["nodes"]
+
+
 def restore_preview(db,request,docker):
     # A receipt identifies the change. Never take the old values or write target from the client.
     receipt_id = request.get("id")
@@ -321,6 +325,9 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="latency":
+        prior = plan["before"] or dict(milliseconds=0,required=1)
+        return control.latency_preview(db,dict(uid=plan["uid"],version=version,**prior),latency_monitors())
     if route=="assistant":
         prior = plan["before"]
         return local_ai.preview(db,dict(version=version,modelDigest=prior["modelDigest"],
@@ -400,6 +407,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/ram/preview", "/api/ram/apply",
+                             "/api/latency/preview", "/api/latency/apply",
                              "/api/startup/preview", "/api/maintenance", "/api/history", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
@@ -462,6 +470,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.preview(db,request)
                 elif self.path == "/api/assistant/apply":
                     result = local_ai.apply(db,request)
+                elif self.path == "/api/latency/preview":
+                    result = control.latency_preview(db,request,latency_monitors())
+                elif self.path == "/api/latency/apply":
+                    result = control.latency_apply(db,request,latency_monitors())
+                    reload_settings.set()
                 elif self.path == "/api/ram/preview":
                     result = control.ram_preview(db,request,PROBES["Docker"])
                 elif self.path == "/api/ram/apply":

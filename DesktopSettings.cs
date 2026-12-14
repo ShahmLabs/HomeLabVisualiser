@@ -27,6 +27,7 @@ partial class Dashboard {
         return adapter=="media" || adapter=="compose"?field.Str("target"):adapter;
     }
     string OwnerTitle(string id,Obj field) {
+        if(id=="latency") return "Latency alerts";
         if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
         if(id=="settings") return "Homelab Visualizer";
         if(id=="startup") return "Startup";
@@ -40,7 +41,7 @@ partial class Dashboard {
         Columns("By owner","Owner","Fields","Settings","Access","Review");
         grid.Columns[0].FillWeight=150; grid.Columns[1].FillWeight=50;
         grid.Columns[2].FillWeight=205; grid.Columns[3].FillWeight=118; grid.Columns[4].FillWeight=110;
-        var groups=entries.GroupBy(SettingOwner).Where(g=>g.Any(n=>n.Str("status")!="Default"))
+        var groups=entries.GroupBy(SettingOwner).Where(g=>g.Key=="latency" || g.Any(n=>n.Str("status")!="Default"))
             .OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenByDescending(g=>g.Key=="settings")
             .ThenBy(g=>OwnerTitle(g.Key,g.First()));
         foreach(var group in groups) {
@@ -150,7 +151,13 @@ partial class Dashboard {
         if(rule==null) return "Off";
         return rule.Str("threshold")+"% · "+rule.Str("required")+(rule.Num("required")==1?" sample":" samples");
     }
+    const string LatencyImpact="Alert on distinct high readings from full scans. Zero turns the alert off. Kuma stays unchanged.";
+    static string LatencyRule(object value) {
+        var rule=value as Obj;
+        return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
+    }
     static string ReceiptName(string target) {
+        if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
         if(target=="assistant") return "Local assistant";
         if(target=="Monitoring") return "Visualizer settings";
         if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
@@ -203,6 +210,7 @@ partial class Dashboard {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
         if(n.Str("adapter")=="ram") return RamRule(v);
+        if(n.Str("adapter")=="latency") return LatencyRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
         if(n.Str("adapter")=="media" || n.Str("adapter")=="assistant") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
@@ -260,6 +268,7 @@ partial class Dashboard {
         if(r==null) return;
         switch(page) {
             case "History": PreviewRestore(r.record); break;
+            case "Monitors": Edit(r,"latency","milliseconds"); break;
             case "Verification": Navigate("Media apps",selectId:r.id.Split(':')[1]); break;
             case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;
             case "Settings": Inspect(r); break;
@@ -367,11 +376,12 @@ partial class Dashboard {
             var plan=approval.Map("plan");
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
-                route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
+                route=="latency"?"latency alert":route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="assistant"?"assistant preferences":route=="startup"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="assistant"?AssistantImpact:
+                route=="latency"?LatencyImpact:
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
                 route=="startup"?StartupImpact(plan):
                 route=="windows"?"Updates the Windows environment for new processes.":
@@ -597,6 +607,10 @@ partial class Dashboard {
                     Edit(new Entry{id=editor.Str("uid"),record=editor,cells=new[]{ServiceName(field.Str("owner"))}},"ram");
                     break;
                 }
+                if(route=="latency") {
+                    Edit(new Entry{id=editor.Str("uid"),record=editor,cells=new[]{DisplayName(field.Str("owner"))}},"latency","milliseconds");
+                    break;
+                }
                 string title=route=="windows"?field.Str("key"):route=="compose"?ComposeName(target):DisplayName(field.Str("owner"));
                 if(route=="media") title=AppName(title)+(field.Str("scope")=="RSS"?" · RSS":"");
                 Edit(new Entry{id=target,record=editor,cells=new[]{title}},route,field.Str("key"),field.Str("access"));
@@ -650,6 +664,7 @@ partial class Dashboard {
             case "NO_COLOR":return "Request plain terminal output";
             case "restartPolicy":return "Restart policy";
             case "ramAlert":return "RAM alert";
+            case "latencyAlert":return "Latency alert";
             case "threshold":return "RAM threshold";
             case "required":return "Consecutive samples";
             case "oomKilled":return "Out of memory kill";
@@ -738,6 +753,23 @@ partial class Dashboard {
                 values["model"]="";
                 impact="The saved model is unavailable or changed. Choose a resident model or clear the preference.";
             }
+        } else if(route=="latency") {
+            bool registry=n.ContainsKey("canEnable");
+            var policy=registry?n:Sources.Map("Kuma").Map("latency").Map(r.id);
+            var rule=policy.Map("after");
+            bool ready=registry?n.Yes("canEnable"):Fresh("Kuma") && n.Str("state")=="up" && n.Get("pingMs")!=null && n.Get("latencyKey")!=null;
+            if(!ready && rule.Count==0) { footer.Text="Wait for a current HTTP or port check with latency."; return null; }
+            caption=r.cells[0]+" · Latency alert";
+            values["milliseconds"]=ready?rule.Num("milliseconds"):0;
+            values["required"]=rule.Get("required")??3;
+            labels["milliseconds"]="Alert at or above (ms)";
+            labels["required"]="Consecutive high readings";
+            bounds["milliseconds"]=new[]{0,ready?60000:0};
+            bounds["required"]=new[]{1,10};
+            draft["uid"]=r.id; draft["version"]=policy.Get("version")??0;
+            draft["binding"]=n.Get(registry?"binding":"latencyKey");
+            impact=!ready?"No current latency. You can turn off the saved alert.":
+                rule.Count>0 && !Object.Equals(draft["binding"],rule.Get("binding"))?"Monitor changed. Review the new target or enter zero to turn off the alert.":LatencyImpact;
         } else if(route=="ram") {
             bool registry=n.ContainsKey("after");
             var policy=registry?n:Stats.Map("pressure").Map(r.id);
@@ -948,7 +980,7 @@ partial class Dashboard {
                     }).ToArray();
                 if(changes.Length==0) { error.Text="Change a preference to preview it."; return; }
                 draft["changes"]=changes;
-            } else if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
+            } else if(route=="latency" || route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
             else draft["values"]=result;
             if(route=="assistant") draft["modelDigest"]=result["model"]==null?null:n.Map("digests").Get((string)result["model"]);
             if(sender==impactCheck) { ComposeReview(form,draft); return; }
@@ -1245,6 +1277,7 @@ partial class Dashboard {
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
+        if(route=="latency") target=DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
@@ -1306,6 +1339,12 @@ partial class Dashboard {
             changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
             changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
             changes.Rows.Add("Value source",plan.Str("originBefore"),plan.Str("originAfter"));
+        } else if(route=="latency") {
+            changes.Rows.Add("Latency alert",LatencyRule(before),LatencyRule(after));
+            string oldKey=plan.Map("before").Str("binding"),newKey=plan.Map("after").Str("binding");
+            if(oldKey!="" && newKey!="" && oldKey!=newKey) changes.Rows.Add("Target","Previous monitor","Current monitor");
+            Fact(exact,"Previous monitor",oldKey);
+            Fact(exact,"New monitor",newKey);
         } else if(route=="ram") {
             Fact(exact,"Current RAM cap",RamCap(plan.Get("limit")));
             changes.Rows.Add("RAM alert",RamRule(before),RamRule(after));

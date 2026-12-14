@@ -191,7 +191,18 @@ partial class Dashboard {
             }
             else plotStats[i].ForeColor=Hint;
             plotStats[i].Text=summary[i]=stat;
-            plots[i].Model=ChartModel(chartRows,end,seconds,chartGap,i+1,Latency,scale,CollectorCharts);
+            var model=ChartModel(chartRows,end,seconds,chartGap,i+1,Latency,scale,CollectorCharts);
+            if(Latency && fresh && values.Length>0) {
+                var rule=src.Map("latency").Map(uid).Map("after");
+                double limit=rule.Num("milliseconds");
+                if(limit>0 && limit<=model.Axes[1].Maximum && rule.Str("binding")==reading.Str("latencyKey")) {
+                    var marker=new LineSeries {Color=ChartColor(Amber),StrokeThickness=1.4*scale,LineStyle=LineStyle.Dash};
+                    marker.Points.Add(new DataPoint(end-seconds,limit));
+                    marker.Points.Add(new DataPoint(end,limit));
+                    model.Series.Add(marker);
+                }
+            }
+            plots[i].Model=model;
         }
     }
 

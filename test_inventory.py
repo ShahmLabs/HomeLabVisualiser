@@ -156,6 +156,50 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trend(self.db, dict(request, seconds=999999))
 
+    def test_latency_rule_requires_distinct_live_samples_and_preserves_outages(self):
+        import control
+        from server import restore_preview
+        from unittest.mock import patch
+        uid = "monitor:4"
+        row = dict(id=4,name="Proxy",type="http",active=1,parent=None,status=1,interval=60,
+                   heartbeat=10000,ping=120,latencyKey="a"*64,hostHash="b"*64,port=443,protocol="https")
+        with patch("time.time",return_value=10000) as clock:
+            def poll(at, **values):
+                clock.return_value = at
+                row.update(heartbeat=at,**values)
+                state = json.loads(scan(self.db,{"Kuma":lambda:[row]}))
+                current = state["sources"]["Kuma"]
+                return current["nodes"],[i["source"] for i in state["incidents"] if i["ended"] is None]
+            nodes,_ = poll(10000)
+            draft = dict(uid=uid,version=0,binding=row["latencyKey"],milliseconds=100,required=2)
+            approval = control.latency_preview(self.db,draft,nodes)
+            with self.assertRaises(ValueError):
+                control.latency_apply(self.db,approval,{uid:dict(nodes[uid],latencyKey="c"*64)})
+            saved = control.latency_apply(self.db,approval,nodes)
+            with self.assertRaises(ValueError):
+                control.latency_apply(self.db,approval,nodes)
+            self.assertFalse(poll(10000)[1])
+            self.assertFalse(poll(10060)[1])
+            self.assertFalse(poll(10060)[1])
+            self.assertFalse(poll(10120,status=3)[1])
+            self.assertFalse(poll(10180,status=1)[1])
+            self.assertEqual(poll(10240)[1],["Latency"])
+            self.assertEqual(poll(10300,ping=None)[1],["Latency"])
+            self.assertEqual(poll(10360,ping=110)[1],["Latency"])
+            self.assertFalse(poll(10420,ping=90)[1])
+            self.assertFalse(poll(10480,ping=130)[1])
+            self.assertEqual(poll(10540)[1],["Latency"])
+            self.assertEqual(poll(10600,status=0)[1],["Kuma"])
+            nodes,_ = poll(10660,status=1)
+            clear = control.latency_preview(self.db,dict(draft,version=saved["id"],milliseconds=0),nodes)
+            receipt = control.latency_apply(self.db,clear,nodes)
+            request = dict(id=receipt["id"],fingerprint=receipt["fingerprint"])
+            with patch("server.latency_monitors",return_value=nodes):
+                control.latency_apply(self.db,restore_preview(self.db,request,None),nodes)
+            self.assertFalse(poll(10720)[1])
+            self.assertFalse(poll(10780,latencyKey="c"*64)[1])
+            self.assertFalse(poll(10840)[1])
+
     def test_kuma_history_resumes_without_replaying_old_incidents(self):
         import time
         from unittest.mock import patch

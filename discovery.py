@@ -115,7 +115,7 @@ const query = db.prepare(`
     FROM heartbeat WHERE id > ? ORDER BY id DESC LIMIT 120001
 `);
 let count = 0;
-for (const item of query.iterate(last)) {
+for (const item of process.argv[1]==='latest' ? [] : query.iterate(last)) {
     if (!count && Number.isSafeInteger(item.stamp)) cursor = [item.id,item.stamp];
     if (++count > 120000) { limited = item.stamp >= since; break; }
     if (item.stamp < since || !monitors.has(item.monitor_id) || ![0,1,2,3].includes(item.status)) continue;
@@ -135,6 +135,7 @@ for (const row of rows) {
         const number = Number(url ? url.port || (url.protocol === 'https:' ? 443 : 80) : port);
         if (!/^[a-z0-9_.-]{1,253}$/.test(host) || !Number.isInteger(number) || number < 1 || number > 65535) continue;
         row.hostHash = createHash('sha256').update(host).digest('hex');
+        row.latencyKey = createHash('sha256').update(JSON.stringify([row.id,row.name,row.type,target,number])).digest('hex');
         row.port = number;
         row.protocol = url ? url.protocol.slice(0,-1) : 'tcp';
     } catch {}
@@ -143,8 +144,8 @@ console.log(JSON.stringify({rows,history,cursor,limited}));
 """
 
 
-def kuma(cursor=None):
-    args = tuple(map(str,cursor)) if cursor else ()
+def kuma(cursor=None, *, latest_only=False):
+    args = ("latest",) if latest_only else tuple(map(str,cursor)) if cursor else ()
     batch = json.loads(run(DOCKER, "--context", "desktop-linux", "exec", "local-uptime-kuma",
                            "node", "-e", KUMA_QUERY, *args))
     if len(batch["rows"]) > 5000:
@@ -364,6 +365,8 @@ def graph(source, rows):
                                   intervalSeconds=row["interval"], pingMs=row["ping"])
             if row.get("hostHash"):
                 nodes[ids[row["id"]]].update(hostHash=row["hostHash"], port=row["port"], protocol=row["protocol"])
+                if row.get("latencyKey"):
+                    nodes[ids[row["id"]]]["latencyKey"] = row["latencyKey"]
         for row in rows:
             if row["parent"] in ids:
                 edge(ids[row["id"]], "grouped under", ids[row["parent"]])

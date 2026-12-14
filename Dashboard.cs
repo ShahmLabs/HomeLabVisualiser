@@ -521,14 +521,16 @@ partial class Dashboard : Form {
                 if(!recovered && !openIds.Contains(id)) continue;
                 string check=Check(row);
                 double until=Math.Max(Until(""),Until(check));
-                var monitor=source=="Kuma" && row.Str("uid").StartsWith("monitor:")?
+                var monitor=(source=="Kuma" || source=="Latency") && row.Str("uid").StartsWith("monitor:")?
                     data.Map("sources").Map("Kuma").Map("nodes").Map(row.Str("uid")):null;
                 double observed=monitor!=null?monitor.Num("heartbeat"):row.Num(recovered?"ended":"last_seen");
                 if(now<until || observed<until) {
                     if(!recovered) deferred[id]=Math.Min(now,until);
                     continue;
                 }
-                if(!recovered && monitor!=null && monitor.Str("state")!="down") {
+                if(!recovered && monitor!=null && (source=="Latency"?
+                    monitor.Str("state")!="up" || data.Map("sources").Map("Kuma").Map("latency").Map(row.Str("uid")).Str("status")!="Alert":
+                    monitor.Str("state")!="down")) {
                     if(!previous.Contains(id) || monitor.Str("state")=="maintenance") deferred[id]=now;
                     continue;
                 }
@@ -557,7 +559,7 @@ partial class Dashboard : Form {
         var menu=new ContextMenuStrip {Font=TextFont};
         menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
         menu.Items.Add("While this window is open").Enabled=false;
-        foreach(string scope in new[]{"","All","Kuma","Docker","Windows","Stats","Events","WUD"}) {
+        foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Windows","Stats","Events","WUD"}) {
             var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==notifications.scope};
             option.Click+=delegate {
                 if(scope==notifications.scope) return;
@@ -922,8 +924,8 @@ partial class Dashboard : Form {
     }
     void SettingRows() {
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || SettingOwner(n)==variableOwner).ToArray();
-        bool monitoring=variableOwner=="settings",assistant=variableOwner=="assistant";
-        title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
+        bool monitoring=variableOwner=="settings",assistant=variableOwner=="assistant",latency=variableOwner=="latency";
+        title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":latency?"Latency alerts":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
         showOwners=GroupSettings;
         if(showOwners) { SettingOwners(entries); return; }
         Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
@@ -932,7 +934,11 @@ partial class Dashboard : Form {
             variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
         grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=monitoring?85:147;
         grid.Columns[2].FillWeight=assistant?210:96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
-        grid.Columns[1].Visible=!assistant;
+        grid.Columns[1].Visible=!assistant && !latency;
+        if(latency) {
+            grid.Columns[0].HeaderText="Monitor"; grid.Columns[0].FillWeight=240; grid.Columns[2].FillWeight=145;
+            grid.Columns[3].HeaderText="Latency"; grid.Columns[4].Visible=entries.Any(n=>n.Str("status")!="Default");
+        }
         grid.Columns[3].MinimumWidth=D(105);
         grid.Columns[5].MinimumWidth=D(109);
         foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
@@ -950,12 +956,13 @@ partial class Dashboard : Form {
             else if(adapter=="windows" && n.Str("scope")=="User" && n.Str("effectiveSource")=="Machine") {
                 basis="Inherited"; field="effective";
             }
-            Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
+            if(latency) basis=n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms";
+            Row(n.Str("target")+"/"+key,n,latency?DisplayName(n.Str("owner")).Replace(" | "," · "):LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
         }
-        grid.Columns[5].Visible=!monitoring && !assistant;
+        grid.Columns[5].Visible=!monitoring && !assistant && (!latency || entries.Any(n=>n.Str("access")!="Edit"));
         grid.Columns[3].Visible=!assistant && (!monitoring || entries.Any(n=>!n.ContainsKey("effective")));
-        grid.Columns[2].HeaderText=assistant?"Selection":grid.Columns[3].Visible?"Value":"Effective value";
+        grid.Columns[2].HeaderText=assistant?"Selection":latency?"Alert rule":grid.Columns[3].Visible?"Value":"Effective value";
     }
     void Populate() {
         rows.Clear();
@@ -993,11 +1000,17 @@ partial class Dashboard : Form {
         } else if(page=="Operations") {
             OperationRows();
         } else if(page=="Monitors") {
-            Columns("Uptime Kuma","Monitor","State","Check","Latency","Last heartbeat");
+            Columns("Uptime Kuma","Monitor","State","Check","Latency","Last heartbeat","Alert");
+            var rules=Sources.Map("Kuma").Map("latency");
+            grid.Columns[5].Visible=rules.Values.OfType<Obj>().Any(v=>v.Get("after")!=null);
+            grid.Columns[0].FillWeight=200;
             grid.Columns[4].FillWeight=139;
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")));
+                var policy=rules.Map(p.Key);
+                string alert=policy.Get("after")==null?"—":!Fresh("Kuma")?"Stale":policy.Str("status")=="Monitoring"?
+                    policy.Map("after").Str("milliseconds")+" ms":policy.Str("status");
+                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),n.Str("check").ToUpperInvariant(),State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert);
             }
         } else if(page=="Incidents" || page=="Overview") {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last evidence");
@@ -1006,7 +1019,7 @@ partial class Dashboard : Form {
             foreach(var i in page=="Overview"?open:snapshot.Rows("incidents")) {
                 string state=i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged");
                 if(i.Get("ended")==null && notifications.Until(AlertSession.Check(i))>Now) state="Muted";
-                if(i.Get("ended")==null && i.Str("source")=="Kuma" && Fresh("Kuma") && !disconnected &&
+                if(i.Get("ended")==null && (i.Str("source")=="Kuma" || i.Str("source")=="Latency") && Fresh("Kuma") && !disconnected &&
                     nodes.Map(i.Str("uid")).Str("state")=="maintenance") state="Maintenance";
                 var node=nodes.Map(i.Str("uid"));
                 var run=IncidentRun(i,node);
@@ -1121,11 +1134,12 @@ partial class Dashboard : Form {
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
         bool increase=page=="Backups" && extra.Get("suggestedLimits")!=null;
-        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
+        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant" || variableOwner=="latency"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && (increase || extra.Get("blocked")==null):r!=null || page=="Verification";
+        if(page=="Settings" && variableOwner=="latency" && r!=null && r.record.Str("access")=="Read only") primary.Enabled=false;
         if(page=="Startup" && r!=null) {
             var item=r.record;
             primary.Text=item.Yes("unavailable")?"Inspect":!item.Yes("idle") || item.Yes("sourceChanged") ||
@@ -1137,7 +1151,7 @@ partial class Dashboard : Form {
             page=="Verification" && r!=null && r.record.Str("source")=="Media" && r.id.Contains(":")?"Media apps":
             page=="Startup" || page=="Windows"?"Admin session":
             page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
-            page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":"";
+            page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":page=="Monitors"?"Latency alert":"";
         secondary.Visible=secondary.Text!="";
         if(page=="Inventory") {
             if(serviceList) brief.Visible=false;
@@ -1152,6 +1166,11 @@ partial class Dashboard : Form {
         if(page=="Verification") Arrange();
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
+        if(page=="Monitors") {
+            bool saved=r!=null && Sources.Map("Kuma").Map("latency").Map(r.id).Get("after")!=null;
+            secondary.Enabled=r!=null && !disconnected && (saved || r.record.Get("latencyKey")!=null &&
+                State(r.id)=="up" && r.record.Get("pingMs")!=null && Fresh("Kuma"));
+        }
         if(page=="Operations") {
             if(Board=="Dependencies") primary.Text="Trace impact";
             secondary.Text=Board=="Collectors"?"Docker activity":Board=="Docker activity"?"Container":Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":

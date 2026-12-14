@@ -223,6 +223,58 @@ def ram_apply(db, approval, docker):
     return saved
 
 
+def latency_rules(db):
+    rules = {}
+    for version,approved,body in db.execute("""SELECT id,approved,plan FROM control_changes WHERE id IN (
+            SELECT max(id) FROM control_changes WHERE target LIKE 'latency/%' GROUP BY target)"""):
+        plan = json.loads(body)
+        rules[plan["uid"]] = dict(version=version,approved=approved,name=plan["name"],after=plan["after"])
+    return rules
+
+
+def latency_preview(db, draft, nodes):
+    uid = draft.get("uid")
+    if not isinstance(uid,str) or not re.fullmatch(r"monitor:[0-9]+",uid):
+        raise ValueError("Choose a Kuma monitor.")
+    current = latency_rules(db).get(uid,dict(version=0,after=None))
+    if type(draft.get("version")) is not int or current["version"]!=draft["version"]:
+        raise ValueError("Latency rule changed. Refresh the monitor.")
+    ms,required = draft.get("milliseconds"),draft.get("required")
+    if type(ms) is not int or not 0<=ms<=60000 or type(required) is not int or not 1<=required<=10:
+        raise ValueError("Choose 0–60000 ms and 1–10 readings.")
+    node = nodes.get(uid,{})
+    key = node.get("latencyKey")
+    if ms and (not key or draft.get("binding")!=key or node.get("state")!="up"
+               or type(node.get("pingMs")) not in (float,int) or not 0<=node["pingMs"]<float("inf")):
+        raise ValueError("Choose a current HTTP or port monitor with a verified target and latency.")
+    after = dict(milliseconds=ms,required=required,binding=key) if ms else None
+    if current["after"]==after:
+        raise ValueError("No change to preview.")
+    plan = dict(scope="latency",target="latency/"+uid,uid=uid,name=node["name"] if ms else current["name"],
+                before=current["after"],after=after,version=current["version"],expires=int(time.time())+300)
+    return dict(plan=plan,fingerprint=sign({"latency":plan}))
+
+
+def latency_apply(db, approval, nodes):
+    plan,fingerprint = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or fingerprint!=sign({"latency":plan}) or plan["expires"]<=time.time():
+        raise ValueError("Invalid or expired latency approval.")
+    rule = plan["after"] or dict(milliseconds=0,required=1)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        checked = latency_preview(db,dict(uid=plan["uid"],version=plan["version"],**rule),nodes)["plan"]
+        now = time.time()
+        if dict(checked,expires=plan["expires"])!=plan or plan["expires"]<=now:
+            raise ValueError("Latency rule changed. Preview again.")
+        outcome = "Saved" if plan["after"] else "Disabled"
+        change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+            VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fingerprint,json.dumps(plan),os.getlogin(),outcome)).lastrowid
+        saved = latency_rules(db)[plan["uid"]]
+        if saved["version"]!=change or saved["after"]!=plan["after"]:
+            raise ValueError("Latency rule readback failed.")
+    return dict(id=change,outcome=outcome,fingerprint=fingerprint)
+
+
 def receipts(db, target=None, receipt_id=None):
     changes = db.execute("""SELECT id,CASE WHEN target LIKE 'ram/%' THEN 'ram/'||json_extract(plan,'$.name')||'/'||substr(target,15,12)
                             ELSE target END,approved,finished,coalesce(json_extract(plan,'$.batch'),fingerprint),actor,outcome,
@@ -230,6 +282,7 @@ def receipts(db, target=None, receipt_id=None):
                                    CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target) THEN
                                        CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
+                                            WHEN target LIKE 'latency/%' AND outcome IN ('Saved','Disabled') THEN 'latency'
                                             WHEN target LIKE 'ram/%' AND outcome IN ('Saved','Disabled') THEN 'ram'
                                             WHEN outcome='Verified' AND json_extract(plan,'$.action')='set' THEN
                                                 CASE json_extract(plan,'$.scope')
@@ -249,8 +302,8 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,
-                 before=json.loads(old) if old and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/"))) else old,
-                 after=json.loads(new) if new and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/","latency/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/","latency/"))) else new)
             for i,t,a,f,h,u,o,old,new,tracking,route,key in changes]
 
 

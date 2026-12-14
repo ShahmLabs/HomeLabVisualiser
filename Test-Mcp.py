@@ -104,6 +104,14 @@ async def check(entry):
             assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
+            monitors = (await call("settings",query="latencyAlert",limit=50))["rows"]
+            editable_monitor = next((r for r in monitors if r["access"]=="Edit" and r["stored"] is None),None)
+            if editable_monitor:
+                values = dict(latencyAlert=dict(milliseconds=500,required=3))
+                latency = await call("preview",target=editable_monitor["target"],values=values)
+                assert latency["after"]["milliseconds"]==500 and latency["after"]["required"]==3
+                assert (await call("apply",fingerprint=latency["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==latency
             assistant = {r["key"]:r for r in (await call("settings",target="assistant"))["rows"]}
             if assistant["model"]["stored"] is None:
                 gateway = "https" if assistant["endpoint"]["stored"]=="loopback" else "loopback"

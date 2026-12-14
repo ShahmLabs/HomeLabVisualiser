@@ -10,6 +10,7 @@ param(
     [Parameter(ParameterSetName='Read')][hashtable]$Explain,
     [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
     [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$RamDraft,
+    [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$LatencyDraft,
     [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$AssistantDraft,
     [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
@@ -90,8 +91,11 @@ if ($Explain) {
     return Invoke-VisualizerApi 'explain' (@{id=$Brief} + $Explain)
 }
 if ($Brief) { return Invoke-VisualizerApi 'brief' @{id=$Brief} }
+if ($Registry -and @($PSBoundParameters.Keys | Where-Object {$_ -in 'AssistantDraft','RamDraft','LatencyDraft'}).Count -gt 1) {
+    throw 'Preview assistant, latency and RAM preferences separately.'
+}
+if ($Registry -and $null -ne $LatencyDraft) { return Invoke-VisualizerApi 'latency/preview' $LatencyDraft }
 if ($Registry -and $null -ne $AssistantDraft) {
-    if ($null -ne $RamDraft) { throw 'Preview assistant and RAM preferences separately.' }
     return Invoke-VisualizerApi 'assistant/preview' $AssistantDraft
 }
 if ($Registry -and $null -ne $RamDraft) { return Invoke-VisualizerApi 'ram/preview' $RamDraft }
@@ -143,6 +147,7 @@ if ($Approve -and $Approve.plan.scope -eq 'assistant') { return Invoke-Visualize
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
 if ($Approve -and $Approve.plan.target -like 'ram/*') { return Invoke-VisualizerApi 'ram/apply' $Approve }
+if ($Approve -and $Approve.plan.scope -eq 'latency') { return Invoke-VisualizerApi 'latency/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }
 if ($Approve -and $Approve.plan.scope -in 'machine','user','startup') { return Invoke-VisualizerApi 'windows/apply' $Approve }
 if ($Approve) { return Invoke-VisualizerApi 'settings/apply' $Approve }

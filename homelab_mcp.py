@@ -300,6 +300,9 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
     if node["kind"] == "coordinator":
         result["observed"].update(fields(node,"finished reportsChecked waitTimeouts timeout"))
         result["observed"]["reportedWaits"] = [task_label(name) for name in node["waitingFor"]]
+    elif node["kind"] == "monitor" and node.get("latencyKey"):
+        result["latencyAlert"] = dict(target="latency/"+uid,**fields(
+            snap["sources"]["Kuma"].get("latency",{}).get(uid,{}),"after count status version"))
     elif node["kind"] == "update":
         result["observed"]["modified"] = node["modified"]
     try:
@@ -461,7 +464,7 @@ def homelab_local_review(id: str, model_id: str="",
 @mcp.tool(annotations=READ)
 def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
                      target: str="", component_id: str="") -> dict[str,Any]:
-    """Search typed settings and last applied evidence. Optionally filter by exact target or container ID from homelab_components."""
+    """Search typed settings and last applied evidence. Filter by exact target or a container or monitor ID from homelab_components."""
     index = api("registry")
     rows = []
     for r in index["rows"]:
@@ -470,6 +473,9 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest")
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
+        if r.get("monitorUid"):
+            row["componentId"] = reference(r["monitorUid"])
+            row.update(fields(r,"consecutive pingMs heartbeat"))
         if not component_id or component_id==row.get("componentId"):
             rows.append(row)
     return dict(page(rows,query,offset,limit),missing=index["missing"],broker=index["broker"])
@@ -645,6 +651,7 @@ IMPACT = {
     "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
     "settings":"Local collector and archive limits. Check the next scan and stored settings.",
     "ram":"Local warning only. Container limits are unchanged.",
+    "latency":"Local alert for slow sampled heartbeats. No Kuma changes or extra probes.",
     "compose":"Local override draft only. No files deployed or services restarted.",
     "media":"Live application preferences. Affects all users of this instance.",
     "windows":"Windows environment. Changes apply to new processes.",
@@ -866,7 +873,7 @@ def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent (0 disables) and required (1-10). Nothing applied."""
+    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). Nothing applied."""
     index = api("registry")
     rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft","Preview")}
     editor = index["editors"].get(target)
@@ -892,6 +899,11 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             draft["value"] = values[key]
     elif adapter=="compose":
         draft = compose_draft(target,editor,values)
+    elif adapter=="latency":
+        rule = values["latencyAlert"]
+        if not isinstance(rule,dict) or rule.keys()!={"milliseconds","required"}:
+            raise ToolError("Specify milliseconds and required for latencyAlert.")
+        draft = dict(fields(editor,"uid version binding"),**rule)
     elif adapter=="ram":
         rule = values["ramAlert"]
         if not isinstance(rule,dict) or rule.keys()!={"percent","required"}:

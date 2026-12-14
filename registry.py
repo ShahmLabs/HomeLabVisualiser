@@ -238,6 +238,7 @@ def read(db, docker, snapshot, variables_only=False):
             keys = {
                 "settings": ("values","schema","previous","revision"),
                 "assistant": ("values","version","choices","digests"),
+                "latency": ("uid","version","after","binding","canEnable"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
@@ -298,6 +299,34 @@ def read(db, docker, snapshot, variables_only=False):
                         stored=saved[key],choices=choices,status=state)
             if key=="model":
                 row["modelDigest"] = saved["modelDigest"]
+
+        kuma = snapshot.get("sources",{}).get("Kuma",{})
+        current = fresh(snapshot,kuma)
+        monitors = kuma.get("nodes",{})
+        rules = control.latency_rules(db)
+        uids = {uid for uid,node in monitors.items() if node.get("latencyKey")}
+        targets = uids | {k for k,p in rules.items() if p["after"]}
+        for uid in sorted(targets,key=lambda k:monitors.get(k,{}).get("name","").casefold()):
+            policy = rules.get(uid,dict(version=0,after=None))
+            node = monitors.get(uid,{})
+            rule = policy["after"]
+            binding = node.get("latencyKey")
+            measured = kuma.get("latency",{}).get(uid,{})
+            ready = bool(current and binding and node.get("state")=="up" and node.get("pingMs") is not None)
+            editor = dict(policy,uid=uid,binding=binding,canEnable=ready) if ready or rule else None
+            status = ("Stale" if not current else "Monitor changed" if rule and rule["binding"]!=binding else
+                      "Default" if not policy["version"] else "Awaiting scan" if measured.get("version")!=policy["version"]
+                      else measured.get("status","Disabled"))
+            row = field("latency","latency/"+uid,"latencyAlert",node.get("name",policy.get("name")),"Kuma",
+                        "inventory.sqlite","Local alert from distinct sampled heartbeats. Kuma stays unchanged.",editor,
+                        monitorUid=uid,stored=rule,status=status)
+            row["observedAt"] = kuma.get("observed")
+            if ready:
+                row.update(pingMs=node["pingMs"],heartbeat=node["heartbeat"])
+            if policy["version"]:
+                row.update(desired=rule,lastApplied=rule,appliedAt=policy["approved"])
+            if status in ("Monitoring","Counting","Alert","Disabled"):
+                row.update(effective=rule,consecutive=measured.get("count",0))
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         tasks = pool.submit(control.startup_state)
@@ -453,14 +482,14 @@ def read(db, docker, snapshot, variables_only=False):
                 row["status"] = row.get("access","External")
         row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
-                                         "Cap changed","No sample","Stopped","Alert","Not resident")
+                                         "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale")
         if adapter == "settings":
             if config.get("approved") and row["key"] in config["storedKeys"]:
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])
         elif adapter == "ram":
             if "sampledAt" in row:
                 row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
-        elif adapter != "compose":
+        elif adapter not in ("compose","latency"):
             if target not in history:
                 last = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
                                      ORDER BY id DESC LIMIT 1""",(target,)).fetchone()

@@ -197,6 +197,57 @@ def ram_alerts(db,current,old,settings,observations,docker):
         observations[uid] = (node["name"],symptom)
 
 
+def latency_alerts(db,current,old,settings):
+    now = current["observed"]
+    policies = current["latency"] = control.latency_rules(db)
+    previous = old.get("latency",{})
+    contiguous = (0 < now-old.get("observed",0) <= 2*settings["pollSeconds"]+30 and
+                  not db.execute("SELECT 1 FROM incidents WHERE uid='collector:Kuma' AND ended IS NULL").fetchone())
+    observations = {}
+    for uid,policy in policies.items():
+        node = current["nodes"].get(uid,{})
+        prior = previous.get(uid,{})
+        rule = policy["after"]
+        changed = prior.get("version")!=policy["version"]
+        if not rule and not changed:
+            continue
+        reason = ("Closed after threshold change" if changed else
+                  "Monitor changed" if node.get("latencyKey")!=rule["binding"] else
+                  "Monitor down" if node["state"]=="down" else None)
+        if reason:
+            db.execute("UPDATE incidents SET ended=?, outcome=? WHERE source='Latency' AND uid=? AND ended IS NULL",
+                       (now,reason,uid))
+        if not rule:
+            continue
+        if node.get("latencyKey")!=rule["binding"]:
+            policy["status"] = "Monitor changed"
+            continue
+        stamp,ms = node["heartbeat"],node.get("pingMs")
+        policy["active"] = not reason and prior.get("active",False)
+        previous_stamp = policy["heartbeat"] = policy["approved"] if changed else prior.get("heartbeat",policy["approved"])
+        policy["count"] = 0
+        if (node["state"]!="up" or not stamp or stamp>now or type(ms) not in (int,float)
+                or not 0<=ms<float("inf") or stamp<previous_stamp):
+            policy["status"] = "No sample"
+            continue
+        if stamp==previous_stamp:
+            if contiguous and prior.get("status") in ("Monitoring","Counting","Alert"):
+                policy.update(count=prior["count"],status=prior["status"])
+            else:
+                policy["status"] = "No sample"
+            continue
+        policy["heartbeat"] = stamp
+        if ms>=rule["milliseconds"]:
+            count = prior.get("count",0) if not changed and contiguous and stamp-previous_stamp<=2*max(
+                node["intervalSeconds"],settings["pollSeconds"])+30 else 0
+            policy["count"] = min(count+1,rule["required"])
+        alert = policy["active"] = policy["count"]>=rule["required"] or (policy["active"] and ms>=rule["milliseconds"])
+        policy["status"] = "Alert" if alert else "Counting" if policy["count"] else "Monitoring"
+        symptom = f"Latency {ms} ms · limit {rule['milliseconds']} ms" if alert else None
+        observations[uid] = (node["name"],symptom)
+    record_incidents(db,"Latency",current,observations,now)
+
+
 def record(db, source, current, settings, old, docker=None):
     limit = settings["diskFreePercent"]
     now = time.time()
@@ -214,6 +265,7 @@ def record(db, source, current, settings, old, docker=None):
         if source == "Docker":
             service_readings(db,current,old,settings,readings)
         if source == "Kuma":
+            latency_alerts(db,current,old,settings)
             batch = current.pop("history",[])
             earliest = now - settings["historyHours"]*3600
             current["historyRead"] = len(batch)
@@ -268,6 +320,10 @@ def record(db, source, current, settings, old, docker=None):
             for uid, sample in current.get("samples", {}).items()
         ))
 
+    record_incidents(db,source,current,observations,now,docker,limit)
+
+
+def record_incidents(db,source,current,observations,now,docker=None,limit=None):
     active = dict(db.execute("SELECT uid,id FROM incidents WHERE source=? AND ended IS NULL", (source,)))
     for uid, (name, symptom) in observations.items():
         incident = active.pop(uid, None)
@@ -373,7 +429,7 @@ def incident_context(snapshot):
             previous[row["source"],row["uid"]].append(row["opened"])
     for row in active:
         name, uid, onset = row["source"],row["uid"],row["opened"]
-        source = sources.get(name,{})
+        source = sources.get("Kuma" if name=="Latency" else name,{})
         earlier = sum(0 < onset-t <= 86400 for t in previous[name,uid])
         if earlier:
             row["priorOpenings"] = earlier
@@ -383,6 +439,8 @@ def incident_context(snapshot):
         if not fresh(snapshot,source) or source["observed"] != row["last_seen"]:
             continue
         node = source.get("nodes",{}).get(uid,{})
+        if name=="Latency":
+            row.update(evidenceAt=node.get("heartbeat"),evidenceKind="Kuma heartbeat")
         if node.get("kind") == "execution":
             row.update(evidenceAt=node["lastEvent"],evidenceKind="Task event")
         elif node.get("kind") == "coordinator":

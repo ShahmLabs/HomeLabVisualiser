@@ -13,11 +13,11 @@ partial class Dashboard {
         var graph=nodes.ToDictionary(p=>p.Key,p=>{
             var n=(Obj)p.Value;
             return new {name=anonymous?"":ComponentName(n),kind=n.Str("kind"),state=disconnected?"Stale":State(p.Key),
-                health=n.Str("health"),source=!Fresh(owners.Str(p.Key))};
+                health=n.Str("health"),source=!Fresh(owners.Str(p.Key)) || Sources.Map(owners.Str(p.Key)).Yes("reused")};
         });
         var edges=Sources.SelectMany(p=>((Obj)p.Value).Rows("edges").Select(e=>new {
             a=e.Str("a"),b=e.Str("b"),relation=e.Str("relation"),condition=e.Str("condition"),
-            collector=p.Key,observed=((Obj)p.Value).Get("observed"),source=!Fresh(p.Key)
+            collector=p.Key,observed=((Obj)p.Value).Get("observed"),source=!Fresh(p.Key) || ((Obj)p.Value).Yes("reused")
         })).ToArray();
         return RunLocalModule(new {root,scenario,format,anonymous,selected,nodes=graph,edges});
     }
@@ -52,83 +52,106 @@ partial class Dashboard {
         return table;
     }
     void Impact(string id) {
-        using(var f=Sheet("Dependency impact · "+ComponentName(nodes.Map(id)),548)) {
-            f.ClientSize=new Size(D(808),D(548));
-            var mode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Scenario"};
-            mode.Items.AddRange(new[]{"Loss of service","Degraded service"}); mode.SelectedIndex=0;
-            mode.SetBounds(D(18),D(20),D(181),D(30));
-            var summary=Caption("",Strong,Ink);
-            summary.SetBounds(D(213),D(10),D(572),D(45));
-            var paths=ReviewTable("Potential dependents");
-            paths.SetBounds(D(18),D(62),D(772),D(229));
-            foreach(string label in new[]{"Component","Kind","Hops","Impact","Restore step"}) paths.Columns.Add(label,label);
-            paths.Columns[0].FillWeight=234; paths.Columns[2].FillWeight=63; paths.Columns[3].FillWeight=123;
-            var detail=new RichTextBox { ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=Paper,ForeColor=Ink,
-                DetectUrls=false,AccessibleName="Dependency path" };
-            detail.SetBounds(D(18),D(301),D(772),D(130));
-            var note=Caption("",Small,Hint);
-            note.SetBounds(D(18),D(437),D(772),D(43));
-            var focus=Command(f,"Focus on map",18,493,140); Accent(focus);
-            var close=Command(f,"Close",678,493,112); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
-            f.Controls.AddRange(new Control[]{mode,summary,paths,detail,note});
-            var inventory=nodes;
-            Obj steps=new Obj();
-            Action show=delegate {
-                var row=paths.CurrentRow;
-                focus.Enabled=row!=null && row.Tag!=null;
-                if(!focus.Enabled) { detail.Clear(); return; }
-                string current=(string)row.Tag;
-                var text=new StringBuilder();
-                while(steps.ContainsKey(current)) {
-                    var hop=steps.Map(current);
-                    string parent=hop.Str("parent");
-                    text.AppendLine(ComponentName(inventory.Map(current))+"  →  "+hop.Str("relation")+"  →  "+ComponentName(inventory.Map(parent)))
-                        .AppendLine(hop.Str("collector")+"   ·   "+Sentence(hop.Str("evidence"))+"   ·   "+When(hop.Get("observed")));
-                    if(hop.Str("condition")!="") text.AppendLine(hop.Str("condition"));
-                    if(hop.Str("reason")!="") text.AppendLine(hop.Str("reason"));
-                    foreach(string other in hop.Items("alternatives")) text.AppendLine("Possible alternative    "+ComponentName(inventory.Map(other)));
-                    text.AppendLine(); current=parent;
-                }
-                detail.Text=text.ToString(); detail.Select(0,0); detail.ScrollToCaret();
-            };
-            paths.SelectionChanged+=delegate { show(); };
-            focus.Click+=delegate {
-                string target=(string)paths.CurrentRow.Tag;
-                f.Close(); FocusMap(target);
-            };
-            EventHandler load=async delegate {
-                mode.Enabled=focus.Enabled=false; paths.Rows.Clear(); steps.Clear();
-                summary.Text="Tracing current relationships…"; note.Text="";
-                if(disconnected || !nodes.ContainsKey(id) || !Fresh(owners.Str(id))) {
-                    summary.Text="Current evidence unavailable. Refresh the map."; return;
-                }
-                inventory=nodes;
-                try {
-                    var data=await GraphRequest(id,mode.SelectedIndex==0?"loss":"degradation");
-                    if(!f.Visible) return;
-                    bool cycle=data.Items("blocked").Length>0;
-                    var records=data.Rows("rows").ToArray();
-                    summary.Text=data.Str("direct")+" direct   ·   "+(records.Length-data.Num("direct"))+" indirect   ·   "+
-                        data.Str("unknown")+" excluded   ·   "+DateTime.Now.ToString("HH:mm:ss");
-                    note.ForeColor=cycle || data.Num("unknown")>0?Amber:Hint;
-                    note.Text=cycle?"Cycle detected. Restore order withheld. Check dependencies and owners.":
-                        records.Length==0?"No current paths found. Missing or stale relationships can hide dependencies.":
-                        "Possible impact only. The selected component is step 1. Verify owners and interlocks before maintenance.";
-                    foreach(var hop in records) {
-                        string uid=hop.Str("id"); steps[uid]=hop;
-                        var node=inventory.Map(uid);
-                        int i=paths.Rows.Add(ComponentName(node),Sentence(node.Str("kind")),(int)hop.Num("depth"),
-                            hop.Yes("conditional")?"Conditional":"Dependent",hop.Get("step"));
-                        paths.Rows[i].Tag=uid;
-                    }
-                    show();
-                } catch(Exception) {
-                    if(f.Visible) summary.Text="Cannot trace. Check the local Node.js installation.";
-                } finally { if(f.Visible) mode.Enabled=true; }
-            };
-            mode.SelectionChangeCommitted+=load; f.Shown+=load;
-            f.ShowDialog(this);
-        }
+        using(var f=ImpactSheet(id)) f.ShowDialog(this);
+    }
+    Form ImpactSheet(string id) {
+        var f=Sheet("Dependency impact · "+ComponentName(nodes.Map(id)),548);
+        f.ClientSize=new Size(D(808),D(548));
+        var mode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Scenario"};
+        mode.Items.AddRange(new[]{"Loss of service","Degraded service"}); mode.SelectedIndex=0;
+        mode.SetBounds(D(18),D(20),D(181),D(30));
+        var summary=Caption("",Strong,Ink);
+        summary.SetBounds(D(213),D(10),D(395),D(45));
+        var filter=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Dependent type",Enabled=false};
+        filter.SetBounds(D(612),D(20),D(178),D(30));
+        var paths=ReviewTable("Potential dependents");
+        paths.SetBounds(D(18),D(62),D(772),D(229));
+        foreach(string label in new[]{"Component","Kind","Hops","Impact","Restore step"}) paths.Columns.Add(label,label);
+        paths.Columns[0].FillWeight=234; paths.Columns[2].FillWeight=63; paths.Columns[3].FillWeight=123;
+        var detail=new RichTextBox { ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=Paper,ForeColor=Ink,
+            DetectUrls=false,AccessibleName="Dependency path" };
+        detail.SetBounds(D(18),D(301),D(772),D(130));
+        var note=Caption("",Small,Hint);
+        note.SetBounds(D(18),D(437),D(772),D(43));
+        var focus=Command(f,"Focus on map",18,493,140); Accent(focus);
+        var close=Command(f,"Close",678,493,112); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
+        f.Controls.AddRange(new Control[]{mode,summary,paths,detail,note,filter});
+        var inventory=nodes;
+        Obj steps=new Obj();
+        Obj[] records=new Obj[0];
+        string[] kinds=new string[0];
+        Action show=delegate {
+            var row=paths.CurrentRow;
+            focus.Enabled=row!=null && row.Tag!=null;
+            if(!focus.Enabled) { detail.Clear(); return; }
+            string current=(string)row.Tag;
+            var text=new StringBuilder();
+            while(steps.ContainsKey(current)) {
+                var hop=steps.Map(current);
+                string parent=hop.Str("parent");
+                text.AppendLine(ComponentName(inventory.Map(current))+"  →  "+hop.Str("relation")+"  →  "+ComponentName(inventory.Map(parent)))
+                    .AppendLine(hop.Str("collector")+"   ·   "+Sentence(hop.Str("evidence"))+"   ·   "+When(hop.Get("observed")));
+                if(hop.Str("condition")!="") text.AppendLine(hop.Str("condition"));
+                if(hop.Str("reason")!="") text.AppendLine(hop.Str("reason"));
+                foreach(string other in hop.Items("alternatives")) text.AppendLine("Possible alternative    "+ComponentName(inventory.Map(other)));
+                text.AppendLine(); current=parent;
+            }
+            detail.Text=text.ToString(); detail.Select(0,0); detail.ScrollToCaret();
+        };
+        paths.SelectionChanged+=delegate { show(); };
+        Action populate=delegate {
+            paths.Rows.Clear();
+            string kind=filter.SelectedIndex>0?kinds[filter.SelectedIndex-1]:"";
+            foreach(var hop in records) {
+                string uid=hop.Str("id");
+                var node=inventory.Map(uid);
+                if(kind!="" && kind!=node.Str("kind")) continue;
+                int i=paths.Rows.Add(ComponentName(node),KindName(node.Str("kind")),(int)hop.Num("depth"),
+                    hop.Yes("conditional")?"Conditional":"Dependent",hop.Get("step"));
+                paths.Rows[i].Tag=uid;
+            }
+            show();
+        };
+        filter.SelectionChangeCommitted+=delegate { populate(); };
+        focus.Click+=delegate {
+            string target=(string)paths.CurrentRow.Tag;
+            f.Close(); FocusMap(target);
+        };
+        EventHandler load=async delegate {
+            string selected=filter.SelectedIndex>0?kinds[filter.SelectedIndex-1]:"";
+            mode.Enabled=focus.Enabled=filter.Enabled=false; paths.Rows.Clear(); steps.Clear();
+            summary.Text="Tracing current relationships…"; note.Text="";
+            if(disconnected || !nodes.ContainsKey(id) || !Fresh(owners.Str(id)) || Sources.Map(owners.Str(id)).Yes("reused")) {
+                summary.Text="Current evidence unavailable. Refresh the map."; return;
+            }
+            inventory=nodes;
+            try {
+                var data=await GraphRequest(id,mode.SelectedIndex==0?"loss":"degradation");
+                if(!f.Visible) return;
+                bool cycle=data.Items("blocked").Length>0;
+                records=data.Rows("rows").ToArray();
+                foreach(var hop in records) steps[hop.Str("id")]=hop;
+                var counts=records.GroupBy(r=>inventory.Map(r.Str("id")).Str("kind")).OrderBy(g=>KindName(g.Key)).ToArray();
+                kinds=counts.Select(g=>g.Key).ToArray();
+                filter.Items.Clear();
+                filter.Items.Add("All types ("+records.Length+")");
+                foreach(var group in counts) filter.Items.Add(KindName(group.Key)+" ("+group.Count()+")");
+                filter.SelectedIndex=Array.IndexOf(kinds,selected)+1;
+                filter.Enabled=counts.Length>1;
+                summary.Text=data.Str("direct")+" direct   ·   "+(records.Length-data.Num("direct"))+" indirect   ·   "+
+                    data.Str("unknown")+" excluded   ·   "+DateTime.Now.ToString("HH:mm:ss");
+                note.ForeColor=cycle || data.Num("unknown")>0?Amber:Hint;
+                note.Text=cycle?"Cycle detected. Restore order withheld. Check dependencies and owners.":
+                    data.Num("unknown")>0?"Missing or stale links. Restore order withheld. Refresh the affected collectors.":
+                    records.Length==0?"No current paths found. Missing or stale relationships can hide dependencies.":
+                    "Possible impact only. The selected component is step 1. Verify owners and interlocks before maintenance.";
+                populate();
+            } catch(Exception) {
+                if(f.Visible) summary.Text="Cannot trace. Check the local Node.js installation.";
+            } finally { if(f.Visible) mode.Enabled=true; }
+        };
+        mode.SelectionChangeCommitted+=load; f.Shown+=load;
+        return f;
     }
     void ExportGraph(string id) {
         using(var f=Sheet("Export topology",255)) {

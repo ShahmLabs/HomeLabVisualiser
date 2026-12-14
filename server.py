@@ -165,7 +165,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None):
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
     events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
               for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
-    snapshot = dict(sources=sources, effective=config["values"], revision=config["revision"],
+    snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()

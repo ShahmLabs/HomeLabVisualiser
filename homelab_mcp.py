@@ -259,6 +259,70 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
 
 
 @mcp.tool(annotations=READ)
+def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]="loss",
+                   dependent_id: str="", kind: str="", query: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
+    """List shared resources and upstreams. Supply a component ID to simulate potential impact locally. Filter dependents by kind or add a dependent ID for its path back to the root. Steps are conditional guidance with the root first. No failover or outage is verified."""
+    snap = api("topology")
+    inventory_rows = inventory(snap)
+    nodes = {r["id"]:r for r in inventory_rows.values()}
+    current = {k:freshness(snap,k)=="Current" for k in snap["sources"]}
+    if not component_id:
+        if dependent_id or scenario!="loss":
+            raise ToolError("Choose the component to simulate first.")
+        if "dependencies" not in snap:
+            raise ToolError("Update the collector for the dependency summary.")
+        rows = []
+        for group in snap["dependencies"]:
+            node = inventory_rows.get(group["uid"])
+            if not node or kind and node["kind"]!=kind:
+                continue
+            users = [inventory_rows.get(uid) for uid in group["consumers"]]
+            fresh = all(current[k] for k in group["collectors"]) and all(
+                r and r["freshness"]=="Current" for r in [node,*users])
+            rows.append(dict(component=node,users=len(users),current=fresh,
+                             **fields(group,"relations collectors"),
+                             examples=[fields(r,"id name kind") for r in users if r]))
+        rows.sort(key=lambda row:(-row["users"],row["component"]["name"]))
+        summary = page(rows,query,offset,limit)
+        for group in summary["rows"]:
+            group["examples"] = group["examples"][:3]
+        return dict(summary,scannedAt=snap.get("scannedAt"))
+
+    if component_id not in nodes or nodes[component_id]["freshness"]!="Current":
+        raise ToolError("Choose a current component. Refresh stale or cached evidence first.")
+    graph = {key:dict(fields(r,"state health"),source=r["freshness"]!="Current") for key,r in nodes.items()}
+    links = [dict(a=reference(e["a"]),b=reference(e["b"]),relation=e["relation"],collector=name,
+                  observed=source.get("observed"),source=not current[name])
+             for name,source in snap["sources"].items() for e in source.get("edges",[])]
+    data = dict(nodes=graph,edges=links,root=component_id,scenario=scenario)
+    try:
+        result = subprocess.run([r"C:\Program Files\nodejs\node.exe",str(HERE/"topology.mjs"),"--desktop"],
+            input=json.dumps(data),encoding="utf8",capture_output=True,timeout=10,check=True,
+            env={"SystemRoot":os.environ["SystemRoot"]},creationflags=subprocess.CREATE_NO_WINDOW)
+        trace = json.loads(result.stdout)
+    except (OSError,ValueError,subprocess.SubprocessError):
+        raise ToolError("Impact trace unavailable. Check the installed topology module and Node.js.") from None
+    steps = {r["id"]:r for r in trace["rows"]}
+    counts = Counter(nodes[key]["kind"] for key in steps)
+    selected = [r for k,r in steps.items() if not kind or nodes[k]["kind"]==kind]
+    if dependent_id:
+        if kind or query:
+            raise ToolError("Omit kind and query to read the entire evidence path.")
+        if dependent_id not in steps:
+            raise ToolError("No current impact path to this dependent. Check the scenario and evidence.")
+        selected = []
+        while dependent_id in steps:
+            hop = steps[dependent_id]
+            selected.append(hop)
+            dependent_id = hop["parent"]
+    rows = [dict(hop,name=nodes[hop["id"]]["name"],kind=nodes[hop["id"]]["kind"],
+                 parentName=nodes[hop["parent"]]["name"]) for hop in selected]
+    return dict(page(rows,query,offset,limit),root=nodes[component_id],scenario=scenario,
+                direct=trace["direct"],indirect=len(steps)-trace["direct"],excluded=trace["unknown"],
+                cycle=bool(trace["blocked"]),byKind=dict(counts),scannedAt=snap.get("scannedAt"))
+
+
+@mcp.tool(annotations=READ)
 def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
                       offset: int=0, limit: int=20) -> dict[str,Any]:
     """List retained scheduler runs for a task or execution ID (including Events incidents). Pass a runId for its paged timeline. Times are Unix seconds. Scheduler completion alone cannot verify application success."""

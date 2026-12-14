@@ -18,6 +18,21 @@ location / {
 
 
 class NetworkTests(unittest.TestCase):
+    def test_dependencies_count_distinct_consumers_and_preserve_compose_identity(self):
+        sources = dict(Docker=dict(edges=[
+            dict(a="compose:web",b="compose:db",relation="depends on"),
+            dict(a="compose:web",b="compose:db",relation="depends on"),
+            dict(a="container:a",b="shared",relation="mounts"),
+            dict(a="container:b",b="shared",relation="mounts"),
+            dict(a="container:b",b="solo",relation="mounts"),
+            dict(a="container:b",b="host",relation="runs on")]),
+            Proxy=dict(edges=[dict(a="route",b="container:a",relation="proxies to")]))
+        index = {row["uid"]:row for row in network.dependencies(sources)}
+        self.assertEqual(set(index),{"compose:db","shared","container:a"})
+        self.assertEqual(index["compose:db"]["consumers"],["compose:web"])
+        self.assertEqual(index["shared"]["consumers"],["container:a","container:b"])
+        self.assertEqual(index["container:a"]["collectors"],["Proxy"])
+
     def test_kuma_endpoint_matches_require_unique_alias_or_exact_proxy_port(self):
         import hashlib
         def monitor(host,port):

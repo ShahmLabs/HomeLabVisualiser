@@ -108,6 +108,28 @@ partial class Dashboard {
         return source.Num(key)<1000?source.Str(key)+" ms":(source.Num(key)/1000).ToString("0.##")+" s";
     }
     void OperationRows() {
+        if(Board=="Dependencies") {
+            Columns("","Dependency","Kind","Count","Used by","Evidence");
+            grid.Columns[0].FillWeight=175; grid.Columns[2].FillWeight=52;
+            grid.Columns[3].FillWeight=180; grid.Columns[4].FillWeight=87;
+            foreach(var group in snapshot.Rows("dependencies").OrderByDescending(g=>g.Items("consumers").Length)
+                       .ThenBy(g=>ComponentName(nodes.Map(g.Str("uid"))))) {
+                string uid=group.Str("uid");
+                if(!nodes.ContainsKey(uid)) continue;
+                var node=nodes.Map(uid);
+                var ids=group.Items("consumers").Cast<string>().ToArray();
+                var names=ids.Where(nodes.ContainsKey).Select(k=>ComponentName(nodes.Map(k))).OrderBy(k=>k).ToArray();
+                bool stale=disconnected || !Fresh(owners.Str(uid)) || !group.Items("collectors").Cast<string>().All(Fresh)
+                    || ids.Any(k=>!nodes.ContainsKey(k) || !Fresh(owners.Str(k)));
+                string users=String.Join(", ",names.Take(2))+(names.Length>2?"  +"+(names.Length-2):"");
+                var relations=group.Items("relations");
+                int inferred=relations.Count(r=>new[]{"proxies to","path on","matches A template"}.Contains((string)r));
+                string evidence=stale?"Stale":inferred==0?Val(group.Get("collectors")):inferred==relations.Length?"Inferred":"Mixed";
+                Row(uid,node,ComponentName(node),KindName(node.Str("kind")),ids.Length.ToString(),users,evidence);
+                rows.Last().searchable=String.Join(" ",names)+" "+Val(group.Get("relations"));
+            }
+            return;
+        }
         if(Board=="Collectors") {
             Columns("","Collector","Status","Observed","Run time","Wait","Nodes","Links","Error");
             grid.Columns[7].Visible=Sources.Values.Cast<Obj>().Any(s=>s.Get("error")!=null);
@@ -177,7 +199,6 @@ partial class Dashboard {
             grid.Columns[1].FillWeight=168; grid.Columns[4].FillWeight=125;
         } else if(Board=="Service reliability") Columns("","Container","Score","Running","Stable","Probe","Dependencies");
         else if(Board=="Container resources") Columns("","Container","CPU","RAM","RAM cap","Reserved","RAM alert");
-        else if(Board=="Dependencies") Columns("","Container","Dependency","Kind","State","Source");
         else if(Board=="Storage and backups") Columns("","Storage","Kind","Capacity","Free","State","Restore test");
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Observed");
         else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
@@ -212,11 +233,6 @@ partial class Dashboard {
                 Row(p.id,n,name,Percent(sample,"cpu"),Percent(sample,"memory"),limits.Str("memory")=="0"?"Uncapped":Capacity(limits.Get("memory")),
                     Capacity(limits.Get("reservation")),sample==null?"Unknown":rule.Count==0?"Off":
                     rule.Num("limit")!=limits.Num("memory")?"Paused":Percent(rule,"threshold"));
-            } else if(Board=="Dependencies" && kind=="container") {
-                foreach(var e in Sources.Map("Docker").Rows("edges").Where(e=>e.Str("a")==p.id && e.Str("relation")=="depends on")) {
-                    string target=e.Str("b");
-                    Row(p.id,n,name,ComponentName(nodes.Map(target)),Sentence(nodes.Map(target).Str("kind")),Sentence(State(target)),"Docker");
-                }
             }
         }
     }

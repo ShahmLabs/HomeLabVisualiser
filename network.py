@@ -226,6 +226,27 @@ def monitor_links(kuma, docker, proxy, memberships, aliases):
             monitor["mapping"] = "Ambiguous target" if targets else "No local match"
 
 
+def dependencies(sources):
+    """Group shared resources and upstreams by distinct direct consumers."""
+    resources = {"joins","mounts","uses image","path on","configured on","matches A template",
+                 "configured certificate","references script","configured to launch","placed on"}
+    upstreams = {"depends on","proxies to"}
+    consumers = defaultdict(set)
+    relations = defaultdict(set)
+    collectors = defaultdict(set)
+    for name, source in sources.items():
+        for edge in source.get("edges",[]):
+            relation = edge["relation"]
+            if relation not in resources and relation not in upstreams:
+                continue
+            uid = edge["b"]
+            consumers[uid].add(edge["a"])
+            relations[uid].add(relation)
+            collectors[uid].add(name)
+    return [dict(uid=uid,consumers=sorted(users),relations=sorted(relations[uid]),collectors=sorted(collectors[uid]))
+            for uid,users in consumers.items() if len(users)>1 or relations[uid] & upstreams]
+
+
 def correlate(sources):
     docker = sources.get("Docker", {})
     dns = sources.get("DNS", {})

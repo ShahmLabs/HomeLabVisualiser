@@ -67,7 +67,7 @@ partial class Dashboard : Form {
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
-        views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off");
+        views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
@@ -185,7 +185,8 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact});
+        impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
         tray.Icon=Icon;
@@ -366,14 +367,15 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,review,brief,views,inputs,alerts}) if(b.Visible) {
+        foreach(var b in new[]{primary,secondary,environment,impact,review,brief,views,inputs,alerts}) if(b.Visible) {
             int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
+        if(page=="Containers" && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
-        subtitle.SetBounds(0,D(3),right-width-D(6),D(36));
+        subtitle.SetBounds(0,D(3),Math.Max(0,right-width-D(6)),D(36));
         ownerList.SetBounds(0,D(5),Math.Min(D(128),right-width-D(8)),D(32));
         top+=D(48);
         grid.SetBounds(D(24),top,w,h-top-D(39));
@@ -700,6 +702,7 @@ partial class Dashboard : Form {
                 return tokens.All(t=>text.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0);
             });
         } else if(term.Length!=0) query=query.Where(r=>r.cells.Any(v=>v.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
+            || (Board=="Dependencies" && r.searchable.IndexOf(term,StringComparison.CurrentCultureIgnoreCase)>=0)
             || (page=="Compose" && r.id.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (page=="History" && (r.record.Str("targetKey")+" "+r.record.Str("fingerprint")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || ((page=="Windows" || page=="History") && (r.record.Str("key")+" "+r.record.Str("target")).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
@@ -815,6 +818,8 @@ partial class Dashboard : Form {
             footer.Text=extra.Count==0?"No saved review. Choose Check maintenance.":(old?"Historical":"Last review")+"   ·   "+When(extra.Get("checked"))+"   ·   "+extra.Str("baseline");
         }
         if(Board=="Service reliability") footer.Text="Passing samples / total samples    ·    Score averages available checks    ·    —  Insufficient evidence";
+        if(Board=="Dependencies" && rows.Count>0)
+            footer.Text=total+" of "+rows.Count+" dependencies    ·    Shared resources, Compose requirements and proxy upstreams";
         if(Board=="Docker activity") {
             string state=extra.Str("status","Connecting…");
             footer.ForeColor=extra.Yes("stale") || state.StartsWith("Disconnected")?Amber:Hint;
@@ -939,13 +944,21 @@ partial class Dashboard : Form {
         if(page=="Containers") {
             Columns("Containers","Container","Address","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
             grid.Columns[0].FillWeight=190; grid.Columns[7].FillWeight=190;
-            grid.Columns[0].MinimumWidth=D(148); grid.Columns[7].MinimumWidth=D(155);
-            grid.Columns[3].MinimumWidth=D(88); grid.Columns[6].MinimumWidth=D(79);
+            grid.Columns[1].HeaderText="Link";
+            foreach(DataGridViewColumn col in grid.Columns) {
+                col.DefaultCellStyle.Padding=new Padding(D(4),0,0,0);
+                col.HeaderCell.Style.Padding=col.DefaultCellStyle.Padding;
+            }
+            grid.Columns[0].MinimumWidth=D(144); grid.Columns[1].MinimumWidth=D(54);
+            grid.Columns[2].MinimumWidth=D(77); grid.Columns[3].MinimumWidth=D(80);
+            grid.Columns[4].MinimumWidth=D(61); grid.Columns[5].MinimumWidth=D(66);
+            grid.Columns[6].MinimumWidth=D(75); grid.Columns[7].MinimumWidth=D(146);
             foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && nodes.Map(p.Key).Str("health")!="unhealthy").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var s=Fresh("Stats") && Fresh("Docker") ? Stats.Map("samples").Map(p.Key):null;
                 Row(p.Key,n,ComponentName(n),Service(p.Key)!=null?"Copy":"",Sentence(State(p.Key)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"—",
-                    Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),Units(s.Str("usage","—")));
+                    Percent(s,"cpu"),Percent(s,"memory"),n.Str("restarts"),
+                    Regex.Replace(Units(s.Str("usage","—")),@" ([kKMGT]?i?B) / ([\d.]+) \1$"," / $2 $1"));
             }
         } else if(page=="Topology map") {
             ShowMap();
@@ -1051,6 +1064,8 @@ partial class Dashboard : Form {
     void Actions() {
         var r=Selected;
         alerts.Visible=page=="Incidents";
+        impact.Visible=page=="Containers";
+        impact.Enabled=r!=null && !disconnected && Fresh("Docker");
         views.Visible=page=="Inventory";
         inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
@@ -1097,6 +1112,7 @@ partial class Dashboard : Form {
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
         if(page=="Operations") {
+            if(Board=="Dependencies") primary.Text="Trace impact";
             secondary.Text=Board=="Collectors"?"Docker activity":Board=="Docker activity"?"Container":Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
                 Board=="Container resources"?"RAM alert":"Topology";
             secondary.Visible=Board!="Recent changes";

@@ -32,6 +32,14 @@ async def check(entry):
             assert "dockerStream" in status
             assert "status" in await call("activity",view="notices")
             assert "rows" in await call("activity",view="events")
+            dependencies = await call("impact",limit=5)
+            target = next((r for r in dependencies["rows"] if r["current"]),None)
+            if target:
+                root = target["component"]["id"]
+                impact = await call("impact",component_id=root,scenario="degradation")
+                assert impact["root"]["id"]==root and impact["direct"]>0
+                assert impact["total"]==sum(impact["byKind"].values())==impact["direct"]+impact["indirect"]
+                assert all(r["conditional"] and len(r["parent"])==24 for r in impact["rows"])
             executions = await call("components",kind="execution",limit=1)
             if executions["rows"]:
                 task = executions["rows"][0]["id"]

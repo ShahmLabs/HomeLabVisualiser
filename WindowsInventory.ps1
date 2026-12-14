@@ -55,6 +55,7 @@ function Get-ScriptEvidence([string]$Path) {
 function Get-TaskInventory {
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
+    $folders = @{}
     foreach ($task in Get-ScheduledTask) {
         $item = @{
             Name = $task.TaskPath + $task.TaskName
@@ -72,7 +73,7 @@ function Get-TaskInventory {
                 $kind = $trigger.CimClass.CimClassName -replace '^MSFT_Task','' -replace 'Trigger$',''
                 "$kind enabled=$($trigger.Enabled) start=$($trigger.StartBoundary) repeat=$($trigger.Repetition.Interval)"
             })
-            actionTypes = @($task.Actions | ForEach-Object { $_.CimClass.CimClassName -replace '^MSFT_Task','' })
+            actionTypes = @(foreach ($action in $task.Actions) { $action.CimClass.CimClassName -replace '^MSFT_Task','' })
             actions = @(foreach ($action in $task.Actions) {
                 if (!$action.Execute) { continue }
                 $entry = @{program=$action.Execute.Trim('"')}
@@ -86,8 +87,10 @@ function Get-TaskInventory {
             })
         }
         try {
-            $folder = $scheduler.GetFolder(($task.TaskPath -replace '(?<=.)\\$',''))
-            $info = $folder.GetTask($task.TaskName)
+            if (!$folders.ContainsKey($task.TaskPath)) {
+                $folders[$task.TaskPath] = $scheduler.GetFolder(($task.TaskPath -replace '(?<=.)\\$',''))
+            }
+            $info = $folders[$task.TaskPath].GetTask($task.TaskName)
             $item.lastResult = '0x{0:X8}' -f [int]$info.LastTaskResult
             $item.missed = $info.NumberOfMissedRuns
             if ($info.LastRunTime.Year -gt 1900) { $item.lastRun = $info.LastRunTime.ToString('o') }
@@ -130,9 +133,9 @@ $storage = try {
 } catch { $null }
 $serviceLinks = $null
 try {
-    $serviceLinks = @(Get-CimInstance Win32_DependentService -Property Antecedent,Dependent | ForEach-Object {
-        if (!$_.Dependent.Name -or !$_.Antecedent.Name) { throw 'Incomplete service dependency' }
-        @{consumer=$_.Dependent.Name; required=$_.Antecedent.Name}
+    $serviceLinks = @(foreach ($link in Get-CimInstance Win32_DependentService -Property Antecedent,Dependent) {
+        if (!$link.Dependent.Name -or !$link.Antecedent.Name) { throw 'Incomplete service dependency' }
+        @{consumer=$link.Dependent.Name; required=$link.Antecedent.Name}
     })
 } catch { $serviceLinks = $null }
 @{
@@ -140,12 +143,15 @@ try {
     resources = @{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
-    service = @(Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop |
-        Select-Object Name,@{n='display';e={$_.DisplayName}},@{n='state';e={$_.State}},@{n='start';e={$_.StartMode}},
-            @{n='delayed';e={$_.DelayedAutoStart}},@{n='pid';e={$_.ProcessId}},@{n='acceptsStop';e={$_.AcceptStop}})
-    process = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize |
-        Where-Object CreationDate | Select-Object Name,@{n='pid';e={$_.ProcessId}},@{n='parent';e={$_.ParentProcessId}},
-            @{n='created';e={$_.CreationDate.ToUniversalTime().ToString('o')}},@{n='workingSet';e={$_.WorkingSetSize}})
+    service = @(foreach ($service in Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop) {
+        @{Name=$service.Name; display=$service.DisplayName; state=$service.State; start=$service.StartMode
+          delayed=$service.DelayedAutoStart; pid=$service.ProcessId; acceptsStop=$service.AcceptStop}
+    })
+    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize) {
+        if (!$process.CreationDate) { continue }
+        @{Name=$process.Name; pid=$process.ProcessId; parent=$process.ParentProcessId
+          created=$process.CreationDate.ToUniversalTime().ToString('o'); workingSet=$process.WorkingSetSize}
+    })
     task = $tasks
     scripts = $scripts
     environment = @{

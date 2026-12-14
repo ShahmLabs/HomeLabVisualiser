@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.142
+# Homelab Visualizer 0.143
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.143 preview
+
+Compose supports managed named volumes. The dashboard and MCP show which storage will be created, reused or retained. Removing a stack preserves named volumes. History and Saved stacks can restore the pinned configuration. Rollback cannot undo changes inside a volume. In two isolated Docker rehearsals, a marker survived container replacement, stack removal and recovery by each route.
 
 ## 0.142 preview
 

@@ -28,7 +28,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, kuma, task_events
+from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, admission, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
 from monitoring import acknowledge, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
@@ -46,7 +46,7 @@ TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
 
-def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None):
+def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signal=None):
     start = time.monotonic()
     config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
     sources = {}
@@ -96,6 +96,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None):
                 network.rates(current, old)
             if source == "Events":
                 task_runs(current,old,sources.get("Windows"))
+                current["failureUpdates"] = "Subscribed" if task_signal and task_signal.subscription else "Polling"
             if source == "WUD":
                 coordinator_runs(current,old,sources.get("Events",{}))
         except Exception as exc:
@@ -298,7 +299,7 @@ def collect():
     while not stopping.is_set():
         try:
             DATA.mkdir(exist_ok=True)
-            with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+            with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db, closing(TaskSignal()) as tasks:
                 initialize(db)
                 latest = cached_snapshot(db)
                 meter = CollectorMeter()
@@ -306,14 +307,20 @@ def collect():
                 while not stopping.is_set():
                     reload_settings.clear()
                     docker_changed.clear()
-                    latest = scan(db,routine=routine,meter=meter)
+                    tasks.subscribe()
+                    latest = scan(db,routine=routine,meter=meter,task_signal=tasks)
                     deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
                     while not stopping.is_set() and time.monotonic() < deadline:
                         if reload_settings.wait(min(0.5, max(0, deadline-time.monotonic()))):
                             break
+                        changed = {}
+                        if tasks.changed():
+                            changed["Events"] = task_events
                         if docker_changed.is_set():
                             docker_changed.clear()
-                            latest = scan(db, {"Docker": PROBES["Docker"]}, json.loads(latest), meter=meter)
+                            changed["Docker"] = PROBES["Docker"]
+                        if changed:
+                            latest = scan(db, changed, json.loads(latest), meter=meter,task_signal=tasks)
                             if reload_settings.wait(1):
                                 break
                     routine = not reload_settings.is_set()

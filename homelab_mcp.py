@@ -285,7 +285,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     result["collectors"] = {}
     for name, source in sources.items():
         status = freshness(snap,name)
-        keys = "observed durationMs waitMs cpuMs taskRead" if status == "Current" and "waitMs" in source else "observed"
+        keys = "observed durationMs waitMs cpuMs taskRead failureUpdates failureRead" if status == "Current" and "waitMs" in source else "observed"
         result["collectors"][name] = dict(fields(source,keys),status=status)
     result["endpoints"] = [dict(row,componentId=reference(key)) for key,row in snap.get("endpoints",{}).items()
                            if freshness(snap,"Docker")=="Current" and freshness(snap,row["source"])=="Current"]

@@ -869,6 +869,12 @@ partial class Dashboard {
                     }
                 }
                 if(Board=="Collectors") {
+                    if(n.ContainsKey("failureUpdates") && Fresh("Events")) {
+                        show("Task failures",n.Str("failureUpdates")=="Subscribed"?"Windows notifications and routine scans":"Routine scans only");
+                        var failure=n.Map("failureRead");
+                        if(failure.Count>0) show("Last failure read",When(failure.Get("at"))+"    ·    "+
+                            failure.Str("delayMs")+" ms from event to collection");
+                    }
                     if(n.Get("taskRead")!=null) show("Task definitions",n.Str("taskRead")=="Rechecked"?
                         "Fingerprints matched. Windows refreshed run details.":"Full read from Windows");
                     if(CollectorTime(n,"cpuMs")!="—")

@@ -1,3 +1,5 @@
+import ctypes
+from ctypes import wintypes
 import json
 from datetime import datetime
 import itertools
@@ -8,6 +10,7 @@ from pathlib import Path
 import socket
 import sys
 import time
+import xml.etree.ElementTree as XML
 
 from environment import OLLAMA_READINGS, PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
 import local_ai
@@ -675,11 +678,116 @@ def admission():
     return awac("admission")
 
 
+SCHEDULER_LOG = "Microsoft-Windows-TaskScheduler/Operational"
+
+
+class TaskSignal:
+    """Wake the normal cursor reader for failures. Missed signals are covered by full scans."""
+    def __init__(self):
+        self.api = ctypes.WinDLL("wevtapi",use_last_error=True)
+        self.api.EvtSubscribe.restype = wintypes.HANDLE
+        self.kernel = ctypes.WinDLL("kernel32",use_last_error=True)
+        self.kernel.CreateEventW.restype = wintypes.HANDLE
+        self.signal = wintypes.HANDLE(self.kernel.CreateEventW(None,False,False,None))
+        self.subscription = None
+
+    def subscribe(self):
+        if self.signal and not self.subscription:
+            query = ("*[System[EventID=101 or EventID=111 or EventID=203] or "
+                     "(System[EventID=201] and EventData[Data[@Name='ResultCode']!=0])]")
+            self.subscription = wintypes.HANDLE(self.api.EvtSubscribe(
+                None,self.signal,SCHEDULER_LOG,query,None,None,None,1))
+            # The first EvtNext arms notifications. Drain until ERROR_NO_MORE_ITEMS on every wake.
+            if self.subscription:
+                self.kernel.SetEvent(self.signal)
+                self.changed()  # The full scan immediately following subscription covers queued records.
+
+    def changed(self):
+        if not self.subscription or self.kernel.WaitForSingleObject(self.signal,0)!=0:
+            return False
+        batch = (wintypes.HANDLE*64)()
+        count = wintypes.DWORD()
+        changed = False
+        for _ in range(8):
+            if not self.api.EvtNext(self.subscription,len(batch),batch,0,0,ctypes.byref(count)):
+                if ctypes.get_last_error()!=259:
+                    self.api.EvtClose(self.subscription)
+                    self.subscription = None
+                return changed
+            for handle in batch[:count.value]:
+                self.api.EvtClose(wintypes.HANDLE(handle))
+            changed = True
+        self.kernel.SetEvent(self.signal)
+        return True
+
+    def close(self):
+        if self.subscription:
+            self.api.EvtClose(self.subscription)
+        if self.signal:
+            self.kernel.CloseHandle(self.signal)
+
+
+def task_event(xml):
+    root = XML.fromstring(xml)
+    system = root.find("{*}System")
+    fields = {e.get("Name"):e.text for e in root.findall("{*}EventData/{*}Data")}
+    task = fields.get("TaskName")
+    if not task:
+        return None
+    created = datetime.fromisoformat(system.find("{*}TimeCreated").attrib["SystemTime"])
+    if not created.tzinfo:
+        raise ValueError("Undated scheduler event")
+    correlation = system.find("{*}Correlation")
+    activity = correlation.get("ActivityID") if correlation is not None else None
+    row = dict(task=task,event=int(system.findtext("{*}EventID")),record=int(system.findtext("{*}EventRecordID")),
+               run=fields.get("InstanceId") or fields.get("TaskInstanceId") or (activity.strip("{}").lower() if activity else None),
+               result=fields.get("ResultCode"),at=int(created.timestamp())*1000+created.microsecond//1000)
+    if (row["event"]==100 and task.casefold()==SYNC_TASK.casefold() and
+            (fields.get("UserContext") or "").upper() in (r"NT AUTHORITY\SYSTEM","S-1-5-18")):
+        row["syncSystem"] = True
+    return row
+
+
+def scheduler_records(anchor):
+    # Keep the query and enumeration on one thread. Only the selected event fields leave this function.
+    api = ctypes.WinDLL("wevtapi",use_last_error=True)
+    api.EvtQuery.restype = wintypes.HANDLE
+    ids = (100,101,102,107,110,111,118,119,200,201,203)
+    query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
+    handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        rows = []
+        buffer = ctypes.create_unicode_buffer(65536)
+        event = wintypes.HANDLE()
+        count,used,properties = wintypes.DWORD(),wintypes.DWORD(),wintypes.DWORD()
+        deadline = time.monotonic()+18
+        for _ in range(500):
+            if time.monotonic()>deadline:
+                raise TimeoutError("Scheduler read timed out")
+            if not api.EvtNext(handle,1,ctypes.byref(event),2000,0,ctypes.byref(count)):
+                error = ctypes.get_last_error()
+                if error==259 and rows:  # ERROR_NO_MORE_ITEMS
+                    break
+                raise ctypes.WinError(error)
+            try:
+                if not api.EvtRender(None,event,1,ctypes.sizeof(buffer),buffer,ctypes.byref(used),ctypes.byref(properties)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                row = task_event(buffer.value)
+            finally:
+                api.EvtClose(event)
+            if row:
+                rows.append(row)
+                if (row["record"],row["at"])==anchor:
+                    break
+        return rows
+    finally:
+        api.EvtClose(handle)
+
+
 def task_events(anchor=None):
-    args = ()
-    if anchor:
-        args = ("-LastRecord", str(anchor[0]), "-LastAt", str(anchor[1]))
-    events = json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1", *args))
+    events = scheduler_records(anchor)
     lost = bool(anchor) and not any((e["record"],e["at"]) == anchor for e in events)
     return dict(events=events, syncRecords=sync_records(), lostOverlap=lost)
 

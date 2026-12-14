@@ -559,6 +559,28 @@ class InventoryTests(unittest.TestCase):
         gap = collect([event(i, str(i), 100) for i in range(10, 510)])
         self.assertIn("gap", gap)
 
+    def test_scheduler_xml_and_partial_failure_refresh(self):
+        from discovery import task_event, SYNC_TASK
+        from time import time
+        event = task_event(f"""<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+          <System><EventID>100</EventID><EventRecordID>42</EventRecordID>
+          <TimeCreated SystemTime="2026-12-14T14:32:55.7639999Z"/><Correlation ActivityID="{{AB}}"/></System>
+          <EventData><Data Name="TaskName">{SYNC_TASK}</Data><Data Name="UserContext">S-1-5-18</Data>
+          <Data Name="ActionName">private</Data></EventData></Event>""")
+        self.assertEqual(event,dict(task=SYNC_TASK,event=100,record=42,at=1797258775763,run="ab",result=None,syncSystem=True))
+        event["at"] = int(time()*1000)-1000
+        first = json.loads(scan(self.db,{"Events":lambda:dict(events=[event]),"Kuma":lambda:[]}))
+        failure = dict(event,event=201,record=43,at=event["at"]+500,result="1")
+        updated = json.loads(scan(self.db,{"Events":lambda:dict(events=[failure,event])},first))
+        read = updated["sources"]["Events"]["failureRead"]
+        self.assertEqual(read["at"],failure["at"]/1000)
+        self.assertGreaterEqual(read["delayMs"],500)
+        self.assertEqual(updated["sources"]["Kuma"],first["sources"]["Kuma"])
+        self.assertEqual(updated["scannedAt"],first["scannedAt"])
+        self.assertEqual(updated["incidents"][0]["source"],"Events")
+        replay = json.loads(scan(self.db,{"Events":lambda:dict(events=[failure])},updated))
+        self.assertEqual(replay["sources"]["Events"]["failureRead"],read)
+
     def test_event_cursor_survives_failure_and_detects_reused_record_ids(self):
         from unittest.mock import patch
         from discovery import task_events
@@ -567,17 +589,16 @@ class InventoryTests(unittest.TestCase):
         def collect():
             return json.loads(scan(self.db, {"Events":task_events}))["sources"]["Events"]
         first, second = event(15,1000), event(30,2000)
-        with patch("discovery.sync_records",return_value=None), patch("discovery.run") as query:
-            query.side_effect = [json.dumps([first]), OSError(), json.dumps([second,first]),
-                                 json.dumps([second]), json.dumps([event(30,3000)])]
+        with patch("discovery.sync_records",return_value=None), patch("discovery.scheduler_records") as query:
+            query.side_effect = [[first], OSError(), [second,first], [second], [event(30,3000)]]
             collect()
-            self.assertNotIn("-LastRecord",query.call_args.args)
+            query.assert_called_with(None)
             self.assertIn("error",collect())
             result = collect()
-            self.assertEqual(query.call_args.args[-4:],("-LastRecord","15","-LastAt","1000"))
+            query.assert_called_with((15,1000))
             self.assertNotIn("gap",result)
             self.assertEqual(len(collect()["runs"]["Example"]),2)
-            self.assertEqual(query.call_args.args[-4:],("-LastRecord","30","-LastAt","2000"))
+            query.assert_called_with((30,2000))
             reset = collect()
             self.assertIn("gap",reset)
             self.assertEqual(len(reset["runs"]["Example"]),1)

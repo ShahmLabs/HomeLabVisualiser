@@ -654,6 +654,13 @@ def task_runs(current, old, windows=None):
     records = {(e["record"], e["at"]): e for e in prior}
     incoming = {(e["record"], e["at"]): e for e in batch}
     lost = current.pop("lostOverlap",False)
+    if prior and not lost and (prior[0]["record"],prior[0]["at"]) in incoming:
+        failure = next((e for key,e in incoming.items() if key not in records and
+                        (e["event"] in (101,111,203) or e["event"]==201 and e["result"] not in (None,"0",0))),None)
+        if failure and failure["at"]<=current["observed"]*1000:
+            current["failureRead"] = dict(at=failure["at"]/1000,delayMs=round(current["observed"]*1000-failure["at"]))
+        elif old.get("failureRead"):
+            current["failureRead"] = old["failureRead"]
     if prior and batch and (max(e["record"] for e in batch) < prior[0]["record"] or
                             any(e["record"]==prior[0]["record"] and e["at"]!=prior[0]["at"] for e in batch)):
         records.clear()

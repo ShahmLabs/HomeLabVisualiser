@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.80
+# Homelab Visualizer 0.81
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -235,6 +235,14 @@ Windows CIM supplies drive and partition mappings and logical disk throughput. D
 Scheduled script discovery permits literal local paths under D:/Docker/Automation, D:/Docker/Maintenance, D:/Docker/Compose, D:/Scripts and the AWAC installation. It skips linked paths and files over 256 KiB, inspects up to 64 direct scripts and 80 total, and follows one level of literal VBScript references. PowerShell AST summaries expose selected operation categories and try-block counts. Scripts are never invoked. Static references and same-hash candidates require review. No deletion is proposed.
 
 ## Environment registry
+
+**Settings → Ollama or Ollama CPU → Compare** shows Docker creation values beside literal entries from the deployment map. In Environment, select a supported key and choose **Track**. Only the recognized Ollama image, project and service combinations qualify. The app compares context length, flash attention, keep alive, KV cache format, maximum loaded models, parallel requests and Vulkan when present. It ignores unrelated variables. Unrecognized creation values or duplicate keys prevent adoption.
+
+**Track values** records a baseline for this container in the local registry after approval. A change in the recognized values shows as drift. A different container ID with matching values shows as replaced. Recheck before updating the baseline or stopping tracking. Neither operation can change the workload. These keys are unavailable for drafts and profiles.
+
+Use `homelab_settings(target="ollama/ollama")` or `ollama/ollama-cpu`. Pass the same target to `homelab_preview_tracking` with `adopt` or `external`. In `homelab_environment`, `mapStatus` compares the current map and Docker values separately from `status` for files listed in container labels. Different file lists or an inaccessible override leave the actual deployment source uncertain. The comparison reads bounded mapped files and never substitutes them for missing label sources.
+
+The [Ollama keep-alive setting](https://docs.ollama.com/faq) can be overridden by a request. Creation values alone cannot establish live model behavior. Check **Settings → AWAC** for controller and gateway evidence.
 
 Open Environment for one row per container and variable, or per Windows scope and variable. The table combines the last scan with live adapter checks. Use Review to see incomplete coverage, differing values and stale evidence. Filter by multiple terms such as `radarr tz`, use `=TZ` for an exact key or `@local-radarr` for an exact owner. Inspect shows the declaration chain, coverage and scan time. Same key and Same owner reset the filter. Enter opens the available editor or the evidence when read-only. Edit draft stages Compose preferences locally after review. Open a container and use **Files** to compare or export.
 

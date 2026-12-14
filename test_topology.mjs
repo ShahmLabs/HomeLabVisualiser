@@ -23,7 +23,7 @@ test('desktop pipe accepts a Windows UTF-8 preamble and keeps proxy correlations
 
 test('desktop traces withhold cyclic ordering and scoped exports omit private identifiers', () => {
   const nodes = Object.fromEntries(['host','api','db','old'].map(id =>
-    [id,{name:'private-'+id,kind:'service',state:'running',source:false}]))
+    [id,{name:'private-'+id,kind:'service',state:'running',source:false,serviceCoverage:'Observed'}]))
   const edges = [{a:'api',b:'host',relation:'runs on'},{a:'db',b:'api',relation:'depends on'},
     {a:'old',b:'host',source:true,relation:'runs on'}]
   const request = {nodes,edges,root:'host'}
@@ -33,6 +33,11 @@ test('desktop traces withhold cyclic ordering and scoped exports omit private id
   assert.equal(trace.rows[1].conditional,true)
   edges.pop()
   assert.equal(desktopGraph(request).rows[1].step,3)
+  nodes.db.serviceCoverage = 'Partial'
+  const incomplete = desktopGraph(request)
+  assert.equal(incomplete.incompleteServices,1)
+  assert.ok(incomplete.rows.every(row => row.step === undefined))
+  nodes.db.serviceCoverage = 'Observed'
   const graph = desktopGraph({...request,format:'json',anonymous:true,selected:['api','host']})
   assert.equal(graph.links,1)
   assert.doesNotMatch(graph.text,/private-|host|api/)

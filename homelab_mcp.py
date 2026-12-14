@@ -186,6 +186,8 @@ def inventory(snap):
                 label = n["kind"]
             rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=label,source=name,
                              freshness=status,observed=source.get("observed"))
+            if n["kind"]=="service":
+                rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
     return rows
 
 
@@ -219,7 +221,7 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. Use returned opaque IDs with homelab_component."""
+    """Find components by label, exact kind or collector. For kind=service, check serviceCoverage before relying on service counts. Use returned IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)
@@ -245,7 +247,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                 neighbors.append(dict(direction="out" if uid==edge["a"] else "in",relation=edge["relation"],
                     node=rows[other],source=source,freshness=freshness(snap,source)))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
-                  observed=fields(node,"pid start restarts started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
+                  observed=fields(node,"pid start acceptsStop restarts started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
     if node["kind"] == "coordinator":
         result["observed"].update(fields(node,"finished reportsChecked waitTimeouts timeout"))
         result["observed"]["reportedWaits"] = [task_label(name) for name in node["waitingFor"]]
@@ -266,7 +268,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
 @mcp.tool(annotations=READ)
 def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]="loss",
                    dependent_id: str="", kind: str="", query: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List shared resources and upstreams. Supply a component ID to simulate potential impact locally. Filter dependents by kind or add a dependent ID for its path back to the root. Steps are conditional guidance with the root first. No failover or outage is verified."""
+    """List shared resources and upstreams. Supply a component ID to simulate potential impact locally. Filter dependents by kind or add a dependent ID for its path back to the root. Steps are conditional guidance with the root first. Incomplete Windows service links suppress ordering. No failover or outage is verified."""
     snap = api("topology")
     inventory_rows = inventory(snap)
     nodes = {r["id"]:r for r in inventory_rows.values()}
@@ -295,7 +297,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
 
     if component_id not in nodes or nodes[component_id]["freshness"]!="Current":
         raise ToolError("Choose a current component. Refresh stale or cached evidence first.")
-    graph = {key:dict(fields(r,"state health"),source=r["freshness"]!="Current") for key,r in nodes.items()}
+    graph = {key:dict(fields(r,"kind state health serviceCoverage"),source=r["freshness"]!="Current") for key,r in nodes.items()}
     links = [dict(a=reference(e["a"]),b=reference(e["b"]),relation=e["relation"],collector=name,
                   observed=source.get("observed"),source=not current[name])
              for name,source in snap["sources"].items() for e in source.get("edges",[])]
@@ -322,9 +324,12 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
             dependent_id = hop["parent"]
     rows = [dict(hop,name=nodes[hop["id"]]["name"],kind=nodes[hop["id"]]["kind"],
                  parentName=nodes[hop["parent"]]["name"]) for hop in selected]
+    for row in rows:
+        if row["kind"]=="service":
+            row.update(fields(nodes[row["id"]],"display state serviceCoverage"))
     return dict(page(rows,query,offset,limit),root=nodes[component_id],scenario=scenario,
                 direct=trace["direct"],indirect=len(steps)-trace["direct"],excluded=trace["unknown"],
-                cycle=bool(trace["blocked"]),byKind=dict(counts),scannedAt=snap.get("scannedAt"))
+                incompleteServices=trace["incompleteServices"],cycle=bool(trace["blocked"]),byKind=dict(counts),scannedAt=snap.get("scannedAt"))
 
 
 @mcp.tool(annotations=READ)

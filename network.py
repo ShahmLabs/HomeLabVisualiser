@@ -230,7 +230,7 @@ def dependencies(sources):
     """Group shared resources and upstreams by distinct direct consumers."""
     resources = {"joins","mounts","uses image","path on","configured on","matches A template",
                  "configured certificate","references script","configured to launch","placed on"}
-    upstreams = {"depends on","proxies to"}
+    upstreams = {"depends on","proxies to","requires service"}
     consumers = defaultdict(set)
     relations = defaultdict(set)
     collectors = defaultdict(set)

@@ -150,6 +150,9 @@ partial class Dashboard {
             default: return Sentence(kind);
         }
     }
+    static string StartupMode(Obj service) {
+        return service.Str("start")=="Auto"?(service.Yes("delayed")?"Delayed auto":"Automatic"):service.Str("start","—");
+    }
     void InventoryRows() {
         string name=viewFilter.Str("name","All components");
         bool health=viewFilter.Str("health")!="";
@@ -157,17 +160,21 @@ partial class Dashboard {
         switch(kind) {
             case "": Columns(name,"Component","Kind","Source",status,"Observed"); break;
             case "process": Columns(name,"Process","PID","Memory (MiB)"); break;
-            case "service": Columns(name,"Service",status,"Startup","PID"); break;
+            case "service": Columns(name,"Service",status,"Startup","PID","Needs","Used by","Links"); break;
             case "task": Columns(name,"Task",status,"Last result","Next run"); break;
             case "container": Columns(name,"Container","State","Health","Restarts"); break;
             case "monitor": Columns(name,"Monitor",status,"Response","Heartbeat"); break;
             default: Columns(name,"Component",status); break;
         }
         grid.Columns[0].FillWeight=kind==""?268:220;
+        if(kind=="service") {
+            grid.Columns[0].FillWeight=247; grid.Columns[2].FillWeight=124;
+            grid.Columns[3].FillWeight=65; grid.Columns[4].FillWeight=70; grid.Columns[5].FillWeight=83;
+        }
         if(kind=="") grid.Columns[3].FillWeight=grid.Columns[4].FillWeight=120;
         if(kind=="task" || kind=="monitor") grid.Columns[grid.Columns.Count-1].FillWeight=126;
         var entries=nodes.Where(p=>kind=="" || (((Obj)p.Value).Str("kind")==kind && owners.Str(p.Key)==viewFilter.Str("provider")));
-        foreach(var p in entries.OrderBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>((Obj)p.Value).Str("name"))) {
+        foreach(var p in entries.OrderBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>kind=="service"?ComponentName((Obj)p.Value):((Obj)p.Value).Str("name"))) {
             var n=(Obj)p.Value;
             string id=p.Key,label=ComponentName(n),state=Sentence(health?ViewState(id):State(id));
             switch(kind) {
@@ -177,7 +184,10 @@ partial class Dashboard {
                     if(label.EndsWith(suffix)) label=label.Substring(0,label.Length-suffix.Length);
                     Row(id,n,label,n.Str("pid","—"),n.Get("workingSet")==null?"—":(n.Num("workingSet")/1048576).ToString("0.0"));
                     break;
-                case "service": Row(id,n,label,state,n.Str("start")=="Auto"?"Automatic":n.Str("start","—"),n.Num("pid")>0?n.Str("pid"):"—"); break;
+                case "service":
+                    Row(id,n,label,state,StartupMode(n),n.Num("pid")>0?n.Str("pid"):"—",n.Str("requires","—"),n.Str("dependents","—"),
+                        !Fresh("Windows")?"Stale":n.Str("serviceCoverage")=="Observed"?"—":n.Str("serviceCoverage","Unknown"));
+                    break;
                 case "task": Row(id,n,label,state,SchedulerResult(n),DateLabel(n.Str("nextRun"))); break;
                 case "container": Row(id,n,label,Sentence(State(id)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"Stale",n.Str("restarts","—")); break;
                 case "monitor": Row(id,n,label,state,State(id)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat"))); break;

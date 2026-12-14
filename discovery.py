@@ -401,7 +401,7 @@ def graph(source, rows):
             if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
                 edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind in ("resources", "process", "serviceObserved", "scripts", "environment", "storage"):
+            if kind in ("resources", "process", "serviceObserved", "serviceLinks", "scripts", "environment", "storage"):
                 continue
             for item in items:
                 name = item["Name"]
@@ -425,6 +425,24 @@ def graph(source, rows):
                             nodes[target].update(rows.get("scripts", {}).get(path, {"analysis": "Not indexed"}))
                         edge(uid, "configured to launch" if role == "program" else "references script",
                              target, action=index)
+        services = {n["name"].casefold():uid for uid,n in nodes.items() if n["kind"]=="service"}
+        links = rows.get("serviceLinks")
+        for uid in services.values():
+            nodes[uid]["serviceCoverage"] = "Unavailable" if links is None else "Observed"
+            if links is not None:
+                nodes[uid].update(requires=0,dependents=0,runningDependents=0,otherRequirements=0,otherDependents=0)
+        for consumer,required in sorted({(r["consumer"].casefold(),r["required"].casefold()) for r in links or []}):
+            a,b = services.get(consumer),services.get(required)
+            if a and b:
+                edge(a,"requires service",b)
+                nodes[a]["requires"] += 1
+                nodes[b]["dependents"] += 1
+                if nodes[a].get("state")=="Running":
+                    nodes[b]["runningDependents"] += 1
+            elif a or b:
+                # CIM can also return driver endpoints outside Win32_Service.
+                nodes[a or b]["serviceCoverage"] = "Partial"
+                nodes[a or b]["otherRequirements" if a else "otherDependents"] += 1
         storage = rows.get("storage") or {}
         drives, partitions = {}, {}
         for item in storage.get("drives", []):

@@ -375,7 +375,7 @@ partial class Dashboard : Form {
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
         if((page=="Containers" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
-            if(page=="Environment" && showOwners && right-width<D(100)) width=right;
+            if((page=="Environment" && showOwners || ScopedInventory) && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
         subtitle.SetBounds(0,D(3),Math.Max(0,right-width-D(6)),D(36));
@@ -871,6 +871,7 @@ partial class Dashboard : Form {
     };
     static string ComponentName(Obj node) {
         string name=node.Str("name").Trim();
+        if(node.Str("kind")=="service" && node.Str("display")!="") return DisplayName(node.Str("display"));
         if(node.Str("kind")=="monitor" || node.Str("kind")=="group") name=name.Replace(" | "," · ");
         if(node.Str("kind")=="task" || node.Str("kind")=="execution") {
             name=Regex.Replace(name,@"^\\?Custom - ","");
@@ -1079,8 +1080,9 @@ partial class Dashboard : Form {
     void Actions() {
         var r=Selected;
         alerts.Visible=page=="Incidents";
-        impact.Visible=page=="Containers";
-        impact.Enabled=r!=null && !disconnected && Fresh("Docker");
+        bool serviceList=ScopedInventory && viewFilter.Str("kind")=="service";
+        impact.Visible=page=="Containers" || serviceList;
+        impact.Enabled=r!=null && !disconnected && Fresh(serviceList?"Windows":"Docker");
         views.Visible=page=="Inventory";
         inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
@@ -1115,6 +1117,7 @@ partial class Dashboard : Form {
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"RAM alert":"";
         secondary.Visible=secondary.Text!="";
         if(page=="Inventory") {
+            if(serviceList) brief.Visible=false;
             review.Visible=showKinds || viewFilter!=null;
             review.Text=showKinds?"Show all":"By kind";
             if(showKinds) {

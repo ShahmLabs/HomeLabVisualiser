@@ -140,8 +140,16 @@ partial class Dashboard {
                 show("Working set",Capacity(node.Get("workingSet")));
                 break;
             case "service":
-                show("Startup",node.Str("start")=="Auto"?"Automatic":node.Str("start"));
+                show("Service name",node.Str("name"));
+                show("Startup",StartupMode(node));
                 if(node.Num("pid")>0) show("Process ID",node.Str("pid"));
+                if(node.Get("requires")!=null) {
+                    show("Required services",node.Str("requires"));
+                    show("Dependent services",node.Str("dependents")+" total    ·    "+node.Str("runningDependents")+" running");
+                    if(node.Num("otherRequirements")+node.Num("otherDependents")>0)
+                        show("Unresolved links","Required  "+node.Str("otherRequirements")+"    ·    Dependent  "+node.Str("otherDependents"));
+                } else show("Dependencies","Unavailable");
+                if(node.Get("acceptsStop")!=null) show("Accepts stop",node.Yes("acceptsStop")?"Yes":"No");
                 break;
             case "disk": case "drive": case "partition":
                 if(node.Get("FreeSpace")!=null && node.Num("Size")>0)
@@ -559,6 +567,7 @@ partial class Dashboard {
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
+                if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));
                 if(kind=="container") {
                     if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
                     action("Environment",124,()=>Navigate("Environment",ownerId:id));

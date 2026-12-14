@@ -238,6 +238,25 @@ class InventoryTests(unittest.TestCase):
         proxy["edges"].append(dict(a="p",b="container:d",relation="proxies to"))
         self.assertNotIn("possibleTarget",report()[0])
 
+    def test_windows_service_links_are_case_insensitive_and_keep_partial_coverage(self):
+        rows = dict(resources=dict(total=100,free=20,cpu=1),
+                    service=[dict(Name="Worker",state="Running"),dict(Name="Store",state="Stopped")])
+        def windows():
+            return json.loads(scan(self.db,{"Windows":lambda:rows}))["sources"]["Windows"]
+        initial = windows()["nodes"]["service:Worker"]
+        self.assertEqual(initial["serviceCoverage"],"Unavailable")
+        self.assertNotIn("requires",initial)
+        rows["serviceLinks"] = [dict(consumer="WORKER",required="store"),dict(consumer="Worker",required="Store"),
+                                dict(consumer="Store",required="driver"),dict(consumer="unknown",required="Worker")]
+        result = windows()
+        self.assertEqual([e for e in result["edges"] if e["relation"]=="requires service"],
+                         [dict(a="service:Worker",b="service:Store",relation="requires service")])
+        store = result["nodes"]["service:Store"]
+        self.assertEqual((store["dependents"],store["runningDependents"],store["otherRequirements"]),(1,1,1))
+        self.assertEqual(store["serviceCoverage"],"Partial")
+        self.assertEqual(result["nodes"]["service:Worker"]["otherDependents"],1)
+        self.assertNotIn("service:driver",result["nodes"])
+
     def test_pid_reuse_and_service_timing(self):
         def process(pid, parent, created):
             return dict(Name="job.exe", pid=pid, parent=parent, created=created, workingSet=100)

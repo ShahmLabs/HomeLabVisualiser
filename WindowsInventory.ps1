@@ -128,12 +128,21 @@ $storage = try {
             Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
     }
 } catch { $null }
+$serviceLinks = $null
+try {
+    $serviceLinks = @(Get-CimInstance Win32_DependentService -Property Antecedent,Dependent | ForEach-Object {
+        if (!$_.Dependent.Name -or !$_.Antecedent.Name) { throw 'Incomplete service dependency' }
+        @{consumer=$_.Dependent.Name; required=$_.Antecedent.Name}
+    })
+} catch { $serviceLinks = $null }
 @{
     storage = $storage
     resources = @{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
-    service = @(Get-CimInstance Win32_Service -Property Name,State,StartMode,ProcessId |
-        Select-Object Name,@{n='state';e={$_.State}},@{n='start';e={$_.StartMode}},@{n='pid';e={$_.ProcessId}})
+    serviceLinks = $serviceLinks
+    service = @(Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop |
+        Select-Object Name,@{n='display';e={$_.DisplayName}},@{n='state';e={$_.State}},@{n='start';e={$_.StartMode}},
+            @{n='delayed';e={$_.DelayedAutoStart}},@{n='pid';e={$_.ProcessId}},@{n='acceptsStop';e={$_.AcceptStop}})
     process = @(Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize |
         Where-Object CreationDate | Select-Object Name,@{n='pid';e={$_.ProcessId}},@{n='parent';e={$_.ParentProcessId}},
             @{n='created';e={$_.CreationDate.ToUniversalTime().ToString('o')}},@{n='workingSet';e={$_.WorkingSetSize}})

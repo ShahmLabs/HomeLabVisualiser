@@ -36,6 +36,15 @@ async def check(entry):
             assert "status" in await call("activity",view="notices")
             assert "rows" in await call("activity",view="events")
             dependencies = await call("impact",limit=5)
+            services = await call("impact",kind="service",limit=5)
+            service = next((r for r in services["rows"] if r["current"] and "requires service" in r["relations"]),None)
+            if service:
+                component = service["component"]
+                trace = await call("impact",component_id=component["id"],kind="service",limit=5)
+                assert trace["direct"]>=component["dependents"]>0
+                assert all(h["conditional"] and h["evidence"]=="configured" for h in trace["rows"])
+                if trace["incompleteServices"]:
+                    assert all("step" not in h for h in trace["rows"])
             target = next((r for r in dependencies["rows"] if r["current"]),None)
             if target:
                 root = target["component"]["id"]

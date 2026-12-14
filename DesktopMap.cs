@@ -93,7 +93,7 @@ partial class Dashboard {
                     var b=links[i,j]; if(!b.Visible || b.Tag==null) continue;
                     string relation=((MapLink)b.Tag).relation;
                     bool possible=relation.StartsWith("possible ") || relation=="same binding" || relation=="same container name";
-                    bool configured=relation.StartsWith("configured ") || relation=="depends on" || relation=="proxies to";
+                    bool configured=relation.StartsWith("configured ") || relation=="depends on" || relation=="requires service" || relation=="proxies to";
                     pen.DashStyle=possible?System.Drawing.Drawing2D.DashStyle.Dash:
                         configured?System.Drawing.Drawing2D.DashStyle.Dot:System.Drawing.Drawing2D.DashStyle.Solid;
                     int y=b.Top+b.Height/2;

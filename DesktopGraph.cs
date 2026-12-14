@@ -13,7 +13,8 @@ partial class Dashboard {
         var graph=nodes.ToDictionary(p=>p.Key,p=>{
             var n=(Obj)p.Value;
             return new {name=anonymous?"":ComponentName(n),kind=n.Str("kind"),state=disconnected?"Stale":State(p.Key),
-                health=n.Str("health"),source=!Fresh(owners.Str(p.Key)) || Sources.Map(owners.Str(p.Key)).Yes("reused")};
+                serviceCoverage=n.Str("serviceCoverage"),health=n.Str("health"),
+                source=!Fresh(owners.Str(p.Key)) || Sources.Map(owners.Str(p.Key)).Yes("reused")};
         });
         var edges=Sources.SelectMany(p=>((Obj)p.Value).Rows("edges").Select(e=>new {
             a=e.Str("a"),b=e.Str("b"),relation=e.Str("relation"),condition=e.Str("condition"),
@@ -102,11 +103,14 @@ partial class Dashboard {
         Action populate=delegate {
             paths.Rows.Clear();
             string kind=filter.SelectedIndex>0?kinds[filter.SelectedIndex-1]:"";
+            bool services=kind=="service" || kind=="" && kinds.Length==1 && kinds[0]=="service";
+            paths.Columns[1].HeaderText=services?"State":"Kind";
+            paths.Columns[4].Visible=records.Any(r=>r.Get("step")!=null);
             foreach(var hop in records) {
                 string uid=hop.Str("id");
                 var node=inventory.Map(uid);
                 if(kind!="" && kind!=node.Str("kind")) continue;
-                int i=paths.Rows.Add(ComponentName(node),KindName(node.Str("kind")),(int)hop.Num("depth"),
+                int i=paths.Rows.Add(ComponentName(node),services?Sentence(node.Str("state")):KindName(node.Str("kind")),(int)hop.Num("depth"),
                     hop.Yes("conditional")?"Conditional":"Dependent",hop.Get("step"));
                 paths.Rows[i].Tag=uid;
             }
@@ -139,10 +143,11 @@ partial class Dashboard {
                 filter.SelectedIndex=Array.IndexOf(kinds,selected)+1;
                 filter.Enabled=counts.Length>1;
                 summary.Text=data.Str("direct")+" direct   ·   "+(records.Length-data.Num("direct"))+" indirect   ·   "+
-                    data.Str("unknown")+" excluded   ·   "+DateTime.Now.ToString("HH:mm:ss");
-                note.ForeColor=cycle || data.Num("unknown")>0?Amber:Hint;
+                    (data.Num("incompleteServices")>0?"Partial coverage":data.Str("unknown")+" excluded")+"   ·   "+DateTime.Now.ToString("HH:mm:ss");
+                note.ForeColor=cycle || data.Num("unknown")>0 || data.Num("incompleteServices")>0?Amber:Hint;
                 note.Text=cycle?"Cycle detected. Restore order withheld. Check dependencies and owners.":
                     data.Num("unknown")>0?"Missing or stale links. Restore order withheld. Refresh the affected collectors.":
+                    data.Num("incompleteServices")>0?"Windows service dependencies are incomplete. Restore order withheld.":
                     records.Length==0?"No current paths found. Missing or stale relationships can hide dependencies.":
                     "Possible impact only. The selected component is step 1. Verify owners and interlocks before maintenance.";
                 populate();

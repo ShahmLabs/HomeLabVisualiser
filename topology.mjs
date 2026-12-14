@@ -4,6 +4,7 @@ const contextual = new Set(['attached to', 'grouped under', 'registered on', 'sa
 const conditional = new Map([
   ['uses image', 'Needed on recreation'],
   ['depends on', 'Compose startup condition'],
+  ['requires service', 'Windows startup dependency. A running service may respond differently.'],
   ['proxies to', 'Upstream inferred from a shared network alias'],
   ['managed by', 'Controller association does not prove a runtime requirement'],
   ['joins', 'Network use unverified'],
@@ -19,7 +20,7 @@ export function evidence(edge) {
   if (['same container name','reported wait','coordinator task','execution of','possible monitor target'].includes(edge.relation)) return 'correlated'
   if (['path on','same binding','matching publication','proxies to','matches A template','mentions script','possible backup of'].includes(edge.relation))
     return 'correlated'
-  if (['depends on','configured on','configured certificate','references script','configured to launch','uses image'].includes(edge.relation))
+  if (['depends on','requires service','configured on','configured certificate','references script','configured to launch','uses image'].includes(edge.relation))
     return 'configured'
   return 'observed'
 }
@@ -104,11 +105,14 @@ export function desktopGraph({nodes,edges,root,scenario,format,anonymous,selecte
   if (!nodes[root] || nodes[root].source) throw Error('Current evidence required')
   const {paths,direct,layers,blocked,unknown} = simulate(nodes,edges,root,scenario,Boolean)
   const steps = new Map()
-  if (!blocked.length && !unknown.length) layers.forEach((layer,i) => layer.forEach(id => steps.set(id,i+1)))
+  const incompleteServices = [root,...paths.keys()].filter(id =>
+    nodes[id].kind === 'service' && nodes[id].serviceCoverage !== 'Observed').length
+  if (!blocked.length && !unknown.length && !incompleteServices)
+    layers.forEach((layer,i) => layer.forEach(id => steps.set(id,i+1)))
   const rows = [...paths].map(([id,p]) => ({id,depth:p.depth,parent:p.via.b,relation:p.via.relation,
     condition:p.via.condition,collector:p.via.collector,observed:p.via.observed,evidence:evidence(p.via),
     reason:p.reason,conditional:p.conditional,alternatives:p.alternatives,step:steps.get(id)}))
-  return {rows,direct,blocked,unknown:unknown.length}
+  return {rows,direct,blocked,unknown:unknown.length,incompleteServices}
 }
 
 class DeclarationError extends Error {}

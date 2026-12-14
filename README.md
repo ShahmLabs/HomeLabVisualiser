@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.61
+# Homelab Visualizer 0.62
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -48,9 +48,13 @@ For scheduled media backups, use `homelab_media(backup_app="sonarr")` and then `
 
 **Backups** lists recognized visualizer DPAPI archives in the installation folder. **Create backup** takes a consistent copy and checks the encrypted result. **Check archive** uses the same Windows account to decrypt a selected archive into memory. It applies the [SQLite deserialize requirement](https://www.sqlite.org/c3ref/deserialize.html) for WAL headers on the memory copy only, runs integrity checks and reads the inventory tables. The app independently checks SHA-256. Press Enter for the filename, directory, counts and digest. A pass applies to the check time. Size or modification time changes hide the previous result. Recheck before relying on a file.
 
+**DB startup** reports a separate in-memory test for the active release. **Check archive** runs schema initialization, reconciles pending changes on the copy, reads the settings and saved views, rebuilds the cached inventory as pending and checks SQLite integrity again. **Review** means a change needs recovery or no recognized collector snapshots were restored. **Failed** identifies a startup stage in the details. A dash means there is no startup result for this release. The test does not start collectors, validate credentials, restore applications or replace the live database. MCP returns the result in `homelab_check_backup(name=...)` under `startup`.
+
 The **Settings** column compares the last checked copy with the local database when Backups opens or refreshes. Press Enter and choose Settings to see which sections differ. The comparison covers the latest monitoring and alert revisions, change receipt IDs, fingerprints and outcomes, Compose profiles, saved views and connection versions with expiry dates. It skips credentials and operational samples. Earlier checks without this evidence show Recheck. Partial means at least one section could not be compared. A match cannot establish application state, credential usability or restore success.
 
 **Backups → Limits** shows the file count and storage budget for new local backups. Defaults are 50 archives and 256 MiB. Choose 1–200 files and 32–2048 MiB. The dashboard and `Configure.ps1 -CreateBackup` enforce both limits and require at least 64 MiB of projected free space. The standalone backup script also checks the encrypted output against its optional `-MaxBytes` argument. Use private independent storage for recovery copies.
+
+When a limit blocks the next backup, **Preview increase** proposes enough room for one more encrypted archive using the current database size and a 4 KiB allowance. The estimate can change as inventory grows. MCP exposes `estimatedBytes` and `suggestedLimits` through **homelab_backups**. Pass the suggested values to **homelab_preview** for target `monitoring`. No increase is suggested when free space or hard limits prevent creation. After approval, create the backup separately.
 
 Preview a change with `Configure.ps1 -Preview @{backupCount=60}` or use the native editor. Review and approve the exact plan. Settings apply immediately. History → Visualizer settings allows a restore preview of the latest revision. Reducing a limit can block new backups. It never removes or moves existing files. The newest 200 recognized archives remain available for verification. The dashboard cannot overwrite, restore or delete a live database. A memory check does not test restoration of managed applications or availability of the original Windows profile on another host.
 

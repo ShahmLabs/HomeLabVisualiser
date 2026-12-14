@@ -622,7 +622,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(listing()["count"],51)
 
     def test_recovery_copy_requires_the_reviewed_disk_and_current_quota(self):
-        import hashlib, verification
+        import hashlib, settings, verification
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
@@ -646,7 +646,8 @@ class InventoryTests(unittest.TestCase):
                 def snapshot(command,**kwargs):
                     if "-VerifyOnly" in command:
                         return verification.subprocess.CompletedProcess(command,0,json.dumps(dict(
-                            sha256=hashlib.sha256(b"copy").hexdigest().upper(),startup=dict(status="Passed"))))
+                            sha256=hashlib.sha256(b"copy").hexdigest().upper(),revision=3,
+                            startup=dict(status="Passed",preferences=dict(pollSeconds=90)))))
                     self.assertEqual(command[-2:],["-RecoveryId",disk["id"]])
                     target.mkdir()
                     path.write_bytes(b"copy")
@@ -658,6 +659,13 @@ class InventoryTests(unittest.TestCase):
                 verification.backup(self.db,root,dict(action="verify",name=path.name,disk=disk["id"]))
                 rows = verification.backup(self.db,root,dict(action="list",disk=disk["id"]))["rows"]
                 self.assertEqual(rows[0]["result"]["fingerprint"],approval["fingerprint"])
+                preview = verification.backup(self.db,root,dict(action="preview",disk=disk["id"],name=path.name,
+                    revision=0,sha256=rows[0]["result"]["sha256"],keys=["pollSeconds"]))
+                (root.parent/path.name).write_bytes(b"copy")
+                with patch("verification.recovery_disks",return_value=[]), self.assertRaisesRegex(ValueError,"disk changed"):
+                    settings.apply(self.db,preview,root=root)
+                self.assertEqual(settings.apply(self.db,preview,root=root)["values"]["pollSeconds"],90)
+                self.assertEqual(settings.apply(self.db,preview["rollback"])["values"]["pollSeconds"],60)
 
     def test_selected_preferences_require_the_verified_archive_until_apply(self):
         import hashlib, settings, verification, control

@@ -219,11 +219,18 @@ def apply(db, request, *, root=None):
         raise ValueError("Invalid plan approval")
     values = validate(plan.get("values"))
     if "archive" in plan:
-        from verification import check_archive_digest
+        from verification import check_archive_digest, recovery_disk
         source = plan["archive"]
         if root is None:
             raise ValueError("Archive location required")
-        check_archive_digest(root.parent/source["name"],source["sha256"])
+        folder = root.parent
+        if "disk" in source:
+            from pathlib import Path
+            disk = recovery_disk(root,source["disk"])
+            if disk["folder"] != source["folder"]:
+                raise ValueError("Recovery folder changed. Preview again.")
+            folder = Path(disk["folder"])
+        check_archive_digest(folder/source["name"],source["sha256"])
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = read(db)

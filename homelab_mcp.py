@@ -810,7 +810,7 @@ async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_check_backup(name: str, disk: str="") -> dict[str,Any]:
-    """Verify an encrypted archive and rehearse startup in memory. Optional disk is a homelab_recovery_disks id. Only data-folder archives support homelab_preview_backup."""
+    """Verify an encrypted archive and rehearse startup in memory. Optional disk is a homelab_recovery_disks id. Use the same disk with homelab_preview_backup for preferences."""
     return run_backup(dict(action="verify",name=name,**({"disk":disk} if disk else {})))
 
 
@@ -821,10 +821,10 @@ def homelab_preview_recovery_copy(disk: str) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: list[str]) -> dict[str,Any]:
-    """Recheck one archive and preview only selected keys from homelab_check_backup preferences. Use its name, sha256 and currentRevision. No database replacement or changes to applications."""
+def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: list[str], disk: str="") -> dict[str,Any]:
+    """Recheck one archive and preview only selected keys from homelab_check_backup preferences. Supply the same disk id for a second-disk copy. No database replacement or changes to applications."""
     return remember("settings",api("backups",dict(action="preview",name=name,sha256=sha256,
-                                                revision=current_revision,keys=keys)))
+                                                  revision=current_revision,keys=keys,**({"disk":disk} if disk else {}))))
 
 
 IMPACT = {

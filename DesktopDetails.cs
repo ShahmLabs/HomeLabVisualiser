@@ -119,14 +119,16 @@ partial class Dashboard {
             if(e.KeyCode==Keys.Space && table.CurrentRow!=null) { e.SuppressKeyPress=true; toggle(table.CurrentRow.Index); }
         };
         preview.Click+=async delegate {
-            var request=new {action="preview",name=archive.Str("name"),sha256=archive.Map("result").Str("sha256"),revision,keys=selected()};
+            var request=new Obj{{"action","preview"},{"name",archive.Str("name")},{"sha256",archive.Map("result").Str("sha256")},
+                {"revision",revision},{"keys",selected()}};
+            if(variableOwner!="") request["disk"]=variableOwner;
             f.Enabled=false;
             try {
                 var approval=await Api("backups",request);
                 if(f.IsDisposed) return;
                 f.Enabled=true;
                 if(await Confirm(f,"Restore preferences","settings",approval,"Only selected visualizer preferences change. Existing backups stay in place.")) {
-                    f.Close(); Navigate("Backups",selectId:archive.Str("name"));
+                    f.Close(); Navigate("Backups",ownerId:variableOwner,selectId:archive.Str("name"));
                 }
             } catch(Exception ex) {
                 if(!f.IsDisposed) MessageBox.Show(f,ex is ApiError?ex.Message:"Check History and refresh before retrying.","Restore preferences");
@@ -756,6 +758,7 @@ partial class Dashboard {
                     Fact(receipt,"Target",n.Str("targetKey",n.Str("target")));
                     Fact(receipt,"Fingerprint",n.Str("fingerprint"));
                     Fact(receipt,"Archive",n.Map("archive").Str("name"));
+                    Fact(receipt,"Recovery folder",n.Map("archive").Str("folder"));
                     Fact(receipt,"SHA-256",n.Map("archive").Str("sha256"));
                 }
             }

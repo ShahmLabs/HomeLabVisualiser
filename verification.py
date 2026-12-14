@@ -106,6 +106,13 @@ def recovery_disks(root):
         raise ValueError("Cannot verify recovery disks or private folder permissions.") from None
 
 
+def recovery_disk(root,disk_id):
+    disk = next((d for d in recovery_disks(root) if d["id"]==disk_id),None)
+    if not disk:
+        raise ValueError("Recovery disk changed or unavailable. Select a separate fixed disk.")
+    return disk
+
+
 def archives(db,root,disk=None):
     if installed(root)[0] != "Passed":
         raise ValueError("Recovery requires an active installation with matching files")
@@ -130,7 +137,7 @@ def archives(db,root,disk=None):
                 result.pop("startup",None)
             startup = result.get("startup",{})
             stored = startup.pop("preferences",{})
-            if not disk and stored and startup.get("status")=="Passed" and not result.get("failed"):
+            if stored and startup.get("status")=="Passed" and not result.get("failed"):
                 row["preferences"] = {k:dict(current=config["values"][k],saved=v) for k,v in stored.items()
                                       if k in settings.SCHEMA and v!=config["values"][k]}
             saved = result.pop("marks",{})
@@ -181,11 +188,9 @@ def backup(db,root,request):
     try:
         disk = None
         if "disk" in request or action in ("list","plan","store"):
-            if action not in ("list","plan","store","verify"):
+            if action not in ("list","plan","store","verify","preview"):
                 raise ValueError("Unsupported recovery disk operation")
-            disk = next((d for d in recovery_disks(root) if d["id"]==request.get("disk")),None)
-            if not disk:
-                raise ValueError("Recovery disk changed or unavailable. Select a separate fixed disk.")
+            disk = recovery_disk(root,request.get("disk"))
         listing = archives(db,root,disk)
         if action=="list":
             return dict(listing,disk=disk)
@@ -249,6 +254,8 @@ def backup(db,root,request):
             values = settings.read(db)["values"]
             values.update({k:startup["preferences"][k] for k in keys})
             source = dict(name=name,sha256=result["sha256"],revision=result["revision"])
+            if disk:
+                source.update(disk=disk["id"],folder=disk["folder"])
             return settings.preview(db,dict(revision=request["revision"],values=values),archive=source)
         key = disk["id"]+"/"+name if disk else name
         if disk and create:

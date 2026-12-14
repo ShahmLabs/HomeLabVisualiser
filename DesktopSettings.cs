@@ -1975,7 +1975,11 @@ partial class Dashboard {
         bool latencyGroup=route=="latency" && plan.ContainsKey("changes");
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
-        if(plan.ContainsKey("archive")) target=plan.Map("archive").Str("name")+"    ·    Saved revision "+plan.Map("archive").Str("revision");
+        if(plan.ContainsKey("archive")) {
+            var archive=plan.Map("archive");
+            target=(archive.ContainsKey("folder")?Path.GetPathRoot(archive.Str("folder")).TrimEnd('\\')+"    ·    ":"")+
+                archive.Str("name")+"    ·    Saved revision "+archive.Str("revision");
+        }
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
         if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
@@ -1994,6 +1998,7 @@ partial class Dashboard {
         exact.Columns[1].DefaultCellStyle.Font=Small;
         if(plan.ContainsKey("archive")) {
             Fact(exact,"Archive",plan.Map("archive").Str("name"));
+            Fact(exact,"Recovery folder",plan.Map("archive").Str("folder"));
             Fact(exact,"SHA-256",plan.Map("archive").Str("sha256"));
         }
         Fact(exact,"Target",userGroup?target:plan.Str("target")); Fact(exact,tracking?"Read from":"Path",userGroup?plan.Rows("changes").First().Str("path"):plan.Str("path"));

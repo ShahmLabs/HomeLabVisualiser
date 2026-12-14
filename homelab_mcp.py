@@ -443,10 +443,25 @@ def homelab_environment(query: str="", view: Literal["variables","inputs","revie
 
 
 @mcp.tool(annotations=READ)
-def homelab_media() -> dict[str,Any]:
-    """Application versions, health, queues, schedules and backup counts. Unknown health is not a pass."""
+def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]="", offset: int=0) -> dict[str,Any]:
+    """Application health, queues and schedules. Set backup_app for scheduled archive IDs, newest first."""
+    apps = api("media")["apps"]
+    if backup_app:
+        row = next((a for a in apps if a["app"]==backup_app),None)
+        if not row or not row.get("supported") or "backups" not in row:
+            raise ToolError("Scheduled backups unavailable for this application or version.")
+        copies = (fields(b,"time size id") for b in row["backups"])
+        return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks"),
-                    backups=len(row["backups"]) if "backups" in row else None) for row in api("media")["apps"]]}
+                    backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
+
+
+@mcp.tool(annotations=READ)
+def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr"], id: str) -> dict[str,Any]:
+    """Check one scheduled ZIP from homelab_media(backup_app=app) in memory. Does not restore it."""
+    if not re.fullmatch("[a-f0-9]{64}",id):
+        raise ToolError("Choose a scheduled backup ID from homelab_media.")
+    return fields(api("media/check-backup",dict(app=app,id=id)),"app id created size status detail checked")
 
 
 @mcp.tool(annotations=READ)
@@ -499,12 +514,39 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     data = api("history",{"target":target} if target else None)
     return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking") for r in data["receipts"]),"",offset,25)
 
+def archive_summary(row):
+    result = row.get("result",{})
+    return dict(fields(row,"name modified size checked coverage"),failed=bool(result.get("failed")) if "checked" in row else None,
+                **fields(result,"revision sha256"))
+
+
 @mcp.tool(annotations=READ)
 def homelab_backups(offset: int=0) -> dict[str,Any]:
     """Local encrypted archive capacity and last checked coverage against current settings."""
     data = api("backups")
-    rows = (dict(fields(r,"name modified size checked coverage"),failed=r.get("result",{}).get("failed")) for r in data["rows"])
+    rows = (archive_summary(r) for r in data["rows"])
     return dict(page(rows,"",offset,20),**fields(data,"count size blocked"),limits=data["limits"]["values"])
+
+
+def run_backup(request):
+    result = api("backups",request)
+    summary = next((archive_summary(r) for r in api("backups")["rows"] if r["name"]==result["name"]),None)
+    if not summary or summary["failed"]!=result["failed"]:
+        raise ToolError("Archive changed or unavailable after the operation. Check homelab_backups before retrying.")
+    return summary
+
+
+@mcp.tool(annotations=LOCAL)
+async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
+    """Request operator confirmation to create and verify one encrypted local visualizer archive. Never overwrites files."""
+    listing = api("backups")
+    if listing["blocked"]:
+        return dict(created=False,blocked=listing["blocked"])
+    details = dict(destination="Homelab Visualizer data folder",encryption="Windows DPAPI for this user",
+                   archives=listing["count"],usedBytes=listing["size"],limits=listing["limits"]["values"])
+    if not await confirm(ctx,"Create and check one local inventory backup?",details):
+        return dict(created=False)
+    return dict(run_backup(dict(action="create")),created=True)
 
 
 @mcp.tool(annotations=LOCAL)
@@ -512,7 +554,7 @@ def homelab_check_backup(name: str) -> dict[str,Any]:
     """Verify a listed encrypted archive locally and record the result. Never extracts or restores it."""
     if not any(row["name"]==name for row in api("backups")["rows"]):
         raise ToolError("Choose an existing archive from homelab_backups.")
-    return fields(api("backups",dict(action="verify",name=name)),"name failed")
+    return run_backup(dict(action="verify",name=name))
 
 
 IMPACT = {

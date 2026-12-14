@@ -62,7 +62,8 @@ async def check(entry):
             assert scopes["total"]==1 and scopes["rows"][0]["key"]=="PATH"
             assert all(scopes["rows"][0][k] in ("Absent","Present","Empty","Unknown")
                        for k in ("user","machine","session","probe"))
-            assert "count" in await call("backups")
+            archives = await call("backups")
+            assert "count" in archives
             current = (await call("settings",query="pollSeconds"))["rows"][0]
             change = {"pollSeconds":60 if current["stored"]!=60 else 65}
             preview = await call("preview",target="monitoring",values=change)
@@ -78,6 +79,20 @@ async def check(entry):
             assert "heartbeats" in limits["historyExpiry"]["rows"]
             assert (await call("apply",fingerprint=limits["fingerprint"]))["applied"] is False
             assert json.loads(prompts[-1].split("\n",1)[1])==limits
+            assert not tools["homelab_create_backup"].inputSchema["properties"]
+            count = len(prompts)
+            backup = await call("create_backup")
+            assert not backup["created"] and backup.get("blocked")==archives["blocked"]
+            assert len(prompts)==count+(0 if archives["blocked"] else 1)
+            assert (await call("backups"))["count"]==archives["count"]
+            apps = (await call("media"))["apps"]
+            selected = next((a for a in apps if a.get("supported") and a["backups"]),None)
+            if selected:
+                app = selected["app"]
+                copy = (await call("media",backup_app=app))["rows"][0]
+                assert set(copy)=={"time","size","id"}
+                checked = await call("check_media_backup",app=app,id=copy["id"])
+                assert checked["id"]==copy["id"] and checked["created"]==copy["time"] and checked["size"]==copy["size"]
             choices = await call("settings",query="compose",limit=50)
             targets = [r["target"] for r in choices["rows"] if r["key"]=="TZ" and r["access"]=="Draft"
                        and r["status"]=="No draft"][:2]

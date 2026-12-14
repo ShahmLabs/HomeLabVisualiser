@@ -399,6 +399,31 @@ class WindowsPreferences(unittest.TestCase):
         self.write.assert_called_once()
 
 
+    def test_service_delay_requires_fresh_preview_and_capable_broker(self):
+        settings.initialize_settings(self.db)
+        service = dict(key="jellyfinDelay", name="JellyfinServer", publisher="test", path="test",
+                       delay="Next boot", idle=True, binding="A"*64, enabled=False)
+        state = dict(rows=[service], broker=True)
+        self.enterContext(patch.object(control,"startup_state",return_value=state))
+        draft = dict(target="startup/jellyfinDelay",version=0,action="set",observed=False,value=True,
+                     binding=service["binding"])
+        offline = control.startup_preview(self.db,draft)
+        self.assertEqual(offline["plan"]["setting"],"delayed")
+        state["serviceBroker"] = True
+        with self.assertRaisesRegex(ValueError,"Preview only"):
+            control.apply(self.db,offline)
+        reviewed = control.startup_preview(self.db,draft)
+        with patch.dict(state,serviceBroker=False), self.assertRaisesRegex(ValueError,"broker"):
+            control.apply(self.db,reviewed)
+        self.machine.assert_not_called()
+        self.machine.side_effect = lambda p,h: service.update(enabled=p["after"])
+        result = control.apply(self.db,reviewed)
+        receipt = dict(id=result["id"],fingerprint=result["fingerprint"])
+        with patch.dict(state,serviceBroker=False), self.assertRaisesRegex(ValueError,"Admin session"):
+            restore_preview(self.db,receipt,None)
+        control.apply(self.db,restore_preview(self.db,receipt,None))
+        self.assertFalse(service["enabled"])
+
     def test_startup_binding_running_approval_and_verified_reversal(self):
         settings.initialize_settings(self.db)
         task = dict(key="toolbox", name="test", publisher="test", path="test", delay="PT2M",

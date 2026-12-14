@@ -16,7 +16,43 @@ $startupTasks = @{
     toolbox = @{title='JetBrains Toolbox'; publisher='JetBrains s.r.o.'; delay='PT2M'; arguments='--minimize'
                 path=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'JetBrains\Toolbox\bin\jetbrains-toolbox.exe'}
 }
+function Get-JellyfinDelay {
+    $service = Get-CimInstance Win32_Service -Filter "Name='JellyfinServer'"
+    $root = 'HKLM:\SYSTEM\CurrentControlSet\Services\JellyfinServer'
+    $config = Get-ItemProperty -LiteralPath $root
+    $app = Get-ItemProperty -LiteralPath "$root\Parameters"
+    $folder = 'C:\Program Files\Jellyfin\Server'
+    if ($service.Name -cne 'JellyfinServer' -or $service.StartMode -ne 'Auto' -or
+        $service.ServiceType -ne 'Own Process' -or $service.StartName -ne 'NT Authority\NetworkService' -or
+        $service.PathName -ne ('"' + $folder + '\nssm.exe"') -or $config.Start -ne 2 -or
+        $config.Group -or $config.DependOnService -or $config.DependOnGroup -or
+        (Get-Service -Name JellyfinServer).DependentServices.Count -ne 0 -or
+        $config.DelayedAutoStart -notin 0,1 -or $service.DelayedAutoStart -isnot [bool] -or
+        $service.DelayedAutoStart -ne [bool]$config.DelayedAutoStart -or
+        $app.Application -ne "$folder\jellyfin.exe" -or $app.AppDirectory -ne $folder -or
+        $app.AppParameters -cne '--service --datadir "D:\Jellyfin\Data"') { throw 'Unsupported Jellyfin service' }
+    $build = @{
+        'nssm.exe'='EEE9C44C29C2BE011F1F1E43BB8C3FCA888CB81053022EC5A0060035DE16D848'
+        'jellyfin.exe'='921EA7E511B514708B8FEEBD4CDC09AC8FBFE1F70A326416206422B3A0F3C7F6'
+    }
+    foreach ($exe in $build.Keys) {
+        $file = Get-Item -LiteralPath "$folder\$exe" -Force
+        for ($part = $file; $part; $part = $part -is [IO.FileInfo] ? $part.Directory : $part.Parent) {
+            if ($part.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked application' }
+        }
+        if ($file.Length -gt 128MB -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $build[$exe]) {
+            throw 'Unreviewed Jellyfin build'
+        }
+    }
+    $body = $service.Name,$service.PathName,$service.StartName,$app.Application,$app.AppParameters,
+            $build['nssm.exe'],$build['jellyfin.exe'] -join '|'
+    $binding = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($body)))
+    @{key='jellyfinDelay'; title='Jellyfin boot delay'; name=$service.Name; binding=$binding
+      enabled=$service.DelayedAutoStart; idle=($service.State -in 'Running','Stopped'); state=$service.State
+      delay='Next boot'; publisher='Jellyfin 12.4.0'; path=$app.Application}
+}
 function Get-StartupSetting([string]$Key) {
+    if ($Key -ceq 'jellyfinDelay') { return Get-JellyfinDelay }
     $rule = $startupTasks[$Key]
     $name = 'Custom - Startup - ' + $rule.title
     $scheduler = New-Object -ComObject Schedule.Service
@@ -67,22 +103,26 @@ function Read-BrokerMessage($Connection, [int]$Timeout, [int]$Limit=1024) {
     } finally { $cancel.Dispose() }
 }
 if ($Startup) {
-    $rows = foreach ($key in $startupTasks.Keys | Sort-Object) {
+    $rows = foreach ($key in @($startupTasks.Keys | Sort-Object) + 'jellyfinDelay') {
         try {
             $item = Get-StartupSetting $key
             $item.Remove('task')
             $item
-        } catch { @{key=$key; title=$startupTasks[$key].title; unavailable=$true} }
+        } catch {
+            $title = $key -ceq 'jellyfinDelay' ? 'Jellyfin boot delay' : $startupTasks[$key].title
+            @{key=$key; title=$title; unavailable=$true}
+        }
     }
     $online = $false
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.',$name,'InOut','Asynchronous','Identification')
     try {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
-        $online = (Read-BrokerMessage $pipe 1500) -ceq 'Ready'
+        $reply = Read-BrokerMessage $pipe 1500
+        $online = $reply -cin 'Ready','Ready+delay'
         $pipe.Write($encoding.GetBytes('ack'))
     } catch { $online = $false } finally { $pipe.Dispose() }
-    @{rows=@($rows); broker=$online} | ConvertTo-Json -Depth 4 -Compress
+    @{rows=@($rows); broker=$online; serviceBroker=($online -and $reply -ceq 'Ready+delay')} | ConvertTo-Json -Depth 4 -Compress
     return
 }
 if ($Client -or $Check) {
@@ -119,14 +159,39 @@ function Test-MachinePreference($Registry, $Key, $Value) {
 function Test-StartupState($Item,$Plan,[bool]$Value) {
     return $Item.binding -ceq $Plan.binding -and $Item.idle -and $Item.enabled -eq $Value
 }
+function Set-StartupFlag($Item,[bool]$Value) {
+    if ($Item.key -cne 'jellyfinDelay') { $Item.task.Enabled = $Value; return }
+    if (!('JellyfinStartup' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class JellyfinStartup {
+    [DllImport("advapi32.dll", SetLastError=true, ExactSpelling=true)]
+    static extern bool ChangeServiceConfig2W(SafeHandle service, uint level, ref int flag);
+    public static void SetDelay(SafeHandle service, int flag) {
+        // SERVICE_CONFIG_DELAYED_AUTO_START_INFO contains one Win32 BOOL.
+        if (!ChangeServiceConfig2W(service, 3, ref flag))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+}
+'@
+    }
+    $service = [System.ServiceProcess.ServiceController]::new('JellyfinServer')
+    try {
+        $handle = $service.ServiceHandle
+        try { [JellyfinStartup]::SetDelay($handle,[int]$Value) } finally { $handle.Dispose() }
+    } finally { $service.Dispose() }
+}
 function Invoke-StartupPreference($Plan) {
-    if ($Plan.Count -ne 6 -or $Plan.key -cnotin $startupTasks.Keys -or $Plan.binding -isnot [string] -or
+    if ($Plan.Count -ne 6 -or ($Plan.key -cnotin $startupTasks.Keys -and $Plan.key -cne 'jellyfinDelay') -or $Plan.binding -isnot [string] -or
         $Plan.binding -cnotmatch '\A[A-F0-9]{64}\z' -or $Plan.before -isnot [bool] -or
         $Plan.after -isnot [bool] -or $Plan.before -eq $Plan.after) { return 'Rejected' }
     $item = Get-StartupSetting $Plan.key
     if (!(Test-StartupState $item $Plan $Plan.before)) { return 'Stale' }
     $verb = $Plan.after ? 'Enable' : 'Disable'
-    $message = "$verb at next sign-in for $($identity.Name)?" + [Environment]::NewLine +
+    $question = $Plan.key -ceq 'jellyfinDelay' ?
+        "$verb delayed startup for Jellyfin at next boot on $env:COMPUTERNAME? No restart. Clients may have to wait." :
+        "$verb at next sign-in for $($identity.Name)?"
+    $message = $question + [Environment]::NewLine +
                "$($item.name) · $($item.publisher)" + [Environment]::NewLine + $item.path +
                [Environment]::NewLine + "Match the plan fingerprint" + [Environment]::NewLine + $Plan.fingerprint
     $answer = (New-Object -ComObject WScript.Shell).Popup($message,60,'Homelab Visualizer · Startup approval',0x134)
@@ -138,7 +203,7 @@ function Invoke-StartupPreference($Plan) {
     $outcome = 'Recovery required'
     $changed = $false
     try {
-        $item.task.Enabled = $Plan.after
+        Set-StartupFlag $item $Plan.after
         $changed = $true
         if (Test-StartupState (Get-StartupSetting $Plan.key) $Plan $Plan.after) {
             Write-BrokerReceipt $Plan 'Verified'
@@ -147,7 +212,7 @@ function Invoke-StartupPreference($Plan) {
     } catch {}
     try {
         $current = Get-StartupSetting $Plan.key
-        if ($changed -and (Test-StartupState $current $Plan $Plan.after)) { $current.task.Enabled = $Plan.before }
+        if ($changed -and (Test-StartupState $current $Plan $Plan.after)) { Set-StartupFlag $current $Plan.before }
         if (Test-StartupState (Get-StartupSetting $Plan.key) $Plan $Plan.before) { $outcome = 'Restored' }
     } catch {}
     Write-BrokerReceipt $Plan $outcome
@@ -190,7 +255,8 @@ function Get-MaintenanceSchedules {
         ConvertTo-Json -Depth 4 -Compress
 }
 function Invoke-MachinePreference([string]$Body) {
-    if ($Body -cin 'status','startup-status') { return 'Ready' }
+    if ($Body -ceq 'status') { return 'Ready' }
+    if ($Body -ceq 'startup-status') { return 'Ready+delay' }
     if ($Body -ceq 'schedules') { return Get-MaintenanceSchedules }
     $plan = ConvertFrom-Json -InputObject $Body -AsHashtable -Depth 3
     if ($plan -isnot [Collections.IDictionary] -or

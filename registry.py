@@ -238,7 +238,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
-                "startup": ("version","target","binding","enabled","idle","sourceChanged"),
+                "startup": ("version","target","binding","enabled","idle","sourceChanged","setting","brokerReady"),
                 "media": ("app","section","supported","source","revision","values","formats","customFormats","trackingOnly","version","sourceChanged"),
             }[adapter]
             editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","drift","restore") if k in editor}
@@ -403,11 +403,15 @@ def read(db, docker, snapshot, variables_only=False):
             missing.append("Startup")
         for item in ([] if variables_only else state["rows"]):
             available = not item.get("unavailable")
-            row = field("startup",item["target"],"enabled",item["title"],"Sign-in",item.get("name","Task Scheduler"),
-                        "Next sign-in",item if available else None,choices=[True,False],
+            delay = item["setting"] == "delayed"
+            row = field("startup",item["target"],item["setting"],"Jellyfin" if delay else item["title"],
+                        "Boot" if delay else "Sign-in",item.get("name","JellyfinServer" if delay else "Task Scheduler"),
+                        "Delay automatic startup at next boot" if delay else "Next sign-in",item if available else None,choices=[True,False],
                         **({"stored":item["enabled"]} if available else {"status":"Unavailable"}))
-            if available and not item["idle"]:
-                row["busy"] = True
+            if available:
+                row.update(brokerReady=item["brokerReady"],busy=not item["idle"])
+                if delay:
+                    row["serviceState"] = item["state"]
 
     history = {}
     for row in rows:
@@ -458,7 +462,8 @@ def read(db, docker, snapshot, variables_only=False):
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else
                          "Draft" if adapter=="compose" else "Adopt only" if row["status"]=="Recovery required" else
                          "Tracking only" if row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" or
-                         (adapter=="startup" or row["scope"]=="Machine") and not state["broker"]
+                         row["scope"]=="Machine" and not state["broker"] else
+                         "Preview" if adapter=="startup" and not editor["brokerReady"]
                          else "Edit")
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
     if variables_only:

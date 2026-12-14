@@ -1023,11 +1023,14 @@ partial class Dashboard : Form {
                 WindowsValue(n.Get(n.Str("scope"))),WindowsValue(n.Get("effective")),n.Str("effectiveSource"),
                 n.ContainsKey("desired")?WindowsValue(n.Get("desired")):"Untracked");
         } else if(page=="Startup") {
-            Columns(extra.Yes("broker")?"Admin session active":"Admin session offline","Sign-in task","Enabled","Delay","Publisher","State");
+            Columns(extra.Yes("broker")?"Admin session active":"Admin session offline","Startup setting","Enabled","When","Publisher / build","State");
+            grid.Columns[0].FillWeight=152; grid.Columns[1].FillWeight=70; grid.Columns[2].FillWeight=135;
+            grid.Columns[3].FillWeight=120;
             foreach(var n in extra.Rows("rows")) {
                 string delay=n.Str("delay","—");
                 Row(n.Str("target"),n,DisplayName(n.Str("title",n.Str("target"))),n.Yes("unavailable")?"—":Val(n.Get("enabled")),
-                    delay=="PT1M"?"1 min":delay=="PT2M"?"2 min":delay,n.Str("publisher","—"),n.Yes("unavailable")?"Unavailable":n.Yes("idle")?"Idle":"Busy");
+                    delay=="PT1M"?"Sign-in + 1 min":delay=="PT2M"?"Sign-in + 2 min":delay,n.Str("publisher","—"),
+                    n.Yes("unavailable")?"Unavailable":n.Str("state",n.Yes("idle")?"Idle":"Busy"));
             }
         } else if(page=="Compose") {
             Columns("Service drafts","Service / stack","Docker","Staged","Policy");
@@ -1109,6 +1112,12 @@ partial class Dashboard : Form {
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && extra.Get("blocked")==null:r!=null || page=="Verification";
+        if(page=="Startup" && r!=null) {
+            var item=r.record;
+            primary.Text=item.Yes("unavailable")?"Inspect":!item.Yes("idle") || item.Yes("sourceChanged") ||
+                item.Str("outcome")=="Recovery required"?"Track":item.Yes("brokerReady")?"Edit":"Preview";
+            primary.Enabled=item.Str("outcome")!="Pending";
+        }
         secondary.Text=page=="Topology map"?"Inspect":page=="Settings"?(showOwners?"":"Details"):page=="Environment"?"Compare files":page=="Compose"?"Bulk editor":page=="Media apps"?
             (r!=null && r.record.ContainsKey("connection")?"Connection":"Health & jobs"):
             page=="Verification" && r!=null && r.record.Str("source")=="Media" && r.id.Contains(":")?"Media apps":

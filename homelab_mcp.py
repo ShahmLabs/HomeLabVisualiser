@@ -401,7 +401,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]):
             continue
-        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained")
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState")
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if not component_id or component_id==row.get("componentId"):
@@ -592,6 +592,15 @@ def remember(adapter, approval):
     view = fields(plan,"target scope action key name path app section health version revision expires before after values effectiveBefore effective originAfter limit policy baseline fileChain observed tracking")
     view.update(fingerprint=fingerprint,impact=IMPACT[adapter],
                 rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
+    if adapter=="startup":
+        view["setting"] = plan["setting"]
+        if plan["setting"]=="delayed":
+            view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
+        if plan.get("previewOnly"):
+            view.pop("fingerprint")
+            view.pop("rollback")
+            view.update(previewOnly=True,requires="Start the matching administrator broker and preview again.")
+            return view
     if "historyExpiry" in plan:
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
@@ -747,7 +756,7 @@ def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=Non
 
 @mcp.tool(annotations=READ)
 def homelab_preview_tracking(target: str, action: Literal["adopt","external"]) -> dict[str,Any]:
-    """Preview adopting observed settings or stopping tracking (external) for an entire Windows, sign-in or media target. This changes only the local registry."""
+    """Preview adopting observed settings or stopping tracking (external) for an entire Windows, startup or media target. This changes only the local registry."""
     index = api("registry")
     editor = index["editors"].get(target)
     row = next((r for r in index["rows"] if r["target"]==target and r["access"]!="Read only"),None)
@@ -772,7 +781,7 @@ def tracked_draft(adapter, editor, action):
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
     """Preview changes to one exact homelab_settings target. Supply changed keys only. Null removes a Windows value or Compose draft key. ramAlert needs percent (0 disables) and required (1-10). Nothing applied."""
     index = api("registry")
-    rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft")}
+    rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft","Preview")}
     editor = index["editors"].get(target)
     if not editor or not values or not values.keys()<=rows.keys() or editor.get("sourceChanged"):
         raise ToolError("Select current editable keys on one target. Check drift, broker and source availability.")

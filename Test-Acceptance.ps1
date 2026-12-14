@@ -49,7 +49,9 @@ try {
     }
     $windows = .\Configure.ps1 -Portable:$Portable -Windows
     $startup = .\Configure.ps1 -Portable:$Portable -Startup
-    if ($startup.rows.Count -ne 2 -or $startup.broker -isnot [bool]) { throw 'Incomplete startup inspection' }
+    $boot = @($startup.rows | Where-Object setting -eq 'delayed')
+    if ($startup.rows.Count -ne 3 -or $startup.broker -isnot [bool] -or $startup.serviceBroker -isnot [bool] -or
+        $boot.Count -ne 1 -or $boot[0].key -ne 'jellyfinDelay') { throw 'Incomplete startup inspection' }
     if ($startup.broker) {
         $schedules = .\Configure.ps1 -Portable:$Portable -Schedules
         foreach ($row in $schedules.rows) {
@@ -245,7 +247,9 @@ try {
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count
         ComposePolicyMatches=@($eligible | Where-Object { $_.Value.policy -in 'ManualRegistry','AutomaticRequestedNotEnabled','CustomSourcePending','CustomUpstream','LocalSource' }).Count
-        StartupTasks=@($startup.rows | Where-Object { !$_.unavailable }).Count
+        StartupTasks=@($startup.rows | Where-Object { $_.setting -eq 'enabled' -and !$_.unavailable }).Count
+        JellyfinDelayed=if ($boot[0].unavailable) { 'Unavailable' } else { $boot[0].enabled }
+        ServiceBroker=$startup.serviceBroker
         StartupBroker=$startup.broker
         BrokerSchedules=if ($startup.broker) { $schedules.rows.Count } else { 'Offline' }
         ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |

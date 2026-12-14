@@ -358,7 +358,7 @@ def restore_preview(db,request,docker):
     draft = dict(target=plan["target"],version=version,action="set",observed=plan["after"],value=plan["before"])
     if route=="startup" or plan["scope"]=="machine":
         state = control.startup_state()
-        if not state["broker"]:
+        if not control.startup_broker(state,plan["key"]):
             raise ValueError("Open Windows → Admin session before restoring this setting.")
         if route=="startup":
             return control.startup_preview(db,dict(draft,binding=plan["binding"]),state)

@@ -120,7 +120,7 @@ def tracked_values(plan):
         return {}
     if plan["scope"] == "media":
         return plan["after"]
-    return {"enabled" if plan["scope"] == "startup" else plan["key"]:plan["after"]}
+    return {plan.get("setting","enabled") if plan["scope"] == "startup" else plan["key"]:plan["after"]}
 
 
 def review_tracking(db, plan, last, source_changed=False):
@@ -354,13 +354,19 @@ def maintenance_schedules():
         raise ValueError("Schedule read unavailable. Check the installed administrator broker.") from None
 
 
+def startup_broker(state, key):
+    return state["broker"] and (key != "jellyfinDelay" or state.get("serviceBroker",False))
+
+
 def startup_registry(db, state=None):
     if state is None:
         state = startup_state()
     for item in state["rows"]:
         target = "startup/" + item["key"]
         last = latest(db, target)
-        item.update(target=target, version=last[0] if last else 0)
+        item.update(target=target, version=last[0] if last else 0,
+                    setting="delayed" if item["key"]=="jellyfinDelay" else "enabled",
+                    brokerReady=startup_broker(state,item["key"]))
         if last:
             item["outcome"] = last[2]
         if item.get("unavailable"):
@@ -379,7 +385,7 @@ def startup_preview(db, draft, state=None):
     if (not row or row.get("unavailable") or row["binding"] != draft.get("binding")
             or type(draft.get("version")) is not int or row["version"] != draft["version"]
             or draft.get("observed") is not row["enabled"]):
-        raise ValueError("Startup task or program changed. Refresh before previewing.")
+        raise ValueError("Startup setting or program changed. Refresh before previewing.")
     action = draft.get("action")
     if action not in ("set", "adopt", "external"):
         raise ValueError("Unsupported startup action")
@@ -388,8 +394,10 @@ def startup_preview(db, draft, state=None):
     before = row["enabled"]
     after = draft.get("value") if action == "set" else before
     if action == "set" and (type(after) is not bool or before == after or not row["idle"]):
-        raise ValueError("Only idle tasks can change their next sign-in setting.")
-    plan = {k: row[k] for k in ("target","version","key","name","binding","path","publisher","delay")}
+        raise ValueError("Choose a different value for an idle task or stable service.")
+    plan = {k: row[k] for k in ("target","version","key","name","setting","binding","path","publisher","delay")}
+    if action == "set" and not row["brokerReady"]:
+        plan["previewOnly"] = True
     plan.update(scope="startup", action=action, before=before, after=after,
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     review_tracking(db,plan,last,row.get("sourceChanged",False))
@@ -424,7 +432,7 @@ def verify(plan, value, require_broker=False):
     key, scope = plan["key"], plan["scope"]
     if scope == "startup":
         state = startup_state()
-        if require_broker and plan["action"] == "set" and not state["broker"]:
+        if require_broker and plan["action"] == "set" and not startup_broker(state,key):
             raise ValueError("Start the reviewed administrator broker and refresh Startup.")
         return any(not row.get("unavailable") and row["key"] == key and row.get("binding") == plan["binding"] and row["enabled"] is value
                    and (row["idle"] or plan["action"] != "set") for row in state["rows"])
@@ -443,12 +451,14 @@ def apply(db, request):
     plan, fingerprint = request.get("plan"), request.get("fingerprint")
     if not isinstance(plan, dict) or not isinstance(fingerprint, str) or fingerprint != sign({"windows": plan}):
         raise ValueError("Invalid change approval")
+    if plan.get("previewOnly"):
+        raise ValueError("Preview only. Start the matching administrator broker and preview again.")
     if not LOCK.acquire(blocking=False):
         raise ValueError("Another Windows preference is being verified")
     try:
         key, scope = plan["key"], plan["scope"]
         if scope == "startup" and not verify(plan, plan["before"], require_broker=True):
-            raise ValueError("Task or application changed since preview")
+            raise ValueError("Startup setting or application changed since preview")
         with db:
             db.execute("BEGIN IMMEDIATE")
             last = latest(db, plan["target"])

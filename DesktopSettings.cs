@@ -29,7 +29,7 @@ partial class Dashboard {
     string OwnerTitle(string id,Obj field) {
         if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
         if(id=="settings") return "Homelab Visualizer";
-        if(id=="startup") return "Sign-in tasks";
+        if(id=="startup") return "Startup";
         if(id=="windows") return "Windows";
         if(field==null) return "Unavailable";
         if(field.Str("adapter")=="media") return AppName(field.Str("owner"));
@@ -48,7 +48,7 @@ partial class Dashboard {
             var scopes=group.Select(n=>n.Str("adapter")=="ram"?"RAM alert":n.Str("scope")).Distinct();
             int edits=group.Count(n=>n.Str("access")=="Edit"),drafts=group.Count(n=>n.Str("access")=="Draft");
             string access=edits>0 && drafts>0?"Edit + draft":edits>0?edits+" editable":drafts>0?"Draft only":
-                group.All(n=>n.Str("access")=="Read only")?"Read only":"Tracking only";
+                group.Any(n=>n.Str("access")=="Preview")?"Preview":group.All(n=>n.Str("access")=="Read only")?"Read only":"Tracking only";
             Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},OwnerTitle(group.Key,group.First()),
                 group.Count().ToString(),String.Join(", ",scopes),access,issues.Length>0?String.Join(", ",issues):"—");
         }
@@ -152,6 +152,7 @@ partial class Dashboard {
     }
     static string ReceiptName(string target) {
         if(target=="Monitoring") return "Visualizer settings";
+        if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
         var parts=target.Split('/');
         if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
         if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
@@ -270,24 +271,29 @@ partial class Dashboard {
             default: Edit(r,"ram"); break;
         }
     }
-    const string BrokerPath=@"C:\Program Files\HomelabVisualizer\WindowsBroker-FC910411.ps1";
+    const string BrokerHash="F4F3201A4B5005EC3C75923290B559CF8A61AE07F5134A528009DABB33EE1D71";
+    const string LegacyBrokerHash="FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
     const string PowerShellPath=@"C:\Program Files\PowerShell\7\pwsh.exe";
-    static bool ReviewedBroker() {
-        foreach(var path in new[]{BrokerPath,PowerShellPath}) {
-            if(!File.Exists(path)) return false;
+    static string BrokerPath(string hash) {
+        return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
+    }
+    static string ReviewedBroker() {
+        string hash=File.Exists(BrokerPath(BrokerHash))?BrokerHash:LegacyBrokerHash;
+        string broker=BrokerPath(hash);
+        foreach(var path in new[]{broker,PowerShellPath}) {
+            if(!File.Exists(path)) return null;
             for(string part=path;part!=null;part=Path.GetDirectoryName(part))
-                if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return false;
+                if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return null;
         }
-        using(var file=File.OpenRead(BrokerPath))
+        using(var file=File.OpenRead(broker))
         using(var sha=System.Security.Cryptography.SHA256.Create())
-            return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")==
-                "FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
+            return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")==hash?broker:null;
     }
     void AdminSession() {
         using(var f=Sheet("Windows administrator session",222)) {
             var status=Caption("Checking session…",Section,Ink);
             status.SetBounds(D(22),D(14),D(545),D(32));
-            var note=Caption("Windows will ask for administrator permission. Each machine preference or sign-in change still needs your confirmation.",TextFont,Hint);
+            var note=Caption("Windows will ask for administrator permission. Each machine or startup change still needs your confirmation.",TextFont,Hint);
             note.SetBounds(D(22),D(49),D(545),D(54));
             var detail=Caption("",Small,Hint);
             detail.SetBounds(D(22),D(103),D(545),D(51));
@@ -300,8 +306,11 @@ partial class Dashboard {
                     if(f.IsDisposed || !f.Visible) return;
                     bool online=state.Yes("broker");
                     status.Text=online?"Admin session active":"Admin session offline";
-                    start.Enabled=!online && ReviewedBroker();
-                    detail.Text=online?"You can read protected schedules and review supported Windows changes.":
+                    string broker=ReviewedBroker();
+                    start.Enabled=!online && broker!=null;
+                    detail.Text=(online?!state.Yes("serviceBroker"):broker==BrokerPath(LegacyBrokerHash))?
+                        "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
+                        online?"You can read protected schedules and review supported Windows changes.":
                         start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
                         "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
                 } catch(Exception) {
@@ -312,11 +321,12 @@ partial class Dashboard {
             start.Click+=async delegate {
                 start.Enabled=false;
                 try {
-                    if(!ReviewedBroker()) { detail.Text="The installed files changed. Check the administrator installation."; return; }
+                    string broker=ReviewedBroker();
+                    if(broker==null) { detail.Text="The installed files changed. Check the administrator installation."; return; }
                     using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
-                        FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(BrokerPath),
+                        FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
                         UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
-                        Arguments="-NoLogo -NoProfile -File \""+BrokerPath+"\" -Minutes 60"
+                        Arguments="-NoLogo -NoProfile -File \""+broker+"\" -Minutes 60"
                     })) {}
                     status.Text="Waiting for the broker…"; detail.Text="";
                     await Task.Delay(1500);
@@ -341,11 +351,12 @@ partial class Dashboard {
             var plan=approval.Map("plan");
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
-                route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":plan.Str("key");
+                route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
+                route=="startup"?ReceiptName(plan.Str("target")):plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
-                route=="startup"?"Changes the next sign-in. Requires Windows broker confirmation.":
+                route=="startup"?StartupImpact(plan):
                 route=="windows"?"Updates the Windows environment for new processes.":
                 plan.Str("section")=="rss"?"Changes the RSS schedule for all indexers. A sync may run immediately.":
                 plan.Str("section")=="limits"?LimitsImpact:
@@ -640,6 +651,7 @@ partial class Dashboard {
             case "active":return "Max active torrents";
             case "queue":return "Queueing";
             case "enabled":return "Start at sign-in";
+            case "delayed":return "Delay automatic startup";
             case "firstDayOfWeek":return "Week starts on";
             case "calendarWeekColumnHeader":return "Calendar heading";
             case "timeFormat":return "Clock format";
@@ -661,6 +673,11 @@ partial class Dashboard {
             case "theme":return "Appearance";
             default:return Words(key);
         }
+    }
+    static string StartupImpact(Obj setting) {
+        return setting.Str("setting")=="delayed"?
+            "Jellyfin stays automatic. Delaying startup can make clients wait after boot. No restart.":
+            "Changes the next sign-in only. The Windows broker will ask for confirmation.";
     }
     void Edit(Entry r,string route,string focus="",string access="",int? suggested=null,Obj imported=null) {
         using(var form=EditorSheet(r,route,focus,access,suggested,imported)) if(form!=null) form.ShowDialog(this);
@@ -710,16 +727,16 @@ partial class Dashboard {
         } else if(route=="startup" || route=="windows") {
             bool startup=route=="startup";
             if(n.Yes("unavailable")) { Inspect(r); return null; }
-            if(startup && (!n.Yes("idle") || !extra.Yes("broker") || n.Yes("sourceChanged"))) access="Tracking only";
+            if(startup && (!n.Yes("idle") || n.Yes("sourceChanged"))) access="Tracking only";
             string variable=n.Str("key",focus);
             if(!startup) caption=LabelFor(variable)+" · "+Sentence(n.Str("scope"));
             object observed=n.Get(startup?"enabled":n.Str("scope"));
-            values["value"]=observed; labels["value"]=startup?"Start at sign-in":variable;
+            values["value"]=observed; labels["value"]=startup?LabelFor(n.Str("setting")):variable;
             options["value"]=startup?new object[]{true,false}:new object[]{null}.Concat(n.Items("choices")).ToArray();
             draft["target"]=n.Str("target"); draft["version"]=n.Get("version"); draft["observed"]=observed; draft["action"]="set";
             if(startup) draft["binding"]=n.Get("binding");
             if(n.ContainsKey("restore")) previous["value"]=n.Get("restore");
-            impact=startup?"Changes the next sign-in only. The Windows broker will ask for confirmation.":
+            impact=startup?(n.Yes("brokerReady")?"":"Preview only. ")+StartupImpact(n):
                 n.Str("scope")=="machine" && n.Get("user")!=null?
                 "Your user override stays "+WindowsValue(n.Get("user"))+". This machine setting affects other users without an override.":
                 n.Str("scope")=="user" && n.Get("machine")!=null?
@@ -1131,8 +1148,9 @@ partial class Dashboard {
         string target=plan.Str("target",plan.Items("changes").Length+" Compose services");
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
+        if(route=="startup") target=plan.Str("name");
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
-        var review=Details("Review change",heading,target,"Expires "+When(plan.Get("expires")).Split(' ').Last());
+        var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         var changes=DetailPage(review,tracking?"Tracking":"Changes",
             route=="compose"?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
@@ -1166,6 +1184,9 @@ partial class Dashboard {
             TrackingDiff(changes,plan);
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";
+        } else if(route=="startup") {
+            impact=StartupImpact(plan);
+            changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));
         } else if(route=="windows") {
             changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before),WindowsValue(after));
             changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore")),WindowsValue(plan.Get("effective")));
@@ -1210,12 +1231,14 @@ partial class Dashboard {
         }
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));
-        var rollback=Caption(expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
+        var rollback=Caption(plan.Yes("previewOnly")?"Start the matching administrator broker and preview again to approve this change.":
+            expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
         review.Controls.AddRange(new Control[]{note,rollback});
         changes.VisibleChanged+=delegate { note.Visible=rollback.Visible=changes.Visible; };
         var back=(Button)review.CancelButton; back.Text="Back";
+        if(plan.Yes("previewOnly")) return review;
         var approve=Command(review,tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
         approve.DialogResult=DialogResult.OK;

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.70
+# Homelab Visualizer 0.71
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -262,7 +262,11 @@ Call **homelab_compose_review** with `target="all"` for the same fleet compariso
 
 In **Check impact → Services**, compare direct requirements and dependents from Docker labels and the mapped Compose project. These are declared relationships. Application connections can exist without declarations. MCP returns `links` and `linksCompared`. A null list means unavailable labels. An empty list means no direct links were observed in the available sources.
 
-**Recheck** or `refresh_maintenance=true` on a single service runs and records the maintenance review before repeating the comparison. **Deployment** uses checks from the last 90 seconds and shows which task sources were available. Marker files alone cannot establish an active lock. Update receipts must match the container ID and policy mode. Image matches and archive checksums cannot establish a successful restoration.
+Use **Check recovery** for the fleet or **Recheck** for one service. Both support `refresh_maintenance=true` over MCP. Reviews use maintenance evidence from the last 90 seconds. **Checked** means the running image, previous image and archive checksum matched a successful receipt for this container ID and policy. Restoration remains untested. **No receipt** means the check found no matching receipt. **Unknown** means the evidence was unavailable. **Deployment** shows which task sources were available. Marker files alone cannot establish an active lock. Deployment stays blocked even if a model matches.
+
+**Check impact → Summary** lists aliases that appear only in Docker or only in the mapped project, grouped by network. For Docker-only aliases, the review counts possible proxy routes and Kuma monitors from current observations. These are configured links. Zero cannot rule out other clients. Unavailable counts stay unknown.
+
+With no preference changes, **Export aliases** saves a separate `.aliases.review.json` file for owner review. It requires Docker-only differences in the alias list, resolved inputs, no observed name conflicts and a full Compose merge that changes only those aliases. MCP returns `aliasChanges` and, for one service, `aliasDraftVerified`. The draft stays local. Verify clients and other differences with the deployment owner before any recreation.
 
 **Hash only** means the recorded Compose hash differs and every other model check passed. An earlier hash match identifies settings that reproduced that hash. It does not establish the reason for the change or prove that every application setting matches. File order and staging are separate checks.
 
@@ -276,7 +280,7 @@ The mapped **local-proxy**, **local-webui** and **whispersubs-worker** stacks al
 
 The Preferences tab labels supported image defaults when the local image ID matches Docker. MCP returns these under `inherited`. The `portChanges` field identifies changed container ports without returning host addresses. An omitted host address leaves the default binding uncertain. No reachability check runs.
 
-The comparison uses selected runtime fields. A differing configuration hash needs investigation and cannot identify a specific change. Masked values, application behavior, network aliases and full security settings remain unverified. Check maintenance refreshes the WUD artifact and interlock evidence used for this point-in-time report. Download review saves the comparison, target identifiers, proposed preferences and impact counts. Keep it private.
+The comparison uses selected runtime fields. A differing configuration hash needs investigation and cannot identify a specific change. Masked values, application behavior, live DNS resolution and full security settings remain unverified. Check maintenance refreshes the WUD artifact and interlock evidence used for this point-in-time report. Download review saves the comparison, target identifiers, proposed preferences and impact counts. Keep it private.
 
 For the two JSON stacks, when a hash differs, the app checks a bounded set of local JSON snapshots. It submits selected historical RAM and swap limits, names and network aliases as [Compose merge overrides](https://docs.docker.com/reference/compose-file/merge/) to the current project's hash calculation. A matching candidate reproduces the label. It cannot establish when or how the container was deployed. The current comparison still shows the difference.
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.70
+# Homelab Visualizer 0.71
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.71 preview
+
+Compose → Review all now checks network aliases and shows recovery evidence separately from configuration matches. Check impact identifies possible proxy and Kuma clients. Export aliases saves an owner review file only when Docker Compose verifies that the merge preserves every other field.
+
+Of 14 running services reviewed, three differed, eight differed only by hash and two remained unverified. PhotoPrism matched the selected model checks but had extra mapped files and no matching receipt. Four recovery checks passed and ten services lacked matching receipts. Docker Compose verified alias additions for Kavita and FlareSolverr. One proxy route and two monitors were associated with local-kavita. No service was recreated.
 
 ## 0.70 preview
 

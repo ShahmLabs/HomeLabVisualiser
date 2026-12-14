@@ -860,6 +860,10 @@ partial class Dashboard : Form {
             Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
         }
+        bool monitoring=variableOwner=="settings";
+        grid.Columns[1].Visible=grid.Columns[5].Visible=!monitoring;
+        grid.Columns[3].Visible=!monitoring || entries.Any(n=>!n.ContainsKey("effective"));
+        grid.Columns[2].HeaderText=grid.Columns[3].Visible?"Value":"Effective value";
     }
     void Populate() {
         rows.Clear();
@@ -1003,7 +1007,7 @@ partial class Dashboard : Form {
         }
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
-        primary.Text=page=="Topology map"?"Focus":page=="Settings"?"Open":page=="Verification"?"Run checks":page=="Backups"?"Create backup":
+        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?"Create backup":
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && extra.Get("blocked")==null:r!=null || page=="Verification";

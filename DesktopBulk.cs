@@ -40,7 +40,7 @@ partial class Dashboard {
                 column.ReadOnly=true;
                 column.SortMode=DataGridViewColumnSortMode.NotSortable;
             }
-            table.Columns[1].FillWeight=162;
+            table.Columns[1].FillWeight=230;
             table.Columns[2].FillWeight=140;
             table.Columns[5].DefaultCellStyle.Font=Strong;
             table.Columns[6].DefaultCellStyle.ForeColor=Hint;
@@ -94,7 +94,9 @@ partial class Dashboard {
                     var observed=row.Map("observed"); var staged=row.Map("desired");
                     var fields=overrides.Keys.Where(k=>observed.ContainsKey(k) && !Object.Equals(staged.Get(k),overrides[k])).OrderBy(k=>k).ToArray();
                     Func<Obj,string> lines=values=>String.Join("\n",fields.Select(k=>values.Str(k,"Inherit")));
-                    int i=table.Rows.Add(false,id.Substring(8),String.Join("\n",fields),lines(observed),lines(staged),
+                    string service=id.Substring(8);
+                    if(useProfile || service.Length>34) service=service.Replace("/"," /\n");
+                    int i=table.Rows.Add(false,service,String.Join("\n",fields),lines(observed),lines(staged),
                         lines(change.Map("values")),String.Join("\n",overrides.Keys.Where(k=>!observed.ContainsKey(k))));
                     table.Rows[i].Tag=change;
                 }

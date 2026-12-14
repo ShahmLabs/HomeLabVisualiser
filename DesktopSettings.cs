@@ -1903,7 +1903,9 @@ partial class Dashboard {
                 var appConfig=report.Map("applicationConfig");
                 var history=model.Map("historical");
                 var last=report.Map("maintenance");
-                sheet.Controls["Context"].Text="Docker    ·    "+Sentence(report.Str("health"))+"    ·    Checked "+When(report.Get("checked"));
+                var storage=model.Map("backupStorage");
+                string health=storage.Count>0?"No health check":Sentence(report.Str("health"));
+                sheet.Controls["Context"].Text="Docker    ·    "+health+"    ·    Checked "+When(report.Get("checked"));
                 sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
                 Action<string,string> show=(label,value)=>Fact(summary,label,value);
                 if(!report.Yes("readOnly") && model.Get("changed")!=null) {
@@ -1940,8 +1942,15 @@ partial class Dashboard {
                         if(alias.Num("omitted")>0) links.Rows.Add("More clients",alias.Str("omitted")+" omitted",alias.Str("alias"),"—");
                     }
                     if(report.Get("aliasDraft")!=null) show("Alias draft","Compose verified only the listed alias additions.");
+                    if(storage.Count>0) {
+                        show("Server backups",storage.Str("storage")=="Unknown"?"Folder unverified":
+                            storage.Str("archives")+" found    ·    "+(storage.Str("storage")=="Container only"?
+                            "Folder removed on recreation":"Mounted folder"));
+                        show("Save data",(storage.Yes("saveVolume")?"Named volume":"Volume unverified")+"    ·    Restore unverified");
+                        if(storage.Num("temporary")>0) show("Temporary files","Check for an active backup before restarting.");
+                    }
                     if(checks.ContainsKey("Mounted scripts")) show("Mounted scripts",checks.Yes("Mounted scripts")?
-                        "Both scripts match Windows. Volume recovery still needs verification.":
+                        "Both match Windows":
                         "Blocked until both scripts match their Windows files.");
                     if(report.Get("probeDraft")!=null) show("HTTP probe","Check the home page every 60 s. Export for owner review. Requires recreation.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));

@@ -409,6 +409,16 @@ class ComposeOverrides(unittest.TestCase):
         self.row[15] = str(base)+",C:/Private/unknown.yaml"
         self.assertNotIn(target,compose.bindings(self.docker(),review=True))
 
+    def test_save_volume_does_not_protect_pocketrisu_server_backups(self):
+        self.row[11] = [dict(Type="volume",Name="pocketrisu_risuai-save",Destination="/app/save")]
+        self.run.return_value = SimpleNamespace(returncode=0,stdout="[2,1]")
+        self.assertEqual(compose.pocketrisu_backups(self.row),
+                         dict(saveVolume=True,storage="Container only",archives=2,temporary=1,restore="Unverified"))
+        self.row[11].append(dict(Type="bind",Destination="/app/backups"))
+        self.assertEqual(compose.pocketrisu_backups(self.row)["storage"],"Mounted")
+        self.run.return_value.returncode = 1
+        self.assertEqual(compose.pocketrisu_backups(self.row),dict(saveVolume=True,storage="Unknown",restore="Unverified"))
+
     def test_pocketrisu_review_checks_both_scripts_and_rejects_changed_inputs(self):
         names = ("scene-memory.cjs","webview-scroll.cjs")
         folder = compose.REVIEW_PROJECTS["pocketrisu"].parent

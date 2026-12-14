@@ -640,6 +640,42 @@ def alias_draft(row,base,paths,changes):
     return json.dumps(overlay,indent=2,sort_keys=True)+"\n"
 
 
+def pocketrisu_backups(row):
+    mounts = {v["Destination"]:v for v in row[11]}
+    save = mounts.get("/app/save",{})
+    result = dict(saveVolume=save.get("Type")=="volume" and save.get("Name")=="pocketrisu_risuai-save",
+                  storage="Unknown",restore="Unverified")
+    # Compare the marker in place. Never follow a user-configured path or return file names.
+    script = r"""
+const fs = require('fs'), dir = '/app/backups', marker = '/app/save/__backup_path';
+if (fs.realpathSync(marker)!==marker || fs.realpathSync(dir)!==dir ||
+    !fs.lstatSync(marker).isFile() || fs.statSync(marker).size>256 ||
+    fs.readFileSync(marker,'utf8').trim()!==dir) process.exit(1);
+const d = fs.opendirSync(dir);
+let count=0, pending=0, total=0, entry;
+while ((entry=d.readSync())) {
+    if (++total>4096) process.exit(1);
+    if (!entry.isFile()) continue;
+    if (/^risu-backup-\d+\.bin$/.test(entry.name)) count++;
+    if (/^risu-backup-\d+\.bin\.tmp$/.test(entry.name)) pending++;
+}
+d.closeSync();
+console.log(JSON.stringify([count,pending]));
+"""
+    try:
+        run = subprocess.run([DOCKER,"--context","desktop-linux","exec","-e","NODE_OPTIONS=",row[0],
+                              "/usr/local/bin/node","-e",script],timeout=5,capture_output=True,
+                             encoding="ascii",creationflags=subprocess.CREATE_NO_WINDOW)
+        if not run.returncode:
+            count,pending = json.loads(run.stdout)
+            if all(type(n) is int and 0<=n<=4096 for n in (count,pending)):
+                mounted = any(path in mounts for path in ("/","/app","/app/backups"))
+                result.update(storage="Mounted" if mounted else "Container only",archives=count,temporary=pending)
+    except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+        pass
+    return result
+
+
 def pocketrisu_scripts(row):
     folder = REVIEW_PROJECTS["pocketrisu"].parent
     names = ("scene-memory.cjs","webview-scroll.cjs")
@@ -741,6 +777,8 @@ def compare_project(row,item,values,cache=None):
                 and set(services)=={service} and "healthcheck" not in services[service]
                 and all(v is True or (k=="Mounts" and v is None) for k,v in checks.items())):
             checks["Mounted scripts"] = pocketrisu_scripts(row) if row[4]=="running" else None
+            if row[4]=="running":
+                result["backupStorage"] = pocketrisu_backups(row)
             test = ("fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
                     ".then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1)) "
                     ".catch(()=>process.exit(1))")
@@ -1012,7 +1050,19 @@ def review(db,draft,docker):
         report["restrictions"].append("Service health is not confirmed.")
     if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):
         report["restrictions"].append("Review differences in direct Compose dependencies.")
-    if model.get("changed") and target=="compose/wud/wud":
+    if "backupStorage" in model:
+        storage = model["backupStorage"]
+        if storage["storage"]=="Container only":
+            report["restrictions"].append("Recreation discards the container's backup folder. Keep a verified export outside Docker.")
+        if storage.get("temporary"):
+            report["restrictions"].append("Temporary backup files found. Confirm no export is in progress.")
+        report["steps"] = [
+            "Preserve the original Compose file, scripts and pinned image. Confirm maintenance clearance with the owner.",
+            "Export through PocketRisu to independent storage. Quiesce writes before a full save volume snapshot.",
+            "Verify recovery in isolation before approval. An application export alone does not prove volume recovery.",
+            "After approval, recreate only PocketRisu with the probe. Check Docker health, HTTP access and saved data.",
+            "If verification fails, remove the override and recreate with the original image and volume. Recheck access and data."]
+    elif model.get("changed") and target=="compose/wud/wud":
         report["steps"] = ["Review per-registry request limits with the WUD owner. Higher concurrency can increase throttling.",
                            "Preserve the watcher schedule, excluded services, trigger policy and managed update bridge.",
                            "The running WUD coordinator cannot deploy this draft through the visualizer."]

@@ -1066,7 +1066,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
                   probeDraft=report.get("probeDraft"),
                   runtimeFileIds=report.get("runtimeFileIds") or [reference(p) for p in report["files"]],
                   mappedFileIds=[reference(p) for p in report["mappedFiles"]],
-                  **fields(model,"checks mapped inherited changed siblings"))
+                  **fields(model,"checks mapped inherited changed siblings backupStorage"))
     return result
 
 

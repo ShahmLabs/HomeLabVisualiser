@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.97
+# Homelab Visualizer 0.98
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -478,7 +478,9 @@ For MCP, choose one number from `homelab_environment(view="path")` under `missin
 
 Review the stored changes and the effect on a new session. One approval covers the group. Each setting gets its own History receipt. If verification fails, the collector tries to restore its writes in reverse order while the written values still match. A concurrent change can require manual recovery. **Preview restore** on any verified member reviews the whole group. All members must still match, including machine values and revisions.
 
-With the admin session offline, machine settings and supported idle startup settings allow previews, including eligible restores. These previews have no approval fingerprint. Start the appropriate session and preview again to request a change.
+Windows → User settings also supports PYTHONNOUSERSITE to ignore user site packages, PYTHONSAFEPATH to skip automatic insertion of the script or current directory, and PYTHONWARNDEFAULTENCODING to request encoding warnings. The last two accept On or Inherit because even a nonempty zero can enable them. Check local imports in a new Python process after a change.
+
+Offline Windows previews include **Admin session** and **Recheck**. Start a compatible session and recheck to request a fresh plan without losing edits. Blocked media group previews also offer **Recheck**. Each change still requires approval.
 
 Source identifies the winning scope for typed preferences. User values take priority over machine values. An unexplained or unsupported result is read-only. The approval preview shows both stored and new session effects, including a user override that leaves your own session unchanged. Plan details retains the exact strings. Existing processes keep their original environment. Sign out and back in to refresh inherited values.
 

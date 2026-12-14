@@ -75,6 +75,11 @@ if path.is_file():
             report['verificationAtRun'] = dict(checked=latest[0],version=latest[1],counts={
                 label:sum(row.get('status') == label for row in checks.values())
                 for label in ('Passed','Failed','Review','Unknown')})
+            link = checks.get('launchers',{})
+            if link:
+                report['verificationAtRun']['shortcuts'] = {k:link[k] for k,allowed in (
+                    ('status',('Passed','Failed','Unknown')),('launchMode',('Background','Dashboard')),
+                    ('shortcutSource',('Startup link','Dashboard link','Shortcut unconfirmed'))) if link.get(k) in allowed}
     if 'samples' in tables:
         sample = db.execute("SELECT observed,cpu,memory FROM samples WHERE uid='visualizer:collector' ORDER BY observed DESC LIMIT 1").fetchone()
         if sample:

@@ -2,10 +2,12 @@
 import hashlib
 import http.client
 import json
+import os
 import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 import xml.etree.ElementTree as XML
@@ -20,9 +22,10 @@ from discovery import graph, PS, PROBES
 import media
 import maintenance
 import network
+import probe
 import settings
 
-VERSION = 8
+VERSION = 9
 LOCK = threading.Lock()
 
 
@@ -51,6 +54,81 @@ def installed(root):
         return "Passed",f"{len(files)} files match installation manifest",digest([root.name,files])
     except (OSError,KeyError,TypeError,AttributeError,ValueError):
         return "Failed","Installed files or manifest could not be verified",None
+
+
+LINK_CHECK = r"""
+$ErrorActionPreference='Stop'
+$data=[Console]::In.ReadToEnd() | ConvertFrom-Json
+$shell=New-Object -ComObject WScript.Shell
+$result=@{}
+foreach($item in $data.links) {
+    try {
+        $link=$shell.CreateShortcut($item.path)
+        $result[$item.id]=($link.TargetPath -eq $data.runtime -and $link.WorkingDirectory -eq $data.folder -and
+            $link.Arguments -ceq $item.arguments)
+    } catch { $result[$item.id]=$false }
+}
+$result | ConvertTo-Json -Compress
+"""
+
+
+def launchers(root,*,signature_only=False):
+    """Check only the product links in Windows special folders or the portable root."""
+    try:
+        folder = root.parent
+        manifest = json.loads((folder/"installation.json").read_text(encoding="utf-8-sig"))
+        portable = folder.name=="portable"
+        if ((not portable and folder!=Path(probe.shell_folder(28))/"HomelabVisualizer")
+                or manifest["active"]!=root.name or manifest["product"]!="HomelabVisualizer"):
+            raise ValueError
+        runtime = Path(sys.executable).with_name("pythonw.exe")
+        name = "Homelab Visualizer.lnk"
+        links = {"shortcut":(folder if portable else Path(probe.shell_folder(2)))/name}
+        if not portable:
+            links["startup"] = Path(probe.shell_folder(7))/name
+        elif manifest.get("startup"):
+            raise ValueError
+        launched = probe.launch_link()
+        via = next((k for k,v in links.items() if launched and Path(launched)==v),None)
+        mode = "Background" if "--background" in sys.argv else "Dashboard"
+        source = {"startup":"Startup link","shortcut":"Dashboard link"}.get(via,"Shortcut unconfirmed")
+        stamps = [os.getpid(),mode,source,manifest.get("python"),runtime.is_file()]
+        problems,requests = [],[]
+        if not runtime.is_file() or Path(manifest["python"]).with_name("pythonw.exe")!=runtime:
+            problems.append("Python runtime")
+        labels = {"startup":"Startup","shortcut":"Dashboard"}
+        for key,path in links.items():
+            recorded = manifest.get(key)
+            stamps.append(recorded)
+            if not path.exists():
+                stamps.append(None)
+                if recorded or key=="shortcut":
+                    problems.append(labels[key]+" link missing")
+                continue
+            if (not recorded or Path(recorded)!=path or path.resolve(strict=True)!=path
+                    or not path.is_file() or path.stat().st_size>65536):
+                stamps.append("unexpected")
+                problems.append(labels[key]+" link unexpected")
+                continue
+            stamps.append(hashlib.sha256(path.read_bytes()).hexdigest())
+            args = '-B "'+str(root/"server.py")+'"' + (" --background" if key=="startup" else "")
+            requests.append(dict(id=key,path=str(path),arguments=args))
+        signature = digest(stamps)
+        if signature_only:
+            return signature
+        if requests:
+            data = json.dumps(dict(folder=str(root),runtime=str(runtime),links=requests))
+            results = json.loads(probe.run(PS,"-NoProfile","-NonInteractive","-Command",LINK_CHECK,input_text=data,timeout=6))
+            for item in requests:
+                if results.get(item["id"]) is not True:
+                    problems.append(labels[item["id"]]+" target or arguments changed")
+        state = "Portable link matches" if portable else "Dashboard and Startup links match" if manifest.get("startup") else "Dashboard link matches · Startup not configured"
+        return dict(status="Failed" if problems else "Passed",detail=" · ".join(problems) if problems else state,
+                    fingerprint=signature,launchMode=mode,shortcutSource=source)
+    except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+        if signature_only:
+            return None
+        return dict(status="Unknown",detail="Windows shortcut check unavailable",fingerprint=None)
 
 
 ARCHIVE = re.compile(r"(?:(?:pre-release|verified)-\d+(?:\.\d+){1,3}(?:-rev\d+)?|homelab-\d{8}T\d{6}Z)\.dpapi")
@@ -646,6 +724,8 @@ def run(db, root, snapshot, probes):
         status,detail,fingerprint = installed(root)
         checks["installation"] = dict(name="Installed files",source="Local",status=status,detail=detail,
                                       fingerprint=fingerprint,observed=now)
+        if status=="Passed":
+            checks["launchers"] = dict(name="Windows shortcuts",source="Local",observed=time.time(),**launchers(root))
         integrity = db.execute("PRAGMA quick_check(1)").fetchone() == ("ok",)
         checks["database"] = dict(name="Inventory database",source="Local",status="Passed" if integrity else "Failed",
                                   detail="SQLite quick check",observed=now)
@@ -679,6 +759,8 @@ def report(db, root, snapshot):
             row["invalid"] = "Check definition changed"
         elif uid == "installation" and row.get("fingerprint") != installed(root)[2]:
             row["invalid"] = "Installation changed"
+        elif uid == "launchers" and row.get("fingerprint") != launchers(root,signature_only=True):
+            row["invalid"] = "Shortcut or collector session changed"
         elif uid == "settings" and (row["fingerprint"] != digest([saved["revision"],saved["values"]]) or
                                     snapshot.get("revision") != saved["revision"] or snapshot.get("collectorError")):
             row["invalid"] = "Settings or adoption changed"

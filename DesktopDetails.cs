@@ -662,6 +662,11 @@ partial class Dashboard {
                     show("Expires",When(n.Get("expires")));
                     show("Scope","Configured certificate only. Trust and the live TLS connection are untested.");
                 } else show("Evidence",n.Str("detail"));
+                if(id=="launchers") {
+                    show("Collector mode",n.Str("launchMode","Unknown"));
+                    show("Shortcut source",n.Str("shortcutSource","Unknown"));
+                    show("Scope","Checks the shortcut target, arguments and working folder. A manual launch can use the same link as sign-in.");
+                }
                 var endpoint=n.Map("endpoint");
                 if(endpoint.Count>0) {
                     show(endpoint.Str("source")+" endpoint",endpoint.Str("status")+"    ·    "+When(endpoint.Get("observed")));

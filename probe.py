@@ -9,6 +9,27 @@ import time
 usage = threading.local()
 
 
+class StartupInfo(ctypes.Structure):
+    _fields_ = [("size",ctypes.c_uint32),("reserved",ctypes.c_void_p),("desktop",ctypes.c_void_p),
+                ("title",ctypes.c_wchar_p),("window",ctypes.c_uint32*7),("flags",ctypes.c_uint32),
+                ("show",ctypes.c_uint16),("reservedSize",ctypes.c_uint16),("reservedData",ctypes.c_void_p),
+                ("handles",ctypes.c_void_p*3)]
+
+
+def launch_link():
+    info = StartupInfo()
+    ctypes.windll.kernel32.GetStartupInfoW(ctypes.byref(info))
+    # STARTF_TITLEISLINKNAME distinguishes a shell shortcut from an arbitrary window title.
+    return info.title if info.flags & 0x800 else None
+
+
+def shell_folder(identifier):
+    path = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None,identifier,None,0,path)!=0 or not path.value:
+        raise OSError("Windows folder unavailable")
+    return path.value
+
+
 class ProcessMemoryCounters(ctypes.Structure):
     _fields_ = [("size",ctypes.c_uint32),("faults",ctypes.c_uint32),
                 ("peak",ctypes.c_size_t),("working",ctypes.c_size_t),("quotas",ctypes.c_size_t*6)]

@@ -36,6 +36,7 @@ param(
     [Parameter(ParameterSetName='Compose')][switch]$ReviewAll,
     [Parameter(ParameterSetName='ComposeDraft',Mandatory)][hashtable]$ComposeDraft,
     [Parameter(ParameterSetName='ComposeReview',Mandatory)][hashtable]$ComposeReview,
+    [Parameter(ParameterSetName='Compose')][switch]$Deployments,
     [Parameter(ParameterSetName='Profiles',Mandatory)][switch]$Profiles,
     [Parameter(ParameterSetName='Verify',Mandatory)][switch]$Verify,
     [Parameter(ParameterSetName='Report',Mandatory)][switch]$Report,
@@ -46,7 +47,9 @@ param(
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
-    [Parameter(ParameterSetName='Approve',Mandatory)][psobject]$Approve
+    [Parameter(ParameterSetName='Preview')][ValidateSet('deploy','config','restart','watch','dns')][string]$Adapter,
+    [Parameter(ParameterSetName='Approve',Mandatory)][psobject]$Approve,
+    [Parameter(ParameterSetName='Approve')][ValidateNotNullOrEmpty()][string]$ConfirmName
 )
 $ErrorActionPreference = 'Stop'
 $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
@@ -75,7 +78,11 @@ function Invoke-VisualizerApi([string]$Route, $Request) {
     if ($null -ne $Request) {
         $options.Method = 'POST'
         $options.ContentType = 'application/json'
-        $options.Body = ConvertTo-Json -InputObject $Request -Compress -Depth 8
+        $options.Body = ConvertTo-Json -InputObject $Request -Compress -Depth 16
+    }
+    if ($Route.EndsWith('/preview') -and $PSVersionTable.PSVersion -ge [version]'7.5') {
+        # Preserve signed timestamps exactly through approval.
+        return (Invoke-WebRequest @options).Content | ConvertFrom-Json -DateKind String
     }
     Invoke-RestMethod @options
 }
@@ -130,6 +137,18 @@ if ($ConnectSeerr -or $DisconnectSeerr -or $ConnectQbittorrent -or $DisconnectQb
     }
     try { return Invoke-VisualizerApi "$app/preview" $draft } finally { $draft.Remove('key') }
 }
+if ($Approve -and $Approve.plan.scope -cin 'deploy','restart','config') {
+    if (!$ConfirmName -or $ConfirmName -cne $Approve.plan.name) {
+        throw 'Review the signed plan and supply the exact name with -ConfirmName.'
+    }
+    return Invoke-VisualizerApi ($Approve.plan.scope+'/apply') @{
+        plan=$Approve.plan; fingerprint=$Approve.fingerprint; confirm=$ConfirmName
+    }
+}
+if ($ConfirmName) { throw 'Use -ConfirmName only for deployment, restart policy or Compose file approvals.' }
+if ($Approve -and $Approve.plan.scope -cin 'watch','dns') {
+    return Invoke-VisualizerApi ($Approve.plan.scope+'/apply') $Approve
+}
 if ($Approve -and $Approve.plan.scope -eq 'connection') {
     $route = if ($Approve.plan.target -eq 'connection/qbittorrent') { 'qbittorrent/apply' } else { 'seerr/apply' }
     return Invoke-VisualizerApi $route $Approve
@@ -138,6 +157,8 @@ if ($RestoreReceipt -and $HistoryTarget) { throw 'Choose a target lookup or a re
 if ($RestoreReceipt) { return Invoke-VisualizerApi 'history/preview' $RestoreReceipt }
 if ($HistoryTarget) { return Invoke-VisualizerApi 'history' @{target=$HistoryTarget} }
 if ($History) { return Invoke-VisualizerApi 'history' }
+if ($Deployments -and $ReviewAll) { throw 'Choose -Deployments or -ReviewAll.' }
+if ($Deployments) { return Invoke-VisualizerApi 'deploy' }
 if ($ReviewAll) { return Invoke-VisualizerApi 'compose/survey' @{run=$true} }
 if ($Compose) { return Invoke-VisualizerApi 'compose' }
 if ($Profiles) { return Invoke-VisualizerApi 'profiles' }
@@ -149,6 +170,7 @@ if ($CheckBackup) { return Invoke-VisualizerApi 'backups' @{action='verify';name
 if ($SaveProfile) { return Invoke-VisualizerApi 'profiles' $SaveProfile }
 if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
 if ($ComposeReview) { return Invoke-VisualizerApi 'compose/review' $ComposeReview }
+if ($Adapter) { return Invoke-VisualizerApi ($Adapter.ToLowerInvariant()+'/preview') $Preview }
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }
 if ($Approve -and $Approve.plan.scope -eq 'assistant') { return Invoke-VisualizerApi 'assistant/apply' $Approve }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }

@@ -82,11 +82,13 @@ def literal(key, value, quoted=False, references=None):
         value = value[1:-1]
     if value == "":
         return "empty"
-    if references is not None and isinstance(value, str) and not single_quoted:
-        match = REFERENCE.fullmatch(value)
-        if match:
-            # Capture the input name only. Defaults and error text may be private.
-            references[key] = match[1]
+    if references is not None and isinstance(value, str) and not single_quoted and "${" in value:
+        # Ignore ambiguous, escaped or nested expressions. Keep names only.
+        remainder = REFERENCE.sub("", value)
+        if not any(token in remainder for token in ("$", "{", "}", "\\", "'", '"')) and not re.search(r"(^|\s)#", value):
+            names = list(dict.fromkeys(REFERENCE.findall(value)))
+            if 1 <= len(names) <= 16:
+                references[key] = names[0] if len(names) == 1 else names
     return value if value in PREFERENCES.get(key, ()) else "masked"
 
 

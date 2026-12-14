@@ -48,8 +48,11 @@ def environment(snapshot, index):
                     value = "masked"
                 declaration = dict(scope=item["scope"],path=item["path"],rank=rank,value=value)
                 reference = item.get("references",{}).get(key)
-                if value=="masked" and isinstance(reference,str) and KEY.fullmatch(reference):
-                    declaration["reference"] = reference
+                names = reference if isinstance(reference,list) else [reference]
+                if value=="masked" and 1 <= len(names) <= 16 and all(isinstance(k,str) and KEY.fullmatch(k) for k in names):
+                    declaration["inputs"] = names
+                    if len(names)==1:
+                        declaration["reference"] = names[0]
                 chain.setdefault(key,[]).append(declaration)
         for key in sorted(runtime | chain.keys()):
             entries = chain.get(key,[])
@@ -62,6 +65,8 @@ def environment(snapshot, index):
                        declarations=entries,gaps=gaps)
             if top:
                 row["declared"] = top["value"]
+                if "inputs" in top:
+                    row["inputs"] = top["inputs"]
                 if "reference" in top:
                     row["reference"] = top["reference"]
             if "Docker" in missing:

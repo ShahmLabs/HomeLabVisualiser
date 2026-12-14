@@ -277,6 +277,9 @@ class EnvironmentTests(unittest.TestCase):
     environment:
       TZ: "${ZONE:-private}"
       TOKEN: ${ACCESS:?private}
+      ROUTE: "https://${HOST}:${PORT:-private}/private/${HOST}"
+      COMMENT: private # ${COMMENT_INPUT}
+      LITERAL: '${PRIVATE}'
       ESCAPED: $${LITERAL}
       NESTED: ${VAR:-${OTHER}}
 """,
@@ -288,13 +291,17 @@ class EnvironmentTests(unittest.TestCase):
             entries, gaps = compose_inventory([row])
         self.assertFalse(gaps)
         self.assertNotIn("private",str(entries))
-        self.assertEqual([e["references"] for e in entries],[{"TZ":"ZONE","TOKEN":"ACCESS"},{"TZ":"OLD_ZONE","LANG":"LOCALE"},{}])
+        self.assertEqual([e["references"] for e in entries],[
+            {"TZ":"ZONE","TOKEN":"ACCESS","ROUTE":["HOST","PORT"]},{"TZ":"OLD_ZONE","LANG":"LOCALE"},{}])
         node = dict(kind="container",name="web",environment=["TZ","LANG"])
         docker = dict(nodes={"container:id":node},environment=entries,observed=time())
         snapshot = dict(sources={"Docker":docker,"Windows":{"observed":time()}})
         index = dict(missing=[],rows=[],editors={},broker=False)
         rows = {r["key"]:r for r in registry.environment(snapshot,index)["rows"]}
         self.assertEqual(rows["TZ"]["reference"],"ZONE")
+        self.assertEqual(rows["ROUTE"]["inputs"],["HOST","PORT"])
+        self.assertEqual(rows["ROUTE"]["declarations"][0]["inputs"],["HOST","PORT"])
+        self.assertNotIn("private",str(rows))
         self.assertEqual(rows["TZ"]["status"],"Masked")
         self.assertEqual(rows["TZ"]["declarations"][1]["rank"],"Overridden")
         self.assertEqual(rows["ZONE"]["status"],"Candidate")

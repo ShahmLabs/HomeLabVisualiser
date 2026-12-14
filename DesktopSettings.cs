@@ -14,7 +14,7 @@ partial class Dashboard {
         return nodes.ContainsKey(uid)?ComponentName(nodes.Map(uid)):row.Str("owner");
     }
     static bool NameOnly(Obj row) {
-        if(row.Yes("review") || row.Str("access")!="Read only" || row.ContainsKey("reference")) return false;
+        if(row.Yes("review") || row.Str("access")!="Read only" || row.ContainsKey("inputs")) return false;
         string status=row.Str("status");
         if(status=="Name only") return true;
         if(row.Str("observed")!="Masked") return false;
@@ -112,7 +112,7 @@ partial class Dashboard {
         return Sentence(System.Text.RegularExpressions.Regex.Replace(label,@"(?<=[a-z])([A-Z])"," $1"));
     }
     static string Declaration(Obj entry,string field="value") {
-        if(entry.ContainsKey("reference")) return "Uses "+entry.Str("reference");
+        if(entry.ContainsKey("inputs")) return "Uses "+String.Join(", ",entry.Items("inputs"));
         object value=entry.Get(field);
         string s=value as string;
         return s=="masked" || s=="empty" || s=="null" || s=="unresolved"?Sentence(s):Val(value);

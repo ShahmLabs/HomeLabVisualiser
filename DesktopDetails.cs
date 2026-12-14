@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -245,6 +246,50 @@ partial class Dashboard {
             f.Close(); Navigate("Incidents",selectId:id);
         };
     }
+    static IEnumerable<Obj> VariableUses(Obj variable,IEnumerable<Obj> rows) {
+        string uid=variable.Str("uid"),key=variable.Str("key");
+        var files=variable.Rows("declarations").ToArray();
+        var inputs=new HashSet<string>(files.SelectMany(d=>d.Items("inputs").OfType<string>()));
+        var shared=new HashSet<string>(files.Where(d=>d.Str("scope")=="env_file").Select(d=>d.Str("path")),StringComparer.OrdinalIgnoreCase);
+        var candidates=new HashSet<string>(files.Where(d=>d.Str("rank")=="Candidate").Select(d=>d.Str("path")),StringComparer.OrdinalIgnoreCase);
+        if(inputs.Count+shared.Count+candidates.Count==0) yield break;
+        // A project .env can supply interpolation. A same-named runtime key proves nothing.
+        var projects=new HashSet<string>(rows.Where(r=>candidates.Count>0 && r.Str("key")==key &&
+            r.Rows("declarations").Any(d=>d.Str("rank")=="Candidate" && candidates.Contains(d.Str("path")))).Select(r=>r.Str("uid")));
+        foreach(var row in rows) {
+            string owner=row.Str("uid"),name=row.Str("key");
+            if(owner=="" || (uid==owner && name==key)) continue;
+            foreach(var d in row.Rows("declarations")) {
+                string relation;
+                if(owner==uid && inputs.Contains(name) && d.Str("rank")=="Candidate") relation="Input candidate";
+                else if(name==key && d.Str("scope")=="env_file" && shared.Contains(d.Str("path"))) relation="Same env file";
+                else if(projects.Contains(owner) && d.Items("inputs").Contains(key)) relation="Possible use";
+                else continue;
+                string evidence=row.Str("status")=="Stale" || row.Str("status")=="Partial"?row.Str("status"):d.Str("rank");
+                yield return new Obj{{"row",row},{"relation",relation},{"evidence",evidence},{"path",d.Str("path")}};
+            }
+        }
+    }
+    void VariableUsage(Form f,Obj variable) {
+        var links=VariableUses(variable,extra.Rows("rows")).ToArray();
+        if(links.Length==0) return;
+        var uses=DetailPage(f,"Usage ("+links.Length+")","Relationship","Variable","Container","Evidence");
+        foreach(var link in links) {
+            var other=link.Map("row");
+            int i=uses.Rows.Add(link.Str("relation"),other.Str("key"),EnvironmentOwner(other),link.Str("evidence"));
+            uses.Rows[i].Tag=other;
+            uses.Rows[i].Cells[3].ToolTipText=link.Str("path");
+        }
+        Action<int> open=delegate(int i) {
+            if(i<0) return;
+            var other=(Obj)uses.Rows[i].Tag;
+            f.Close(); FilterVariables("="+other.Str("key"),ownerId:other.Str("uid"));
+        };
+        uses.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { open(e.RowIndex); };
+        uses.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Enter && uses.CurrentCell!=null) { e.SuppressKeyPress=true; open(uses.CurrentCell.RowIndex); }
+        };
+    }
     static string ArchiveTime(object seconds) {
         double stamp=Convert.ToDouble(seconds);
         return stamp>0 && stamp<253402300799?DateTimeOffset.FromUnixTimeSeconds((long)stamp).LocalDateTime.ToString("yyyy-MM-dd HH:mm"):"—";
@@ -327,9 +372,9 @@ partial class Dashboard {
                     show("Observed",SettingValue(n,"observed"));
                     show("Declared",SettingValue(n,"declared"));
                     if(n.ContainsKey("desired")) show("Desired",SettingValue(n,"desired"));
-                    if(n.ContainsKey("reference")) show("Interpolation","Input value and source are unknown.");
-                    if(n.Str("status")=="Masked" && !n.ContainsKey("reference")) show("Comparison","Both values must be readable to compare them.");
-                    else if(n.ContainsKey("uid")) {
+                    if(n.ContainsKey("inputs")) show("Interpolation","The actual input source is unverified.");
+                    else if(n.Str("status")=="Masked") show("Comparison","Both values must be readable to compare them.");
+                    if(n.ContainsKey("uid")) {
                         show("Observed at","Container creation");
                         if(n.Map("gaps").Count>0) show("Missing evidence",Val(n.Get("gaps")));
                         if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
@@ -373,6 +418,7 @@ partial class Dashboard {
                     files.Columns[0].FillWeight=210;
                     foreach(var d in n.Rows("declarations"))
                         files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+d.Str("scope"),Declaration(d));
+                    if(env) VariableUsage(f,n);
                 }
                 var origin=DetailPage(f,"Source");
                 Fact(origin,"Key",n.Str("key")); Fact(origin,"Owner",n.Str("owner"));

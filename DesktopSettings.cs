@@ -162,6 +162,29 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(key=="firstDayOfWeek" && value is int && (int)value>=0 && (int)value<7)
+            return Inv.DateTimeFormat.DayNames[(int)value];
+        if(key=="theme" && value is string) return (string)value=="auto"?"Automatic":Sentence((string)value);
+        if(value is string && (key.EndsWith("Format") || key=="calendarWeekColumnHeader")) {
+            switch((string)value) {
+                case "h(:mm)a":return "5:30 pm (12-hour)";
+                case "HH:mm":return "17:30 (24-hour)";
+                case "MMM D YYYY":return "Mar 4 2025";
+                case "DD MMM YYYY":return "04 Mar 2025";
+                case "MM/D/YYYY":return "03/4/2025";
+                case "MM/DD/YYYY":return "03/04/2025";
+                case "DD/MM/YYYY":return "04/03/2025";
+                case "YYYY-MM-DD":return "2025-03-04";
+                case "dddd, MMMM D YYYY":return "Tuesday, March 4 2025";
+                case "dddd, D MMMM YYYY":return "Tuesday, 4 March 2025";
+                case "ddd M/D":return "Tue 3/4";
+                case "ddd MM/DD":return "Tue 03/04";
+                case "ddd D/M":return "Tue 4/3";
+                case "ddd DD/MM":return "Tue 04/03";
+                case "hoursMinutes":return "1 h 15 min";
+                case "minutes":return "75 min";
+            }
+        }
         if(value is int) {
             if(key=="historyHours") return value+" h";
             if(key=="historyDays") return value+((int)value==1?" day":" days");
@@ -176,11 +199,8 @@ partial class Dashboard {
         object v=n[field];
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
-        if(n.Str("key")=="theme" && v is string) return (string)v=="auto"?"Automatic":Sentence((string)v);
-        if(n.Str("scope")=="Release limits") return LimitValue(n.Str("key"),v);
+        if(n.Str("adapter")=="media") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
-        if(n.Str("key")=="firstDayOfWeek" && v is int && (int)v>=0 && (int)v<7)
-            return Inv.DateTimeFormat.DayNames[(int)v];
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
             if(n.Str("key")=="pollSeconds") return v+" s";
@@ -621,6 +641,11 @@ partial class Dashboard {
             case "queue":return "Queueing";
             case "enabled":return "Start at sign-in";
             case "firstDayOfWeek":return "Week starts on";
+            case "calendarWeekColumnHeader":return "Calendar heading";
+            case "timeFormat":return "Clock format";
+            case "shortDateFormat":return "Short date format";
+            case "longDateFormat":return "Long date format";
+            case "movieRuntimeFormat":return "Movie runtime format";
             case "enableColorImpairedMode":return "Color vision accessibility";
             case "showRelativeDates":return "Relative dates";
             case "hideRequested":return "Hide requested titles";
@@ -638,6 +663,9 @@ partial class Dashboard {
         }
     }
     void Edit(Entry r,string route,string focus="",string access="",int? suggested=null,Obj imported=null) {
+        using(var form=EditorSheet(r,route,focus,access,suggested,imported)) if(form!=null) form.ShowDialog(this);
+    }
+    Form EditorSheet(Entry r,string route,string focus,string access,int? suggested,Obj imported) {
         var n=r.record;
         var labels=new Dictionary<string,string>();
         var options=new Dictionary<string,object[]>();
@@ -662,10 +690,10 @@ partial class Dashboard {
         } else if(route=="ram") {
             bool registry=n.ContainsKey("after");
             var policy=registry?n:Stats.Map("pressure").Map(r.id);
-            if(!registry && (!Fresh("Docker") || n.Get("limits")==null)) { footer.Text="Wait for a fresh Docker scan."; return; }
+            if(!registry && (!Fresh("Docker") || n.Get("limits")==null)) { footer.Text="Wait for a fresh Docker scan."; return null; }
             var limit=registry?n.Get("limit"):n.Map("limits").Get("memory");
             bool running=registry?n.Yes("running"):n.Str("state")=="running";
-            if(!running && policy.Get("after")==null) { footer.Text="Alerts require a running container."; return; }
+            if(!running && policy.Get("after")==null) { footer.Text="Alerts require a running container."; return null; }
             caption=r.cells[0]+" · RAM alert";
             var rule=policy.Map("after");
             values["percent"]=running?rule.Num("threshold"):0; values["required"]=rule.Get("required")??3;
@@ -681,7 +709,7 @@ partial class Dashboard {
                 RamCap(limit)+" · Docker RAM usage. Zero disables the alert. A cap change pauses it.";
         } else if(route=="startup" || route=="windows") {
             bool startup=route=="startup";
-            if(n.Yes("unavailable")) { Inspect(r); return; }
+            if(n.Yes("unavailable")) { Inspect(r); return null; }
             if(startup && (!n.Yes("idle") || !extra.Yes("broker") || n.Yes("sourceChanged"))) access="Tracking only";
             string variable=n.Str("key",focus);
             if(!startup) caption=LabelFor(variable)+" · "+Sentence(n.Str("scope"));
@@ -698,7 +726,7 @@ partial class Dashboard {
                 "Removing your override restores the machine value ("+WindowsValue(n.Get("machine"))+") for new sessions.":
                 "Existing processes keep their environment. User overrides take priority over machine settings.";
         } else if(route=="compose") {
-            if(n.Get("uid")==null) { Inspect(r); return; }
+            if(n.Get("uid")==null) { Inspect(r); return null; }
             omitNull=true;
             foreach(var p in n.Map("observed")) {
                 labels[p.Key]=p.Key+"   ·   Docker "+Val(p.Value);
@@ -709,172 +737,176 @@ partial class Dashboard {
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
             impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
         } else {
-            if(!n.Yes("supported")) return;
+            if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
             values=n.Map("values"); previous=n.Map("restore");
             foreach(var p in values) {
                 labels[p.Key]=LabelFor(p.Key);
                 if(p.Value is bool) options[p.Key]=new object[]{true,false};
+                else if(n.Map("formats").ContainsKey(p.Key)) options[p.Key]=n.Map("formats").Items(p.Key);
                 else if(p.Key=="theme") options[p.Key]=new object[]{"auto","dark","light"};
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
                 else if(p.Key=="minimumAge" || p.Key=="maximumSize" || p.Key=="retention") bounds[p.Key]=new[]{0,Int32.MaxValue};
                 else if(p.Key.EndsWith("_limit")) bounds[p.Key]=new[]{0,2097151};
-                else { footer.Text="Unsupported application field."; return; }
+                else { footer.Text="Unsupported application field."; return null; }
             }
             draft["app"]=n.Str("app"); draft["revision"]=n.Get("revision"); draft["source"]=n.Str("source"); draft["action"]="set";
             if(n.ContainsKey("section")) draft["section"]=n.Str("section");
             impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 n.Str("section")=="limits"?LimitsImpact:
-                n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":"Applies to all application users. Reload the application to see changes.";
+                n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":
+                n.Map("formats").Count>0?"Applies to all users. Examples show 4 March 2025 at 17:30.":
+                "Applies to all application users. Reload the application to see changes.";
+            if(n.Items("customFormats").Length>0) impact+=" Custom formats stay unchanged.";
         }
         bool track=draft.ContainsKey("action");
-        if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return; }
+        if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return null; }
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
-        using(var form=Sheet(caption,201+values.Count*46+(track || route=="compose"?46:0))) {
-            var head=Caption(caption,Section,Ink);
-            head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
-            var note=Caption(impact,TextFont,Hint);
-            note.SetBounds(D(22),D(50),D(545),D(53)); form.Controls.Add(note);
-            var controls=new Dictionary<string,Control>();
-            int y=113;
-            var modes=new List<RadioButton>();
-            bool canSet=access!="Tracking only" && access!="Adopt only";
-            if(route=="compose") y+=46;
-            if(track) {
-                int x=22;
-                Action<string,string,int> option=delegate(string id,string text,int width) {
-                    var radio=new RadioButton { Text=text,Tag=id,Checked=modes.Count==0 };
-                    radio.SetBounds(D(x),D(y),D(width),D(29)); x+=width;
-                    modes.Add(radio); form.Controls.Add(radio);
-                };
-                if(canSet) option("set","Edit",85);
-                if(canSet && n.Yes("drift") && !n.Yes("sourceChanged")) option("desired","Use desired",133);
-                if(!n.ContainsKey("desired") || n.Yes("drift") || n.Yes("sourceChanged") || access=="Adopt only")
-                    option("adopt","Adopt observed",162);
-                if(access!="Adopt only" && n.ContainsKey("desired")) option("external","Stop tracking",151);
-                y+=46;
-            }
-            foreach(var p in values) {
-                string k=p.Key;
-                var label=Caption(labels[k],TextFont,Ink);
-                label.SetBounds(D(22),D(y),D(319),D(29)); form.Controls.Add(label);
-                Control input;
-                if(options.ContainsKey(k)) {
-                    var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
-                    foreach(var v in options[k]) combo.Items.Add(k=="firstDayOfWeek"?Inv.DateTimeFormat.DayNames[(int)v]:
-                        route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
-                        v==null && omitNull?"Inherit":Val(v));
-                    combo.SelectedIndex=Array.IndexOf(options[k],p.Value);
-                    input=combo;
-                } else {
-                    var range=bounds[k];
-                    input=new NumericUpDown {Minimum=range[0],Maximum=range[1],Value=Convert.ToDecimal(p.Value)};
-                }
-                input.AccessibleName=labels[k]; input.SetBounds(D(344),D(y),D(220),D(29));
-                controls[k]=input; form.Controls.Add(input); y+=46;
-            }
-            var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
-            Action<Obj> load=delegate(Obj source) {
-                foreach(var p in source) if(controls.ContainsKey(p.Key)) {
-                    var input=controls[p.Key];
-                    if(input is ComboBox) ((ComboBox)input).SelectedIndex=Array.IndexOf(options[p.Key],p.Value);
-                    else ((NumericUpDown)input).Value=Convert.ToDecimal(p.Value);
-                }
+        int step=route=="media" && values.Count>6?38:46;
+        var form=Sheet(caption,201+values.Count*step+(track || route=="compose"?46:0));
+        var head=Caption(caption,Section,Ink);
+        head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
+        var note=Caption(impact,TextFont,Hint);
+        note.SetBounds(D(22),D(50),D(545),D(53)); form.Controls.Add(note);
+        var controls=new Dictionary<string,Control>();
+        int y=113;
+        var modes=new List<RadioButton>();
+        bool canSet=access!="Tracking only" && access!="Adopt only";
+        if(route=="compose") y+=46;
+        if(track) {
+            int x=22;
+            Action<string,string,int> option=delegate(string id,string text,int width) {
+                var radio=new RadioButton { Text=text,Tag=id,Checked=modes.Count==0 };
+                radio.SetBounds(D(x),D(y),D(width),D(29)); x+=width;
+                modes.Add(radio); form.Controls.Add(radio);
             };
-            Button restore=null;
-            if(route=="compose") {
-                if(imported!=null) load(imported);
-                Command(form,"Import .env",22,108,136).Click+=delegate { ImportEnvironment(form,n.Str("uid"),n.Map("observed"),load); };
-                Command(form,"Profiles",167,108,125).Click+=delegate {
-                    var pinned=new Obj();
-                    foreach(var field in controls) {
-                        int selected=((ComboBox)field.Value).SelectedIndex;
-                        if(selected>0) pinned[field.Key]=options[field.Key][selected];
-                    }
-                    Profiles(form,r.id.Split('/')[1],pinned,n.Map("observed"),load);
-                };
-                if(page=="Environment" && controls.ContainsKey(focus) && !n.Yes("sourceChanged")) {
-                    var field=extra.Rows("rows").FirstOrDefault(v=>v.Str("target")==r.id && v.Str("uid")==n.Str("uid") &&
-                        v.Str("key")==focus && v.Str("access")=="Draft" && v.Str("imageComparison")=="Overrides image");
-                    if(field!=null && options[focus].Contains(field.Get("imageDefault"))) {
-                        string value=field.Str("imageDefault");
-                        Command(form,"Use image "+focus+" ("+value+")",303,108,260).Click+=delegate {
-                            load(new Obj{{focus,value}});
-                            controls[focus].Focus();
-                        };
-                    }
-                }
-            }
-            if(previous.Count!=0 && canSet) {
-                restore=Command(form,"Load previous",22,y+33,132);
-                restore.Click+=delegate { load(values); load(previous); };
-            }
-            if(n.Map("rss").Yes("supported")) Command(form,"RSS schedule",166,y+33,131).Click+=delegate {
-                form.Close(); Edit(new Entry{id=r.id,record=n.Map("rss"),cells=r.cells},"media");
-            };
-            var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
-            var preview=Command(form,"Preview change",420,y+33,147); Accent(preview);
-            Action refreshMode=delegate {
-                if(!track) return;
-                string option=(string)modes.First(b=>b.Checked).Tag;
-                bool editing=option=="set",desired=option=="desired";
-                draft["action"]=desired?"set":option;
-                load(values);
-                if(desired) load(n.Get("desired") as Obj ?? new Obj{{"value",n.Get("desired")}});
-                if(restore!=null) restore.Enabled=editing;
-                foreach(var c in controls.Values) c.Enabled=editing;
-                note.Text=editing || desired?impact:option=="external"?
-                    "Remove this target’s desired state. The application and its settings stay unchanged.":
-                    (access=="Adopt only"?"Recovery required. Check History first. ":n.Yes("sourceChanged")?"Tracked source changed. ":!canSet?"Editing unavailable. ":"")+"Track the observed values below. Only the local registry changes.";
-                error.Text="";
-            };
-            if(track) {
-                foreach(var radio in modes) radio.CheckedChanged+=delegate { if(radio.Checked) refreshMode(); };
-                refreshMode();
-            }
-            if(suggested.HasValue) load(new Obj{{focus,suggested.Value}});
-            form.Shown+=delegate {
-                if(controls.ContainsKey(focus) && controls[focus].Enabled) controls[focus].Focus();
-            };
-            form.AcceptButton=preview;
-            Button impactCheck=route=="compose"?Command(form,"Check impact",163,y+33,146):null;
-            EventHandler submit=async delegate(object sender, EventArgs args) {
-                var result=new Obj();
-                foreach(var p in controls) {
-                    var combo=p.Value as ComboBox;
-                    if(combo!=null && combo.SelectedIndex<0) {error.Text="Choose a supported value."; return;}
-                    object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
-                    if(v!=null || !omitNull) result[p.Key]=v;
-                }
-                if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
-                else draft["values"]=result;
-                if(sender==impactCheck) { ComposeReview(form,draft); return; }
-                preview.Enabled=false; error.Text="Checking the current values…";
-                foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
-                try {
-                    var approval=await Api(route+"/preview",draft);
-                    if(form.IsDisposed || !form.Visible) return;
-                    error.Text="";
-                    if(await Confirm(form,caption,route,approval,note.Text)) { form.Close(); Reload(true); }
-                } catch(Exception ex) {
-                    if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
-                } finally {
-                    if(!form.IsDisposed) {
-                        preview.Enabled=true;
-                        foreach(Control c in form.Controls) c.Enabled=true;
-                        if(track && !modes.Any(b=>b.Checked && (string)b.Tag=="set")) {
-                            if(restore!=null) restore.Enabled=false;
-                            foreach(var c in controls.Values) c.Enabled=false;
-                        }
-                    }
-                }
-            };
-            preview.Click+=submit;
-            if(impactCheck!=null) impactCheck.Click+=submit;
-            form.ShowDialog(this);
+            if(canSet) option("set","Edit",85);
+            if(canSet && n.Yes("drift") && !n.Yes("sourceChanged")) option("desired","Use desired",133);
+            if(!n.ContainsKey("desired") || n.Yes("drift") || n.Yes("sourceChanged") || access=="Adopt only")
+                option("adopt","Adopt observed",162);
+            if(access!="Adopt only" && n.ContainsKey("desired")) option("external","Stop tracking",151);
+            y+=46;
         }
+        foreach(var p in values) {
+            string k=p.Key;
+            var label=Caption(labels[k],TextFont,Ink);
+            label.SetBounds(D(22),D(y),D(319),D(29)); form.Controls.Add(label);
+            Control input;
+            if(options.ContainsKey(k)) {
+                var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
+                foreach(var v in options[k]) combo.Items.Add(route=="media"?LimitValue(k,v):
+                    route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
+                    v==null && omitNull?"Inherit":Val(v));
+                combo.SelectedIndex=Array.IndexOf(options[k],p.Value);
+                input=combo;
+            } else {
+                var range=bounds[k];
+                input=new NumericUpDown {Minimum=range[0],Maximum=range[1],Value=Convert.ToDecimal(p.Value)};
+            }
+            input.AccessibleName=labels[k]; input.SetBounds(D(344),D(y),D(220),D(29));
+            controls[k]=input; form.Controls.Add(input); y+=step;
+        }
+        var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
+        Action<Obj> load=delegate(Obj source) {
+            foreach(var p in source) if(controls.ContainsKey(p.Key)) {
+                var input=controls[p.Key];
+                if(input is ComboBox) ((ComboBox)input).SelectedIndex=Array.IndexOf(options[p.Key],p.Value);
+                else ((NumericUpDown)input).Value=Convert.ToDecimal(p.Value);
+            }
+        };
+        Button restore=null;
+        if(route=="compose") {
+            if(imported!=null) load(imported);
+            Command(form,"Import .env",22,108,136).Click+=delegate { ImportEnvironment(form,n.Str("uid"),n.Map("observed"),load); };
+            Command(form,"Profiles",167,108,125).Click+=delegate {
+                var pinned=new Obj();
+                foreach(var field in controls) {
+                    int selected=((ComboBox)field.Value).SelectedIndex;
+                    if(selected>0) pinned[field.Key]=options[field.Key][selected];
+                }
+                Profiles(form,r.id.Split('/')[1],pinned,n.Map("observed"),load);
+            };
+            if(page=="Environment" && controls.ContainsKey(focus) && !n.Yes("sourceChanged")) {
+                var field=extra.Rows("rows").FirstOrDefault(v=>v.Str("target")==r.id && v.Str("uid")==n.Str("uid") &&
+                    v.Str("key")==focus && v.Str("access")=="Draft" && v.Str("imageComparison")=="Overrides image");
+                if(field!=null && options[focus].Contains(field.Get("imageDefault"))) {
+                    string value=field.Str("imageDefault");
+                    Command(form,"Use image "+focus+" ("+value+")",303,108,260).Click+=delegate {
+                        load(new Obj{{focus,value}});
+                        controls[focus].Focus();
+                    };
+                }
+            }
+        }
+        if(previous.Count!=0 && canSet) {
+            restore=Command(form,"Load previous",22,y+33,132);
+            restore.Click+=delegate { load(values); load(previous); };
+        }
+        if(n.Map("rss").Yes("supported")) Command(form,"RSS schedule",166,y+33,131).Click+=delegate {
+            form.Close(); Edit(new Entry{id=r.id,record=n.Map("rss"),cells=r.cells},"media");
+        };
+        var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
+        var preview=Command(form,"Preview change",420,y+33,147); Accent(preview);
+        Action refreshMode=delegate {
+            if(!track) return;
+            string option=(string)modes.First(b=>b.Checked).Tag;
+            bool editing=option=="set",desired=option=="desired";
+            draft["action"]=desired?"set":option;
+            load(values);
+            if(desired) load(n.Get("desired") as Obj ?? new Obj{{"value",n.Get("desired")}});
+            if(restore!=null) restore.Enabled=editing;
+            foreach(var c in controls.Values) c.Enabled=editing;
+            note.Text=editing || desired?impact:option=="external"?
+                "Remove this target’s desired state. The application and its settings stay unchanged.":
+                (access=="Adopt only"?"Recovery required. Check History first. ":n.Yes("sourceChanged")?"Tracked source changed. ":!canSet?"Editing unavailable. ":"")+"Track the observed values below. Only the local registry changes.";
+            error.Text="";
+        };
+        if(track) {
+            foreach(var radio in modes) radio.CheckedChanged+=delegate { if(radio.Checked) refreshMode(); };
+            refreshMode();
+        }
+        if(suggested.HasValue) load(new Obj{{focus,suggested.Value}});
+        form.Shown+=delegate {
+            if(controls.ContainsKey(focus) && controls[focus].Enabled) controls[focus].Focus();
+        };
+        form.AcceptButton=preview;
+        Button impactCheck=route=="compose"?Command(form,"Check impact",163,y+33,146):null;
+        EventHandler submit=async delegate(object sender, EventArgs args) {
+            var result=new Obj();
+            foreach(var p in controls) {
+                var combo=p.Value as ComboBox;
+                if(combo!=null && combo.SelectedIndex<0) {error.Text="Choose a supported value."; return;}
+                object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
+                if(v!=null || !omitNull) result[p.Key]=v;
+            }
+            if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
+            else draft["values"]=result;
+            if(sender==impactCheck) { ComposeReview(form,draft); return; }
+            preview.Enabled=false; error.Text="Checking the current values…";
+            foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
+            try {
+                var approval=await Api(route+"/preview",draft);
+                if(form.IsDisposed || !form.Visible) return;
+                error.Text="";
+                if(await Confirm(form,caption,route,approval,note.Text)) { form.Close(); Reload(true); }
+            } catch(Exception ex) {
+                if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
+            } finally {
+                if(!form.IsDisposed) {
+                    preview.Enabled=true;
+                    foreach(Control c in form.Controls) c.Enabled=true;
+                    if(track && !modes.Any(b=>b.Checked && (string)b.Tag=="set")) {
+                        if(restore!=null) restore.Enabled=false;
+                        foreach(var c in controls.Values) c.Enabled=false;
+                    }
+                }
+            }
+        };
+        preview.Click+=submit;
+        if(impactCheck!=null) impactCheck.Click+=submit;
+        return form;
     }
 
     static string EarlierFields(Obj history) {

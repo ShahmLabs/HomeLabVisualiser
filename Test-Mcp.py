@@ -92,6 +92,14 @@ async def check(entry):
             assert len(prompts)==count+(0 if archives["blocked"] else 1)
             assert (await call("backups"))["count"]==archives["count"]
             apps = (await call("media"))["apps"]
+            formats = (await call("settings",query="timeFormat"))["rows"]
+            clock = next((r for r in formats if r["key"]=="timeFormat" and r["access"]=="Edit"),None)
+            if clock:
+                value = next(v for v in clock["choices"] if v!=clock["stored"])
+                preview = await call("preview",target=clock["target"],values={"timeFormat":value})
+                assert preview["after"]==dict(preview["before"],timeFormat=value)
+                assert (await call("apply",fingerprint=preview["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==preview
             selected = next((a for a in apps if a.get("supported") and a["backups"]),None)
             if selected:
                 app = selected["app"]

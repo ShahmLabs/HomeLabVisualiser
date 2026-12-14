@@ -343,6 +343,10 @@ def restore_preview(db,request,docker):
     if route=="media":
         section = plan.get("section")
         current,_ = media.verified_read(db,plan["app"],docker,section)
+        if section is None and plan["app"] in media.APPS:
+            for key in current.get("formats",{}):
+                if key not in plan["after"]:
+                    plan["before"][key] = plan["after"][key] = current["values"][key]
         if section=="limits" and "retention" not in plan["after"]:
             # Older receipts only covered age and size. Keep the observed retention.
             for side in ("before","after"):

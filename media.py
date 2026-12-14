@@ -28,6 +28,13 @@ FIELDS = {
     "theme": ("auto", "dark", "light"), "firstDayOfWeek": tuple(range(7)),
     "showRelativeDates": (True, False), "enableColorImpairedMode": (True, False),
 }
+FORMATS = {
+    "timeFormat": ("h(:mm)a","HH:mm"),
+    "shortDateFormat": ("MMM D YYYY","DD MMM YYYY","MM/D/YYYY","MM/DD/YYYY","DD/MM/YYYY","YYYY-MM-DD"),
+    "longDateFormat": ("dddd, MMMM D YYYY","dddd, D MMMM YYYY"),
+    "calendarWeekColumnHeader": ("ddd M/D","ddd MM/DD","ddd D/M","ddd DD/MM"),
+    "movieRuntimeFormat": ("hoursMinutes","minutes"),
+}
 CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
@@ -224,6 +231,12 @@ def read(app, rows, details=False):
                  all(type(v) in (str,int,bool) and len(str(v)) <= 100 for v in config.values()))
     row = dict(app=app, version=version, binding=binding, values=values, supported=supported,
                observed=time.time(), source=digest([binding,version,config]))
+    if supported:
+        formats = {k:v for k,v in FORMATS.items() if k in config and
+                   not (app=="prowlarr" and k=="calendarWeekColumnHeader")}
+        row["formats"] = {k:v for k,v in formats.items() if config[k] in v}
+        row["customFormats"] = sorted(formats.keys()-row["formats"].keys())
+        values.update({k:config[k] for k in row["formats"]})
     if details:
         try:
             row["tasks"] = tasks(app,binding)
@@ -378,6 +391,9 @@ def registry(db, rows, docker=None):
         saved = control.tracked_plan(db,target)
         if saved:
             observed = row["values"]
+            if not section and row["app"] in APPS:
+                # Earlier receipts did not track all current display preferences.
+                observed = {k:v for k,v in observed.items() if k in saved["after"]}
             if section=="limits" and "retention" not in saved["after"]:
                 observed = {k:v for k,v in observed.items() if k!="retention"}
             row.update(desired=saved["after"], drift=saved["after"] != observed,
@@ -441,7 +457,12 @@ def preview(db, draft, docker):
     control.check_recovery(last, action)
     before = current["values"]
     fields = INDEXER_FIELDS[section] if section else {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app,FIELDS)
-    after = validate(draft.get("values"),fields) if action == "set" else before
+    values = draft.get("values")
+    if action=="set" and not section and app in APPS:
+        fields = {**FIELDS,**current["formats"]}
+        if isinstance(values,dict) and values.keys()==FIELDS.keys():
+            values = {**before,**values}
+    after = validate(values,fields) if action == "set" else before
     if action == "set" and before == after:
         raise ValueError("No settings change to preview")
     if "connection" in current and current["connection"]["deadline"] <= time.time()+420:

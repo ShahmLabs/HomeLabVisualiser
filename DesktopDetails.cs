@@ -508,7 +508,7 @@ partial class Dashboard {
                     }
                 }
                 if(page=="Media apps") {
-                    foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values")) show(LabelFor(p.Key),Val(p.Value));
+                    foreach(var p in n.Map(n.Get("stored")!=null?"stored":"values")) show(LabelFor(p.Key),LimitValue(p.Key,p.Value));
                     if(n.Yes("unverified")) show("Connection","API identity or connection unverified.");
                 }
                 if(page=="History") {

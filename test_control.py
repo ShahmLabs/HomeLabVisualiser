@@ -772,6 +772,26 @@ class MediaSettings(unittest.TestCase):
         self.assertEqual(len(self.writes),1)
         self.media.preview(self.db,dict(update,revision=2),self.docker)
 
+    def test_display_formats_preserve_custom_values_and_restore_only_tracked_fields(self):
+        settings.initialize_settings(self.db)
+        self.config.update(shortDateFormat="private",longDateFormat="dddd, MMMM D YYYY",calendarWeekColumnHeader="ddd D/M")
+        row = media.read("sonarr",self.docker())[0]
+        self.assertEqual(row["customFormats"],["shortDateFormat"])
+        self.assertNotIn("private",str(row))
+        draft = dict(self.draft,source=row["source"],values=dict(row["values"],timeFormat="h(:mm)a"))
+        for key,value in (("timeFormat","invalid"),("movieRuntimeFormat","minutes"),("shortDateFormat","DD/MM/YYYY")):
+            with self.assertRaises(ValueError):
+                media.preview(self.db,dict(draft,values={**draft["values"],key:value}),self.docker)
+        approval = media.preview(self.db,draft,self.docker)
+        result = media.apply(self.db,approval,self.docker)
+        self.assertEqual(self.config["shortDateFormat"],"private")
+        self.assertEqual(self.config["timeFormat"],"h(:mm)a")
+        self.config["shortDateFormat"] = "YYYY-MM-DD"
+        undo = restore_preview(self.db,dict(id=result["id"],fingerprint=approval["fingerprint"]),self.docker)
+        self.assertEqual(undo["plan"]["after"]["shortDateFormat"],"YYYY-MM-DD")
+        self.assertEqual(undo["plan"]["after"]["timeFormat"],"HH:mm")
+        self.assertNotIn("private",str(control.receipts(self.db)))
+
     def test_tracking_reviews_media_baseline_without_contacting_the_write_endpoint(self):
         observed = dict(self.draft,action="adopt")
         approved = self.media.preview(self.db,observed,self.docker)

@@ -239,7 +239,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged"),
-                "media": ("app","section","supported","source","revision","values","trackingOnly","version","sourceChanged"),
+                "media": ("app","section","supported","source","revision","values","formats","customFormats","trackingOnly","version","sourceChanged"),
             }[adapter]
             editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","drift","restore") if k in editor}
         rows.append(row)
@@ -355,7 +355,11 @@ def read(db, docker, snapshot, variables_only=False):
                     media_sources[target] = item
                     version = item["binding"]["api"]
                     source = f"/api/v{version}/config/" + ("indexer" if section else "ui")
-                    rules = media.INDEXER_FIELDS.get(section,media.FIELDS)
+                    rules = media.INDEXER_FIELDS[section] if section else {**media.FIELDS,**item.get("formats",{})}
+                    for key in item.get("customFormats",[]):
+                        field("media",target,key,name,"Application",source,
+                              "Unrecognized format. Preserved when editing other preferences.",None,
+                              containerUid=item["binding"].get("uid"),status="Custom format",stored="Masked")
                     if name == "seerr":
                         source, rules = "/api/v1/settings/public", seerr.FIELDS
                     if name == "qbittorrent":

@@ -129,8 +129,13 @@ $certs = [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable
 $result = @{}
 foreach ($name in $certs.Keys) {
     try {
-        $leaf = [Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($certs[$name])
+        $leaf = [Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem($certs[$name].pem)
+        $matchesByHost = @{}
+        foreach ($hostname in $certs[$name].hosts) {
+            try { $matchesByHost[$hostname] = $leaf.MatchesHostname($hostname,$true,$false) } catch { continue }
+        }
         $result[$name] = @{
+            matches = $matchesByHost
             validFrom = ([DateTimeOffset]$leaf.NotBefore).ToUnixTimeSeconds()
             expires = ([DateTimeOffset]$leaf.NotAfter).ToUnixTimeSeconds()
             sha256 = $leaf.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
@@ -145,21 +150,22 @@ ConvertTo-Json -InputObject $result -Compress
 _certificate_metadata = {}
 
 
-def certificates(names):
+def certificates(hosts):
     global _certificate_metadata
     leaves, digests, decoded = {}, {}, {}
-    for name in names:
+    cache = _certificate_metadata
+    for name in hosts:
         try:
             text, digest = read_config(PROXY_DATA / "custom_ssl" / name / "fullchain.pem")
         except (OSError, ValueError):
             continue
-        digests[name] = digest
-        if digest in _certificate_metadata:
-            decoded[name] = _certificate_metadata[digest]
+        key = digests[name] = (digest,tuple(sorted(hosts[name])))
+        if key in cache:
+            decoded[name] = cache[key]
             continue
         match = re.search(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----", text)
         if match:
-            leaves[name] = match[0]
+            leaves[name] = dict(pem=match[0],hosts=key[1])
     if leaves:
         try:
             result = run(r"C:\Program Files\PowerShell\7\pwsh.exe","-NoProfile","-Command",
@@ -186,13 +192,20 @@ def proxies():
             nodes.update(proxy_config(text, path.name, digest))
         except ValueError:
             skipped += 1
-    ids = {route["certificate"] for route in nodes.values() if route["certificate"]}
-    decoded = certificates(ids)
+    hosts = defaultdict(set)
+    for route in nodes.values():
+        if route["certificate"]:
+            hosts[route["certificate"]].add(route["name"])
+    decoded = certificates(hosts)
+    for route in nodes.values():
+        if route["tls"]:
+            leaf = decoded.get(route["certificate"],{})
+            route["hostnameMatches"] = leaf.get("matches",{}).get(route["name"])
     edges = [dict(a=uid, relation="configured certificate", b="certificate:" + route["certificate"])
              for uid, route in nodes.items() if route["certificate"]]
     now = time.time()
-    for name in ids:
-        metadata = decoded.get(name, {})
+    for name in hosts:
+        metadata = {k:v for k,v in decoded.get(name, {}).items() if k!="matches"}
         state = "unknown"
         if metadata:
             remaining = metadata["expires"] - now
@@ -203,7 +216,7 @@ def proxies():
             else:
                 state = "expires within 30 days" if remaining < 30 * 86400 else "within validity dates"
         nodes["certificate:" + name] = dict(kind="certificate", name=name, state=state, **metadata)
-    return dict(nodes=nodes, edges=edges, skipped=skipped + len(ids - decoded.keys()), observed=now)
+    return dict(nodes=nodes, edges=edges, skipped=skipped + len(hosts.keys() - decoded.keys()), observed=now)
 
 
 def fresh(snapshot, source):

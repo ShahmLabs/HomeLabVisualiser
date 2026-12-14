@@ -146,12 +146,17 @@ partial class Dashboard {
             case "task": return "Scheduled task";
             case "udp": return "UDP endpoint";
             case "dns": return "DNS record";
+            case "proxy": return "Proxy route";
             case "wsl": return "WSL distribution";
             default: return Sentence(kind);
         }
     }
     static string StartupMode(Obj service) {
         return service.Str("start")=="Auto"?(service.Yes("delayed")?"Delayed auto":"Automatic"):service.Str("start","—");
+    }
+    static string CertificateName(Obj route) {
+        if(!route.Yes("tls")) return "No TLS";
+        return route.Get("hostnameMatches")==null?"Unknown":route.Yes("hostnameMatches")?"Matches":"Mismatch";
     }
     void InventoryRows() {
         string name=viewFilter.Str("name","All components");
@@ -164,6 +169,8 @@ partial class Dashboard {
             case "task": Columns(name,"Task",status,"Last result","Next run"); break;
             case "container": Columns(name,"Container","State","Health","Restarts"); break;
             case "monitor": Columns(name,"Monitor",status,"Response","Heartbeat"); break;
+            case "dns": Columns(name,"Wildcard","Configured address","TTL",status); break;
+            case "proxy": Columns(name,"Hostname","Upstream","Port","Certificate name"); break;
             default: Columns(name,"Component",status); break;
         }
         grid.Columns[0].FillWeight=kind==""?268:220;
@@ -172,6 +179,9 @@ partial class Dashboard {
             grid.Columns[3].FillWeight=65; grid.Columns[4].FillWeight=70; grid.Columns[5].FillWeight=83;
         }
         if(kind=="") grid.Columns[3].FillWeight=grid.Columns[4].FillWeight=120;
+        if(kind=="proxy" || kind=="dns") {
+            grid.Columns[1].FillWeight=159; grid.Columns[2].FillWeight=62; grid.Columns[3].FillWeight=123;
+        }
         if(kind=="task" || kind=="monitor") grid.Columns[grid.Columns.Count-1].FillWeight=126;
         var entries=nodes.Where(p=>kind=="" || (((Obj)p.Value).Str("kind")==kind && owners.Str(p.Key)==viewFilter.Str("provider")));
         foreach(var p in entries.OrderBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>kind=="service"?ComponentName((Obj)p.Value):((Obj)p.Value).Str("name"))) {
@@ -191,6 +201,8 @@ partial class Dashboard {
                 case "task": Row(id,n,label,state,SchedulerResult(n),DateLabel(n.Str("nextRun"))); break;
                 case "container": Row(id,n,label,Sentence(State(id)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"Stale",n.Str("restarts","—")); break;
                 case "monitor": Row(id,n,label,state,State(id)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat"))); break;
+                case "dns": Row(id,n,label,n.Str("address"),n.Str("ttl")+" s",state); break;
+                case "proxy": Row(id,n,label,n.Str("upstream"),n.Str("port"),Fresh("Proxy")?CertificateName(n):"Stale"); break;
                 default: Row(id,n,label,state); break;
             }
         }

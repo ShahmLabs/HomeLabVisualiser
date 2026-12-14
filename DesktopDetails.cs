@@ -176,6 +176,12 @@ partial class Dashboard {
                 show("Configured address",node.Str("address"));
                 show("Time to live",node.Str("ttl")+" s");
                 break;
+            case "proxy":
+                show("Upstream",node.Str("upstream")+":"+node.Str("port")+"    ·    "+node.Str("scheme").ToUpperInvariant());
+                show("Mapping",node.Str("mapping"));
+                show("Configured address",node.Str("address"));
+                show("Certificate name",Fresh("Proxy")?CertificateName(node):"Stale");
+                break;
             case "certificate":
                 show("Expires",When(node.Get("expires")));
                 show("Valid from",When(node.Get("validFrom")));
@@ -430,6 +436,11 @@ partial class Dashboard {
                             "No verified answer");
                     }
                     show("Scope","One wildcard name on the local CoreDNS server");
+                } else if(id.StartsWith("proxy:") && n.ContainsKey("hostnameMatches")) {
+                    show("Hostname",n.Get("hostnameMatches")==null?"Unknown":n.Yes("hostnameMatches")?"Matches":"Mismatch");
+                    show("Valid from",When(n.Get("validFrom")));
+                    show("Expires",When(n.Get("expires")));
+                    show("Scope","Configured certificate only. Trust and the live TLS connection are untested.");
                 } else show("Evidence",n.Str("detail"));
                 show("Check run",When(extra.Get("checked")));
                 if(row.id.StartsWith("endpoint:")) show("Scope",n.Str("source")=="AWAC"?
@@ -671,7 +682,7 @@ partial class Dashboard {
                 }
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
-                if(page=="Containers" || page=="Monitors" || kind=="dns")
+                if(page=="Containers" || page=="Monitors" || kind=="dns" || kind=="proxy" && node.Yes("tls"))
                     action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));

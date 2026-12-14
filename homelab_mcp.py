@@ -254,6 +254,8 @@ def inventory(snap):
                 rows[uid].update(fields(n,"restarts restartWindow"))
             if n["kind"]=="dns":
                 rows[uid].update(fields(n,"ttl"))
+            if n["kind"]=="proxy":
+                rows[uid].update(fields(n,"tls hostnameMatches"))
             if n["kind"]=="model":
                 rows[uid].update(fields(n,"device epoch context"))
     return rows
@@ -628,18 +630,18 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0) -> dict[s
 
 @mcp.tool(annotations=LOCAL)
 def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, component_id: str="") -> dict[str,Any]:
-    """Get verification exceptions and counts. Pass a container, monitor or DNS component_id for all its checks, including passes. DNS compares a local wildcard answer and TTL in seconds over UDP and TCP. Run always refreshes the full report before filtering. Invalid or expired evidence is counted separately."""
+    """Get verification exceptions and counts. Pass a container, monitor, DNS or proxy component_id to include its passes. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering. Invalid results retain recordedStatus."""
     report = api("verification",{"run":True} if run else None)
     counts,rows = Counter(),[]
     for uid,check in report["checks"].items():
         target = check.get("container") or uid
-        identity = reference(target) if target.startswith(("container:","monitor:","dns:")) else None
+        identity = reference(target) if target.startswith(("container:","monitor:","dns:","proxy:")) else None
         if component_id and identity!=component_id:
             continue
         status = "Invalid" if check.get("invalid") else check["status"]
         counts[status] += 1
         if component_id or include_passed or status!="Passed":
-            row = fields(check,"name status invalid detail source observed ttl answers")
+            row = fields(check,"name status invalid detail source observed ttl answers hostnameMatches validFrom expires")
             if status=="Invalid":
                 row.update(status=status,recordedStatus=check["status"])
             if identity:

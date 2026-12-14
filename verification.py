@@ -277,6 +277,32 @@ def dns_checks(sources, probe=False):
     return checks
 
 
+def certificate_checks(sources):
+    proxy = sources.get("Proxy",{})
+    nodes = proxy.get("nodes",{})
+    checks = {}
+    for uid,route in nodes.items():
+        if route["kind"]!="proxy" or not route["tls"]:
+            continue
+        leaf = nodes.get("certificate:"+str(route.get("certificate")),{})
+        dates = leaf.get("state","unknown")
+        matches = route.get("hostnameMatches")
+        if matches is False:
+            status,detail = "Failed","Hostname mismatch"
+        elif dates in ("not yet valid","expired"):
+            status,detail = "Failed","Certificate "+dates
+        elif matches is not True or dates=="unknown":
+            status,detail = "Unknown","Certificate check unavailable"
+        elif dates=="expires within 30 days":
+            status,detail = "Review","Expires within 30 days"
+        else:
+            status,detail = "Passed","Hostname and dates match"
+        checks[uid] = dict(name=route["name"],source="Proxy",observed=proxy.get("observed"),
+                           status=status,detail=detail,hostnameMatches=matches,expires=leaf.get("expires"),
+                           validFrom=leaf.get("validFrom"),fingerprint=digest([route["sha256"],matches,leaf]))
+    return checks
+
+
 def workload_checks(sources):
     checks = {}
     for source,kind in (("Docker","container"),("Kuma","monitor")):
@@ -306,6 +332,7 @@ def workload_checks(sources):
             checks[uid] = dict(name=node["name"],source=source,status=status,detail=detail,
                                observed=observed,fingerprint=digest([uid,identity]))
     endpoint_checks(sources,checks)
+    checks.update(certificate_checks(sources))
     return checks
 
 
@@ -456,7 +483,7 @@ def run(db, root, snapshot, probes):
     try:
         sources = {}
         checks = {}
-        for key in ("Docker","Kuma","AWAC","Ollama","DNS"):
+        for key in ("Docker","Kuma","AWAC","Ollama","DNS","Proxy"):
             if key not in probes:
                 continue
             try:
@@ -470,6 +497,9 @@ def run(db, root, snapshot, probes):
         if "DNS" in probes:
             checks.update(dns_checks(sources,probe=True))
         now = time.time()
+        if "Proxy" in probes and ("Proxy" not in sources or sources["Proxy"].get("skipped")):
+            checks["Proxy"] = dict(name="Proxy files",source="Proxy",status="Unknown",observed=now,
+                                   detail="Some route or certificate files unavailable")
         for key in ("Docker","Kuma"):
             count = sum(row["source"] == key for row in checks.values())
             if not count:
@@ -522,6 +552,8 @@ def report(db, root, snapshot):
             row["invalid"] = "Docker observation stale"
         elif uid.startswith("dns:") and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
             row["invalid"] = "Corefile or DNS deployment changed"
+        elif uid.startswith("proxy:") and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
+            row["invalid"] = "Route or certificate changed"
         elif uid.startswith(("container:","monitor:","endpoint:")) and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
             row["invalid"] = "State or identity changed"
         elif now-checked > 900 or now < checked:

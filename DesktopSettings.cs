@@ -313,6 +313,7 @@ partial class Dashboard {
                 else {
                     string key=r.record.Str("container",r.id);
                     if(key.StartsWith("dns:")) Navigate("Inventory",view:new Obj{{"name","DNS records"},{"provider","DNS"},{"kind","dns"}},selectId:key);
+                    else if(key.StartsWith("proxy:")) Navigate("Inventory",view:new Obj{{"name","Proxy routes"},{"provider","Proxy"},{"kind","proxy"}},selectId:key);
                     else Navigate(key.StartsWith("monitor:")?"Monitors":"Containers",selectId:key);
                 }
                 break;

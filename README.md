@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.62
+# Homelab Visualizer 0.63
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -277,6 +277,10 @@ Preview staging and approve the exact fingerprint to store the override in local
 Open a service draft and choose **Profiles** to store up to 50 named sets of supported choices. Profiles belong to a project unless you select All projects. Save profile creates an immutable entry. Save derived uses an existing base in this project or a shared base. Explicit choices override inherited values. Removing a referenced base is blocked. Load into draft updates matching fields in the current editor and leaves the rest unchanged. Profile names are visible locally. Keep secrets out of them.
 
 ## Local assistant
+
+Choose **Settings → Local assistant → Edit** or use **Save as default** in an AI brief. Preview the gateway and preferred model, then approve the exact change. A saved preference never starts a model or requests a review. If the model leaves memory or its digest changes, select it again or choose **No preference**. History offers a restore preview when the previous selection can still be verified.
+
+In MCP, read `homelab_settings(target="assistant")` for current choices. Use `homelab_preview(target="assistant", values={"endpoint":"https","model":"<exact choice>"})` for an approval preview. Use a JSON null for the model to clear it. Pass `model_id="saved"` to **homelab_local_review** to use both saved preferences. Omitting the model ID always returns evidence only.
 
 Use `homelab_local_review(id=component_id, topic="operations")` for observations with evidence IDs, sources, timestamps and suggested checks. This reads the local inventory without contacting the model. The WUD coordinator brief includes the latest maintenance timeout, any unique scheduler timing match and retained overlap counts. These are historical observations. A timing match cannot establish a cause.
 

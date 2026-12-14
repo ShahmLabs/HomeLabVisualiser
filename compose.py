@@ -23,6 +23,7 @@ REVIEW_PROJECTS = {
     "local-monitoring": ROOTS[0]/"uptime-kuma"/"compose.yaml",
     "local-databases": ROOTS[0]/"databases"/"compose.yaml",
     "local-ai": ROOTS[0]/"ollama"/"compose.yaml",
+    "ollama-dynamic-router": ROOTS[0]/"ollama-dynamic-router"/"compose.yaml",
     "wud": ROOTS[0]/"wud"/"compose.yaml",
     "private-dns": ROOTS[1]/"compose.yaml",
     "rustdesk": ROOTS[2]/"compose.yaml",
@@ -113,6 +114,14 @@ def ollama_settings(db,rows):
     return result
 
 
+def external_override(row, paths):
+    return (len(paths)>1 and paths[0]==REVIEW_PROJECTS.get(row[6])
+            and not any(paths[-1].is_relative_to(root) for root in ROOTS + OVERRIDES)
+            and (row[6],row[7],row[1],paths[-1].name) in (
+                ("local-ai","awac-gateway","/awac-gateway","compose.native-relay-image.yaml"),
+                ("ollama-dynamic-router","ollama-cpu","/ollama-cpu","health.ollama-cpu.yaml")))
+
+
 def source_layers(rows):
     """Compare ordered references only. Never open an extra file or infer deployment from a map."""
     projects = deployment_map()
@@ -123,6 +132,8 @@ def source_layers(rows):
             continue
         owner = dict(uid="container:"+row[0],owner=row[1].lstrip("/"),observedAt=observed,layers=[])
         entry = projects.get(row[6])
+        if entry and row[4]=="running" and row[15].count(",")<12 and external_override(row,[Path(p) for p in row[15].split(",")]):
+            owner["reviewTarget"] = service_target(row)
         if not entry:
             owner["status"] = "No verified map"
         elif row[15].count(",")>=12:
@@ -194,17 +205,31 @@ def bindings(rows, *, review=False):
         if len(paths) > 12:
             continue
         hashes = []
+        external = False
         for index, path in enumerate(paths):
             roots = ROOTS + OVERRIDES if index else ROOTS
-            if (".." in path.parts or ":" in str(path)[2:] or path.suffix.lower() not in (".yaml",".yml",".json")
-                    or not any(path.is_relative_to(root) for root in roots)):
+            if ".." in path.parts or ":" in str(path)[2:] or path.suffix.lower() not in (".yaml",".yml",".json"):
+                break
+            if not any(path.is_relative_to(root) for root in roots):
+                # A Docker label can identify a gap, never grant access to a file outside the reviewed roots.
+                if review and index==len(paths)-1 and external_override(row,paths):
+                    external = True
+                    continue
                 break
             try:
                 hashes.append(read_config(path)[1])
             except (OSError, ValueError):
                 break
         else:
-            owner = owner_files(projects.get(row[6]),row[7],paths)
+            entry = projects.get(row[6])
+            project_only = external and row[7]=="awac-gateway" and entry and entry.get("Services")==["ollama"]
+            # For the gateway, use only the validated project files of the listed Ollama service.
+            owner = owner_files(entry,"ollama" if project_only else row[7],paths)
+            if external:
+                if not owner.get("files") or Path(owner["files"][0])!=paths[0]:
+                    continue
+                owner["state"] = "Project only" if project_only else "External override"
+                values = {}
             source = json.dumps([row[0],row[2],row[15],hashes,values,policy["digest"],policy["baseline"],owner],sort_keys=True)
             result[target] = dict(uid="container:"+row[0], observed=values,
                                   owner=owner,
@@ -526,6 +551,8 @@ def yaml_inputs(data,project=None):
         if (project=="local-monitoring" and service=="uptime-kuma" and
                 spec.get("build")=={"context":"./Year-Badges","dockerfile":"Dockerfile"}):
             keys = keys-{"build"}
+        if project=="ollama-dynamic-router" and service=="ollama-router" and spec.get("build")==".":
+            keys = keys-{"build"}
         if "$" in service or not keys <= supported:
             raise ValueError
         for key,value in spec.get("environment",{}).items():
@@ -687,7 +714,13 @@ def compare_project(row,item,values,cache=None):
 
 def safe_comparison(row,item,values,cache=None):
     try:
-        return compare_project(row,item,values,cache)
+        model = compare_project(row,item,values,cache)
+        state = item["owner"]["state"]
+        if state in ("Project only","External override"):
+            note = ("The map lists Ollama only. Comparing the gateway with the local-ai project without the AWAC override."
+                    if state=="Project only" else "The external override is unchecked. Comparing Docker with the mapped project only.")
+            model["reason"] = (note+" "+model.get("reason","")).strip()
+        return model
     except Exception:
         # Native output and parse errors can contain the complete environment.
         return dict(reason="Cannot verify the mapped project. Check its file format and Compose configuration locally.")
@@ -868,7 +901,8 @@ def review(db,draft,docker):
     if inspect:
         target = draft.get("target")
         item = services.get(target) if isinstance(target,str) else None
-        if (set(draft)-{"target","inspect","source"} or not item or not item.get("uid") or item["observed"] or
+        if (set(draft)-{"target","inspect","source","uid"} or not item or not item.get("uid") or item["observed"] or
+                draft.get("uid",item["uid"])!=item["uid"] or
                 draft.get("source",item["source"])!=item["source"]):
             raise ValueError("Choose a current read-only Compose service with readable files.")
         draft = dict(target=target,values={},source=item["source"],version=item.get("version",0))
@@ -904,6 +938,9 @@ def review(db,draft,docker):
                   override=export,aliasDraft=alias_export,template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if report["fileChain"] in ("Project only","External override"):
+        report["runtimeFileIds"] = [file_identity(Path(p))["fileId"] for p in report["files"]]
+        report["files"] = [*item["files"][:-1],Path(item["files"][-1]).name+" (unchecked)"]
     if native:
         report["applicationConfig"] = native
         if native["status"]!="Matches":

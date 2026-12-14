@@ -226,6 +226,25 @@ partial class Dashboard {
             };
         }
         if(deployment.Length>0) DeploymentMap(form,deployment,navigate);
+        if(state!="Stale" && deployment.Any(d=>d.ContainsKey("reviewTarget"))) {
+            var inspect=Command(form,"Inspect project",355,463,165);
+            inspect.Visible=false; inspect.BringToFront();
+            Action update=delegate {
+                var table=active();
+                string id=table==null || table.CurrentRow==null?null:table.CurrentRow.Tag as string;
+                var item=deployment.FirstOrDefault(d=>d.Str("uid")==id && d.ContainsKey("reviewTarget"));
+                inspect.Tag=item; inspect.Visible=item!=null;
+            };
+            foreach(var table in form.Controls.OfType<Table>()) {
+                table.CurrentCellChanged+=delegate { update(); };
+                table.VisibleChanged+=delegate { update(); };
+            }
+            form.Shown+=delegate { update(); };
+            inspect.Click+=delegate {
+                var item=inspect.Tag as Obj;
+                if(item!=null) ComposeReview(form,new Obj{{"target",item.Str("reviewTarget")},{"uid",item.Str("uid")},{"inspect",true}});
+            };
+        }
         form.Shown+=delegate {
             var table=active();
             if(table!=null) { table.CurrentCell=table[table.Columns[0].Visible?0:1,0]; table.Rows[0].Selected=true; table.Focus(); }

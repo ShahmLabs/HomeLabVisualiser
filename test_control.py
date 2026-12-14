@@ -374,6 +374,34 @@ class ComposeOverrides(unittest.TestCase):
         owner["Services"] = ["other"]
         self.assertEqual(compare()["status"],"Service not listed")
 
+    def test_gateway_project_comparison_never_reads_or_approves_external_override(self):
+        base = compose.REVIEW_PROJECTS["local-ai"]
+        external = compose.Path("C:/Private/compose.native-relay-image.yaml")
+        self.row[1],self.row[6],self.row[7] = "/awac-gateway","local-ai","awac-gateway"
+        self.row[15] = str(base)+","+str(external)
+        self.row.extend(["hash",0,0,"no"])
+        entry = dict(Project="local-ai",Services=["ollama"],Directory=str(base.parent),Files=[str(base)])
+        self.enterContext(patch("compose.deployment_map",return_value={"local-ai":entry}))
+        self.enterContext(patch("maintenance.saved",return_value={}))
+        target = compose.source_layers(self.docker())[0]["reviewTarget"]
+        self.assertNotIn(target,compose.bindings(self.docker()))
+        self.read.reset_mock()
+        model = dict(name="local-ai",services={"awac-gateway":dict(image="tag",container_name="awac-gateway")})
+        with patch("compose.read_project",return_value=(model,{"awac-gateway":"hash"},0)):
+            report = compose.review(self.db,dict(target=target,inspect=True,uid="container:id"),self.docker)
+        self.assertEqual(report["fileChain"],"Project only")
+        self.assertTrue(report["readOnly"])
+        self.assertNotEqual(report["status"],"Matches")
+        self.assertNotIn("Private",json.dumps(report))
+        self.assertEqual(report["runtimeFileIds"][-1],compose.file_identity(external)["fileId"])
+        self.assertTrue(all(call.args==(base,) for call in self.read.call_args_list))
+        with self.assertRaises(ValueError):
+            compose.review(self.db,dict(target=target,inspect=True,uid="container:other"),self.docker)
+        with self.assertRaises(ValueError):
+            compose.preview(self.db,dict(target=target,source=report["source"],version=0,values={"TZ":"UTC"}),self.docker)
+        self.row[15] = str(base)+",C:/Private/unknown.yaml"
+        self.assertNotIn(target,compose.bindings(self.docker(),review=True))
+
     def test_read_only_kuma_review_exposes_network_gap_without_enabling_drafts(self):
         path = compose.REVIEW_PROJECTS["local-monitoring"]
         self.row[6:8] = ["local-monitoring","uptime-kuma"]

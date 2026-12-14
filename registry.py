@@ -18,6 +18,34 @@ INPUT_RULES = {"":"Direct", "?":"Must be set", ":?":"Must be nonempty", "-":"Def
                ":-":"Default if unset or empty", "+":"Alternate if set", ":+":"Alternate if nonempty"}
 
 
+def windows_scopes(windows, index, stale):
+    scopes = windows.get("environment",{})
+    names = {scope:{name.upper() for name in keys} for scope,keys in scopes.items()}
+    session = index.get("session")
+    typed = {r["key"]:r for r in index["rows"] if r["adapter"]=="windows" and r["scope"]=="User"}
+    keys = set(typed).union(session or {}, *names.values())
+    rows = []
+    def presence(scope, key):
+        if scope not in names or stale:
+            return "Unknown"
+        return "Present" if key in names[scope] else "Absent"
+
+    for key in sorted(keys):
+        row = dict(key=key, owner="Windows", probe=presence("process",key), probeAt=windows.get("observed"),
+                   observedAt=index.get("sessionAt"), access="Read only")
+        if key in typed:
+            item = typed[key]
+            row.update(machine=item["machine"],user=item["user"],session=item["effective"],
+                       status=item["effectiveSource"],typed=True,adapter="windows",
+                       target=item["target"],access=item["access"])
+        else:
+            row.update(machine=presence("machine",key),user=presence("user",key),
+                       session=session.get(key,"Absent") if session is not None else "Unknown",
+                       status="Partial" if stale or session is None else "Name only")
+        rows.append(row)
+    return rows
+
+
 def environment(snapshot, index):
     """Compare like-for-like observations only. Never resolve interpolations from the host."""
     now = time.time()
@@ -159,7 +187,8 @@ def environment(snapshot, index):
                        observedAt=windows.get("observed"),status="Stale" if stale else "Name only",review=stale)
             row["observed" if scope=="process" else "declared"] = "Masked"
             rows.append(row)
-    return dict(rows=rows,inputs=inputs,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images)
+    return dict(rows=rows,inputs=inputs,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images,
+                windowsScopes=windows_scopes(windows,index,"Windows" in missing))
 
 
 def ram_status(snapshot, uid, policy, limit, running):
@@ -234,8 +263,10 @@ def read(db, docker, snapshot, variables_only=False):
     with ThreadPoolExecutor(max_workers=1) as pool:
         tasks = pool.submit(control.startup_state)
         try:
-            windows = control.registry(db)["rows"]
+            report = control.registry(db, include_session=variables_only)
+            windows = report["rows"]
         except OSError:
+            report = {}
             windows = []
             missing.append("Windows")
         for item in windows:
@@ -408,4 +439,7 @@ def read(db, docker, snapshot, variables_only=False):
                          (adapter=="startup" or row["scope"]=="Machine") and not state["broker"]
                          else "Edit")
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
-    return environment(snapshot,index) if variables_only else index
+    if variables_only:
+        index.update(session=report.get("session"),sessionAt=report.get("observed"))
+        return environment(snapshot,index)
+    return index

@@ -47,6 +47,10 @@ async def check(entry):
                 id = nodes["rows"][0]["id"]
                 assert (await call("component",id=id))["component"]["id"]==id
             assert "rows" in await call("environment",limit=1)
+            scopes = await call("environment",view="windows",key="Path")
+            assert scopes["total"]==1 and scopes["rows"][0]["key"]=="PATH"
+            assert all(scopes["rows"][0][k] in ("Absent","Present","Empty","Unknown")
+                       for k in ("user","machine","session","probe"))
             assert "count" in await call("backups")
             current = (await call("settings",query="pollSeconds"))["rows"][0]
             change = {"pollSeconds":60 if current["stored"]!=60 else 65}

@@ -57,7 +57,8 @@ partial class Dashboard {
         showOwners=GroupVariables;
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || n.Str("uid","windows")==variableOwner).ToArray();
         ownerNote="";
-        title.Text=variableOwner==""?"Environment":"Environment   ·   "+(entries.Length>0?EnvironmentOwner(entries[0]):"Unavailable");
+        title.Text=variableOwner==""?"Environment":variableOwner=="windows"?(CompareWindows?"Windows scopes":"Windows variables"):
+            "Environment   ·   "+(entries.Length>0?EnvironmentOwner(entries[0]):"Unavailable");
         if(showOwners) {
             Columns("By owner","Owner","Entries","Compared","Access","Review");
             grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=68;
@@ -73,6 +74,15 @@ partial class Dashboard {
                 string access=drafts>0?"Stage "+drafts+(drafts==1?" key":" keys"):edits>0?edits+" editable":"Read only";
                 Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},EnvironmentOwner(first),
                     group.Count().ToString(),compared.ToString(),access,reason==""?"—":reason);
+            }
+        } else if(CompareWindows) {
+            Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source");
+            grid.Columns[0].FillWeight=220;
+            grid.Columns[4].MinimumWidth=D(109);
+            grid.Columns[6].MinimumWidth=D(96);
+            foreach(var n in extra.Rows("windowsScopes").OrderByDescending(n=>n.Yes("typed")).ThenBy(n=>n.Str("key"))) {
+                Row("windows/"+n.Str("key"),n,n.Str("key"),"Windows",WindowsValue(n.Get("machine")),WindowsValue(n.Get("user")),
+                    WindowsValue(n.Get("session")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status"));
             }
         } else if(compareFiles) {
             Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");
@@ -115,6 +125,7 @@ partial class Dashboard {
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";
     }
+    bool CompareWindows { get { return page=="Environment" && variableOwner=="windows" && compareFiles; } }
     static string Words(string label) {
         return Sentence(System.Text.RegularExpressions.Regex.Replace(label,@"(?<=[a-z])([A-Z])"," $1"));
     }
@@ -572,6 +583,9 @@ partial class Dashboard {
             case "DOTNET_CLI_TELEMETRY_OPTOUT":return ".NET telemetry opt-out";
             case "PYTHONUTF8":return "Python UTF-8 mode";
             case "PYTHONUNBUFFERED":return "Python unbuffered output";
+            case "PYTHONDONTWRITEBYTECODE":return "Skip Python bytecode files";
+            case "PIP_REQUIRE_VIRTUALENV":return "Require a virtual environment for pip installs";
+            case "NO_COLOR":return "Request plain terminal output";
             case "restartPolicy":return "Restart policy";
             case "ramAlert":return "RAM alert";
             case "threshold":return "RAM threshold";

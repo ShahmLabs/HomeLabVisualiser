@@ -303,6 +303,7 @@ partial class Dashboard {
         string kind=node.Str("kind"),source=owners.Str(id);
         string name=component?ComponentName(node):row.cells[0],context=Board==""?page:Board,state="";
         if(incident) { context=n.Str("source")+"    ·    Last seen "+row.cells[3]; state=row.cells[2]; }
+        else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
             context=(variableOwner!="" && nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner))+"    ·    ":"")+
@@ -366,6 +367,19 @@ partial class Dashboard {
                 foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":
                     p.Key=="control_changes"?"Change receipts":Sentence(p.Key),Val(p.Value));
                 action("Check archive",143,()=>Run("backups",new {action="verify",name=row.id}));
+            } else if(CompareWindows) {
+                show("Machine",WindowsValue(n.Get("machine")));
+                show("User",WindowsValue(n.Get("user")));
+                show("New session",WindowsValue(n.Get("session"))+"    ·    "+When(n.Get("observedAt")));
+                show("Inventory process",n.Str("probe")+"    ·    "+When(n.Get("probeAt")));
+                if(n.Yes("typed")) {
+                    foreach(var field in extra.Rows("rows").Where(r=>r.Str("adapter")=="windows" && r.Str("key")==n.Str("key"))) {
+                        if(field.Str("scope")=="User") show("Source",field.Str("precedence"));
+                        if(field.Str("access")=="Read only") continue;
+                        action(field.Str("scope")+" setting",158,()=>OpenEntry(new Entry {record=field,id=field.Str("target")}));
+                    }
+                } else show("Coverage","Values are masked. A shared name alone cannot establish inheritance.");
+                action("Same key",116,()=>FilterVariables("="+n.Str("key")));
             } else if(page=="Settings" || page=="Environment") {
                 bool env=page=="Environment";
                 if(env) {

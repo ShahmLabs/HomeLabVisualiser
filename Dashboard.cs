@@ -237,6 +237,7 @@ partial class Dashboard : Form {
             if(page=="Environment" && value=="masked" && e.ColumnIndex>=2 && !showOwners) {
                 e.Value="•••"; e.CellStyle.ForeColor=Hint;
             }
+            if(CompareWindows && (value=="absent" || value=="unset" || value=="—")) e.CellStyle.ForeColor=Hint;
             if(new[]{"healthy","up","running","passed","verified","current","matches","matches file","matches image"}.Contains(value)) e.CellStyle.ForeColor=Sea;
             if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","differs from file","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved","cap changed","no sample","alert"}.Contains(value)) e.CellStyle.ForeColor=Amber;
         };
@@ -268,6 +269,8 @@ partial class Dashboard : Form {
             else if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
             else if(page=="Settings" && showOwners) FilterVariables("",true);
             else if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
+            else if(page=="Windows") Navigate("Environment",ownerId:"windows",files:true,
+                selectId:row==null?"":"windows/"+row.record.Str("key"));
             else if(showOwners) FilterVariables("",true);
             else if(page=="Environment") OpenRow();
             else if(page=="Compose" && row!=null) {
@@ -706,7 +709,7 @@ partial class Dashboard : Form {
         if(page=="Settings" || page=="Environment") {
             if(page=="Environment") {
                 bool canFilter=variableOwner=="";
-                if(variableOwner!="" && term=="") {
+                if(variableOwner!="" && term=="" && !CompareWindows) {
                     var useful=rows.Where(r=>!NameOnly(r.record)).ToList();
                     if(useful.Count>0 && useful.Count<rows.Count) {
                         canFilter=true;
@@ -789,7 +792,8 @@ partial class Dashboard : Form {
             else if(page=="Environment" && variableOwner!="" && term=="" && total<rows.Count)
                 footer.Text+="    ·    "+(rows.Count-total)+" masked entries collapsed";
             else if(page=="Environment" && variableOwner!="" && rows.Count==0)
-                footer.Text=compareFiles?"No declarations found for this owner.":"Owner unavailable or no variables recorded. Choose All owners to refresh your selection.";
+                footer.Text=CompareWindows?"No Windows environment observations. Press F5 to refresh.":
+                    compareFiles?"No declarations found for this owner.":"Owner unavailable or no variables recorded. Choose All owners to refresh your selection.";
             else if(page=="Settings" && variableOwner!="" && rows.Count==0)
                 footer.Text="No supported settings found for this owner. Press F5 to refresh.";
             footer.ForeColor=missing.Length>0?Amber:Hint;
@@ -1052,9 +1056,9 @@ partial class Dashboard : Form {
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
-        environment.Text=page=="Compose"?"Check impact":"Environment";
-        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose";
-        environment.Enabled=r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
+        environment.Text=page=="Compose"?"Check impact":page=="Windows"?"Compare scopes":"Environment";
+        environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || page=="Windows";
+        environment.Enabled=page=="Windows" || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
         if(page=="Backups") {
             environment.Visible=true; environment.Text="Limits";
             environment.Enabled=extra.ContainsKey("limits");
@@ -1103,10 +1107,11 @@ partial class Dashboard : Form {
             string access=r==null?"Read only":r.record.Str("access","Read only");
             if(showOwners) primary.Text="Open";
             bool scoped=variableOwner.StartsWith("container:");
-            secondary.Text=scoped?"Files ▾":compareFiles?"Variables":"Compare files";
-            environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":"Edit";
+            secondary.Text=scoped?"Files ▾":compareFiles?"Variables":variableOwner=="windows"?"Compare scopes":"Compare files";
+            environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":CompareWindows?"Edit user":"Edit";
             environment.Enabled=showOwners || access!="Read only";
-            secondary.Enabled=scoped?environmentMatches!=null:compareFiles || variableOwner=="" || rows.Any(item=>item.record.Items("declarations").Length>0);
+            secondary.Enabled=scoped?environmentMatches!=null:variableOwner=="windows"?extra.ContainsKey("windowsScopes"):
+                compareFiles || variableOwner=="" || rows.Any(item=>item.record.Items("declarations").Length>0);
             ownerList.Visible=!showOwners && (variableOwner!="" || allVariables || compareFiles);
             subtitle.Visible=!ownerList.Visible;
             Arrange();

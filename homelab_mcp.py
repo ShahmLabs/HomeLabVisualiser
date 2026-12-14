@@ -336,18 +336,29 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers"]="variables",
+def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","windows"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Filter by exact key or container ID. In inputs, key selects the input name. Search layer fileId to find shared consumers."""
+    """Find masked variables, Compose inputs and declaration layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. Search layer fileId to find shared consumers."""
     index = api("environment")
     rows = []
+    if view=="windows":
+        if component_id:
+            raise ToolError("The Windows scope comparison is host-wide. Omit the container ID.")
+        if "windowsScopes" not in index:
+            raise ToolError("Update the collector for Windows scope comparison.")
+        for row in index["windowsScopes"]:
+            if not key or key.upper()==row["key"]:
+                rows.append(fields(row,"key machine user session probe typed status observedAt probeAt target access"))
+        return dict(page(rows,query,offset,limit),missing=[s for s in index["missing"] if s=="Windows"])
     if view=="inputs":
         owners = {r["uid"]:r["owner"] for r in index["rows"] if "uid" in r}
         if "inputs" not in index:
             raise ToolError("Update the collector for Compose input tracing.")
     for r in index["inputs" if view=="inputs" else "rows"]:
-        if key and key!=r.get("input" if view=="inputs" else "key"):
-            continue
+        if key:
+            name = r["input" if view=="inputs" else "key"]
+            if (r.get("uid") and key!=name) or (not r.get("uid") and key.upper()!=name.upper()):
+                continue
         identity = {"componentId":reference(r["uid"])} if r.get("uid") else {}
         if component_id and identity.get("componentId")!=component_id:
             continue

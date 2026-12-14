@@ -4,6 +4,7 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import threading
@@ -18,7 +19,11 @@ KEYS = {
     "DOTNET_CLI_TELEMETRY_OPTOUT": (".NET CLI telemetry opt-out", ("0", "1")),
     "PYTHONUTF8": ("Python UTF-8 mode", ("0", "1")),
     "PYTHONUNBUFFERED": ("Python unbuffered output", ("0", "1")),
+    "PYTHONDONTWRITEBYTECODE": ("Skip Python bytecode files", ("0", "1")),
+    "PIP_REQUIRE_VIRTUALENV": ("Require a virtual environment for pip installs", ("0", "1")),
+    "NO_COLOR": ("Request plain terminal output", ("1",)),
 }
+MACHINE_KEYS = {"DOCKER_CLI_HINTS","POWERSHELL_TELEMETRY_OPTOUT","DOTNET_CLI_TELEMETRY_OPTOUT"}
 MACHINE = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
 SCOPES = {"user": (winreg.HKEY_CURRENT_USER, "Environment"), "machine": (winreg.HKEY_LOCAL_MACHINE, MACHINE)}
 LOCK = threading.Lock()
@@ -75,6 +80,8 @@ def fresh_environment():
             key = name.upper()
             if key in KEYS:
                 result[key] = safe_value(key, value)
+            elif re.fullmatch(r"[\w().-]{1,128}", name):
+                result[key] = "Present" if value else "Empty"
             ptr += len(line.encode("utf-16-le", errors="surrogatepass")) + 2
     finally:
         if block.value:
@@ -246,7 +253,7 @@ def receipts(db, target=None, receipt_id=None):
             for i,t,a,f,h,u,o,old,new,tracking,route,key in changes]
 
 
-def registry(db):
+def registry(db, include_session=False):
     effective = fresh_environment()
     rows = []
     for key, (label, choices) in KEYS.items():
@@ -256,7 +263,7 @@ def registry(db):
         if UNKNOWN in (state["user"],state["machine"],state["effective"]) or state["effective"] != expected:
             origin = "Unverified"
         for scope in SCOPES:
-            if scope == "machine" and key.startswith("PYTHON"):
+            if scope == "machine" and key not in MACHINE_KEYS:
                 continue
             target = scope + "/" + key
             previous = latest(db, target)
@@ -270,7 +277,10 @@ def registry(db):
                 if previous[2] == "Verified":
                     row["restore"] = json.loads(previous[1])["before"]
             rows.append(row)
-    return dict(rows=rows, observed=time.time())
+    report = dict(rows=rows, observed=time.time())
+    if include_session:
+        report["session"] = {k:v for k,v in effective.items() if k not in KEYS and v in ("Present","Empty")}
+    return report
 
 
 def preview(db, draft):

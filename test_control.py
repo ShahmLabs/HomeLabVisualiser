@@ -191,6 +191,8 @@ class WindowsPreferences(unittest.TestCase):
 
     def test_allowlist_scope_and_approval_binding(self):
         for changes in [dict(target="user/PATH"),dict(target="machine/PYTHONUTF8"),
+                        dict(target="machine/NO_COLOR",observed=None,value="1"),
+                        dict(target="user/NO_COLOR",observed=None,value="0"),
                         dict(value=True),dict(value="not-allowed"),dict(value="false"),dict(version=1)]:
             with self.assertRaises(ValueError):
                 control.preview(self.db, {**self.draft,**changes})
@@ -313,6 +315,21 @@ class WindowsPreferences(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"another override"):
             control.preview(self.db,dict(self.draft,observed=None))
         self.write.assert_not_called()
+
+    def test_windows_scopes_merge_case_and_keep_untyped_values_private(self):
+        self.fresh.side_effect = lambda: {self.key:"false","PATH":"Present","TOKEN":"private","BLANK":"Empty"}
+        observed = control.registry(self.db,include_session=True)
+        self.assertNotIn("private",str(observed))
+        windows = dict(environment=dict(machine=["Path"],user=["PATH"],process=["path","TOKEN"]))
+        index = dict(rows=[dict(row,adapter="windows",scope=row["scope"].title(),access="Edit")
+                           for row in observed["rows"]],session=observed["session"])
+        rows = registry.windows_scopes(windows,index,False)
+        path, = [r for r in rows if r["key"]=="PATH"]
+        self.assertEqual([path[k] for k in ("user","machine","session","probe")],["Present"]*4)
+        self.assertEqual(next(r for r in rows if r["key"]=="BLANK")["session"],"Empty")
+        self.assertEqual(next(r for r in rows if r["key"]==self.key)["status"],"User")
+        stale = next(r for r in registry.windows_scopes(windows,index,True) if r["key"]=="PATH")
+        self.assertEqual((stale["probe"],stale["machine"],stale["session"]),("Unknown","Unknown","Present"))
 
     def test_machine_override_and_incomplete_recovery(self):
         request = control.preview(self.db, dict(self.draft,target="machine/"+self.key,observed=None))

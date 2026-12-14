@@ -132,7 +132,7 @@ def archive_files(folder):
             yield path,path.stat()
 
 
-def archives(db,root,disk=None,*,additional=1):
+def archives(db,root,disk=None,*,additional=1,check_latest=True):
     if installed(root)[0] != "Passed":
         raise ValueError("Recovery requires an active installation with matching files")
     folder = Path(disk["folder"]) if disk else root.parent
@@ -163,6 +163,20 @@ def archives(db,root,disk=None,*,additional=1):
                                    "Matches" if saved[key]==value else "Differs" for key,value in current.items()}
         rows.append(row)
     rows.sort(key=lambda r:r["modified"],reverse=True)
+    for row in rows[:ARCHIVE_MAX]:
+        result = row.get("result")
+        if not result or result.get("failed"):
+            continue
+        row["digestStatus"] = "Cached"
+        if check_latest and result.get("sha256"):
+            check_latest = False
+            try:
+                check_archive_digest(folder/row["name"],result["sha256"])
+                row["digestStatus"] = "Matches"
+            except ValueError:
+                row["digestStatus"] = "Recheck"
+                for key in ("result","preferences","coverage"):
+                    row.pop(key,None)
     space = archive_capacity(db,folder,config,[r["size"] for r in rows],disk,additional=additional)
     space["limits"] = dict(revision=config["revision"],schema=settings.BACKUPS,values=space["limits"])
     return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],**space)
@@ -224,7 +238,7 @@ def backup(db,root,request):
             if action not in ("list","plan","store","verify","preview"):
                 raise ValueError("Unsupported recovery disk operation")
             disk = recovery_disk(root,request.get("disk"))
-        listing = archives(db,root,disk)
+        listing = archives(db,root,disk,check_latest=action=="list")
         if action=="list":
             return dict(listing,disk=disk)
         create = request == {"action":"create"} or action in ("plan","store")

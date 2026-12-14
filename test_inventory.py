@@ -781,6 +781,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(verification.rehearse(restored),dict(status="Failed",stage="Saved inventory"))
 
     def test_archive_comparison_detects_changes_and_rejects_stale_evidence(self):
+        import hashlib
+        import os
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
@@ -793,7 +795,7 @@ class InventoryTests(unittest.TestCase):
                 return verification.archives(self.db,path.parent/"release")["rows"][0]
             def record(result):
                 self.db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
-                                (path.name,path.stat().st_mtime_ns,0,123,json.dumps(result)))
+                                (path.name,path.stat().st_mtime_ns,path.stat().st_size,123,json.dumps(result)))
             record({"revision":1})
             self.assertNotIn("coverage",read())
             record({"startup":dict(release="older",status="Passed")})
@@ -813,6 +815,15 @@ class InventoryTests(unittest.TestCase):
             self.assertNotRegex(str(row),"marks|private|different note")
             path.write_bytes(b"changed")
             self.assertNotIn("result",read())
+            info = path.stat()
+            record(dict(marks=marks,sha256=hashlib.sha256(path.read_bytes()).hexdigest().upper()))
+            self.assertEqual(read()["digestStatus"],"Matches")
+            path.write_bytes(b"altered")
+            os.utime(path,ns=(info.st_atime_ns,info.st_mtime_ns))
+            row = read()
+            self.assertEqual(row["digestStatus"],"Recheck")
+            self.assertNotIn("result",row)
+            self.assertNotIn("coverage",row)
 
     def test_media_backup_requires_local_intact_database_and_config(self):
         from pathlib import Path

@@ -796,7 +796,7 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
 
 def archive_summary(row, *, details=False):
     result = row.get("result",{})
-    summary = dict(fields(row,"name modified size checked coverage"),failed=bool(result.get("failed")) if "checked" in row else None,
+    summary = dict(fields(row,"name modified size checked coverage digestStatus"),failed=bool(result.get("failed")) if "result" in row else None,
                    **fields(result,"revision sha256 startup fingerprint"))
     if "inventory" in result.get("startup",{}):
         startup = summary["startup"] = result["startup"].copy()

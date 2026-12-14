@@ -621,6 +621,9 @@ partial class Dashboard {
             } else if(page=="Backups") {
                 var result=n.Map("result");
                 show("Last check",ArchiveTime(n.Get("checked")));
+                if(n.Str("digestStatus")=="Recheck") show("SHA-256","File changed or unavailable. Check the archive again.");
+                if(n.Str("digestStatus")=="Cached") show("SHA-256","Saved result. Check the archive to verify its current contents.");
+                if(n.Str("digestStatus")=="Matches") show("SHA-256","Matched the saved digest when this list loaded.");
                 ArchiveInventory(f,summary,n);
                 if(row.cells[4]=="Recheck") show("Settings","Check this archive again to compare settings.");
                 if(result.ContainsKey("revision")) show("Settings revision",result.Str("revision"));

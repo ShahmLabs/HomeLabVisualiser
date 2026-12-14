@@ -1403,7 +1403,7 @@ partial class Dashboard : Form {
                 string state=!checkedFile || failed?"—":coverage.Count==0?"Recheck":
                     coverage.ContainsValue("Differs")?"Differs":coverage.ContainsValue("Unknown")?"Partial":"Matches";
                 Row(n.Str("name"),n,type,ArchiveTime(n.Get("modified")),(n.Num("size")/1048576).ToString("0.00"),
-                    !checkedFile?"Unchecked":failed?"Failed":"Verified",state,n.Map("result").Map("startup").Str("status","—"));
+                    n.Str("digestStatus",!checkedFile?"Unchecked":failed?"Failed":"Cached"),state,n.Map("result").Map("startup").Str("status","—"));
             }
         }
         Filter(); Arrange();

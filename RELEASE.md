@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.81
+# Homelab Visualizer 0.82
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.82 preview
+
+Verification v7 compares local wildcard DNS responses over UDP and TCP and checks each HTTPS route against its configured certificate. Both zones returned the expected address and 60-second TTL on both protocols. The configured leaf covered all 18 hostnames and was within its validity dates. Remote DNS, live TLS and chain trust remain untested. Corefile and proxy configuration remain read-only.
+
+DNS and proxy inventory tables link to the checks in the native dashboard. MCP accepts either component ID in homelab_verify. Invalid evidence now returns status Invalid with the earlier result in recordedStatus.
 
 ## 0.81 preview
 

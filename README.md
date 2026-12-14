@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.81
+# Homelab Visualizer 0.82
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -170,11 +170,11 @@ Use **homelab_activity** to read events, stream notices or observed inventory ch
 
 For a scheduler incident, pass its `componentId` to **homelab_task_runs**. You can also use a task or execution ID from inventory. Set `review_only` to find failures and sync holds. Pass a returned `runId` as `run_id` for the ordered timeline with record numbers, action results and redacted hold categories. Times are Unix seconds. The `selectedForCheck` flag identifies the run used for the current check, which can precede a run still in progress. A scheduler completion event alone does not establish application success.
 
-**Verification → Run checks** compares installed files with the local manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads Docker, Kuma, AWAC and Ollama. The database keeps ten reports. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check.
+**Verification → Run checks** compares installed files with the local manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads Docker, Kuma, AWAC, Ollama, DNS and proxy configuration. The database keeps ten reports. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check.
 
-Verification opens on exceptions and related checks for the same container. Search covers the whole report. Use **Show all** for the complete list. Select a result to jump to its container or monitor. Press Enter for the recorded evidence. From a container or monitor's details, **Checks** returns to the report. New inventory scans refresh the saved report's validity without starting a new run.
+Verification opens on exceptions and related checks for the same container. Search covers the whole report. Use **Show all** for the complete list. Select a result to jump to its container, monitor, DNS record or proxy route. Press Enter for the recorded evidence. From those component details, **Checks** returns to the report. New inventory scans refresh the saved report's validity without starting a new run.
 
-In MCP, `homelab_verify()` returns exceptions with component IDs where available. Pass `component_id` to see that component's results and counts, including successes. Setting `run=true` refreshes the whole report before filtering.
+In MCP, `homelab_verify()` returns exceptions with component IDs where available. Pass `component_id` to see that component's results and counts, including successes. Setting `run=true` refreshes the whole report before filtering. Invalidated checks return `status=Invalid` and retain their original `recordedStatus`.
 
 Version 6 checks two local endpoints separately from Docker health. A matching container name, reviewed image ID, Compose service and loopback binding are required. The Ollama check reads the model catalog and residency list without running inference. AWAC's PocketRisu HTTP observation may be up to 45 seconds old at collection. A recent restart can leave the result unknown. An HTTP response cannot verify user sign-in or application functions. Neither result substitutes for a missing Docker probe.
 
@@ -192,7 +192,11 @@ The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successfu
 
 ## Network and proxy evidence
 
-Open Proxy routes to trace a configured root location through its CoreDNS template, matching Docker port publications, certificate and upstream. The parser reads the single-label wildcard A templates in D:/Docker/private-dns/Corefile and generated numeric proxy_host files under D:/Docker/Volumes/nginx-proxy-manager/data/nginx. It does not evaluate arbitrary regular expressions or includes. Unsupported proxy files count against coverage. Public leaves are read only from custom_ssl/npm-<number>/fullchain.pem under that data directory. The date check warns within 30 days. It does not establish trust, hostname validity, the served certificate or live reachability. No outbound probes are used.
+Open **Inventory → Proxy route** to trace a configured root location through its CoreDNS template, matching Docker port publications, certificate and upstream. The parser reads the single-label wildcard A templates in D:/Docker/private-dns/Corefile and generated numeric proxy_host files under D:/Docker/Volumes/nginx-proxy-manager/data/nginx. It does not evaluate arbitrary regular expressions or includes. Unsupported proxy files count against coverage. Public leaves are read only from custom_ssl/npm-<number>/fullchain.pem under that data directory. The date check warns within 30 days. The hostname check compares the configured leaf's subject alternative names with each HTTPS hostname. It does not check chain trust or perform a TLS handshake.
+
+**Verification → Run checks** also tests one wildcard A answer per supported zone on the local private CoreDNS instance. The check compares address and TTL separately over UDP and TCP. It requires the recognized image and Compose service, a read-only Corefile mount, both port publications and a local Tailscale-range address. It skips more than eight templates. Missing answers or unsupported responses stay unknown. It does not test remote clients, recursive resolvers, other record types or every name in a zone.
+
+Use **homelab_components** with kind `dns` or `proxy`, then pass the ID to **homelab_verify**. Selecting a result in Verification also gives a direct link to its inventory table.
 
 Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 

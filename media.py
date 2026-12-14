@@ -40,6 +40,8 @@ CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
 RETRY_FIELDS = {"autoRedownloadFailed":(True,False),"autoRedownloadFailedFromInteractiveSearch":(True,False)}
+IMPORT_FIELDS = {"minimumFreeSpaceWhenImporting": range(1,2**31)}
+CONFIG_SECTIONS = {"retries":"downloadclient","imports":"mediamanagement"}
 INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "retention": range(2**31),
                                                "maximumSize": range(2**31)}}
 RADARR_OPTIONS = {"availabilityDelay":range(-365,366), "preferIndexerFlags":(True,False),
@@ -204,8 +206,30 @@ def retry_settings(app,binding,version):
                 observed=time.time(),source=digest([binding,version,config])),config
 
 
+def import_settings(app,binding,version):
+    config = request(app,binding,"config/mediamanagement")
+    expected = {"id","recycleBin","recycleBinCleanupDays","downloadPropersAndRepacks","deleteEmptyFolders",
+                "fileDate","rescanAfterRefresh","setPermissionsLinux","chmodFolder","chownGroup",
+                "skipFreeSpaceCheckWhenImporting","copyUsingHardlinks","useScriptImport","scriptImportPath",
+                "importExtraFiles","extraFileExtensions","enableMediaInfo",*IMPORT_FIELDS}
+    expected.update({
+        "sonarr": {"autoUnmonitorPreviouslyDownloadedEpisodes","createEmptySeriesFolders","episodeTitleRequired"},
+        "radarr": {"autoUnmonitorPreviouslyDownloadedMovies","createEmptyMovieFolders","autoRenameFolders","pathsDefaultStatic"},
+        "lidarr": {"autoUnmonitorPreviouslyDownloadedTracks","createEmptyArtistFolders","watchLibraryForChanges","allowFingerprinting"}
+    }[app])
+    if (version!=APPS[app][2] or config.keys()!=expected or type(config["id"]) is not int or config["id"]!=1
+            or any(type(v) not in (bool,str,int) for v in config.values())):
+        raise ValueError
+    values = validate({k:config[k] for k in IMPORT_FIELDS},IMPORT_FIELDS)
+    return dict(app=app,section="imports",binding=binding,version=version,values=values,
+                supported=config["skipFreeSpaceCheckWhenImporting"] is False,
+                observed=time.time(),source=digest([binding,version,config])),config
+
+
 def setting_rules(row):
     section = row.get("section")
+    if section=="imports":
+        return IMPORT_FIELDS
     if section=="retries":
         return RETRY_FIELDS
     if section == "limits" and row["app"] == "radarr":
@@ -281,6 +305,14 @@ def read(app, rows, details=False):
         if app in RSS_APPS and version==APPS[app][2]:
             try:
                 row["retries"],_ = retry_settings(app,binding,version)
+            except Exception:
+                pass
+            try:
+                row["imports"],_ = import_settings(app,binding,version)
+                roots = request(app,binding,"rootfolder")
+                if roots and all(r.get("accessible") is True and type(r.get("freeSpace")) is int
+                                 and r["freeSpace"]>=0 for r in roots):
+                    row["imports"]["leastFreeBytes"] = min(r["freeSpace"] for r in roots)
             except Exception:
                 pass
         try:
@@ -418,7 +450,7 @@ def registry(db, rows, docker=None):
         results.append(jellyfin_row())
     except Exception:
         results.append(dict(app="jellyfin",unavailable=True))
-    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,"retries") if k in r]:
+    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS) if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue
         section = row.get("section")
@@ -450,9 +482,10 @@ def verified_read(db, app, docker, section=None):
             return jellyfin_row(),None
         if app == "qbittorrent":
             row,config = transfer_row(db,docker(),docker)
-        elif section=="retries":
+        elif section in CONFIG_SECTIONS:
             binding = endpoint(app,docker())
-            row,config = retry_settings(app,binding,identity(app,binding))
+            reader = retry_settings if section=="retries" else import_settings
+            row,config = reader(app,binding,identity(app,binding))
         elif section in INDEXER_FIELDS:
             binding = endpoint(app,docker())
             version = identity(app,binding)
@@ -485,7 +518,7 @@ def owner_changed(saved,row):
     return saved.get("instance") != instance(row)
 
 
-def preview(db, draft, docker):
+def preview(db, draft, docker, *, group_member=False):
     if "changes" in draft:
         changes = draft["changes"]
         if not isinstance(changes,list) or not 2<=len(changes)<=len(APPS) or not all(isinstance(c,dict) for c in changes):
@@ -495,12 +528,12 @@ def preview(db, draft, docker):
         keys = {"app","action","revision","source","values"}
         if section:
             keys.add("section")
-        if (set(draft)!={"changes"} or section not in (None,*INDEXER_FIELDS,"retries")
+        if (set(draft)!={"changes"} or section not in (None,*INDEXER_FIELDS,*CONFIG_SECTIONS)
                 or any(set(c)!=keys or c.get("section")!=section
                        or c["action"]!="set" or not isinstance(c["app"],str) or c["app"] not in apps for c in changes)
                 or len({c["app"] for c in changes})!=len(changes)):
-            raise ValueError("Choose different apps. Keep retries, release limits, RSS schedules and display preferences in separate plans.")
-        items = [preview(db,c,docker)["plan"] for c in changes]
+            raise ValueError("Choose different apps. Use separate plans for different settings sections.")
+        items = [preview(db,c,docker,group_member=True)["plan"] for c in changes]
         if any(h["level"]=="error" for item in items for h in item["health"]):
             raise ValueError("Review application health errors before changing multiple apps.")
         plan = dict(scope="media",action="set",changes=items)
@@ -518,7 +551,7 @@ def preview(db, draft, docker):
     if app=="jellyfin" and (action=="set" or "values" in draft):
         raise ValueError("Jellyfin supports tracking stored values only")
     section = draft.get("section")
-    if section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,"retries") or app not in RSS_APPS):
+    if section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
     target = "media/"+app+("/"+section if section else "")
     current, config = verified_read(db,app,docker,section)
@@ -552,8 +585,8 @@ def preview(db, draft, docker):
         plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
     elif app == "seerr":
         plan.update(path="/api/v1/settings/main")
-    elif section=="retries":
-        plan.update(section=section,path=f"/api/v{current['binding']['api']}/config/downloadclient/1",
+    elif section in CONFIG_SECTIONS:
+        plan.update(section=section,path=f"/api/v{current['binding']['api']}/config/{CONFIG_SECTIONS[section]}/1",
                     afterSource=digest([current["binding"],current["version"],{**config,**after}]))
     elif section:
         other = other_indexer_change(db,app,section)
@@ -571,6 +604,11 @@ def preview(db, draft, docker):
     if action=="set" and app in APPS:
         plan["health"] = health(app,current["binding"])
     control.review_tracking(db,plan,last,bool(saved and owner_changed(saved,current)))
+    if section=="imports" and action=="set" and not group_member:
+        try:
+            check_updates()
+        except ValueError as exc:
+            return dict(plan=dict(plan,previewOnly=True,requires=str(exc)))
     return dict(plan=plan, fingerprint=settings.sign({"media":plan}))
 
 
@@ -587,8 +625,8 @@ def write(db,app,binding,before,after,docker,expires=None,section=None):
         if expires and expires <= time.time():
             raise ValueError
         seerr.request(binding,"settings/main",key,changes)
-    elif section=="retries":
-        request(app,binding,"config/downloadclient/1",after)
+    elif section in CONFIG_SECTIONS:
+        request(app,binding,f"config/{CONFIG_SECTIONS[section]}/1",after)
     elif section in INDEXER_FIELDS:
         request(app,binding,"config/indexer/1",after)
     else:
@@ -637,7 +675,7 @@ def rollback_write(db,plan,binding,config,docker,group=False):
         if now["source"] == plan["source"]:
             outcome = "Unchanged"
         elif now["binding"] == binding and digest(observed) == digest(desired):
-            if group:
+            if group or section=="imports":
                 check_updates()
             write(db,app,binding,observed,config,docker,section=section)
             if section == "rss":
@@ -757,6 +795,8 @@ def apply(db, approval, docker):
             try:
                 if app in APPS and health(app,binding) != plan["health"]:
                     raise ValueError
+                if section=="imports":
+                    check_updates()
                 if verified_read(db,app,docker,section)[0]["source"] != plan["source"] or plan["expires"] <= time.time():
                     raise ValueError
             except Exception:

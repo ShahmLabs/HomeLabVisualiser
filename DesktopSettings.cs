@@ -919,31 +919,35 @@ partial class Dashboard {
         BindGroupReview(form,preview,status,changes,"RSS schedules","media");
         return form;
     }
-    Form ReleaseLimitsSheet() {
-        var form=Sheet("Media apps · Release limits",361);
+    const string ImportImpact="Higher reserves can block imports. Lower reserves leave less free space. Restoring this setting cannot undo imports.";
+    Form ReleaseLimitsSheet(bool imports=false) {
+        string section=imports?"imports":"limits",title=imports?"Import reserve":"Release limits";
+        var form=Sheet("Media apps · "+title,361);
         Action<string,int,int,int> label=(text,x,y,w)=>{
             var field=Caption(text,TextFont,Hint);
             field.SetBounds(D(x),D(y),D(w),D(32)); form.Controls.Add(field);
         };
-        string[] keys={"minimumAge","retention","maximumSize"};
-        label("Application",22,13,138); label("Min age (min)",164,13,128);
-        label("Retention (days)",301,13,135); label("Max size (MB)",438,13,134);
+        string[] keys=imports?new[]{"minimumFreeSpaceWhenImporting"}:new[]{"minimumAge","retention","maximumSize"};
+        label("Application",22,13,138); label(imports?"Reserve (MB)":"Min age (min)",164,13,128);
+        if(imports) label("Least free across library folders",301,13,270);
+        else { label("Retention (days)",301,13,135); label("Max size (MB)",438,13,134); }
         var apps=new List<CheckBox>();
         foreach(var item in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr"}.Contains(a.Str("app")))) {
-            var limits=item.Map("limits");
+            var limits=item.Map(section);
             int y=50+apps.Count*40;
             var select=new CheckBox {Text=AppName(item.Str("app")),Tag=limits,Enabled=MediaGroupReady(item,limits)};
             select.SetBounds(D(22),D(y),D(138),D(32)); apps.Add(select); form.Controls.Add(select);
             for(int i=0;i<keys.Length;i++) label(LimitValue(keys[i],limits.Map("values").Get(keys[i])),164+i*137,y,128);
+            if(imports) label(limits.ContainsKey("leastFreeBytes")?Capacity(limits.Get("leastFreeBytes")):"Unknown",301,y,270);
         }
-        label("New limits",22,180,138);
+        label(imports?"New reserve":"New limits",22,180,138);
         var inputs=new Dictionary<string,TextBox>();
         for(int i=0;i<keys.Length;i++) {
             var input=new TextBox {AccessibleName=LabelFor(keys[i])};
             input.SetBounds(D(164+i*137),D(182),D(124),D(30)); form.Controls.Add(input);
             inputs[keys[i]]=input;
         }
-        label("Blank keeps each value. Zero disables a limit.",22,215,546);
+        label(imports?"Enter MB to keep free. Library folders may share a disk.":"Blank keeps each value. Zero disables a limit.",22,215,546);
         var status=Caption("",TextFont,Hint);
         status.SetBounds(D(22),D(249),D(546),D(48)); form.Controls.Add(status);
         var preview=Command(form,"Review changes",22,305,171); Accent(preview);
@@ -956,8 +960,8 @@ partial class Dashboard {
                 string text=p.Value.Text.Trim();
                 if(text=="") continue;
                 int number;
-                if(!Int32.TryParse(text,System.Globalization.NumberStyles.None,null,out number)) {
-                    status.Text=LabelFor(p.Key)+" requires a whole number from 0 to 2147483647.";
+                if(!Int32.TryParse(text,System.Globalization.NumberStyles.None,null,out number) || imports && number<1) {
+                    status.Text=imports?"Enter a positive whole number of MB.":LabelFor(p.Key)+" requires a whole number from 0 to 2147483647.";
                     return;
                 }
                 edits[p.Key]=number;
@@ -967,18 +971,18 @@ partial class Dashboard {
                 if(edits.All(p=>Object.Equals(p.Value,current.Get(p.Key)))) continue;
                 var values=new Obj(current);
                 foreach(var p in edits) values[p.Key]=p.Value;
-                changes.Add(new Obj{{"app",limits.Str("app")},{"section","limits"},{"revision",limits.Get("revision")},
+                changes.Add(new Obj{{"app",limits.Str("app")},{"section",section},{"revision",limits.Get("revision")},
                     {"source",limits.Str("source")},{"action","set"},{"values",values}});
             }
             preview.Enabled=changes.Count>0;
             status.Text=!apps.Any(b=>b.Checked)?(apps.Any(b=>!b.Enabled)?"Review health and settings for unavailable apps.":"Choose the apps to update."):
-                edits.Count==0?"Enter one or more limits.":changes.Count==0?"The selected apps already use these limits.":
+                edits.Count==0?(imports?"Enter a reserve in MB.":"Enter one or more limits."):changes.Count==0?"The selected apps already use these limits.":
                 "Changing "+String.Join(", ",changes.Select(c=>AppName(c.Str("app"))))+".";
         };
         foreach(var b in apps) b.CheckedChanged+=refresh;
         foreach(var input in inputs.Values) input.TextChanged+=refresh;
         refresh(null,EventArgs.Empty);
-        BindGroupReview(form,preview,status,changes,"Release limits","media");
+        BindGroupReview(form,preview,status,changes,title,"media");
         return form;
     }
     Form MediaGroupSheet(bool retries=false) {
@@ -1375,6 +1379,7 @@ partial class Dashboard {
             case "autoRedownloadFailed":return "Retry failed downloads";
             case "autoRedownloadFailedFromInteractiveSearch":return "Retry interactive search selections";
             case "minimumAge":return "Minimum Usenet age (min)";
+            case "minimumFreeSpaceWhenImporting":return "Import reserve (MB)";
             case "retention":return "Usenet retention (days)";
             case "maximumSize":return "Max release size (MB)";
             case "availabilityDelay":return "Availability offset (days)";
@@ -1524,6 +1529,7 @@ partial class Dashboard {
             if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
+            if(n.Str("section")=="imports") caption=AppName(n.Str("app"))+" · Import reserve";
             if(n.Str("section")=="retries") caption=AppName(n.Str("app"))+" · Failed downloads";
             values=n.Map("values"); previous=n.Map("restore");
             foreach(var p in values) {
@@ -1533,6 +1539,7 @@ partial class Dashboard {
                 else if(p.Key=="theme") options[p.Key]=new object[]{"auto","dark","light"};
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
+                else if(p.Key=="minimumFreeSpaceWhenImporting") bounds[p.Key]=new[]{1,Int32.MaxValue};
                 else if(p.Key=="availabilityDelay") bounds[p.Key]=new[]{-365,365};
                 else if(p.Key=="minimumAge" || p.Key=="maximumSize" || p.Key=="retention") bounds[p.Key]=new[]{0,Int32.MaxValue};
                 else if(p.Key.EndsWith("_limit")) bounds[p.Key]=new[]{0,2097151};
@@ -1543,6 +1550,7 @@ partial class Dashboard {
             impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 values.ContainsKey("availabilityDelay")?"A negative offset starts searches earlier, a positive one later. Set an age or size limit to zero to disable it.":
                 n.Str("section")=="limits"?LimitsImpact:
+                n.Str("section")=="imports"?ImportImpact:
                 n.Str("section")=="retries"?"Applies to all users. Retries can trigger new searches and replacement downloads.":
                 n.Str("section")=="rss"?"Affects all RSS indexers. Shorter intervals may trigger an immediate sync.":
                 n.Str("app")=="lidarr"?"Display and release expansion defaults apply to all Lidarr users.":
@@ -2411,6 +2419,7 @@ partial class Dashboard {
             impact="All listed release settings will be tracked. Restoring settings cannot undo downloads.";
         if(route=="media" && plan.Str("section")=="retries" && !tracking)
             impact="Applies to all users. Restoring retry settings cannot undo searches or replacement downloads.";
+        if(route=="media" && plan.Str("section")=="imports" && !tracking) impact=ImportImpact;
         var expiry=plan.Map("historyExpiry");
         if(expiry.Count>0) {
             var counts=expiry.Map("rows");

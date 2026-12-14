@@ -717,6 +717,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks"),
+                    **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
 
 
@@ -913,6 +914,8 @@ def remember(adapter, approval):
     view["impact"] = IMPACT[adapter]
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
+    if adapter=="media" and plan.get("section")=="imports":
+        view["impact"] = "Import reserve in MB. Raising it can block imports. Lowering it leaves less free space. Restoring cannot undo imports."
     if adapter=="media" and plan.get("section")=="retries":
         view["impact"] = "Failed downloads for all users. Enabling retries can trigger searches and replacement downloads. Restoring settings cannot undo those actions."
     if adapter=="media" and plan.get("section")=="rss":
@@ -1187,14 +1190,14 @@ def tracked_draft(adapter, editor, action):
 
 @mcp.tool(annotations=READ)
 def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
-    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/retries for autoRedownloadFailed and autoRedownloadFailedFromInteractiveSearch (booleans), media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
+    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/imports for minimumFreeSpaceWhenImporting (positive whole MB), media/sonarr/retries for autoRedownloadFailed and autoRedownloadFailedFromInteractiveSearch (booleans), media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a release limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
     if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
         raise ToolError("Choose two to four different apps and at least one shared setting.")
     indexer = any(all(t in (f"media/sonarr/{s}",f"media/radarr/{s}",f"media/lidarr/{s}") for t in targets)
-                  for s in ("rss","limits"))
+                  for s in ("rss","limits","imports"))
     retries = all(t in ("media/sonarr/retries","media/radarr/retries","media/lidarr/retries") for t in targets)
     if not indexer and not retries and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
-        raise ToolError("Choose one section across supported apps. Use display, retries, RSS or release limits.")
+        raise ToolError("Choose one section across supported apps. Use display, retries, RSS, import reserve or release limits.")
     index = api("registry")
     changes = []
     for target in targets:

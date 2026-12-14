@@ -1189,6 +1189,12 @@ class MediaSettings(unittest.TestCase):
         self.draft = dict(action="set",app="sonarr",values=dict(row["values"],theme="dark"),source=row["source"],revision=0)
 
     def respond(self,app,binding,path,body=None):
+        if path.startswith("config/mediamanagement"):
+            if body:
+                self.assertEqual(path,"config/mediamanagement/1")
+                self.writes.append(body)
+                self.imports = body.copy()
+            return self.imports.copy()
         if path.startswith("config/downloadclient"):
             if body:
                 self.assertEqual(path,"config/downloadclient/1")
@@ -1430,6 +1436,37 @@ class MediaSettings(unittest.TestCase):
             media.apply(self.db,preview(),docker)
         self.assertEqual(self.writes,["sonarr","lidarr","lidarr","sonarr"])
         self.assertEqual({app:c["rssSyncInterval"] for app,c in configs.items()},intervals)
+
+    def test_import_reserve_preserves_private_fields_and_checks_full_resource(self):
+        settings.initialize_settings(self.db)
+        self.imports = dict(id=1,minimumFreeSpaceWhenImporting=100,skipFreeSpaceCheckWhenImporting=False,
+            autoUnmonitorPreviouslyDownloadedEpisodes=True,recycleBin="private",recycleBinCleanupDays=7,
+            downloadPropersAndRepacks="preferAndUpgrade",createEmptySeriesFolders=True,deleteEmptyFolders=True,
+            fileDate="none",rescanAfterRefresh="always",setPermissionsLinux=False,chmodFolder="755",chownGroup="",
+            episodeTitleRequired="always",copyUsingHardlinks=True,useScriptImport=False,scriptImportPath="",
+            importExtraFiles=False,extraFileExtensions="srt",enableMediaInfo=True)
+        row,_ = media.verified_read(self.db,"sonarr",self.docker,"imports")
+        draft = dict(self.draft,section="imports",source=row["source"],values=dict(minimumFreeSpaceWhenImporting=2048))
+        check = self.enterContext(patch("media.check_updates",side_effect=ValueError("Busy")))
+        self.assertNotIn("fingerprint",media.preview(self.db,draft,self.docker))
+        check.side_effect = None
+        approval = media.preview(self.db,draft,self.docker)
+        self.assertNotIn("private",json.dumps(approval))
+        self.imports["recycleBin"] = "changed"
+        with self.assertRaises(ValueError):
+            media.apply(self.db,approval,self.docker)
+        self.imports["recycleBin"] = "private"
+        self.imports["skipFreeSpaceCheckWhenImporting"] = True
+        with self.assertRaises(ValueError):
+            media.apply(self.db,approval,self.docker)
+        self.assertFalse(self.writes)
+        self.imports["skipFreeSpaceCheckWhenImporting"] = False
+        original = self.imports.copy()
+        result = media.apply(self.db,approval,self.docker)
+        self.assertEqual(self.imports,{**original,**draft["values"]})
+        undo = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),self.docker)
+        media.apply(self.db,undo,self.docker)
+        self.assertEqual(self.imports,original)
 
     def test_download_retries_preserve_unrelated_fields_and_reject_changed_source(self):
         self.download = dict(id=1,downloadClientWorkingFolders="private",enableCompletedDownloadHandling=True,

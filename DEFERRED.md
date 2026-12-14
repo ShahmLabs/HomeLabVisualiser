@@ -1,19 +1,28 @@
 # Homelab Visualizer follow-up
 
-Working list for 0.129. Reconcile this list against the original plan and installed system at handoff.
+Working list for 0.130. Reconcile this list against the original plan and installed system at handoff.
 
 ## Open operational work
 
 | Item | Current evidence | Completion check |
 | --- | --- | --- |
-| WUD automatic updates | The last eight reports name AWAC Mobile Web. Both the five-minute wait and the locked readiness check match this continuously running task. The mobile bridge can change AWAC state. | Review mutual exclusion for every mobile command before proposing a scoped change. Keep AWAC running. Verify a scheduled preflight and its report. |
+| WUD automatic updates | The last eight reports name AWAC Mobile Web. The AWAC readiness check also rejected an HEVC drain. Two hold files refer to the December 8 OpenCode acceptance run. | The [resume plan](WUD-RESUME.md) needs exact approval. Confirm a scheduled preflight and its report after the change. |
 | Seerr and qBittorrent | The installed adapters have no authenticated connection. | Connect through local credential entry and verify live reads. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The active legacy Windows broker lacks the new action. | Approve a current broker fingerprint, verify the protected task and rehearse rollback. |
 | CoreDNS deployment | Both zones passed UDP and TCP checks. Patch application and reversal were verified on a copy. | Verify a protected writer, reload, answers and rollback before enabling live edits. |
-| Environment changes | Some Compose values remain draft-only. Two Compose references were skipped in live acceptance. | Reconcile the source files and effective values before enabling deployment. Verify service health and rollback for each supported target. |
+| Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The deployed CPU service differs from the map in its creation hash and aliases. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
+
+## Outstanding acceptance and coverage
+
+- Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.
+- Exercise Windows environment, startup task, Jellyfin and media writes with separate approvals. Verify restore after interrupted writes and across applications. The successful polling interval rollback only covers the visualizer.
+- Verify workload restoration independently from encrypted settings recovery. Test notification delivery, sustained event ingestion, dropped inputs and failure recovery under load.
+- Extend service and application control only where a supported API or configuration owner is established. Gaps include Nginx Proxy Manager edits, Kuma monitor edits, WUD API authorization, Windows service restarts, secret rotation and protected audit coverage. Keep firewall and Tailscale changes read-only until isolated connectivity tests pass.
+- Complete environment precedence and desired-state coverage, in-guest WSL discovery, additional configuration formats and evidence for each inferred relationship.
 
 ## Optional work
 
 - Keep AWAC as the controller. Revisit replacement only after independent testing of model handoffs, admission gates, training, worker locks and recovery.
 - Keep the per-user background collector. Consider a dedicated Windows service if collection while signed out becomes necessary.
 - Defer longer-range analytics until core administration workflows are complete.
+- Revisit additional topology grouping, large-map rendering and the accessibility audit. Broader AI analysis, forecast validation, cross-source incident correlation, resource contention and vulnerability feeds remain open.

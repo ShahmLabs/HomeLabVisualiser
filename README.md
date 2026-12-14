@@ -126,6 +126,8 @@ The watcher requests up to five minutes of replay, deduplicates by timestamp, co
 
 Use **homelab_activity** to read events, stream notices or observed inventory changes over MCP. Filter by component ID to avoid matching another container that reused a name. The inventory and stream have separate sequences. Listening describes the running watcher, with no guarantee that the engine retained every event.
 
+For a scheduler incident, pass its `componentId` to **homelab_task_runs**. You can also use a task or execution ID from inventory. Set `review_only` to find failures and sync holds. Pass a returned `runId` as `run_id` for the ordered timeline with record numbers, action results and redacted hold categories. Times are Unix seconds. The `selectedForCheck` flag identifies the run used for the current check, which can precede a run still in progress. A scheduler completion event alone does not establish application success.
+
 Operations → Live verification checks the installed files against the local installation manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads fresh Docker and Kuma results. It does not trigger health probes. The database stores ten reports. The latest is shown with its check version and time. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check. Valid results apply only to the named observation. An unknown Docker probe, a green heartbeat and an application transaction are different kinds of evidence.
 
 ## Data and trust boundary

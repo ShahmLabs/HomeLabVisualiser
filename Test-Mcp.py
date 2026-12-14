@@ -32,6 +32,16 @@ async def check(entry):
             assert "dockerStream" in status
             assert "status" in await call("activity",view="notices")
             assert "rows" in await call("activity",view="events")
+            executions = await call("components",kind="execution",limit=1)
+            if executions["rows"]:
+                task = executions["rows"][0]["id"]
+                runs = await call("task_runs",component_id=task,limit=1)
+                run = runs["rows"][0]
+                detail = await call("task_runs",component_id=task,run_id=run["runId"])
+                events = detail["timeline"]["rows"]
+                assert detail["run"]["runId"]==run["runId"] and events
+                assert events==sorted(events,key=lambda e:e["at"])
+                assert all(set(e)<={"record","at","label","result","category","hresult"} for e in events)
             nodes = await call("components",kind="container",limit=1)
             if nodes["rows"]:
                 id = nodes["rows"][0]["id"]

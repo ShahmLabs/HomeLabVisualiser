@@ -156,6 +156,8 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0) -> dict[s
     for incident in incidents if include_closed else opened:
         row = fields(incident,"id source name symptom opened last_seen acknowledged ended outcome related priorOpenings changeAt")
         row["componentId"] = reference(incident["uid"])
+        if incident["uid"].startswith("execution:"):
+            row["name"] = task_label(row["name"])
         if incident.get("possibleTarget"):
             row["possibleTargetId"] = reference(incident["possibleTarget"]["uid"])
         rows.append(row)
@@ -166,6 +168,10 @@ def reference(uid):
     return hashlib.sha256(uid.encode()).hexdigest()[:24]
 
 
+def task_label(name):
+    return name.rsplit("\\",1)[-1].removeprefix("Custom - ")[:120]
+
+
 def inventory(snap):
     rows = {}
     for name,source in snap["sources"].items():
@@ -174,6 +180,8 @@ def inventory(snap):
             if uid in rows and rows[uid]["source"]=="Windows":
                 continue
             label = str(n.get("name","")).replace("\\","/").rstrip("/").rsplit("/",1)[-1][:120]
+            if n["kind"] in ("task","execution"):
+                label = task_label(n["name"])
             if "://" in str(n.get("name","")):
                 label = n["kind"]
             rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=label,source=name,
@@ -248,6 +256,47 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
             columns=["time","latencyMs","state"] if uid.startswith("monitor:") else ["time","cpuPercent","memoryPercent"],
             latest=trend["points"][-20:])
     return result
+
+
+@mcp.tool(annotations=READ)
+def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
+                      offset: int=0, limit: int=20) -> dict[str,Any]:
+    """List retained scheduler runs for a task or execution ID (including Events incidents). Pass a runId for its paged timeline. Times are Unix seconds. Scheduler completion alone cannot verify application success."""
+    snap = api("topology")
+    events = snap["sources"].get("Events",{})
+    task = next((n["name"] for source in ("Events","Windows")
+                 for uid,n in snap["sources"].get(source,{}).get("nodes",{}).items()
+                 if n["kind"] in ("task","execution") and reference(uid)==component_id),None)
+    if task is None:
+        raise ToolError("Select a task or execution ID from the current inventory.")
+    uid = "execution:" + task.casefold()
+    check = events.get("nodes",{}).get(uid,{})
+    result = dict(name=task_label(task),freshness=freshness(snap,"Events"),**fields(events,"observed gap"),
+                  check=fields(check,"state binding lastEvent retainedRuns failedRuns"))
+    rows = []
+    for run in events.get("runs",{}).get(check.get("name",task),[]):
+        holds = run.get("holds",[])
+        review = bool(holds) or run["outcome"] in ("Action needs review","Start failed","Terminated")
+        if review_only and not review:
+            continue
+        identity = reference(uid+"\0"+run["correlation"])
+        row = dict(runId=identity,review=review,selectedForCheck=run["correlation"]==check.get("correlation"),
+                   holds=dict(Counter(h["category"] for h in holds)),**fields(run,"outcome trigger durationMs"))
+        for key in ("start","end"):
+            if key in run:
+                row[key] = run[key]/1000
+        if run_id==identity:
+            timeline = [dict(at=e["at"]/1000,**fields(e,"record label result category"))
+                        for e in sorted(run["events"]+holds,key=lambda e:e["at"])]
+            for event in timeline:
+                code = str(event.get("result"))
+                if re.fullmatch(r"[0-9]{10}",code) and 0x80070000 < int(code) <= 0x8007FFFF:
+                    event["hresult"] = f"0x{int(code):08X}"
+            return dict(result,run=row,timeline=page(timeline,"",offset,limit))
+        rows.append(row)
+    if run_id:
+        raise ToolError("No matching retained run. Refresh the run list and check the review filter.")
+    return dict(result,**page(rows,"",offset,limit))
 
 
 @mcp.tool(annotations=LOCAL)

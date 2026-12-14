@@ -1040,78 +1040,100 @@ partial class Dashboard {
         };
     }
     void Schedule(Entry row) {
+        using(var form=ScheduleSheet(row)) form.ShowDialog(this);
+    }
+    Form ScheduleSheet(Entry row) {
         var tasks=row.record.Map("tasks");
         var copies=row.record.Rows("backups").ToArray();
         string status=tasks.Count==0?"Schedule unavailable":tasks.Count+" scheduled jobs";
         string state=MediaHealth(row.record);
-        using(var form=Details("Health, jobs and backups",AppName(row.id),status,state)) {
-            form.Controls["State"].ForeColor=state=="Clear"?Sea:Amber;
-            if(state!="Clear" || row.record.Yes("queueWarning")) {
-                var health=DetailPage(form,"Health","Check","Result","Review");
-                health.Columns[2].FillWeight=260;
-                var job=tasks.Map("CheckHealth");
-                health.VisibleChanged+=delegate {
-                    if(health.Visible) form.Controls["Context"].Text=job.Count==0?"Health schedule unavailable":
-                        "Last scheduled check   "+When(job.Get("last"))+"     ·     Next   "+When(job.Get("next"));
-                };
-                foreach(var report in row.record.Rows("health")) {
-                    string checkName=report.Str("check");
-                    health.Rows.Add(checkName,Sentence(report.Str("level")),
-                        checkName.StartsWith("Indexer")?"Check indexer availability and recent connection failures.":
-                        checkName.StartsWith("Download")?"Check the download client connection.":"Review the application’s local logs.");
-                }
-                if(row.record.Get("health")==null) health.Rows.Add("Application","Unknown","Refresh Media apps to retry.");
-                if(row.record.Yes("queueWarning")) health.Rows.Add("Queue","Review","Check queued items for download or import failures.");
-            }
-            var jobs=DetailPage(form,"Jobs","Job","Interval","Last run","Next run");
-            jobs.VisibleChanged+=delegate { if(jobs.Visible) form.Controls["Context"].Text=status; };
-            jobs.Columns[0].FillWeight=181; jobs.Columns[1].FillWeight=77;
-            foreach(var p in tasks.OrderBy(t=>(t.Value as Obj).Num("next"))) {
-                var job=(Obj)p.Value;
-                jobs.Rows.Add(Words(p.Key).Replace("Rss ","RSS "),JobInterval(job),When(job.Get("last")),When(job.Get("next")));
-            }
-            var backups=DetailPage(form,"Backups ("+copies.Length+")","Scheduled backup","Size","Integrity");
-            backups.Columns[0].FillWeight=120; backups.Columns[1].FillWeight=75; backups.Columns[2].FillWeight=240;
-            backups.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
-            foreach(var copy in copies) {
-                int i=backups.Rows.Add(When(copy.Get("time")),Capacity(copy.Get("size")),"Unchecked");
-                backups.Rows[i].Tag=copy.Str("id");
-            }
-            if(copies.Length==0) backups.Rows.Add(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable","—");
-            var check=Command(form,"Check backup",22,463,145); Accent(check); check.Visible=false; check.BringToFront();
-            check.Click+=async delegate {
-                var selected=backups.CurrentRow;
-                if(selected==null || selected.Tag==null) return;
-                check.Enabled=false;
-                var result=selected.Cells[2];
-                result.Value="Checking…"; result.Style.ForeColor=Hint;
-                try {
-                    var data=await Api("media/check-backup",new {app=row.id,id=selected.Tag});
-                    if(!form.Visible) return;
-                    result.Value=(data.Str("status")=="Passed"?"Passed":data.Str("status")+" · "+data.Str("detail"))+
-                        "    ·    "+When(data.Get("checked"));
-                    result.Style.ForeColor=data.Str("status")=="Passed"?Sea:Amber;
-                } catch(Exception ex) {
-                    if(!form.Visible) return;
-                    result.Value=ex is ApiError?ex.Message:"Check unavailable. Refresh Media apps.";
-                    result.Style.ForeColor=Amber;
-                } finally { if(!form.IsDisposed) check.Enabled=true; }
+        var form=Details("Health, jobs and backups",AppName(row.id),status,state);
+        form.Controls["State"].ForeColor=state=="Clear"?Sea:Amber;
+        if(state!="Clear" || row.record.Yes("queueWarning")) {
+            var health=DetailPage(form,"Health","Check","Result","Review");
+            health.Columns[2].FillWeight=260;
+            var job=tasks.Map("CheckHealth");
+            health.VisibleChanged+=delegate {
+                if(health.Visible) form.Controls["Context"].Text=job.Count==0?"Health schedule unavailable":
+                    "Last scheduled check   "+When(job.Get("last"))+"     ·     Next   "+When(job.Get("next"));
             };
-            backups.VisibleChanged+=delegate {
-                check.Visible=backups.Visible && copies.Length>0;
-                if(check.Visible && backups.SelectedRows.Count==0) {
-                    backups.CurrentCell=backups[0,0]; backups.Rows[0].Selected=true;
-                }
-                if(backups.Visible) form.Controls["Context"].Text="ZIP, XML and in-memory database restore    ·    App startup untested";
-            };
-            var rss=row.record.Map("rss");
-            if(rss.Yes("supported")) {
-                var edit=Command(form,"RSS schedule",22,463,145); edit.Visible=false; edit.BringToFront(); Accent(edit);
-                jobs.VisibleChanged+=delegate { edit.Visible=jobs.Visible; };
-                edit.Click+=delegate { form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media"); };
+            foreach(var report in row.record.Rows("health")) {
+                string checkName=report.Str("check");
+                health.Rows.Add(checkName,Sentence(report.Str("level")),
+                    checkName.StartsWith("Indexer")?"Check indexer availability and recent connection failures.":
+                    checkName.StartsWith("Download")?"Check the download client connection.":"Review the application’s local logs.");
             }
-            form.ShowDialog(this);
+            if(row.record.Get("health")==null) health.Rows.Add("Application","Unknown","Refresh Media apps to retry.");
+            if(row.record.Yes("queueWarning")) health.Rows.Add("Queue","Review","Check queued items for download or import failures.");
         }
+        var jobs=DetailPage(form,"Jobs","Job","Interval","Last run","Next run");
+        jobs.VisibleChanged+=delegate { if(jobs.Visible) form.Controls["Context"].Text=status; };
+        jobs.Columns[0].FillWeight=181; jobs.Columns[1].FillWeight=77;
+        foreach(var p in tasks.OrderBy(t=>(t.Value as Obj).Num("next"))) {
+            var job=(Obj)p.Value;
+            jobs.Rows.Add(Words(p.Key).Replace("Rss ","RSS "),JobInterval(job),When(job.Get("last")),When(job.Get("next")));
+        }
+        var backups=DetailPage(form,"Backups ("+copies.Length+")","Scheduled backup","Size","Integrity");
+        backups.Columns[0].FillWeight=120; backups.Columns[1].FillWeight=75; backups.Columns[2].FillWeight=240;
+        backups.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        foreach(var copy in copies) {
+            int i=backups.Rows.Add(When(copy.Get("time")),Capacity(copy.Get("size")),"Unchecked");
+            backups.Rows[i].Tag=copy.Str("id");
+        }
+        if(copies.Length==0) backups.Rows.Add(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable","—");
+        var check=Command(form,"Check backup",22,463,145); Accent(check); check.Visible=false; check.BringToFront();
+        var all=Command(form,"Check all",178,463,142); all.Visible=false; all.BringToFront();
+        bool stop=false;
+        Func<DataGridViewRow,Task> verify=async selected=>{
+            var result=selected.Cells[2];
+            result.Value="Checking…"; result.Style.ForeColor=Hint;
+            try {
+                var data=await Api("media/check-backup",new {app=row.id,id=selected.Tag});
+                if(!form.Visible) return;
+                result.Value=(data.Str("status")=="Passed"?"Passed":data.Str("status")+" · "+data.Str("detail"))+
+                    "    ·    "+When(data.Get("checked"));
+                result.Style.ForeColor=data.Str("status")=="Passed"?Sea:Amber;
+            } catch(Exception ex) {
+                if(!form.Visible) return;
+                result.Value=ex is ApiError?ex.Message:"Check unavailable. Refresh Media apps.";
+                result.Style.ForeColor=Amber;
+            }
+        };
+        check.Click+=async delegate {
+            var selected=backups.CurrentRow;
+            if(selected==null || selected.Tag==null) return;
+            all.Enabled=check.Enabled=false;
+            try { await verify(selected); }
+            finally { if(!form.IsDisposed) all.Enabled=check.Enabled=true; }
+        };
+        all.Click+=async delegate {
+            if(!check.Enabled) { stop=true; all.Enabled=false; all.Text="Stopping…"; return; }
+            check.Enabled=false; stop=false;
+            var list=backups.Rows.Cast<DataGridViewRow>().ToArray();
+            try {
+                for(int i=0;i<list.Length && !stop && form.Visible;i++) {
+                    all.Text="Stop   "+(i+1)+" / "+list.Length;
+                    await verify(list[i]);
+                }
+            } finally {
+                if(!form.IsDisposed) { all.Text="Check all"; all.Enabled=check.Enabled=true; }
+            }
+        };
+        backups.VisibleChanged+=delegate {
+            check.Visible=backups.Visible && copies.Length>0;
+            all.Visible=backups.Visible && copies.Length>1;
+            if(check.Visible && backups.SelectedRows.Count==0) {
+                backups.CurrentCell=backups[0,0]; backups.Rows[0].Selected=true;
+            }
+            if(backups.Visible) form.Controls["Context"].Text="ZIP, XML and in-memory database restore    ·    App startup untested";
+        };
+        var rss=row.record.Map("rss");
+        if(rss.Yes("supported")) {
+            var edit=Command(form,"RSS schedule",22,463,145); edit.Visible=false; edit.BringToFront(); Accent(edit);
+            jobs.VisibleChanged+=delegate { edit.Visible=jobs.Visible; };
+            edit.Click+=delegate { form.Close(); Edit(new Entry{id=row.id,record=rss,cells=row.cells},"media"); };
+        }
+        return form;
     }
     void Connection(Obj item) {
         string app=item.Str("app");

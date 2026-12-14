@@ -720,11 +720,20 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
 
 
 @mcp.tool(annotations=READ)
-def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr"], id: str) -> dict[str,Any]:
-    """Check one scheduled ZIP from homelab_media(backup_app=app) in memory. Does not restore it."""
-    if not re.fullmatch("[a-f0-9]{64}",id):
-        raise ToolError("Choose a scheduled backup ID from homelab_media.")
-    return fields(api("media/check-backup",dict(app=app,id=id)),"app id created size status detail checked")
+def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr"], id: str | list[str]) -> dict[str,Any]:
+    """Check one scheduled backup ID or a list of up to eight IDs from homelab_media(backup_app=app). Restores SQLite copies in memory, one at a time. No application startup or writes."""
+    ids = [id] if isinstance(id,str) else id
+    if not 1<=len(ids)<=8 or len(set(ids))!=len(ids) or any(not re.fullmatch("[a-f0-9]{64}",key) for key in ids):
+        raise ToolError("Choose one to eight distinct scheduled backup IDs from homelab_media.")
+    rows = []
+    for key in ids:
+        try:
+            rows.append(fields(api("media/check-backup",dict(app=app,id=key)),"app id created size status detail checked"))
+        except ToolError:
+            if isinstance(id,str):
+                raise
+            rows.append(dict(app=app,id=key,status="Unknown",detail="Check unavailable. Refresh scheduled backups."))
+    return rows[0] if isinstance(id,str) else dict(rows=rows,counts=dict(Counter(r["status"] for r in rows)))
 
 
 @mcp.tool(annotations=READ)

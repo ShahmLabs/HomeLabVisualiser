@@ -31,7 +31,7 @@ import verification
 from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, admission, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
-from monitoring import acknowledge, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
+from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -132,6 +132,8 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
         sources[source] = current
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if prior is None:
+            connection_alerts(db,time.time())
         if meter is not None and prior is None:
             cpu,working_set = meter.sample(config["values"]["pollSeconds"])
             db.execute("INSERT OR REPLACE INTO samples VALUES(?, 'visualizer:collector', ?, ?)",(time.time(),cpu,working_set))

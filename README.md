@@ -301,6 +301,12 @@ services:
 
 Before deployment, verify the resolved project differs only by the intended check, review unhealthy-state automation and preserve the previous configuration and image. Each service needs an approved recreation and a brief interruption. Verify Docker health and independent endpoint access afterward. Rollback requires restoring the previous configuration and recreating the affected service with its original image.
 
+## Local connection expiry
+
+For Seerr, qBittorrent and Jellyfin, the collector opens a Connections incident in the final tenth of the local key lifetime, capped at seven days. Expiry closes the warning and opens a separate incident so an acknowledged reminder cannot hide loss of access. Removing a key closes the incident as disconnected. These checks use local expiry records only.
+
+In **Media apps → Connection**, choose the number of days from today and **Extend local access**. MCP can prepare the same approval with `homelab_preview_renewal(app="jellyfin", days=90)`. The new expiry must be later. Approval verifies the existing key against the same application before storing a new protected copy. This changes only local access. To rotate a server key, replace it in its owning application, then enter the replacement in the native connection form. Expired keys and changed instances require a new connection.
+
 ## Data and trust boundary
 
 Under **Inventory → Service**, search by Windows service name or display name. **Needs** and **Used by** count direct links between observed Windows services. **Inspect** includes the exact name, process ID when present, running dependent count and whether the service reported accepting stop requests. This flag cannot establish permission or whether stopping is safe. **Impact** traces possible consequences without changing the service. Configured startup requirements alone cannot prove a runtime outage.

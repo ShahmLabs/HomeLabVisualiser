@@ -733,7 +733,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
 
 @mcp.tool(annotations=READ)
 def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]="", offset: int=0) -> dict[str,Any]:
-    """Application health, queues, schedules and local connection state. Manage keys only in the native Media apps connection form. Set backup_app for scheduled archive IDs, newest first."""
+    """Application health, queues, schedules and local connection state. Enter keys only in the native Media apps connection form. Set backup_app for scheduled archive IDs, newest first."""
     apps = api("media")["apps"]
     if backup_app:
         row = next((a for a in apps if a["app"]==backup_app),None)
@@ -742,7 +742,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks runtime sessions playback checked"),
-                    **({"connection":fields(row["connection"],"state deadline"),**fields(row,"unverified")} if "connection" in row else {}),
+                    **({"connection":fields(row["connection"],"state deadline version"),**fields(row,"unverified")} if "connection" in row else {}),
                     **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
 
@@ -921,6 +921,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
     "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
@@ -975,6 +976,8 @@ def remember(adapter, approval):
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
     view["rollback"] = "Preview a restore from the resulting receipt. Recheck current state before approving."
+    if plan.get("action")=="renew":
+        view.update(fields(plan,"deadline previousDeadline"),rollback="Disconnect or replace the key in Media apps to revoke local use.")
     if adapter=="dns":
         view.update(fields(plan,"sha256 proposedSha256 line routeCount routesDigest binding"))
         view["rollback"] = "Failed checks trigger rollback if the file still matches. Conflicts require manual recovery."
@@ -1279,6 +1282,16 @@ def homelab_preview_ram(targets: list[str], percent: int, required: int) -> dict
             raise ToolError("Select editable ramAlert targets.")
         changes.append(dict(fields(editor,"uid limit version"),percent=percent,required=required))
     return remember("ram",api("ram/preview",dict(changes=changes)))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_renewal(app: Literal["qbittorrent","seerr","jellyfin"], days: int) -> dict[str,Any]:
+    """Preview extending a valid local API connection to 1–365 days from now. No key input. Approval rechecks identity, expiry and authentication."""
+    row = next((r for r in api("media")["apps"] if r["app"]==app),{})
+    current = row.get("connection",{})
+    if current.get("state")!="Configured" or row.get("unverified"):
+        raise ToolError("Verify or reconnect in the native Media apps form.")
+    return remember(app,api(app+"/preview",dict(action="renew",version=current["version"],days=days)))
 
 
 @mcp.tool(annotations=READ)

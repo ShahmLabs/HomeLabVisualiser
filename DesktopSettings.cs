@@ -1306,26 +1306,34 @@ partial class Dashboard {
         return state=="Disconnected"?"Connect":state=="Configured" && !item.Yes("unverified")?"Connection":"Reconnect";
     }
     void Connection(Obj item) {
+        using(var form=ConnectionSheet(item)) if(form!=null) form.ShowDialog(this);
+    }
+    Form ConnectionSheet(Obj item) {
         string app=item.Str("app");
-        if(app!="qbittorrent" && app!="seerr" && app!="jellyfin") return;
+        if(app!="qbittorrent" && app!="seerr" && app!="jellyfin") return null;
         var current=item.Map("connection");
         bool exists=current.ContainsKey("deadline");
-        using(var form=Sheet(AppName(app)+" · API connection",300)) {
+        var form=Sheet(AppName(app)+" · API connection",300);
+        {
             var state=Caption(ConnectionAccess(item)+(exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
             var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
                 current.Str("state")=="Binding changed"?"The local instance changed. Review its new identity before approving a replacement key.":
                 item.Yes("unverified")?"The saved connection could not be verified. Check the application and its key before reconnecting.":
+                current.Str("state")=="Configured"?"Leave the key blank to extend access, or enter a replacement key to review a new connection.":
                 "Use an existing "+AppName(app)+" API key for local port "+(app=="jellyfin"?"8096":item.Map("binding").Str("port"))+". Windows protects the stored copy for this user.",TextFont,Hint);
             note.SetBounds(D(22),D(48),D(540),D(55));
             var label=Caption(exists?"Replacement key":"API key",TextFont,Ink);
             label.SetBounds(D(22),D(111),D(160),D(28));
             var key=new TextBox { UseSystemPasswordChar=true,MaxLength=256,AccessibleName="API key",Enabled=!item.Yes("unavailable") };
             key.SetBounds(D(188),D(112),D(376),D(28));
-            var expiry=Caption("Lifetime (days)",TextFont,Ink);
+            var expiry=Caption("Days from today",TextFont,Ink);
             expiry.SetBounds(D(22),D(154),D(160),D(27));
             var days=new NumericUpDown{Minimum=1,Maximum=365,Value=90,AccessibleName="Lifetime in days",Enabled=key.Enabled};
             days.SetBounds(D(188),D(155),D(120),D(27));
+            var renew=Command(form,"Extend local access",334,151,230);
+            renew.Visible=current.Str("state")=="Configured" && !item.Yes("unverified") && key.Enabled;
+            key.TextChanged+=delegate { renew.Enabled=key.TextLength==0; };
             var error=Caption("",Small,Amber); error.SetBounds(D(22),D(190),D(545),D(44));
             form.Controls.AddRange(new Control[]{state,note,label,key,expiry,days,error});
             var forget=Command(form,"Review removal",22,242,148); forget.Visible=exists;
@@ -1333,11 +1341,12 @@ partial class Dashboard {
             var preview=Command(form,"Review connection",401,242,165); Accent(preview);
             preview.Enabled=key.Enabled;
             EventHandler check=async delegate(object sender,EventArgs e) {
-                bool remove=sender==forget;
-                if(!remove && key.TextLength==0) { error.Text="Enter the application key."; return; }
-                var draft=new Obj{{"action",remove?"disconnect":"connect"},{"version",current.Get("version")}};
-                if(!remove) { draft["key"]=key.Text; draft["days"]=(int)days.Value; }
-                key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=false;
+                bool remove=sender==forget,extend=sender==renew;
+                if(!remove && !extend && key.TextLength==0) { error.Text="Enter the application key."; return; }
+                var draft=new Obj{{"action",remove?"disconnect":extend?"renew":"connect"},{"version",current.Get("version")}};
+                if(!remove) draft["days"]=(int)days.Value;
+                if(!remove && !extend) draft["key"]=key.Text;
+                key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=renew.Enabled=false;
                 error.Text="Checking the local binding…";
                 try {
                     var pending=Api(app+"/preview",draft);
@@ -1346,6 +1355,7 @@ partial class Dashboard {
                     if(form.IsDisposed || !form.Visible) return;
                     error.Text="";
                     if(await Confirm(form,app,app,approval,remove?"Forget the local key. The application key remains valid.":
+                        extend?"Recheck this application and extend local access. The server key stays unchanged.":
                         "Verify the key with the bound application and store it for this Windows account.")) {
                         form.Close(); Reload(true);
                     }
@@ -1353,11 +1363,11 @@ partial class Dashboard {
                     if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
                 } finally {
                     draft.Remove("key");
-                    if(!form.IsDisposed) { days.Enabled=key.Enabled=preview.Enabled=!item.Yes("unavailable"); forget.Enabled=true; }
+                    if(!form.IsDisposed) { days.Enabled=key.Enabled=preview.Enabled=!item.Yes("unavailable"); forget.Enabled=renew.Enabled=true; }
                 }
             };
-            forget.Click+=check; preview.Click+=check;
-            form.ShowDialog(this);
+            forget.Click+=check; preview.Click+=check; renew.Click+=check;
+            return form;
         }
     }
     void OpenRow() { OpenEntry(Selected); }
@@ -2613,6 +2623,9 @@ partial class Dashboard {
                 string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
                 changes.Rows.Add(LabelFor(key),prior,next);
             }
+        } else if(connection && plan.Str("action")=="renew") {
+            changes.Rows.Add("Local access expires",When(plan.Get("previousDeadline")),When(plan.Get("deadline")));
+            changes.Rows.Add("Stored copy",Val(before),Val(after));
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);

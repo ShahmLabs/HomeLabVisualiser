@@ -1124,6 +1124,45 @@ class SeerrSettings(unittest.TestCase):
             self.values.update(changes)
         return dict(self.values,apiKey=self.key,extra="private")
 
+    def test_renewal_checks_expiry_and_instance_and_reopens_expired_alert(self):
+        import monitoring
+        monitoring.initialize(self.db)
+        def preview(**draft):
+            return connections.preview(self.db,seerr,draft,self.docker)
+        def apply(approval):
+            return connections.apply(self.db,seerr,approval,self.docker)
+        def alerts(at):
+            with self.db:
+                monitoring.connection_alerts(self.db,at)
+            return self.db.execute("SELECT symptom,outcome FROM incidents ORDER BY id").fetchall()
+        first = preview(action="connect",version=0,days=30,key=self.key)
+        apply(first)
+        end = first["plan"]["deadline"]
+        self.assertFalse(alerts(end-4*86400))
+        self.assertEqual(alerts(end-3600),[("Local API access expires soon",None)])
+        self.assertEqual(len(alerts(end-1800)),1)
+        renewal = preview(action="renew",version=1,days=90)
+        self.assertNotIn(self.key,str(renewal))
+        self.row[0] = "replacement"
+        with self.assertRaises(ValueError):
+            apply(renewal)
+        self.row[0] = "runtime"
+        with patch("connections.time.time",return_value=end):
+            with self.assertRaises(ValueError):
+                preview(action="renew",version=1,days=90)
+        renewal = preview(action="renew",version=1,days=90)
+        apply(renewal)
+        self.assertEqual(alerts(end-600)[0][1],"Recovered")
+        self.assertEqual(alerts(renewal["plan"]["deadline"]-60)[-1][0],"Local API access expires soon")
+        warning = monitoring.history(self.db)["incidents"][0]
+        monitoring.acknowledge(self.db,dict(id=warning["id"],opened=warning["opened"]))
+        self.assertEqual(alerts(renewal["plan"]["deadline"])[-2:],
+                         [("Local API access expires soon","Expired"),("Local API access expired",None)])
+        self.assertIsNone(monitoring.history(self.db)["incidents"][0]["acknowledged"])
+        self.assertEqual(connections.connection(self.db,seerr)["version"],2)
+        self.assertNotIn(self.key.encode(),self.db.serialize())
+        self.assertFalse(self.writes)
+
     def test_scoped_connection_expiry_replacement_and_disconnect(self):
         draft = dict(action="connect",days=1,version=0,key=self.key)
         approval = connections.preview(self.db,seerr,draft,self.docker)

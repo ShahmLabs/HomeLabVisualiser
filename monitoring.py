@@ -336,6 +336,27 @@ def record(db, source, current, settings, old, docker=None):
     record_incidents(db,source,current,observations,now,docker,limit)
 
 
+def connection_alerts(db,now):
+    labels = {"connection/qbittorrent":"qBittorrent","connection/seerr":"Seerr","connection/jellyfin":"Jellyfin"}
+    observations = {}
+    for target,deadline,issued in db.execute("""SELECT target,deadline,
+            (SELECT finished FROM control_changes WHERE target=c.target AND outcome='Verified' ORDER BY id DESC LIMIT 1)
+            FROM connections c WHERE deadline IS NOT NULL"""):
+        if target not in labels:
+            continue
+        name = labels[target]
+        if now>=deadline:
+            db.execute("""UPDATE incidents SET ended=?,outcome='Expired' WHERE source='Connections'
+                          AND uid=? AND ended IS NULL AND symptom='Local API access expires soon'""",(now,target))
+            symptom = "Local API access expired"
+        elif deadline-now<=min(7*86400,(deadline-issued)/10 if issued else 86400):
+            symptom = "Local API access expires soon"
+        else:
+            symptom = None
+        observations[target] = (name,symptom)
+    record_incidents(db,"Connections",{"nodes":{}},observations,now)
+
+
 def record_incidents(db,source,current,observations,now,docker=None,limit=None):
     active = dict(db.execute("SELECT uid,id FROM incidents WHERE source=? AND ended IS NULL", (source,)))
     for uid, (name, symptom) in observations.items():
@@ -361,7 +382,8 @@ def record_incidents(db,source,current,observations,now,docker=None,limit=None):
             if source == "Stats" and (not docker or docker.get("error") or docker.get("pending") or uid in docker["nodes"]):
                 continue
             if uid not in current["nodes"]:
-                outcome = "Evidence expired" if uid.startswith(("execution:","coordinator:")) else "No longer observed"
+                outcome = ("Disconnected" if source=="Connections" else
+                           "Evidence expired" if uid.startswith(("execution:","coordinator:")) else "No longer observed")
                 db.execute("UPDATE incidents SET ended=?, outcome=? WHERE id=?", (now,outcome,incident))
 
 

@@ -43,25 +43,33 @@ def preview(db,adapter,draft,docker):
     action = draft.get("action")
     current = connection(db,adapter)
     version = current["version"]
-    if draft.get("version") != version or action not in ("connect","disconnect"):
+    if draft.get("version") != version or action not in ("connect","disconnect","renew"):
         raise ValueError("Refresh the application connection before previewing")
     plan = dict(target=adapter.TARGET,scope="connection",version=version,action=action,nonce=secrets.token_hex(12),
                 before="Key v"+str(version) if current.get("deadline") else "Disconnected",
                 after="Disconnected",expires=int(time.time())+300)
     sealed = None
-    if action == "connect":
+    if action in ("connect","renew"):
         key,days = draft.get("key"),draft.get("days")
-        if not isinstance(key,str) or not re.fullmatch(adapter.KEY_PATTERN,key):
+        if action=="connect" and (not isinstance(key,str) or not re.fullmatch(adapter.KEY_PATTERN,key)):
             raise ValueError("Enter a valid application API key")
         if type(days) is not int or not 1 <= days <= 365:
             raise ValueError("Choose a lifetime of 1 to 365 days")
+        deadline = int(time.time()) + days*86400
+        if action=="renew" and (set(draft)!={"action","version","days"} or not current.get("deadline")
+                or not time.time()<current["deadline"]<deadline):
+            raise ValueError("Renew a current connection with a later expiry. Lifetime starts today.")
         try:
             binding,_ = adapter.public(docker())
-            deadline = int(time.time()) + days*86400
             plan.update(binding=binding,deadline=deadline,after="Key v"+str(version+1))
-            sealed = control.protect_token(json.dumps(dict(target=adapter.TARGET,version=version+1,
-                                                           deadline=deadline,binding=binding,key=key)))
-            plan["candidate"] = settings.sign([plan["nonce"],sealed])
+            if action=="renew":
+                if connection(db,adapter,binding)["state"]!="Configured":
+                    raise ValueError
+                plan.update(previousDeadline=current["deadline"],expires=min(plan["expires"],current["deadline"]))
+            else:
+                sealed = control.protect_token(json.dumps(dict(target=adapter.TARGET,version=version+1,
+                                                               deadline=deadline,binding=binding,key=key)))
+                plan["candidate"] = settings.sign([plan["nonce"],sealed])
         except Exception:
             raise ValueError("Application binding or Windows protection unavailable") from None
     elif not current.get("deadline"):
@@ -85,9 +93,15 @@ def apply(db,adapter,approval,docker):
         del pending[adapter.TARGET]
         sealed = candidate[1]
         version = plan["version"]+1
-        if plan["action"] == "connect":
+        if plan["action"] in ("connect","renew"):
             try:
-                if plan["candidate"] != settings.sign([plan["nonce"],sealed]):
+                if plan["action"]=="renew":
+                    original, = db.execute("SELECT sealed FROM connections WHERE target=? AND version=? AND deadline=?",
+                        (adapter.TARGET,plan["version"],plan["previousDeadline"])).fetchone()
+                    key = open_key(adapter,original,plan["version"],plan["previousDeadline"],plan["binding"])
+                    sealed = control.protect_token(json.dumps(dict(target=adapter.TARGET,version=version,
+                        deadline=plan["deadline"],binding=plan["binding"],key=key)))
+                elif plan["candidate"] != settings.sign([plan["nonce"],sealed]):
                     raise ValueError
                 key = open_key(adapter,sealed,version,plan["deadline"],plan["binding"])
                 binding,values = adapter.public(docker())

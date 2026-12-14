@@ -315,6 +315,8 @@ partial class Dashboard {
 
     bool CurrentIncident(Obj incident) {
         string source=incident.Str("source");
+        if(source=="Connections") return !disconnected && incident.Get("ended")==null &&
+            Now-incident.Num("last_seen")<=2*snapshot.Map("effective").Num("pollSeconds")+30;
         if(source=="Restarts") source="Docker";
         bool latency=source=="Latency";
         if(latency) source="Kuma";
@@ -653,6 +655,10 @@ partial class Dashboard {
                 if(n.Get("ended")==null && n.Get("acknowledged")==null)
                     action("Acknowledge",132,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
                 IncidentEvidence(f,n,show,action);
+                if(n.Str("source")=="Connections" && id.StartsWith("connection/")) {
+                    show("Scope","Local API access for this Windows account. The server key is managed separately.");
+                    action("Media apps",126,()=>Navigate("Media apps",selectId:id.Substring("connection/".Length)));
+                }
                 if(id.StartsWith("service:") && Watched(id)) action("Unwatch",106,()=>PreviewServiceWatch(id));
                 var last=IncidentRun(n,node);
                 if(last!=null) {

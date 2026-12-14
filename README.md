@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.102
+# Homelab Visualizer 0.103
 
 **Media apps → Retries** edits failed download retries in Sonarr, Radarr or Lidarr, including the separate setting for interactive search selections. For a shared change, choose **Bulk edit → Failed downloads**. Leave a setting on its current or mixed selection to keep each app’s value. MCP accepts two or three `/retries` targets with `homelab_preview_media`. For example, `homelab_preview(target="media/sonarr/retries", values={"autoRedownloadFailedFromInteractiveSearch":false})` prepares a change. The working folders, completed download handling and polling interval are preserved. Restoring the settings cannot undo searches or replacement downloads.
 

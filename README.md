@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.38
+# Homelab Visualizer 0.39
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -46,7 +46,7 @@ Press **Ctrl+K** for Settings. Open an owner to see its fields or start typing t
 
 Windows shows which scope supplies a new session's value. Inherited means the user has no override. Overridden means the user setting takes precedence over the stored machine value. An unverified source prevents editing.
 
-Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Jobs & backups and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
+Review the target, values and fingerprint before approving any change. Load previous fills a draft for a new review. Compose edits remain local. Details shows source, impact and prior application evidence where available. Use desired requests a fresh review. Adopt observed and Stop tracking update local tracking only. Media apps includes Health & jobs and Connection where supported. PowerShell users can run `.\Configure.ps1 -Registry` for the same settings snapshot.
 
 ## Native tools
 
@@ -271,9 +271,11 @@ Track changes records the reviewed values locally. Update baseline accepts a new
 
 ### Media jobs and backups
 
-In Media apps, select Sonarr, Radarr, Lidarr or Prowlarr and open Jobs & backups. The Jobs tab shows the last and next scheduled run and interval. A listed run alone cannot establish success. On Backups, choose a scheduled copy and click Check backup. Results apply to the selected archive at the time shown. The app never extracts files to disk or opens the live application database.
+In Media apps, select Sonarr, Radarr, Lidarr or Prowlarr and open Health & jobs. When an application reports a problem, Health opens first. It lists the category and severity, along with the last and next scheduled health check when available. Clear means the API returned an empty list. Unknown means the list could not be verified. A dash means there is no reading. The Jobs tab shows the last and next scheduled run and interval. A listed run alone cannot establish success. On Backups, choose a scheduled copy and click Check backup. Results apply to the selected archive at the time shown. The app never extracts files to disk or opens the live application database.
 
-Use **Release limits** on Sonarr, Radarr or Lidarr to set a minimum age for new Usenet releases in minutes or a maximum release size in MB. The installed applications describe zero as no delay or unlimited size, respectively. These are stored indexer settings. The app never initiates a download to test the limits. Review the changed fields and exact target before approval. A change affects future decisions. Restoring settings cannot undo downloads already initiated.
+Applications can report issues independently of their container and uptime checks. A change preview records only recognized categories and severities. Other sources appear as Other check. A changed list cancels the write. A higher error count for any category during immediate readback triggers a guarded restore attempt. Health results may be cached by the application. Rerun Verification after its next scheduled check.
+
+Use **Release limits** on Sonarr, Radarr or Lidarr to set a minimum age for new Usenet releases in minutes, Usenet retention in days or a maximum release size in MB. Retention skips older releases. Zero disables the corresponding limit. Restoring a change made before 0.39 preserves the current retention. These are stored indexer settings. The app never initiates a download to test the limits. Review the changed fields and exact target before approval. A change affects future decisions. Restoring settings cannot undo downloads already initiated.
 
 The limits and RSS editors have separate histories but update the same native resource. A new receipt in either invalidates a pending approval in the other. Both preserve unrelated fields, verify the full configuration and check scheduler identity and interval. An uncertain write blocks further changes to that indexer resource until the operator reconciles the affected section. Use History → Preview restore to review a compensating change.
 
@@ -283,7 +285,7 @@ Preview and approve the exact application and interval. The visualizer preserves
 
 The [Sonarr](https://raw.githubusercontent.com/Sonarr/Sonarr/v4.0.20.3014/src/NzbDrone.Core/Jobs/TaskManager.cs), [Radarr](https://raw.githubusercontent.com/Radarr/Radarr/v7.0.3.10918/src/NzbDrone.Core/Jobs/TaskManager.cs) and [Lidarr](https://raw.githubusercontent.com/Lidarr/Lidarr/v3.1.6.5079/src/NzbDrone.Core/Jobs/TaskManager.cs) task managers handle configuration changes asynchronously.
 
-Verification → Run checks compares the latest scheduled ZIP per supported app with its API size and schedule. Verification v4 checks ZIP entry CRCs, parses the configuration XML and verifies required application tables and SQLite quick_check in an isolated, query-only memory database. The limits are 32 MiB stored, 128 MiB expanded, 16 ZIP entries, 48 MiB per database and 64 KiB per configuration. Unsupported journals or an interrupted check leave the result unknown. The checks cannot prove authenticity, application recovery or independent storage. Rerun after replacing a copy.
+Verification → Run checks compares the latest scheduled ZIP per supported app with its API size and schedule. Verification v5 also reads application health independently of backups. Select a media result and choose Media apps to jump to the application. Archive verification checks ZIP entry CRCs, parses the configuration XML and verifies required application tables and SQLite quick_check in an isolated, query-only memory database. The limits are 32 MiB stored, 128 MiB expanded, 16 ZIP entries, 48 MiB per database and 64 KiB per configuration. Unsupported journals or an interrupted check leave the result unknown. The checks cannot prove authenticity, application recovery or independent storage. Rerun after replacing a copy.
 
 ### qBittorrent
 

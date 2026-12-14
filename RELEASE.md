@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.85
+# Homelab Visualizer 0.86
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.86 preview
+
+**Check sync** in the WhisperSubs maintenance incident and task details compares Windows task results, timed runs with overlapping log timeouts, current AWAC reads and Kuma monitor health. The same check is available through **homelab_sync_check**. It runs on demand and leaves the saved maintenance review intact.
+
+The live visualizer read both AWAC interfaces and saw three matching Kuma monitors up while the scheduler action still needed review. The cause of the earlier timeouts is unconfirmed. Isolated checks exercised a partial task history and a timed-out controller read with successful telemetry.
 
 ## 0.85 preview
 

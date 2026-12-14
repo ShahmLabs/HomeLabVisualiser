@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.85
+# Homelab Visualizer 0.86
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -239,6 +239,10 @@ For **Open WebUI**, a checked receipt also requires an in-memory database check.
 Compose staging binds the preview to the observed WUD policy digest and V19 baseline status. Review and stage again if they change or the override predates 0.16. The stack owner still controls deployment.
 
 ## Storage and task evidence
+
+Open **AWAC - WhisperSubs Kuma Maintenance** from Incidents or Operations → Task verification and select **Check sync**. MCP exposes the same read through `homelab_sync_check()`. Each check times the visualizer account's AWAC status and telemetry requests independently, with a three-second timeout per call. It shows the last collected Windows action and counts runs with complete timing that overlap a logged pipe read timeout. A run with multiple matching timeouts counts once. Only the bounded retained history is included.
+
+Kuma rows match the WhisperSubs label prefix. They describe monitor health independently of whether maintenance was synchronized. Check the observation times and current flags. A successful read here cannot establish which earlier operation timed out, what access the scheduled task had, or whether Kuma accepted any maintenance change. This check does not run the scheduled task or change AWAC or Kuma.
 
 For the WhisperSubs Kuma Maintenance task, the Events collector reads up to 64 KiB and the last 180 lines of the AWAC whispersubs-monitor-v15 sync.log. Only UTC hold times and recognized categories are retained. A hold appears beside a scheduler run only if exactly one completed run of that task spans the timestamp. A concurrent hold flags the run for review even when the action returned zero. Timing cannot establish a cause or identify the affected pipe. Diagnostics include aggregate counts and the last hold time. Component briefs can use scoped counts without log text. No missing log or absence of a hold is proof of a successful sync.
 
@@ -551,7 +555,7 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | POST /api/compose/apply | Submit the exact signed preview to stage or clear a local override. CLI -Approve |
 | GET or POST /api/profiles | Read with -Profiles. Use -SaveProfile with name, project (empty for shared), optional parent ID and values. To remove, supply only remove with an ID |
 | GET or POST /api/verification | Read the latest report with -Report or submit {"run":true} with -Verify to run checks and save results |
-| GET or POST /api/maintenance | Read the saved maintenance review or submit {"run":true} to check local evidence |
+| GET or POST /api/maintenance | Read the saved maintenance review or submit {"run":true} to check local evidence. POST {"check":"whispersubs"} for a separate read-only sync check without replacing the saved review |
 | GET or POST /api/backups | List via -Backups. Use -CreateBackup or -CheckBackup with a listed name. POST accepts {"action":"create"} or {"action":"verify","name":"…"} |
 | GET /api/windows, /api/media, /api/history | Current Windows preferences, app settings or recent receipts. CLI switches -Windows, -Media and -History |
 | GET /api/windows/path | Windows search order, duplicate positions and fresh-session comparison. CLI switches -Windows -SearchPath |

@@ -269,9 +269,11 @@ partial class Dashboard {
         return Val(v);
     }
     Form Sheet(string caption,int h) {
-        return new Form { Text=caption,Font=TextFont,BackColor=Color.White,ForeColor=Ink,
+        var sheet=new Form { Text=caption,Font=TextFont,BackColor=Surface,ForeColor=Ink,
             AutoScaleMode=AutoScaleMode.None,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
             ClientSize=new Size(D(590),D(h)),FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false };
+        Theme(sheet);
+        return sheet;
     }
     Button Command(Form f,string label,int x,int y,int width) {
         var button=ActionButton(label);
@@ -1471,11 +1473,18 @@ partial class Dashboard {
         }
         TabControl tabs=null;
         if(expand>0) {
-            tabs=new TabControl();
+            tabs=new TabControl { DrawMode=TabDrawMode.OwnerDrawFixed };
+            tabs.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
+                bool selected=e.Index==tabs.SelectedIndex;
+                using(var brush=new SolidBrush(selected?Selection:Header)) e.Graphics.FillRectangle(brush,e.Bounds);
+                TextRenderer.DrawText(e.Graphics,tabs.TabPages[e.Index].Text,TextFont,e.Bounds,selected?Sea:Ink,
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                e.DrawFocusRectangle();
+            };
             tabs.SetBounds(D(18),D(y),D(554),D(44+rows*step));
             tabs.TabPages.Add("Display");
             tabs.TabPages.Add("Release types");
-            foreach(TabPage tab in tabs.TabPages) tab.BackColor=Color.White;
+            foreach(TabPage tab in tabs.TabPages) tab.BackColor=Surface;
             tabs.SelectedIndex=focus.StartsWith("expand")?1:0;
             form.Controls.Add(tabs);
             y+=52+rows*step;

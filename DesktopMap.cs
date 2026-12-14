@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
-    readonly Panel map=new Panel { BackColor=Color.White };
+    readonly Panel map=new Panel { BackColor=Surface };
     readonly Button mapCenter=ActionButton(""),mapBack=ActionButton("Back"),
         trace=ActionButton("Trace impact"),export=ActionButton("Export");
     readonly Button[,] links=new Button[2,3];

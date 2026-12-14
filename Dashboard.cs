@@ -46,10 +46,51 @@ partial class Dashboard : Form {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr a, string b);
     static readonly string Folder = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Root = Directory.GetParent(Folder.TrimEnd('\\')).FullName;
-    static readonly Color Ink = Color.FromArgb(25,40,59), Hint = Color.FromArgb(85,102,124),
-        Rail = Color.FromArgb(21,35,54), Sea = Color.FromArgb(0,111,103),
-        Blue = Color.FromArgb(39,93,190), Amber = Color.FromArgb(161,72,12),
-        Paper = Color.FromArgb(245,248,251), Line = Color.FromArgb(223,230,237);
+    static readonly Color Ink=Color.FromArgb(232,238,244), Hint=Color.FromArgb(167,182,198),
+        Rail=Color.FromArgb(14,19,26), Sea=Color.FromArgb(95,220,193),
+        Blue=Color.FromArgb(133,188,255), Amber=Color.FromArgb(255,187,111),
+        Paper=Color.FromArgb(20,26,34), Surface=Color.FromArgb(27,35,45),
+        Header=Color.FromArgb(36,46,59), Line=Color.FromArgb(53,67,82),
+        Selection=Color.FromArgb(32,74,81);
+
+    sealed class MenuColors : ProfessionalColorTable {
+        public override Color ToolStripDropDownBackground { get { return Surface; } }
+        public override Color MenuBorder { get { return Line; } }
+        public override Color MenuItemBorder { get { return Selection; } }
+        public override Color MenuItemSelected { get { return Selection; } }
+        public override Color ImageMarginGradientBegin { get { return Surface; } }
+        public override Color ImageMarginGradientMiddle { get { return Surface; } }
+        public override Color ImageMarginGradientEnd { get { return Surface; } }
+    }
+    sealed class MenuRenderer : ToolStripProfessionalRenderer {
+        public MenuRenderer() : base(new MenuColors()) { RoundedEdges=false; }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+            e.TextColor=e.Item.Enabled?Ink:Hint;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) {
+            e.ArrowColor=Ink;
+            base.OnRenderArrow(e);
+        }
+    }
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr window,int key,ref int value,int size);
+    static void Theme(Control control) {
+        if(control is Form) control.HandleCreated+=delegate {
+            int enabled=1;
+            DwmSetWindowAttribute(control.Handle,20,ref enabled,sizeof(int));
+        };
+        if(control is TextBoxBase || control is ListControl || control is NumericUpDown) {
+            control.BackColor=Header;
+            control.ForeColor=Ink;
+            var combo=control as ComboBox;
+            if(combo!=null) combo.FlatStyle=FlatStyle.Flat;
+        }
+        if(control is Form || control is Panel || control is TabControl || control is GroupBox) {
+            control.ControlAdded+=delegate(object sender,ControlEventArgs e) { Theme(e.Control); };
+            foreach(Control child in control.Controls) Theme(child);
+        }
+    }
     static readonly Font TextFont = new Font("Segoe UI",10), Strong = new Font("Segoe UI Semibold",10),
         Small = new Font("Segoe UI",9), Section = new Font("Segoe UI Semibold",12);
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
@@ -102,13 +143,13 @@ partial class Dashboard : Form {
             AutoEllipsis=true,UseMnemonic=false,BackColor=Color.Transparent };
     }
     static Button ActionButton(string text) {
-        var b=new Button { Text=text,Font=Strong,FlatStyle=FlatStyle.Flat,BackColor=Color.White,
+        var b=new Button { Text=text,Font=Strong,FlatStyle=FlatStyle.Flat,BackColor=Surface,
             ForeColor=Sea,UseMnemonic=false,Cursor=Cursors.Hand,AutoEllipsis=true };
         b.FlatAppearance.BorderColor=Line;
         return b;
     }
     static void Accent(Button b) {
-        b.BackColor=Sea; b.ForeColor=Color.White; b.FlatAppearance.BorderSize=0;
+        b.BackColor=Sea; b.ForeColor=Rail; b.FlatAppearance.BorderSize=0;
         b.EnabledChanged+=delegate { b.BackColor=b.Enabled?Sea:Line; };
     }
     static int ScaleBy(Control c, int value) {
@@ -121,6 +162,7 @@ partial class Dashboard : Form {
     static void Main() {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
+        ToolStripManager.Renderer=new MenuRenderer();
         Application.SetCompatibleTextRenderingDefault(false);
         bool first;
         string suffix = BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Root))).Substring(0,20);
@@ -208,6 +250,7 @@ partial class Dashboard : Form {
     }
 
     public Dashboard() {
+        Theme(this);
         Font=TextFont; Text="Homelab Visualizer"; BackColor=Paper; ForeColor=Ink;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None;
@@ -281,7 +324,7 @@ partial class Dashboard : Form {
             metrics.Controls.Add(b);
         }
         CreateCharts();
-        grid.BorderStyle=BorderStyle.None; grid.BackgroundColor=Color.White; grid.GridColor=Line;
+        grid.BorderStyle=BorderStyle.None; grid.BackgroundColor=Surface; grid.GridColor=Line;
         grid.AutoGenerateColumns=false; grid.AllowUserToAddRows=false; grid.AllowUserToDeleteRows=false;
         grid.AllowUserToResizeRows=false; grid.ReadOnly=true; grid.MultiSelect=false;
         grid.RowHeadersVisible=false; grid.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
@@ -290,10 +333,10 @@ partial class Dashboard : Form {
         grid.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None;
         grid.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         grid.ColumnHeadersHeight=D(35); grid.RowTemplate.Height=D(33);
-        grid.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle {Font=Strong,BackColor=Color.FromArgb(229,236,242),
-            ForeColor=Ink,SelectionBackColor=Color.FromArgb(229,236,242),SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
-        grid.DefaultCellStyle=new DataGridViewCellStyle {Font=TextFont,BackColor=Color.White,ForeColor=Ink,
-            SelectionBackColor=Color.FromArgb(216,239,237),SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
+        grid.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle {Font=Strong,BackColor=Header,
+            ForeColor=Ink,SelectionBackColor=Header,SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
+        grid.DefaultCellStyle=new DataGridViewCellStyle {Font=TextFont,BackColor=Surface,ForeColor=Ink,
+            SelectionBackColor=Selection,SelectionForeColor=Ink,Padding=new Padding(D(8),0,0,0)};
         grid.VirtualMode=true; grid.AccessibleName="Records";
         grid.CellToolTipTextNeeded+=delegate(object s,DataGridViewCellToolTipTextNeededEventArgs e) {
             if(page!="Compose" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;

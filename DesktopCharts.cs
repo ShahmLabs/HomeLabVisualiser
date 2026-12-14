@@ -46,14 +46,14 @@ partial class Dashboard {
             } finally { if(!IsDisposed) scanSettings.Enabled=true; }
         };
         for(int i=0;i<2;i++) {
-            var half=halves[i]=new Panel {BackColor=Color.White};
+            var half=halves[i]=new Panel {BackColor=Surface};
             metrics.Controls.Add(half);
             plotNames[i]=Caption("",Section,Ink);
             plotStats[i]=Caption("",Small,Hint);
             plotStats[i].TextAlign=ContentAlignment.MiddleRight;
             var controller=new PlotController();
             controller.UnbindAll();
-            var plot=plots[i]=new PlotView {BackColor=Color.White,Controller=controller,TabStop=false};
+            var plot=plots[i]=new PlotView {BackColor=Surface,Controller=controller,TabStop=false};
             plot.MouseMove+=delegate(object sender,MouseEventArgs e) { InspectChart((PlotView)sender,e); };
             plot.MouseLeave+=delegate { Highlight(-1); };
             half.Controls.AddRange(new Control[]{plot,plotNames[i],plotStats[i]});
@@ -144,8 +144,8 @@ partial class Dashboard {
                 ranges[i].Text=hours+"h";
                 ranges[i].AccessibleName="Show last "+hours+" hours";
             }
-            ranges[i].BackColor=i==activeRange?Sea:Color.White;
-            ranges[i].ForeColor=i==activeRange?Color.White:Ink;
+            ranges[i].BackColor=i==activeRange?Sea:Surface;
+            ranges[i].ForeColor=i==activeRange?Rail:Ink;
         }
         chartRows=new object[0][];
         cursorRow=-1;
@@ -239,7 +239,7 @@ partial class Dashboard {
         var color=ChartColor(column==1 && !latency?Blue:Sea);
         bool statusOnly=latency && rows.All(r=>r[1]==null);
         var model=new PlotModel {
-            PlotAreaBorderThickness=new OxyThickness(0),Background=OxyColors.White,
+            PlotAreaBorderThickness=new OxyThickness(0),Background=ChartColor(Surface),
             PlotMargins=new OxyThickness((collector && column==2?70:latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
             Padding=new OxyThickness(0),DefaultFont="Segoe UI",DefaultFontSize=12*dpi,TextColor=ChartColor(Hint)
         };
@@ -358,7 +358,7 @@ partial class Dashboard {
                     Color=ChartColor(Hint),StrokeThickness=scale,LineStyle=LineStyle.Dash});
                 if(sample[i+1]!=null) model.Annotations.Add(new PointAnnotation {
                     X=at,Y=Convert.ToDouble(sample[i+1]),Shape=MarkerType.Circle,Size=4*scale,
-                    Fill=ChartColor(plotNames[i].ForeColor),Stroke=OxyColors.White,StrokeThickness=scale});
+                    Fill=ChartColor(plotNames[i].ForeColor),Stroke=ChartColor(Surface),StrokeThickness=scale});
             }
             plots[i].InvalidatePlot(false);
         }

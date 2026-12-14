@@ -45,7 +45,7 @@ partial class Dashboard {
     Table ReviewTable(string name) {
         var table=new Table { ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,
             MultiSelect=false,RowHeadersVisible=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,
-            AccessibleName=name,BorderStyle=BorderStyle.None,BackgroundColor=Color.White,GridColor=Line,
+            AccessibleName=name,BorderStyle=BorderStyle.None,BackgroundColor=Surface,GridColor=Line,
             CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None,
             EnableHeadersVisualStyles=false,ColumnHeadersHeight=D(31),DefaultCellStyle=grid.DefaultCellStyle.Clone(),
             ColumnHeadersDefaultCellStyle=grid.ColumnHeadersDefaultCellStyle.Clone(),AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill };

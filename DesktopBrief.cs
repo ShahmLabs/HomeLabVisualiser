@@ -20,7 +20,7 @@ partial class Dashboard {
             var facts=new Table { AccessibleName="Component evidence",ReadOnly=true,AllowUserToAddRows=false,
                 AllowUserToDeleteRows=false,AllowUserToResizeRows=false,MultiSelect=false,RowHeadersVisible=false,
                 SelectionMode=DataGridViewSelectionMode.FullRowSelect,BorderStyle=BorderStyle.None,GridColor=Line,
-                BackgroundColor=Color.White,CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,
+                BackgroundColor=Surface,CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal,
                 EnableHeadersVisualStyles=false,ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None,
                 ColumnHeadersDefaultCellStyle=grid.ColumnHeadersDefaultCellStyle.Clone(),
                 ColumnHeadersHeight=D(32),DefaultCellStyle=grid.DefaultCellStyle.Clone(),

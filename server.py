@@ -163,8 +163,13 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         for edge in sources["Docker"].get("edges",[]):
             if edge["relation"]=="instantiated by" and edge["a"].removeprefix("compose:") in deployment.RESTART_SERVICES:
                 node = containers[edge["b"]]
-                if node.get("health")=="healthy" and not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
-                    node["restartTarget"] = edge["a"][8:]
+                if not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
+                    if node.get("health")=="healthy" and node.get("state")=="running":
+                        node["restartTarget"] = edge["a"][8:]
+                    if node.get("state") in ("running","exited") and node.get("health"):
+                        last = control.latest(db,"power/"+edge["a"][8:])
+                        node["powerActions"] = (["adopt"] if last and last[2]=="Recovery required" else
+                                                ["start"] if node["state"]=="exited" else ["restart","stop"])
         for _,target,body,status in deployment.latest_projects(db):
             if status in ("Verified","Rolled back"):
                 for service,cid in json.loads(body)["verified"]["containers"].items():
@@ -518,6 +523,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/preview", "/api/deploy/apply",
+                             "/api/power/preview", "/api/power/apply",
                              "/api/restart/preview", "/api/restart/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup",
@@ -623,6 +629,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = deployment.file_preview(db,request)
                 elif self.path == "/api/config/apply":
                     result = deployment.file_apply(db,request)
+                    docker_changed.set()
+                elif self.path == "/api/power/preview":
+                    result = deployment.power_preview(db,request)
+                elif self.path == "/api/power/apply":
+                    result = deployment.power_apply(db,request)
                     docker_changed.set()
                 elif self.path == "/api/restart/preview":
                     result = deployment.restart_preview(db,request)

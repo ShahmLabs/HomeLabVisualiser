@@ -75,6 +75,27 @@ class ComposeDeployment(unittest.TestCase):
                 deployment.restart_preview(db,draft)
             self.assertEqual(command.call_count,3)
 
+    def test_container_restart_rejects_drift_and_blocks_retry_after_timeout(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        identity = dict(uid="container:"+"a"*64,name="web",target="restart/demo/web",started="first",restarts=0)
+        request = dict(uid=identity["uid"],action="restart")
+        with patch.object(deployment,"check_locks"), patch.object(deployment,"service_state") as read, \
+                patch.object(deployment,"cli") as command:
+            read.return_value = identity,"unless-stopped","running","healthy"
+            approval = dict(deployment.power_preview(db,request),confirm="web")
+            read.return_value = dict(identity,started="second"),"unless-stopped","running","healthy"
+            with self.assertRaises(ValueError):
+                deployment.power_apply(db,approval)
+            command.assert_not_called()
+            approval = dict(deployment.power_preview(db,request),confirm="web")
+            command.side_effect = deployment.subprocess.TimeoutExpired("docker",35)
+            self.assertEqual(deployment.power_apply(db,approval)["outcome"],"Recovery required")
+            with self.assertRaises(ValueError):
+                deployment.power_preview(db,request)
+            command.assert_called_once_with("container","restart","--timeout","-1","a"*64,timeout=35)
+
     def test_service_edit_pins_images_and_limits_the_change_to_one_service(self):
         web = dict(image="local/web:1",id="pinned",environment={"TZ":"UTC","LANG":"C"})
         before = dict(web=web,worker=web)

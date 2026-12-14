@@ -51,7 +51,7 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
-        if route in ("deploy/preview","restart/preview","config/preview") and response.status==400:
+        if route in ("deploy/preview","restart/preview","power/preview","config/preview") and response.status==400:
             raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
@@ -375,7 +375,7 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
-                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget"))
+                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions"))
                 if status=="Current" and uid in samples:
                     sample = samples[uid]
                     rows[uid]["resources"] = dict(observed=stats["observed"],cpuPercent=sample.get("cpu"),
@@ -939,6 +939,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 IMPACT = {
     "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
     "config":"Save selected preferences to the canonical Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
+    "power":"Changes the live container. Sessions and jobs can be interrupted or resumed. No Compose file or restart policy change.",
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
@@ -966,8 +967,12 @@ def remember(adapter, approval):
     view["impact"] = IMPACT[adapter]
     if adapter=="config":
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
-    if adapter=="restart":
+    if adapter in ("restart","power"):
         view["identity"] = plan["identity"]
+    if adapter=="power":
+        view["rollback"] = "A separate start or stop can change availability. Interrupted work cannot be restored."
+        if plan["action"]=="adopt":
+            view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")
     if adapter=="deploy":
         view.update(fields(plan,"live oldHashes newHashes added removed"))
         if plan["removed"]:
@@ -1013,7 +1018,7 @@ def remember(adapter, approval):
         view["setting"] = plan["setting"]
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
-    view["rollback"] = "Preview a restore from the resulting receipt. Recheck current state before approving."
+    view.setdefault("rollback","Preview a restore from the resulting receipt. Recheck current state before approving.")
     if plan.get("action")=="renew":
         view.update(fields(plan,"deadline previousDeadline"),rollback="Disconnect or replace the key in Media apps to revoke local use.")
     if adapter=="dns":
@@ -1504,6 +1509,15 @@ def homelab_preview_compose_file(target: str, values: dict[str,str]) -> dict[str
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_container_action(component_id: str, action: Literal["start","stop","restart","adopt"]) -> dict[str,Any]:
+    """Preview one live Docker operation from a current container's powerActions. Stop and restart can interrupt work. Adopt acknowledges an interrupted result without a Docker write."""
+    for uid,item in inventory(api("topology")).items():
+        if item["id"]==component_id and action in item.get("powerActions",[]) and item["freshness"]=="Current":
+            return remember("power",api("power/preview",dict(uid=uid,action=action)))
+    raise ToolError("Refresh Docker and choose a listed action for this container.")
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_restart_policy(component_id: str, policy: Literal["no","on-failure","always","unless-stopped"]) -> dict[str,Any]:
     """Preview Docker restart behavior for a current healthy container with restartTarget in homelab_components. This does not restart the service or edit Compose files."""
     for uid,item in inventory(api("topology")).items():
@@ -1562,7 +1576,7 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     route,approval,view = entry
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
-    if route in ("deploy","restart","config"):
+    if route in ("deploy","restart","power","config"):
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the live Docker change.",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}

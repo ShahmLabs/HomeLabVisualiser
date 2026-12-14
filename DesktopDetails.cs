@@ -1023,24 +1023,31 @@ partial class Dashboard {
                 if(!incident && (kind=="model" || id=="controller:AWAC"))
                     action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {
-                    if(!incident && node.ContainsKey("restartTarget") && Fresh("Docker")) {
-                        var button=Command(f,"Settings ▾",left,463,110); button.BringToFront(); left+=120;
+                    if(!incident && node.ContainsKey("powerActions") && Fresh("Docker")) {
+                        var button=Command(f,"Manage ▾",left,463,110); button.BringToFront(); left+=120;
                         button.Click+=delegate {
                             var menu=new ContextMenuStrip {Font=TextFont};
                             menu.Items.Add("All settings").Click+=delegate { f.Close(); Navigate("Settings",ownerId:id); };
-                            menu.Items.Add(new ToolStripSeparator());
-                            menu.Items.Add("Docker restart policy").Enabled=false;
-                            foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
-                                var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==node.Str("restartPolicy")};
-                                menu.Items.Add(item); item.Enabled=!item.Checked;
-                                item.Click+=delegate { f.Close(); PreviewRestartPolicy(id,policy); };
+                            foreach(string op in node.Items("powerActions")) {
+                                string label=op=="adopt"?"Accept current state":Sentence(op)+" container";
+                                menu.Items.Add(label+"...").Click+=delegate { f.Close(); PreviewContainerAction(id,op); };
                             }
-                            menu.Items.Add(new ToolStripSeparator());
-                            var file=new ToolStripMenuItem("Reading Compose policy…") {Enabled=false};
-                            menu.Items.Add(file);
+                            ToolStripMenuItem file=null;
+                            if(node.ContainsKey("restartTarget")) {
+                                menu.Items.Add(new ToolStripSeparator());
+                                menu.Items.Add("Docker restart policy").Enabled=false;
+                                foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
+                                    var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==node.Str("restartPolicy")};
+                                    menu.Items.Add(item); item.Enabled=!item.Checked;
+                                    item.Click+=delegate { f.Close(); PreviewRestartPolicy(id,policy); };
+                                }
+                                menu.Items.Add(new ToolStripSeparator());
+                                file=new ToolStripMenuItem("Reading Compose policy…") {Enabled=false};
+                                menu.Items.Add(file);
+                            }
                             menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
                             menu.Show(button,new Point(0,button.Height));
-                            LoadFilePolicy(f,file,id,"compose/"+node.Str("restartTarget"));
+                            if(file!=null) LoadFilePolicy(f,file,id,"compose/"+node.Str("restartTarget"));
                         };
                     } else if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
                     else if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));

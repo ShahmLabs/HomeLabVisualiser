@@ -582,7 +582,7 @@ def apply(db,approval):
         control.LOCK.release()
 
 
-def restart_state(uid):
+def service_state(uid):
     rows = docker()
     row = next((r for r in rows if "container:"+r[0]==uid),None)
     if (not row or len(row)<23 or row[17] or not re.fullmatch(r"[a-f0-9]{64}",row[19] or "")
@@ -593,7 +593,95 @@ def restart_state(uid):
         raise ValueError("Custom retry limits and auto-removal require the Compose owner.")
     identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
                     restarts=row[13],target=f"restart/{row[6]}/{row[7]}")
-    return identity,row[22],row[4:6]==["running","healthy"]
+    return identity,row[22],row[4],row[5]
+
+
+def restart_state(uid):
+    identity,policy,state,health = service_state(uid)
+    return identity,policy,(state,health)==("running","healthy")
+
+
+def power_plan(db,uid,action):
+    identity,policy,state,health = service_state(uid)
+    target = "power/"+identity["target"].split("/",1)[1]
+    if action!="adopt":
+        control.check_recovery(control.latest(db,identity["target"]),"set")
+    last = control.latest(db,target)
+    control.check_recovery(last,action)
+    if state not in ("running","exited") or health not in ("healthy","unhealthy","starting"):
+        raise ValueError("Wait for a running or stopped service with a Docker health check.")
+    if action=="adopt":
+        if not last or last[2]!="Recovery required" or state=="running" and health=="starting":
+            raise ValueError("Only a settled, interrupted operation can be reconciled.")
+    elif action not in (("start",) if state=="exited" else ("stop","restart")):
+        raise ValueError("The container state changed. Refresh before choosing another action.")
+    before = "Stopped" if state=="exited" else "Running / "+health
+    after = {"start":"Running / healthy","stop":"Stopped","restart":"Restarted / healthy","adopt":before}[action]
+    return dict(target=target,scope="power",name=identity["name"],identity=identity,policy=policy,
+                version=last[0] if last else 0,action=action,before=before,after=after)
+
+
+def power_preview(db,request):
+    if set(request)!={"uid","action"} or request["action"] not in ("start","stop","restart","adopt"):
+        raise ValueError("Select a container and a supported operation.")
+    check_locks()
+    plan = power_plan(db,**request)
+    plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=sign({"power":plan}))
+
+
+def run_power(plan):
+    action,identity = plan["action"],plan["identity"]
+    if action=="adopt":
+        return "Adopted"
+    uid = identity["uid"]
+    # Never escalate a slow shutdown to SIGKILL. A timeout needs fresh evidence.
+    options = [] if action=="start" else ["--timeout","-1"]
+    cli("container",action,*options,uid[10:],timeout=35)
+    if action!="stop":
+        deadline = time.monotonic()+45
+        while cli("container","inspect","--format","{{.State.Health.Status}}",uid[10:])=="starting":
+            if time.monotonic()>=deadline:
+                return "Recovery required"
+            time.sleep(1)
+    observed,policy,state,health = service_state(uid)
+    if policy!=plan["policy"] or dict(observed,started=identity["started"],restarts=identity["restarts"])!=identity:
+        return "Recovery required"
+    if action=="stop":
+        if state=="exited" and observed==identity:
+            return "Verified"
+    elif state=="running" and health=="healthy" and observed["started"]!=identity["started"] and observed["restarts"]==0:
+        return "Verified"
+    return "Recovery required"
+
+
+def power_apply(db,approval):
+    plan,fp = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or sign({"power":plan})!=fp or approval.get("confirm")!=plan["name"]:
+        raise ValueError("Confirm the exact container and fingerprint.")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Change in progress.")
+    try:
+        with ExitStack() as locks:
+            check_locks(locks)
+            expected = power_plan(db,plan["identity"]["uid"],plan["action"])
+            if dict(expected,expires=plan["expires"],nonce=plan["nonce"])!=plan or time.time()>=plan["expires"]:
+                raise ValueError("Stale or expired operation. Preview again.")
+            record = json.dumps(plan)
+            with db:
+                rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,record,os.getlogin())).lastrowid
+            outcome = "Recovery required"
+            try:
+                if control.latest(db,plan["target"])==(rid,record,"Pending"):
+                    outcome = run_power(plan)
+            except (OSError,ValueError,subprocess.SubprocessError):
+                pass
+            with db:
+                db.execute("UPDATE control_changes SET finished=?,outcome=? WHERE id=?",(time.time(),outcome,rid))
+            return dict(id=rid,target=plan["target"],fingerprint=fp,outcome=outcome)
+    finally:
+        control.LOCK.release()
 
 
 def patch_preferences(original,service,values):
@@ -783,6 +871,7 @@ def restart_preview(db,request,restore=None):
         raise ValueError("Select a container and restart policy.")
     identity,before,healthy = restart_state(request["uid"])
     last = control.latest(db,identity["target"])
+    control.check_recovery(control.latest(db,identity["target"].replace("restart/","power/",1)),"set")
     control.check_recovery(last,"set")
     if not healthy or before==request["policy"]:
         raise ValueError("Choose a different policy on a running, healthy container.")
@@ -805,6 +894,7 @@ def restart_apply(db,approval):
         with ExitStack() as locks:
             check_locks(locks)
             uid = plan["identity"]["uid"]
+            control.check_recovery(control.latest(db,plan["target"].replace("restart/","power/",1)),"set")
             last = control.latest(db,plan["target"])
             control.check_recovery(last,"set")
             if ((last[0] if last else 0)!=plan["version"] or

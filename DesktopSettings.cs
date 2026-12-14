@@ -201,6 +201,7 @@ partial class Dashboard {
         if(target=="Monitoring") return "Visualizer settings";
         if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
         var parts=target.Split('/');
+        if(parts.Length==3 && parts[0]=="power") return ServiceName(parts[2])+" · Container";
         if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
         if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
         if(parts.Length==3 && parts[0]=="environment") return ComposeName(target)+" · Tracking";
@@ -818,6 +819,18 @@ partial class Dashboard {
             file.Enabled=true;
         } catch(Exception) {
             if(!details.IsDisposed && !file.IsDisposed) file.Text="Compose policy unavailable";
+        }
+    }
+    async void PreviewContainerAction(string uid,string action) {
+        int token=generation;
+        try {
+            var approval=await Api("power/preview",new {uid,action});
+            if(IsDisposed || token!=generation) return;
+            string title=action=="adopt"?"Accept current state":Sentence(action);
+            if(await Confirm(this,title+" · "+approval.Map("plan").Str("name"),"power",approval,""))
+                Navigate("History");
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History before retrying.";
         }
     }
     async void PreviewRestartPolicy(string uid,string policy,object file=null) {
@@ -2807,6 +2820,7 @@ partial class Dashboard {
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ramGroup?plan.Items("changes").Length+" containers":ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
+        if(route=="power") target=ServiceName(plan.Str("target").Split('/').Last())+"    ·    Docker Desktop";
         if(route=="watch") target=watchGroup?plan.Items("changes").Length+" Windows services":plan.Str("name");
         if(route=="dns") target=plan.Str("name")+"    ·    "+plan.Str("routeCount")+" matching proxy names";
         if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
@@ -2892,14 +2906,18 @@ partial class Dashboard {
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             impact=(plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
-        } else if(route=="restart") {
-            changes.Rows.Add("Restart policy",PolicyName(plan.Str("before")),PolicyName(plan.Str("after")));
+        } else if(route=="restart" || route=="power") {
+            if(route=="power") changes.Rows.Add("Container",plan.Str("before"),plan.Str("after"));
+            else changes.Rows.Add("Restart policy",PolicyName(plan.Str("before")),PolicyName(plan.Str("after")));
             var identity=plan.Map("identity");
             Fact(exact,"Container",identity.Str("uid").Substring(10));
             Fact(exact,"Started",identity.Str("started"));
             Fact(exact,"Image",identity.Str("image"));
             Fact(exact,"Compose hash",identity.Str("config"));
-            impact="Docker updates the running container without restarting it. Recreating it from Compose can replace this policy.";
+            impact=route=="restart"?"Docker updates the running container without restarting it. Recreating it from Compose can replace this policy.":
+                plan.Str("action")=="adopt"?"Accept the observed state after an interrupted operation. Docker stays unchanged.":
+                plan.Str("action")=="start"?"Jobs may resume immediately. Docker health must pass before startup is verified.":
+                "Active connections and jobs may be interrupted. A later start cannot restore lost work. The restart policy stays unchanged.";
         } else if(route=="deploy") {
             var old=plan.Map("before"); var next=plan.Map("after");
             changes.Columns[0].FillWeight=110;
@@ -3128,11 +3146,11 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
-        if(route=="deploy" || route=="restart" || route=="config") {
-            rollback.Text="Type "+plan.Str("name")+" to confirm. Failed checks trigger rollback when safe.";
-            var confirm=new TextBox {AccessibleName=route=="config"?"Confirm service name":route=="restart"?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
+        if(route=="deploy" || route=="restart" || route=="power" || route=="config") {
+            rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power"?"":" Failed checks trigger rollback when safe.");
+            var confirm=new TextBox {AccessibleName=route=="config"?"Confirm service name":(route=="restart" || route=="power")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="config"?"Save file":route=="restart"?"Apply policy":plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

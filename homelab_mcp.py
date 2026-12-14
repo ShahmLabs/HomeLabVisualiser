@@ -1050,6 +1050,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
     result = fields(report,"target status checked version policy baseline observed values health fileChain deployable readOnly restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig")
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
                   aliasDraftVerified=bool(report.get("aliasDraft")),
+                  probeDraft=report.get("probeDraft"),
                   runtimeFileIds=report.get("runtimeFileIds") or [reference(p) for p in report["files"]],
                   mappedFileIds=[reference(p) for p in report["mappedFiles"]],
                   **fields(model,"checks mapped inherited changed siblings"))

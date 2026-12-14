@@ -25,6 +25,7 @@ REVIEW_PROJECTS = {
     "local-ai": ROOTS[0]/"ollama"/"compose.yaml",
     "ollama-dynamic-router": ROOTS[0]/"ollama-dynamic-router"/"compose.yaml",
     "wud": ROOTS[0]/"wud"/"compose.yaml",
+    "pocketrisu": ROOTS[0]/"pocketrisu"/"compose.yaml",
     "private-dns": ROOTS[1]/"compose.yaml",
     "rustdesk": ROOTS[2]/"compose.yaml",
 }
@@ -225,6 +226,10 @@ def bindings(rows, *, review=False):
             project_only = external and row[7]=="awac-gateway" and entry and entry.get("Services")==["ollama"]
             # For the gateway, use only the validated project files of the listed Ollama service.
             owner = owner_files(entry,"ollama" if project_only else row[7],paths)
+            if (review and not entry and target=="compose/pocketrisu/pocketrisu"
+                    and paths==[REVIEW_PROJECTS["pocketrisu"]]):
+                owner = dict(state="Runtime file only")
+                values = {}
             if external:
                 if not owner.get("files") or Path(owner["files"][0])!=paths[0]:
                     continue
@@ -541,6 +546,8 @@ def yaml_inputs(data,project=None):
                  "mem_limit","memswap_limit","healthcheck","gpus","read_only","tmpfs","cap_drop","security_opt","depends_on"}
     if project=="private-dns":
         supported.add("logging")
+    if project=="pocketrisu":
+        supported.add("stop_grace_period")
     if project=="local-ai":
         supported.update(("entrypoint","pull_policy"))
     if any("$" in json.dumps(v) for k,v in data.items() if k!="services"):
@@ -643,7 +650,8 @@ def compare_project(row,item,values,cache=None):
         first = ROOTS[0]/project/"compose.canonical.json"
     else:
         return dict(reason="Review with the stack owner. This project is outside the supported stacks.")
-    paths = tuple(Path(name) for name in item["owner"].get("files",[]))
+    runtime = project=="pocketrisu" and item["owner"]["state"]=="Runtime file only"
+    paths = tuple(Path(name) for name in (item["files"] if runtime else item["owner"].get("files",[])))
     if not paths or paths[0] != first:
         return dict(reason="The canonical project file is unavailable or unrecognized.")
     if cache is None:
@@ -699,6 +707,23 @@ def compare_project(row,item,values,cache=None):
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
                 result["aliasDraft"] = None
     notes = []
+    if runtime:
+        notes.append("Compared with the running project's file. No deployment map entry.")
+        if (cache is None and not unresolved and not row[5] and not values and service=="pocketrisu"
+                and row[2]=="sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee"
+                and set(services)=={service} and "healthcheck" not in services[service]
+                and all(v is True or (k=="Mounts" and v is None) for k,v in checks.items())):
+            test = ("fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
+                    ".then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1)) "
+                    ".catch(()=>process.exit(1))")
+            probe = dict(test=["CMD","node","-e",test],interval="60s",timeout="5s",retries=3,start_period="60s")
+            draft = {"services":{service:{"healthcheck":probe}}}
+            try:
+                merged = project_config(project,paths,draft)
+                if merged["services"][service].pop("healthcheck",None)==probe and merged==base:
+                    result["probeDraft"] = json.dumps(draft,indent=2)+"\n"
+            except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+                notes.append("Could not validate the HTTP probe draft.")
     if unresolved and not hashes:
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:
@@ -935,7 +960,7 @@ def review(db,draft,docker):
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
                   model=model,status=comparison_status(model),deployable=False,readOnly=inspect,
-                  override=export,aliasDraft=alias_export,template=None if inspect else template,
+                  override=export,aliasDraft=alias_export,probeDraft=model.pop("probeDraft",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
     if report["fileChain"] in ("Project only","External override"):

@@ -1785,7 +1785,9 @@ partial class Dashboard {
         bool aliases=!template && report.Get("aliasDraft")!=null;
         string ext=template?".env.example":aliases?".aliases.review.json":".review.json";
         string caption=template?"Current Docker preferences":aliases?"Network aliases for owner review":"Compose draft for owner review";
-        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":aliases?"aliasDraft":"override"))) {
+        bool probe=!template && report.Get("probeDraft")!=null;
+        if(probe) { ext=".healthcheck.review.json"; caption="HTTP health check for owner review"; }
+        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":probe?"probeDraft":aliases?"aliasDraft":"override"))) {
             save.Text="Saved"; save.Enabled=false;
         }
     }
@@ -1913,6 +1915,7 @@ partial class Dashboard {
                         if(alias.Num("omitted")>0) links.Rows.Add("More clients",alias.Str("omitted")+" omitted",alias.Str("alias"),"—");
                     }
                     if(report.Get("aliasDraft")!=null) show("Alias draft","Compose verified only the listed alias additions.");
+                    if(report.Get("probeDraft")!=null) show("HTTP probe","Check the home page every 60 s. Export for owner review. Requires recreation.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
                 }
                 show("File order",report.Str("fileChain"));
@@ -1984,8 +1987,8 @@ partial class Dashboard {
                 foreach(string instruction in report.Items("steps")) Fact(owner,"Step "+(++step),instruction);
                 foreach(var table in sheet.Controls.OfType<Table>()) table.ClearSelection();
                 copy.Enabled=true; template.Enabled=report.Get("template")!=null;
-                save.Text=report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
-                save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null;
+                save.Text=report.Get("probeDraft")!=null?"Export probe":report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
+                save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null || report.Get("probeDraft")!=null;
             } catch(Exception ex) {
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 sheet.Controls["Context"].Text=ex is ApiError?ex.Message:"Comparison unavailable. Refresh the service and retry.";

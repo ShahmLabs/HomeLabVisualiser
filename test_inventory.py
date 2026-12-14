@@ -84,6 +84,27 @@ class InventoryTests(unittest.TestCase):
         snapshot["sources"]["Docker"] = graph("Docker",[row])
         self.assertEqual(verification.workload_checks(snapshot["sources"])[uid]["status"],"Unknown")
 
+    def test_dns_patch_is_scoped_to_one_zone(self):
+        import hashlib,network
+        lines = []
+        for zone in ("home.arpa","lab.home.arpa"):
+            lines.extend([zone+":53 {","errors","reload 30s 5s"])
+            for kind in ("A","AAAA","HTTPS"):
+                lines.extend([f"template IN {kind} {zone} {{",
+                              'match "^[^.]+[.]'+zone.replace(".","[.]")+'[.]$"',
+                              'answer "{{ .Name }} 60 IN A 192.0.2.3"' if kind=="A" else "rcode NOERROR","}"])
+            lines.append("}")
+        text = "\r\n".join(lines)
+        def digest(body):
+            return hashlib.sha256(body.encode("utf-8-sig")).hexdigest()
+        def change(body):
+            return network.ttl_patch(body,digest(body),"dns:*.home.arpa",120)[1]
+        draft = change(text)
+        self.assertEqual(draft["proposedSha256"],digest(text.replace("60 IN","120 IN",1)))
+        self.assertNotIn("lab",draft["patch"])
+        with self.assertRaises(ValueError):
+            change(text.replace("errors","import external",1))
+
     def test_dns_answers_are_bound_to_local_publications_and_corefile(self):
         from pathlib import Path
         from unittest.mock import patch

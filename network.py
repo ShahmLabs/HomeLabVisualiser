@@ -1,6 +1,7 @@
 """Bounded reads of the local CoreDNS and Nginx Proxy Manager configuration."""
 from collections import defaultdict
 import ctypes
+import difflib
 import hashlib
 import ipaddress
 import json
@@ -77,6 +78,51 @@ def dns_templates(text, digest):
     if not nodes:
         raise ValueError("No supported CoreDNS A templates")
     return dict(nodes=nodes, edges=[], observed=time.time())
+
+
+def ttl_patch(text, digest, uid, ttl):
+    if type(ttl) is not int or not 0 <= ttl <= 2147483647:
+        raise ValueError("Enter a TTL from 0 to 2147483647 seconds")
+    templates = dns_templates(text,digest)
+    nodes = templates["nodes"]
+    zones = ("home.arpa","lab.home.arpa")
+    if set(nodes)!={"dns:*."+zone for zone in zones} or uid not in nodes:
+        raise ValueError("Unsupported DNS zones")
+    lines = text.splitlines(keepends=True)
+    content = [(i,line.strip()) for i,line in enumerate(lines) if line.strip()]
+    expected = []
+    for zone in zones:
+        key = "dns:*."+zone
+        node = nodes[key]
+        expected.extend([zone+":53 {","errors","reload 30s 5s"])
+        for kind in ("A","AAAA","HTTPS"):
+            expected.extend(["template IN "+kind+" "+zone+" {",
+                             'match "^[^.]+[.]'+zone.replace(".","[.]")+'[.]$"'])
+            if kind=="A":
+                if key==uid:
+                    position = len(expected)
+                expected.append('answer "{{ .Name }} %d IN A %s"'%(node["ttl"],node["address"]))
+            else:
+                expected.append("rcode NOERROR")
+            expected.append("}")
+        expected.append("}")
+    if [line for _,line in content]!=expected or any(c in text for c in "\v\f\x85\u2028\u2029"):
+        raise ValueError("Corefile differs from the supported two-zone configuration")
+    old = nodes[uid]["ttl"]
+    if ttl==old:
+        raise ValueError("Choose a different TTL")
+    index = content[position][0]
+    changed = lines.copy()
+    changed[index] = lines[index].replace(f" {old} IN A ",f" {ttl} IN A ")
+    candidate = "".join(changed)
+    if dns_templates(candidate,digest)["nodes"]!={**nodes,uid:dict(nodes[uid],ttl=ttl)}:
+        raise ValueError("TTL change could not be isolated")
+    encoding = "utf-8" if hashlib.sha256(text.encode()).hexdigest()==digest else "utf-8-sig"
+    if hashlib.sha256(text.encode(encoding)).hexdigest()!=digest:
+        raise ValueError("Corefile fingerprint changed")
+    return templates,dict(zone=nodes[uid]["name"],before=old,after=ttl,line=index+1,sha256=digest,
+        proposedSha256=hashlib.sha256(candidate.encode(encoding)).hexdigest(),
+        patch="".join(difflib.unified_diff(lines,changed,"a/Corefile","b/Corefile",n=1)))
 
 
 def local_dns_answer(template, protocol):

@@ -976,6 +976,9 @@ partial class Dashboard {
                 }
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
+                if(kind=="dns" && !incident && node.Num("ttl")<=Int32.MaxValue) action("Review TTL",118,()=>{
+                    using(var sheet=DnsTtlSheet(id,node)) sheet.ShowDialog(this);
+                });
                 if(page=="Containers" || page=="Monitors" || kind=="dns" || kind=="proxy" && node.Yes("tls"))
                     action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));

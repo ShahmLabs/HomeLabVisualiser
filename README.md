@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.128
+# Homelab Visualizer 0.129
 
 In **Inventory**, search `port:5353` for exact local TCP and UDP port matches. Select **UDP endpoint** or **TCP listener** to compare addresses and sampled PIDs. Inspect a UDP row for the complete list. MCP returns up to 128 ports and the total count in `homelab_component`. Windows can report more than one owner of a shared UDP port. A binding alone does not establish reachability or continued process ownership.
 
@@ -308,6 +308,8 @@ The SQLite WAL database in %LOCALAPPDATA%\HomelabVisualizer stores one successfu
 ## Network and proxy evidence
 
 Open **Inventory → Proxy route** to trace a configured root location through its CoreDNS template, matching Docker port publications, certificate and upstream. The parser reads the single-label wildcard A templates in D:/Docker/private-dns/Corefile and generated numeric proxy_host files under D:/Docker/Volumes/nginx-proxy-manager/data/nginx. It does not evaluate arbitrary regular expressions or includes. Unsupported proxy files count against coverage. Public leaves are read only from custom_ssl/npm-<number>/fullchain.pem under that data directory. The date check warns within 30 days. The hostname check compares the configured leaf's subject alternative names with each HTTPS hostname. It does not check chain trust or perform a TLS handshake.
+
+**Inventory → DNS → Review TTL** previews one wildcard A record change in the recognized two-zone Corefile. Enter seconds, choose **Check DNS**, then **Save patch**. Both zones must match the running container over UDP and TCP. Proxy names are configuration matches, not observed traffic. MCP exposes the same review through `homelab_review_dns` with the ID from `homelab_components(kind="dns")`. The patch is local and may contain private addresses. For a byte-preserving rehearsal on a copy use `git -c core.autocrlf=false apply --no-index change.patch` and add `--reverse` to undo. Review again after any source edit. No live reload or deployment is performed.
 
 **Verification → Run checks** also tests one wildcard A answer per supported zone on the local private CoreDNS instance. The check compares address and TTL separately over UDP and TCP. It requires the recognized image and Compose service, a read-only Corefile mount, both port publications and a local Tailscale-range address. It skips more than eight templates. Missing answers or unsupported responses stay unknown. It does not test remote clients, recursive resolvers, other record types or every name in a zone.
 

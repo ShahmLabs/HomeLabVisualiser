@@ -424,6 +424,16 @@ def homelab_components(query: str="", kind: str="", source: str="", offset: int=
 
 
 @mcp.tool(annotations=READ)
+def homelab_review_dns(component_id: str, ttl: int) -> dict[str,Any]:
+    """Review a CoreDNS A template TTL in seconds using an ID from homelab_components(kind="dns"). Checks live UDP and TCP against the current file. Returns a reversible patch and matching proxy names. No deployment."""
+    nodes = api("topology")["sources"].get("DNS",{}).get("nodes",{})
+    for uid,node in nodes.items():
+        if node["kind"]=="dns" and reference(uid)==component_id:
+            return api("dns/review",dict(uid=uid,sha256=node["sha256"],ttl=ttl))
+    raise ToolError("Select a current DNS template.")
+
+
+@mcp.tool(annotations=READ)
 def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600,21600,86400]=3600) -> dict[str,Any]:
     """Read scoped evidence, relations and recent resource or latency samples. Possible relationships remain inferred."""
     snap = api("topology")

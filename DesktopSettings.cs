@@ -490,6 +490,56 @@ partial class Dashboard {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Cannot check recovery disks.";
         } finally { if(!IsDisposed) review.Enabled=true; }
     }
+    Form DnsTtlSheet(string id,Obj node) {
+        var form=Sheet("CoreDNS · Review TTL",342);
+        var heading=Caption(node.Str("name")+"    ·    A record",Section,Ink);
+        heading.SetBounds(D(22),D(13),D(546),D(32));
+        var label=Caption("New TTL (seconds)",TextFont,Ink);
+        label.SetBounds(D(22),D(59),D(154),D(30));
+        int old=(int)node.Num("ttl");
+        var ttl=new NumericUpDown {AccessibleName="New TTL in seconds",Minimum=0,Maximum=Int32.MaxValue,Value=old};
+        ttl.SetBounds(D(183),D(60),D(134),D(30));
+        var current=Caption("Configured    "+old+" s",TextFont,Hint);
+        current.SetBounds(D(336),D(59),D(232),D(30));
+        var status=Caption("",Strong,Ink);
+        status.SetBounds(D(22),D(103),D(546),D(48));
+        var routes=new ListBox {AccessibleName="Matching proxy names",BackColor=Paper,ForeColor=Ink,
+            BorderStyle=BorderStyle.None,IntegralHeight=false,HorizontalScrollbar=true};
+        routes.SetBounds(D(22),D(159),D(546),D(76));
+        var note=Caption("Export only. The live Corefile stays unchanged.",TextFont,Hint);
+        note.SetBounds(D(22),D(240),D(546),D(34));
+        form.Controls.AddRange(new Control[]{heading,label,ttl,current,status,routes,note});
+        var review=Command(form,"Check DNS",22,286,130); Accent(review);
+        var save=Command(form,"Save patch",162,286,130);
+        var close=Command(form,"Close",466,286,102); close.DialogResult=DialogResult.Cancel;
+        form.CancelButton=close; form.AcceptButton=review;
+        Obj draft=null;
+        EventHandler reset=delegate {
+            draft=null; routes.Items.Clear(); save.Enabled=false; review.Enabled=ttl.Value!=old;
+            note.Text="Export only. The live Corefile stays unchanged.";
+            status.Text=review.Enabled?"Check both zones and find matching proxy names.":"Enter a different TTL to check the change.";
+        };
+        ttl.ValueChanged+=reset; reset(null,null);
+        review.Click+=async delegate {
+            reset(null,null); ttl.Enabled=review.Enabled=false; status.Text="Checking CoreDNS over UDP and TCP…";
+            try {
+                var result=await Api("dns/review",new {uid=id,sha256=node.Str("sha256"),ttl=(int)ttl.Value});
+                if(form.IsDisposed) return;
+                routes.Items.AddRange(result.Items("routes"));
+                if(routes.Items.Count==0) routes.Items.Add("No matching proxy names found");
+                status.Text="UDP and TCP verified    ·    "+old+" s → "+result.Str("after")+" s    ·    Corefile line "+result.Str("line")+
+                    (result.Num("skipped")>0?"\r\nSkipped proxy entries    "+result.Str("skipped"):"");
+                draft=result; save.Enabled=true;
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"DNS review unavailable. Check Docker and proxy access.";
+            } finally { if(!form.IsDisposed) ttl.Enabled=review.Enabled=true; }
+        };
+        save.Click+=delegate {
+            if(draft!=null && SaveEnvironmentFile(form,"Corefile-"+draft.Str("zone").Substring(2)+"-"+draft.Str("after")+"s",
+                ".patch","Corefile patch",draft.Str("patch"))) note.Text="Patch saved. Live DNS is unchanged.";
+        };
+        return form;
+    }
     Form RecoveryCopySheet(Obj approval) {
         var plan=approval.Map("plan");
         var old=plan.Rows("replace").ToArray();

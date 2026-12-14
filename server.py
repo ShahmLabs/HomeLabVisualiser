@@ -480,6 +480,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/assistant/preview", "/api/assistant/apply",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
+                             "/api/dns/review",
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
                              "/api/watch/preview", "/api/watch/apply",
@@ -570,6 +571,8 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a Compose review request")
                     result = compose.survey(db,PROBES["Docker"])
+                elif self.path == "/api/dns/review":
+                    result = verification.review_dns(request)
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                     if result["model"].get("aliasChanges"):

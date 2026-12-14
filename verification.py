@@ -508,6 +508,35 @@ def dns_binding(docker, address):
     return [uid,node["started"],node["restarts"]]
 
 
+def review_dns(request):
+    if set(request)!={"uid","sha256","ttl"} or not isinstance(request["uid"],str):
+        raise ValueError("Select one DNS template")
+    text,digest = network.read_config(network.COREFILE)
+    if request["sha256"]!=digest:
+        raise ValueError("Corefile changed. Refresh inventory and review again.")
+    uid = request["uid"]
+    dns,result = network.ttl_patch(text,digest,uid,request["ttl"])
+    if not LOCK.acquire(blocking=False):
+        raise ValueError("Verification is already running")
+    try:
+        docker = graph("Docker",PROBES["Docker"]())
+        checks = dns_checks({"Docker":docker,"DNS":dns},probe=True)
+        for check in checks.values():
+            if check["status"]!="Passed":
+                raise ValueError(check["name"]+" · "+check["detail"])
+        proxy = network.proxies()
+        result["routes"] = sorted(n["name"] for n in proxy["nodes"].values() if n["kind"]=="proxy"
+                                  and "dns:*."+n["name"].partition(".")[2]==uid)
+        result["skipped"] = proxy["skipped"]
+        result["checked"] = checks[uid]["observed"]
+        result["answers"] = checks[uid]["answers"]
+        if network.read_config(network.COREFILE)[1]!=digest:
+            raise ValueError("Corefile changed during review")
+        return result
+    finally:
+        LOCK.release()
+
+
 def dns_checks(sources, probe=False):
     checks = {}
     templates = sources.get("DNS",{}).get("nodes",{})

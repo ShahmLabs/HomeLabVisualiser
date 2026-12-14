@@ -1218,12 +1218,39 @@ partial class Dashboard {
     void ComposeReview(Form parent,Obj draft) {
         using(var sheet=ComposeReviewSheet(draft)) sheet.ShowDialog(parent);
     }
+    Form AliasClientDetails(Obj client) {
+        string id=client.Str("uid"),source=owners.Str(id);
+        var node=nodes.Map(id);
+        bool current=node.Str("kind")==client.Str("kind") && node.Str("name")==client.Str("name") && Fresh(source);
+        var f=Details("Possible client",ComponentName(client),source+"    ·    "+When(Sources.Map(source).Get("observed")),
+            current?Sentence(State(id)):"Unavailable");
+        var summary=DetailPage(f,"Summary");
+        Fact(summary,"Via",client.Str("via"));
+        if(current) {
+            ComponentSummary(summary,id,node);
+            ComponentActivity(f,id);
+        } else Fact(summary,"Status","Refresh the dashboard and check impact again.");
+        return f;
+    }
     Form ComposeReviewSheet(Obj draft) {
         var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","");
         var summary=DetailPage(sheet,"Summary");
         var prefs=DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
-        var links=DetailPage(sheet,"Services","Relation","Service","Evidence","Docker state");
+        var links=DetailPage(sheet,"Services","Relation","Service","Evidence","State");
         links.Columns[0].FillWeight=80; links.Columns[1].FillWeight=126;
+        Action<DataGridViewCell> inspect=delegate(DataGridViewCell cell) {
+            if(cell==null || !(cell.Tag is Obj)) return;
+            using(var details=AliasClientDetails((Obj)cell.Tag)) details.ShowDialog(sheet);
+        };
+        links.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(e.RowIndex>=0 && e.ColumnIndex==1) inspect(links[1,e.RowIndex]);
+        };
+        links.KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Enter && links.CurrentRow!=null && links.CurrentRow.Cells[1].Tag is Obj) {
+                e.SuppressKeyPress=true;
+                inspect(links.CurrentRow.Cells[1]);
+            }
+        };
         var results=DetailPage(sheet,"Checks","Field","Result");
         var files=DetailPage(sheet,"Files","Order","Docker","Deployment map");
         files.Columns[0].FillWeight=24;
@@ -1266,7 +1293,15 @@ partial class Dashboard {
                     foreach(var alias in model.Rows("aliasChanges")) {
                         show(alias.Str("side"),alias.Str("alias")+" on "+alias.Str("network"));
                         if(alias.Str("side")=="Docker only") show("Possible clients",
-                            "Proxy routes  "+alias.Str("proxyRoutes","unknown")+"    ·    Kuma monitors  "+alias.Str("monitors","unknown"));
+                            "Proxy routes  "+alias.Str("proxyRoutes","unknown")+"    ·    Kuma monitors  "+alias.Str("monitors","unknown")+
+                            (alias.Items("clients").Length>0?"    ·    See Services":""));
+                        foreach(var client in alias.Rows("clients")) {
+                            int index=links.Rows.Add(client.Str("kind")=="proxy"?"Proxy route":"Kuma monitor",null,
+                                "Via "+client.Str("via"),Sentence(client.Str("state")));
+                            links.Rows[index].Cells[1]=new DataGridViewLinkCell { Value=ComponentName(client),Tag=client,
+                                LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,ToolTipText="Inspect in Homelab Visualizer" };
+                        }
+                        if(alias.Num("omitted")>0) links.Rows.Add("More clients",alias.Str("omitted")+" omitted",alias.Str("alias"),"—");
                     }
                     if(report.Get("aliasDraft")!=null) show("Alias draft","Compose verified only the listed alias additions.");
                     show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
@@ -1283,7 +1318,7 @@ partial class Dashboard {
                     if(basis.EndsWith("only")) links.Rows[i].Cells[2].Style.ForeColor=Amber;
                 }
                 string coverage=report.Get("links")==null?"Labels unavailable":!report.Yes("linksCompared")?"Map unverified":"";
-                if(related.Length==0) links.Rows.Add("—",report.Get("links")==null?"Unknown":"No links observed",coverage==""?"Docker + map":coverage,"—");
+                if(links.Rows.Count==0) links.Rows.Add("Compose",report.Get("links")==null?"Unknown":"None declared",coverage==""?"Docker + map":coverage,"—");
                 show("Compose links",report.Get("links")==null?coverage:related.Length==0?
                     (coverage==""?"None declared. Applications may still depend on this service.":"None in Docker labels. "+coverage+"."):
                     "Needs "+related.Count(n=>n.Str("relation")=="requires")+"    ·    Used by "+

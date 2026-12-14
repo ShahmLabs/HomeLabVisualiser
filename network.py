@@ -198,24 +198,42 @@ def monitor_targets(snapshot):
 
 
 def alias_consumers(snapshot,uid,changes):
-    """Count current candidate links by hostname and container, not traffic or reachability."""
+    """Match configured clients on the network losing the alias. Traffic remains unknown."""
     sources = snapshot["sources"]
     docker,proxy,kuma = (sources.get(k,{}) for k in ("Docker","Proxy","Kuma"))
     if not fresh(snapshot,docker) or not fresh(snapshot,proxy):
         return
+    members = defaultdict(set)
+    for edge in docker["edges"]:
+        if edge["relation"]=="joins":
+            members[edge["b"]].add(edge["a"])
+    owners = {e["a"]:e["b"] for e in proxy["edges"] if e["relation"]=="configured on"}
+    observers = {key for key,node in docker["nodes"].items()
+                 if node.get("kind")=="container" and node["name"]=="local-uptime-kuma"}
     for item in changes:
         name = item["alias"]
-        if item["side"]!="Docker only" or not any(
-                e["a"]==uid and e["relation"]=="joins" and docker["nodes"][e["b"]]["name"]==item["network"]
-                and name in {a.lower() for a in e.get("aliases",[])} for e in docker["edges"]):
+        networks = {e["b"] for e in docker["edges"] if e["a"]==uid and e["relation"]=="joins"
+                    and docker["nodes"][e["b"]]["name"]==item["network"]
+                    and name in {a.lower() for a in e.get("aliases",[])}}
+        if item["side"]!="Docker only" or len(networks)!=1:
             continue
+        peers = members[networks.pop()]
         routes = {e["a"] for e in proxy["edges"] if e["relation"]=="proxies to" and e["b"]==uid
-                  and proxy["nodes"][e["a"]]["upstream"]==name}
+                  and owners.get(e["a"]) in peers and proxy["nodes"][e["a"]]["upstream"]==name}
         item["proxyRoutes"] = len(routes)
+        clients = [(route,proxy["nodes"][route],name) for route in sorted(routes)]
         if fresh(snapshot,kuma):
             digest = hashlib.sha256(name.encode()).hexdigest()
-            item["monitors"] = len({e["a"] for e in kuma["edges"] if e["relation"]=="possible monitor target"
-                and (e["b"] in routes or e["b"]==uid and kuma["nodes"][e["a"]].get("hostHash")==digest)})
+            monitors = {e["a"]:e["b"] for e in kuma["edges"] if e["relation"]=="possible monitor target"
+                and (e["b"] in routes or e["b"]==uid and observers & peers and kuma["nodes"][e["a"]].get("hostHash")==digest)}
+            item["monitors"] = len(monitors)
+            for monitor,target in sorted(monitors.items()):
+                via = name if target==uid else proxy["nodes"][target]["name"]
+                clients.append((monitor,kuma["nodes"][monitor],via))
+        item["clients"] = [dict(uid=key,kind=node["kind"],name=node["name"],state=node["state"],via=via)
+                           for key,node,via in clients[:25]]
+        if len(clients)>25:
+            item["omitted"] = len(clients)-25
 
 
 def monitor_links(kuma, docker, proxy, memberships, aliases):

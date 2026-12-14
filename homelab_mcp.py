@@ -219,6 +219,15 @@ def task_label(name):
     return name.rsplit("\\",1)[-1].removeprefix("Custom - ")[:120]
 
 
+def component_label(node):
+    name = str(node.get("name",""))
+    if "://" in name:
+        return node["kind"]
+    if node["kind"] in ("task","execution"):
+        return task_label(name)
+    return name.replace("\\","/").rstrip("/").rsplit("/",1)[-1][:120]
+
+
 def inventory(snap):
     rows = {}
     for name,source in snap["sources"].items():
@@ -226,12 +235,7 @@ def inventory(snap):
         for uid,n in source.get("nodes",{}).items():
             if uid in rows and rows[uid]["source"]=="Windows":
                 continue
-            label = str(n.get("name","")).replace("\\","/").rstrip("/").rsplit("/",1)[-1][:120]
-            if n["kind"] in ("task","execution"):
-                label = task_label(n["name"])
-            if "://" in str(n.get("name","")):
-                label = n["kind"]
-            rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=label,source=name,
+            rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=component_label(n),source=name,
                              freshness=status,observed=source.get("observed"))
             if n["kind"]=="service":
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
@@ -785,7 +789,15 @@ async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
 
 def compose_checks(model):
     checks = model.get("checks",{})
-    result = fields(model,"reason portChanges aliasChanges")
+    result = fields(model,"reason portChanges")
+    if model.get("aliasChanges"):
+        result["aliasChanges"] = []
+        for item in model["aliasChanges"]:
+            change = fields(item,"alias network side proxyRoutes monitors omitted")
+            if "clients" in item:
+                change["clients"] = [dict(fields(c,"kind state via"),componentId=reference(c["uid"]),name=component_label(c))
+                                     for c in item["clients"]]
+            result["aliasChanges"].append(change)
     result["differences"] = [k for k,v in checks.items() if v is False]
     result["unknown"] = [k for k,v in checks.items() if v is None]
     result["matched"] = sum(v is True for v in checks.values())
@@ -796,7 +808,7 @@ def compose_checks(model):
 
 @mcp.tool(annotations=LOCAL)
 def homelab_compose_review(target: str, values: dict[str,str | None] | None=None, refresh_maintenance: bool=False) -> dict[str,Any]:
-    """Compare Docker to the deployment map for one Compose target or 'all'. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. For one service, alias differences include candidate proxy and monitor counts when known. Optional values amend the draft for review only. Null inherits. No staging or deployment."""
+    """Compare Docker to the deployment map for one Compose target or 'all'. Refresh maintenance to check recent recovery artifacts. Checked does not prove restoration. For one service, inspect up to 25 possible clients per changed alias using their component IDs. Optional values amend the draft for review only. Null inherits. No staging or deployment."""
     if target=="all":
         if values is not None:
             raise ToolError("Review proposed values on a single service.")

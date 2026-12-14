@@ -68,12 +68,22 @@ class NetworkTests(unittest.TestCase):
         import time
         docker["nodes"]["net"]=dict(name="shared")
         proxy["observed"]=docker["observed"]=time.time()
-        kuma = dict(observed=time.time(),edges=[dict(a="http",b=next(iter(routes)),relation="possible monitor target")])
+        kuma = dict(observed=time.time(),nodes={"http":dict(kind="monitor",name="API check",state="up")},
+                    edges=[dict(a="http",b=next(iter(routes)),relation="possible monitor target")])
         snapshot = dict(sources=dict(Docker=docker,Proxy=proxy,Kuma=kuma))
         change = dict(side="Docker only",alias="api",network="shared")
         used = change.copy()
         network.alias_consumers(snapshot,"api1",[used])
+        self.assertEqual(used.pop("clients"),[
+            dict(uid=next(iter(routes)),kind="proxy",name="api.lab.test",state="configured",via="api"),
+            dict(uid="http",kind="monitor",name="API check",state="up",via="api.lab.test")])
         self.assertEqual(used,dict(change,proxyRoutes=1,monitors=1))
+        docker["nodes"]["private"]=dict(name="isolated")
+        docker["edges"].append(dict(a="api1",b="private",relation="joins",aliases=["api"]))
+        isolated = dict(change,network="isolated")
+        network.alias_consumers(snapshot,"api1",[isolated])
+        self.assertEqual(isolated["clients"],[])
+        docker["edges"].pop()
         proxy["observed"]=0
         network.alias_consumers(snapshot,"api1",[change])
         self.assertNotIn("proxyRoutes",change)

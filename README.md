@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.71
+# Homelab Visualizer 0.72
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -265,6 +265,8 @@ In **Check impact → Services**, compare direct requirements and dependents fro
 Use **Check recovery** for the fleet or **Recheck** for one service. Both support `refresh_maintenance=true` over MCP. Reviews use maintenance evidence from the last 90 seconds. **Checked** means the running image, previous image and archive checksum matched a successful receipt for this container ID and policy. Restoration remains untested. **No receipt** means the check found no matching receipt. **Unknown** means the evidence was unavailable. **Deployment** shows which task sources were available. Marker files alone cannot establish an active lock. Deployment stays blocked even if a model matches.
 
 **Check impact → Summary** lists aliases that appear only in Docker or only in the mapped project, grouped by network. For Docker-only aliases, the review counts possible proxy routes and Kuma monitors from current observations. These are configured links. Zero cannot rule out other clients. Unavailable counts stay unknown.
+
+Open **Services** to see the route or monitor, its state and how it reaches the alias. Click a client name or press Enter on its row for local details. Only a proxy or direct monitor sharing the affected Docker network counts. Monitors targeting the matched proxy also appear. MCP returns up to 25 `clients` per alias and an `omitted` count when truncated. Pass each `componentId` to **homelab_component** for current evidence.
 
 With no preference changes, **Export aliases** saves a separate `.aliases.review.json` file for owner review. It requires Docker-only differences in the alias list, resolved inputs, no observed name conflicts and a full Compose merge that changes only those aliases. MCP returns `aliasChanges` and, for one service, `aliasDraftVerified`. The draft stays local. Verify clients and other differences with the deployment owner before any recreation.
 

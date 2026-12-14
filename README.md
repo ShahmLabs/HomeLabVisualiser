@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.68
+# Homelab Visualizer 0.69
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -231,6 +231,10 @@ Declared is the highest recognized declaration or Windows scope value. Observed 
 Open **Environment → Source files** to review skipped inputs first. **All sources** lists each file use per container, including base files, ordered overrides, environment files and optional project inputs found during the scan. The Keys column counts recognized declarations for that container. A zero can mean a file only changes other properties. **Show variables** opens the container. For a single container use **Files → Source files**. Use **All variables → Compare files** to compare declarations across containers.
 
 Use `homelab_environment(view="files")` for the same evidence. Filter by `component_id` or search a returned `fileId` in the files and layers views. File IDs group the recorded path across containers. A skipped filename from a Docker label cannot establish that the file still exists. The response omits full paths and file contents. Check `missing` for stale Docker evidence.
+
+**Source files → Deployment map** compares the order of the base file and overrides recorded by Docker with the current project map. Double-click a container or choose **Compare layers** to jump to the first difference. **All containers** returns to your selection. **Show variables** opens the same container. Hover over a filename for its path ID. A matching path does not verify the file contents or the running configuration.
+
+Use `homelab_environment(view="deployment")` for the ordered comparisons, including containers without editable preferences. Filter by component ID or search a filename or file ID. Map only and Docker only describe one position in the list. A different order can move the same file to another position. Missing service mappings remain unverified. This comparison does not open additional Compose files or replace skipped inputs with mapped files.
 
 YAML inventory rejects duplicate keys, aliases, merges and unsupported tags. Port sequences marked `!override` do not affect the environment inventory. Deployment review remains stricter. External includes and service inheritance leave coverage partial. Other recognized declarations remain available when an environment file fails.
 

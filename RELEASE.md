@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.68
+# Homelab Visualizer 0.69
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.69 preview
+
+Environment → Source files → Deployment map and the MCP environment tool now compare Compose paths in order, including read-only containers. Select a container to see both files at each position. Matching basenames from different directories have distinct path IDs.
+
+Of 28 live containers with Compose file labels, 13 matched the mapped order, 12 differed, two lacked verified maps and one service was absent from its project map. The ollama-cpu label and map name different health overrides. Both existing gaps in environment coverage remain visible. No deployment or AWAC settings changed.
 
 ## 0.68 preview
 

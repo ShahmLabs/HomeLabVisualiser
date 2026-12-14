@@ -47,6 +47,8 @@ async def check(entry):
                 assert status["kumaAllUp"] is (issues==0) and len(status["kumaReview"])==min(issues,10)
             else:
                 assert status["kumaAllUp"] is None
+            local = await call("verify",run=True,local_only=True)
+            assert any(row["name"]=="Collector privileges" and row["status"]=="Passed" for row in local["rows"])
             broker = await call("admin_status",include_schedules=True)
             if broker["online"] and broker.get("sessionMode")!="single":
                 assert not broker["canRequest"] and broker["schedules"]["expected"]==7

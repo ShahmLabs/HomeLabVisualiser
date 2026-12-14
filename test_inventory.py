@@ -6,6 +6,14 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_elevated_collector_exits_before_opening_inventory(self):
+        import server
+        from unittest.mock import patch
+        with patch.object(server.verification,"collector_elevated",return_value=True), patch.object(server,"DATA") as root:
+            with self.assertRaisesRegex(SystemExit,"Start menu"):
+                server.launch()
+            root.mkdir.assert_not_called()
+
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)

@@ -54,7 +54,7 @@ try {
     $boot = @($startup.rows | Where-Object setting -eq 'delayed')
     if ($startup.rows.Count -ne 3 -or $startup.broker -isnot [bool] -or $startup.serviceBroker -isnot [bool] -or
         $boot.Count -ne 1 -or $boot[0].key -ne 'jellyfinDelay') { throw 'Incomplete startup inspection' }
-    if ($startup.broker) {
+    if ($startup.broker -and $startup.sessionMode -ne 'single') {
         $schedules = .\Configure.ps1 -Portable:$Portable -Schedules
         foreach ($row in $schedules.rows) {
             if ($row.name -notlike '\Custom - *' -or $row.lastResult -cnotmatch '^0x[0-9A-F]{8}$' -or
@@ -278,7 +278,7 @@ try {
         JellyfinDelayed=if ($boot[0].unavailable) { 'Unavailable' } else { $boot[0].enabled }
         ServiceBroker=$startup.serviceBroker
         StartupBroker=$startup.broker
-        BrokerSchedules=if ($startup.broker) { $schedules.rows.Count } else { 'Offline' }
+        BrokerSchedules=if ($startup.sessionMode -eq 'single') { 'One action' } elseif ($startup.broker) { $schedules.rows.Count } else { 'Offline' }
         ComposeSettings=@($inventory.sources.Docker.environment | Where-Object comparison |
             ForEach-Object { $_.comparison.psobject.Properties.Value }).Count
         WindowsPreferences=$windows.rows.Count; MediaApps=$supported.Count; SeerrConnection=$seerr.connection.state

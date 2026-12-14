@@ -52,6 +52,9 @@ $ErrorActionPreference = 'Stop'
 $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }
 $session = Join-Path $root 'session.json'
 if ($Start) {
+    if (([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Start the collector from a standard PowerShell session.'
+    }
     $state = Get-Content -Raw -LiteralPath (Join-Path $root 'installation.json') | ConvertFrom-Json -AsHashtable
     if ($state.product -ne 'HomelabVisualizer' -or $state.active -notmatch '^release-[A-F0-9]{16}$') { throw 'Invalid installation.' }
     $entry = Join-Path $root $state.active 'server.py'

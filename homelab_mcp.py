@@ -1570,5 +1570,12 @@ async def homelab_acknowledge(id: int, opened: float, ctx: Context) -> dict[str,
 
 
 if __name__=="__main__":
+    import win32security
+    token = win32security.OpenProcessToken(win32api.GetCurrentProcess(),win32con.TOKEN_QUERY)
+    try:
+        if win32security.GetTokenInformation(token,win32security.TokenElevation):
+            raise SystemExit("Launch your MCP client as a standard user. Use the Windows broker for admin actions.")
+    finally:
+        token.Close()
     logging.disable(logging.CRITICAL)
     mcp.run(transport="stdio")

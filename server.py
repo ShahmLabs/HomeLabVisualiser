@@ -772,8 +772,14 @@ def open_window():
 
 
 def launch():
-    DATA.mkdir(exist_ok=True)
     background = "--background" in sys.argv
+    if verification.collector_elevated():
+        message = "Start Homelab Visualizer from the Start menu without Run as administrator."
+        if not background and sys.stderr is None:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None,message,"Homelab Visualizer",0x30)
+        raise SystemExit(message)
+    DATA.mkdir(exist_ok=True)
     session = DATA / "session.json"
     with (DATA / "instance.lock").open("a+b") as lock:
         lock.seek(0)

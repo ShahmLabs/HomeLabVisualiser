@@ -180,6 +180,13 @@ partial class Dashboard : Form {
 
     [STAThread]
     static void Main() {
+        using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent()) {
+            var user=new System.Security.Principal.WindowsPrincipal(identity);
+            if(user.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) {
+                MessageBox.Show("Open the dashboard from the Start menu without Run as administrator.","Homelab Visualizer");
+                return;
+            }
+        }
         SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
         ToolStripManager.Renderer=new MenuRenderer();

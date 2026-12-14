@@ -1,4 +1,5 @@
 """On-demand local checks with versioned, expiring evidence."""
+import ctypes
 import hashlib
 import http.client
 import json
@@ -26,7 +27,7 @@ import network
 import probe
 import settings
 
-VERSION = 9
+VERSION = 10
 LOCK = threading.Lock()
 
 
@@ -867,6 +868,15 @@ def media_checks(rows):
     return checks
 
 
+def collector_elevated():
+    # GetCurrentProcessToken pseudo-handle and TokenElevation information class.
+    value, size = ctypes.c_uint(), ctypes.c_uint()
+    if not ctypes.windll.advapi32.GetTokenInformation(ctypes.c_void_p(-4),20,ctypes.byref(value),
+                                                      ctypes.sizeof(value),ctypes.byref(size)):
+        raise ctypes.WinError()
+    return bool(value.value)
+
+
 def run(db, root, snapshot, probes):
     if not LOCK.acquire(blocking=False):
         raise ValueError("Verification is already running")
@@ -895,6 +905,10 @@ def run(db, root, snapshot, probes):
             if not count:
                 checks[key] = dict(name=key,source=key,status="Unknown",detail="No current observations",observed=now)
         status,detail,fingerprint = installed(root)
+        elevated = collector_elevated()
+        checks["privileges"] = dict(name="Collector privileges",source="Local",observed=now,
+            status="Failed" if elevated else "Passed",fingerprint=digest([os.getpid(),elevated]),
+            detail="Restart from a standard Windows session" if elevated else "Standard user · no elevation")
         checks["installation"] = dict(name="Installed files",source="Local",status=status,detail=detail,
                                       fingerprint=fingerprint,observed=now)
         if status=="Passed":
@@ -930,6 +944,8 @@ def report(db, root, snapshot):
         source = snapshot["sources"].get("Docker" if row["source"] == "Media" else row["source"],{})
         if version != VERSION:
             row["invalid"] = "Check definition changed"
+        elif uid == "privileges" and row["fingerprint"]!=digest([os.getpid(),collector_elevated()]):
+            row["invalid"] = "Collector session changed"
         elif uid == "installation" and row.get("fingerprint") != installed(root)[2]:
             row["invalid"] = "Installation changed"
         elif uid == "launchers" and row.get("fingerprint") != launchers(root,signature_only=True):

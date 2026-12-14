@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.75
+# Homelab Visualizer 0.76
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -319,6 +319,12 @@ Preview staging and approve the exact fingerprint to store the override in local
 Open a service draft and choose **Profiles** to store up to 50 named sets of supported choices. Profiles belong to a project unless you select All projects. Save profile creates an immutable entry. Save derived uses an existing base in this project or a shared base. Explicit choices override inherited values. Removing a referenced base is blocked. Load into draft updates matching fields in the current editor and leaves the rest unchanged. Profile names are visible locally. Keep secrets out of them.
 
 ## Local assistant
+
+Open **Settings → AWAC** or choose **Placement** in the controller or a model's details. **Inspect** shows the requested and observed profile, or a runner's expected device and context alongside the gateway reading. The table adds an Expected column when the values differ. RP can place the 4B runner on Intel graphics while keeping Gemma on CUDA.
+
+Use `homelab_settings(target="awac/residency")` for the same read-only comparison. A runner match requires a stable AWAC profile, current gateway evidence, a reviewed model name and digest, a compatible device and the expected token count. The device is the gateway identifier. Physical adapter identity is outside this check. A new model build needs review. The two samples can straddle a handoff. Refresh before acting on a discrepancy.
+
+**Reported** limits come from AWAC's RP policy even while another profile is active. The comparison reuses scheduled readings. It does not load models, issue inference requests, change AWAC settings or authorize inference.
 
 Choose **Settings → Local assistant → Edit** or use **Save as default** in an AI brief. Preview the gateway and preferred model, then approve the exact change. A saved preference never starts a model or requests a review. If the model leaves memory or its digest changes, select it again or choose **No preference**. History offers a restore preview when the previous selection can still be verified.
 

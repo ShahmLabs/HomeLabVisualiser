@@ -158,6 +158,12 @@ async def check(entry):
                 assert missing["after"]["count"]==path["user"]["count"]-1
                 assert (await call("apply",fingerprint=missing["fingerprint"]))["applied"] is False
                 assert json.loads(prompts[-1].split("\n",1)[1])==missing
+                if path["duplicates"]:
+                    both = await call("preview",target="user/PATH",values=dict(removeMissing=position,userDigest=path["user"]["digest"],removeDuplicates=True))
+                    assert both["positions"]==missing["positions"]+path["duplicates"]
+                    assert both["after"]["count"]==missing["after"]["count"]-len(path["duplicates"])
+                    assert (await call("apply",fingerprint=both["fingerprint"]))["applied"] is False
+                    assert json.loads(prompts[-1].split("\n",1)[1])==both
             if path["status"]=="Duplicates":
                 cleanup = await call("preview",target="user/PATH",values=dict(removeDuplicates=True))
                 assert cleanup["positions"]==path["duplicates"] and not cleanup["restoreEntries"]

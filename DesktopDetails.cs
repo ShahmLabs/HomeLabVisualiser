@@ -846,6 +846,8 @@ partial class Dashboard {
                         if(n.ContainsKey("missingPosition")) {
                             bool restore=before.Num("count")<after.Num("count");
                             diff.Rows.Add("User entry "+n.Str("missingPosition"),restore?"Absent":"Missing folder",restore?"Missing folder":"Removed");
+                            int copies=(int)Math.Abs(before.Num("count")-after.Num("count"))-1;
+                            if(copies>0) diff.Rows.Add("Duplicate entries",restore?0:copies,restore?copies:0);
                         }
                     } else if(n.Str("target").StartsWith("latency/")) {
                         diff.Rows.Add("Latency alert",LatencyRule(n.Get("before")),LatencyRule(n.Get("after")));

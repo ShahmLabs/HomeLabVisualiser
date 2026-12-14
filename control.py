@@ -209,10 +209,19 @@ def path_report(db, *, inspect=True, tools=False):
     return result
 
 
-def edit_path(raw,positions,restore):
+def edit_path(raw,positions,restore,missing=None):
     parts = raw.split(";")
-    for item in positions if restore else reversed(positions):
-        index,first = item["position"]-1,item["first"]-1
+    for item in sorted(positions,key=lambda p:p["position"],reverse=not restore):
+        index = item["position"]-1
+        if "first" not in item:
+            if restore and missing and 0<=index<=len(parts):
+                parts.insert(index,missing)
+            elif not restore and 0<=index<len(parts) and parts[index]==missing:
+                parts.pop(index)
+            else:
+                raise ValueError("Missing PATH entry changed.")
+            continue
+        first = item["first"]-1
         if not 0<=first<index<=len(parts):
             raise ValueError("PATH positions changed.")
         if restore:
@@ -224,32 +233,34 @@ def edit_path(raw,positions,restore):
     return ";".join(parts)
 
 
-def missing_entry(raw,position,prior=None):
+def missing_entry(raw,positions,prior=None):
+    position = positions[0]["position"]
     parts = raw.split(";")
     if prior is None:
         if not 1<=position<=len(parts) or len(parts)==1:
             raise ValueError("Choose a missing user folder.")
-        folder = parts.pop(position-1)
+        folder = parts[position-1]
     else:
         try:
             saved = json.loads(protect_token(prior["sealedEntry"],decrypt=True))
             folder = saved["folder"]
-            if (saved["nonce"]!=prior["nonce"] or saved["position"]!=position or not 1<=position<=len(parts)+1
+            if (saved["nonce"]!=prior["nonce"] or saved["position"]!=position
                     or not isinstance(folder,str) or ";" in folder):
                 raise ValueError
-            parts.insert(position-1,folder)
-            if path_identity(";".join(parts))!=prior["before"]:
+            revised = edit_path(raw,positions,True,folder)
+            if path_identity(revised)!=prior["before"]:
                 raise ValueError
         except (OSError,subprocess.SubprocessError,KeyError,ValueError,TypeError):
             raise ValueError("The protected PATH rollback could not be verified.") from None
     if path_folder(folder)!="Missing":
         raise ValueError("Folder is no longer confirmed missing. Refresh PATH.")
-    return ";".join(parts),folder
+    return (revised if prior is not None else edit_path(raw,positions,False,folder)),folder
 
 
 def path_preview(db,draft,prior=None):
     required = {"target","version","machine","user","action"}
-    if set(draft) not in (required,required|{"removeMissing"}) or draft["target"]!="user/PATH":
+    if (set(draft) not in (required,required|{"removeMissing"},required|{"removeMissing","removeDuplicates"})
+            or draft["target"]!="user/PATH" or draft.get("removeDuplicates",True) is not True):
         raise ValueError("Choose duplicate cleanup or one missing user folder.")
     missing = "removeMissing" in draft or bool(prior and prior.get("missingEntry"))
     report = path_report(db,inspect=missing)
@@ -269,13 +280,16 @@ def path_preview(db,draft,prior=None):
         if (action!="set" or type(position) is not int or
                 not restore and position not in report["missingPositions"]):
             raise ValueError("Choose one unique missing user folder from the latest review.")
-        positions = [dict(position=position)]
+        if draft.get("removeDuplicates") and not report["duplicates"]:
+            raise ValueError("No exact duplicates in the user PATH.")
+        if not prior:
+            positions = [dict(position=position)]+(report["duplicates"] if draft.get("removeDuplicates") else [])
     if not adopting and not positions:
         raise ValueError("No exact duplicates in the user PATH.")
     machine,user = path_values()
     if path_identity(machine)!=report["machine"] or path_identity(user)!=report["user"]:
         raise ValueError("PATH changed. Refresh and review again.")
-    revised = missing_entry(user,position,prior if restore else None)[0] if missing else edit_path(user,positions,restore)
+    revised = missing_entry(user,positions,prior if restore else None)[0] if missing else edit_path(user,positions,restore)
     if prior and path_identity(revised)!=prior["before"]:
         raise ValueError("Could not reconstruct the previous PATH.")
     plan = dict(target="user/PATH",scope="path",action=action,key="Path",path=r"HKCU\Environment",
@@ -873,7 +887,7 @@ def apply_user(db, plan, fingerprint):
                 if not last or last[0]!=plan["version"] or last[2]!="Verified":
                     raise ValueError("PATH receipt changed. Review again.")
                 prior = json.loads(last[1])
-            revised,folder = missing_entry(user,position,prior)
+            revised,folder = missing_entry(user,plan["positions"],prior)
             if prior is None:
                 payload = json.dumps(dict(nonce=plan["nonce"],position=position,folder=folder))
                 sealed = protect_token(payload)

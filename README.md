@@ -561,7 +561,9 @@ Choose **Windows → Compare scopes** to see one row per variable. Machine and U
 
 To remove a single missing user folder, select its row and choose **Remove entry**. Check the position and local folder in Plan details. Machine entries, duplicates, links, unchecked folders and the last remaining user entry are ineligible. The collector verifies the folder is still missing before writing. No files change. The receipt protects the removed name with Windows DPAPI. Restoration from History requires the same Windows profile, unchanged PATH values and a still-missing folder.
 
-For MCP, choose one number from `homelab_environment(view="path")` under `missingPositions`. Use that number and the report's `user.digest` in `homelab_preview(target="user/PATH", values={"removeMissing":position,"userDigest":digest})`. Review and approve the exact preview separately. Folder names and the encrypted rollback data stay out of MCP.
+**Review both** combines exact duplicates and one missing folder in a single user PATH change. If several folders are missing, select one first. The preview shows original positions. History restores both changes together.
+
+For MCP, choose one number from `homelab_environment(view="path")` under `missingPositions`. Use that number and the report's `user.digest` in `homelab_preview(target="user/PATH", values={"removeMissing":position,"userDigest":digest})`. Include `removeDuplicates: true` in the same values object to combine both changes. Review and approve the exact preview separately. Folder names and the encrypted rollback data stay out of MCP.
 
 **Windows → User settings** opens the supported preferences for your account. Choose **Inherit** to remove an override. The preview includes changed fields only. With MCP, use `homelab_preview_windows(values={"PYTHONUTF8":"1","PYTHONUNBUFFERED":"1"})` with changed keys only. Use null to remove a user override. Machine settings, unsupported values and preferences awaiting recovery cannot be included.
 

@@ -631,6 +631,19 @@ class SearchPath(unittest.TestCase):
         self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
         self.assertEqual(self.user,self.original)
 
+    def test_combined_cleanup_round_trips_original_positions_in_one_write(self):
+        self.user = self.original = r"C:\A;C:\A;D:\Missing;C:\B;C:\B;C:\A"
+        self.enterContext(patch.object(control,"path_folder",side_effect=lambda p:"Missing" if "Missing" in p else "Folder"))
+        draft = dict(self.draft,user=control.path_identity(self.user),removeMissing=3,removeDuplicates=True)
+        result = control.apply(self.db,control.preview(self.db,draft))
+        self.assertEqual(self.user,r"C:\A;C:\B")
+        self.write.assert_called_once()
+        for expected in (self.original,r"C:\A;C:\B"):
+            reverse = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+            result = control.apply(self.db,reverse)
+            self.assertEqual(self.user,expected)
+            self.assertEqual(control.receipts(self.db)[0]["missingPosition"],3)
+
     def test_reject_custom_edits_drift_and_unverified_write(self):
         with self.assertRaises(ValueError):
             control.preview(self.db,dict(self.draft,positions=[]))

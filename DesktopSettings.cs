@@ -580,16 +580,20 @@ partial class Dashboard {
         bool recovery=status=="Recovery required";
         var missing=report.Items("missingPositions").Select(x=>Convert.ToInt32(x)).ToArray();
         bool canRemove=report.Yes("matches") && missing.Length>0 && (status=="Missing folder" || status=="Duplicates");
-        var remove=Command(f,"Remove missing…",160,463,199);
+        bool combined=canRemove && status=="Duplicates";
+        var remove=Command(f,"Remove missing…",137,463,163);
         remove.Visible=canRemove; remove.Enabled=false; remove.BringToFront();
-        Action<int> reviewPath=async position=>{
+        var both=Command(f,"Review both…",448,463,132);
+        both.Visible=combined; both.Enabled=missing.Length==1; both.BringToFront(); Accent(both);
+        Action<int,bool> reviewPath=async (position,duplicates)=>{
             f.Enabled=false;
             try {
                 var draft=new Obj{{"target","user/PATH"},{"version",report.Get("version")},{"user",report.Get("user")},
                     {"machine",report.Get("machine")},{"action",recovery?"adopt":"set"}};
                 if(position>0) draft["removeMissing"]=position;
+                if(duplicates) draft["removeDuplicates"]=true;
                 var approval=await Api("windows/preview",draft);
-                string caption=position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
+                string caption=duplicates?"Clean up user PATH":position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
                 if(!f.IsDisposed && await Confirm(f,caption,"path",approval,PathImpact)) {
                     f.Close(); Reload(true);
                 }
@@ -597,7 +601,8 @@ partial class Dashboard {
                 if(!f.IsDisposed) MessageBox.Show(f,ex is ApiError?ex.Message:"Check History before retrying.","Windows PATH");
             } finally { if(!f.IsDisposed) f.Enabled=true; }
         };
-        remove.Click+=delegate { if(remove.Tag is int) reviewPath((int)remove.Tag); };
+        remove.Click+=delegate { if(remove.Tag is int) reviewPath((int)remove.Tag,false); };
+        both.Click+=delegate { reviewPath(missing.Length==1?missing[0]:(int)remove.Tag,true); };
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)+"\\";
         foreach(string scope in new[]{"Review","user","machine"}) {
             bool review=scope=="Review";
@@ -623,6 +628,7 @@ partial class Dashboard {
                 if(!list.Visible || !canRemove) return;
                 remove.Tag=list.SelectedRows.Count==1?list.SelectedRows[0].Tag:null;
                 remove.Enabled=remove.Tag is int;
+                both.Enabled=missing.Length==1 || remove.Enabled;
                 remove.Text=remove.Enabled?"Remove entry "+remove.Tag+"…":"Remove missing…";
             };
             list.SelectionChanged+=select;
@@ -630,8 +636,9 @@ partial class Dashboard {
         }
         Button preview=null;
         if(report.Yes("matches") && (status=="Duplicates" || recovery)) {
-            preview=Command(f,recovery?"Review recovery":"Deduplicate…",408,463,172); preview.BringToFront(); Accent(preview);
-            preview.Click+=delegate { reviewPath(0); };
+            preview=Command(f,recovery?"Review recovery":"Deduplicate…",combined?310:408,463,combined?128:172);
+            preview.BringToFront(); if(!combined) Accent(preview);
+            preview.Click+=delegate { reviewPath(0,false); };
         }
         var tools=DetailPage(f,"Tools","Executable","Entry","Folder","Skipped");
         tools.Columns[2].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
@@ -657,6 +664,7 @@ partial class Dashboard {
             note.Visible=tools.Visible;
             history.Visible=!tools.Visible;
             remove.Visible=!tools.Visible && canRemove;
+            both.Visible=!tools.Visible && combined;
             if(preview!=null) preview.Visible=!tools.Visible;
         };
         return f;
@@ -2340,15 +2348,15 @@ partial class Dashboard {
             impact="All users see changes after reload. Each app’s display preferences will be tracked. On failure, matching writes are reversed when safe. Check History for recovery.";
         } else if(route=="path") {
             if(plan.Yes("missingEntry")) {
-                impact=plan.Yes("restoreEntries")?"Adds the missing folder back to your user PATH for new sessions. No files change.":
-                    "New sessions will skip this folder. Restore requires this Windows profile and a still-missing folder.";
+                impact=plan.Yes("restoreEntries")?"Restores the listed entries in their original order for new sessions. No files change.":
+                    "New sessions will skip the listed entries. Restore requires this Windows profile and a still-missing folder.";
                 var entries=PathEntries(plan.Map("before"),EnvironmentVariableTarget.User);
                 int index=(int)plan.Rows("positions").First().Num("position")-1;
                 if(!plan.Yes("restoreEntries") && entries!=null && index>=0 && index<entries.Length)
                     Fact(exact,"Folder",entries[index]);
             }
-            foreach(var p in plan.Rows("positions")) {
-                string description=plan.Yes("missingEntry")?"Missing folder":"Copy of entry "+p.Str("first");
+            foreach(var p in plan.Rows("positions").OrderBy(p=>p.Num("position"))) {
+                string description=p.ContainsKey("first")?"Copy of entry "+p.Str("first"):"Missing folder";
                 changes.Rows.Add("User entry "+p.Str("position"),plan.Yes("restoreEntries")?"Absent":description,
                     plan.Yes("restoreEntries")?description:"Removed");
             }

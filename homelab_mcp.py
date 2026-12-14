@@ -926,7 +926,8 @@ def remember(adapter, approval):
     if adapter=="path":
         view.update(fields(plan,"machine positions restoreEntries missingEntry"))
         if plan.get("missingEntry"):
-            view["impact"] = ("Restore" if plan["restoreEntries"] else "Remove")+" one missing user PATH entry. New sessions only. No files change. Restoring requires the same Windows profile and a still-missing folder."
+            extra = " and all listed duplicates" if len(plan["positions"])>1 else ""
+            view["impact"] = ("Restore" if plan["restoreEntries"] else "Remove")+" one missing user PATH entry"+extra+". New sessions only. No files change. Restoring requires the same Windows profile and a still-missing folder."
     if adapter=="windows" and "changes" not in plan:
         view["stored"] = plan["source"]
         if plan["scope"]=="machine":
@@ -1283,18 +1284,21 @@ def preview_path(action,values=None):
                 values["userDigest"]!=report["user"]["digest"]):
             raise ToolError("Choose a current missingPositions entry and matching user.digest from the PATH report.")
         draft["removeMissing"] = position
+        if values.get("removeDuplicates") is True:
+            draft["removeDuplicates"] = True
     return remember("path",api("windows/preview",draft))
 
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH pass removeDuplicates=true or removeMissing=<one position> and userDigest=<user.digest> from homelab_environment(view="path"). Nothing applied."""
+    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
     if target.startswith("watch/"):
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Use enabled=true or false with the service watchTarget from homelab_components.")
         return remember("watch",api("watch/preview",dict(target=target,enabled=values["enabled"])))
     if target=="user/PATH":
-        if set(values)=={"removeMissing","userDigest"}:
+        if (set(values)=={"removeMissing","userDigest"} or
+                set(values)=={"removeMissing","userDigest","removeDuplicates"} and values["removeDuplicates"] is True):
             return preview_path("set",values)
         if set(values)!={"removeDuplicates"} or values["removeDuplicates"] is not True:
             raise ToolError("Choose removeDuplicates=true or one removeMissing position with userDigest.")

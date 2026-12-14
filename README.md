@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.95
+# Homelab Visualizer 0.96
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -501,6 +501,8 @@ In **Lidarr → Preferences → Release types**, choose which albums, singles, E
 In **Media apps → Bulk edit → Display preferences**, select Sonarr, Radarr, Lidarr or Prowlarr. Set shared display preferences and review each difference. Unchanged apps drop out of the preview. One remaining app uses its individual editor's approval path. All users of each selected application see changes after reloading.
 
 For a shared edit over MCP, use `homelab_preview_media(targets=["media/sonarr","media/radarr"], values={"theme":"dark"})`. Select two to four distinct targets with actual changes. Each must support every proposed value. Use **homelab_preview** for a single target.
+
+If WUD is busy or either lock cannot be verified, **Review changes** still shows the differences. Use **Back** to keep your draft. Run **Review changes** again after maintenance. MCP returns `previewOnly` and `requires` without an approval fingerprint. The same restriction applies to group restoration from History.
 
 Group changes require supported versions, readable WUD coordinator and managed update lock files and no application health errors. Lock checks are point-in-time observations. The visualizer records rollback values for every app before the first write and rechecks each full configuration, health and update activity before writing. It verifies each result and then checks the group again. The apps have separate APIs, so a partial write can occur.
 

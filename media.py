@@ -31,7 +31,8 @@ FIELDS = {
 CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
-INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "maximumSize": range(2**31)}}
+INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "retention": range(2**31),
+                                               "maximumSize": range(2**31)}}
 JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
 JELLYFIN_FIELDS = ("MinResumePct","MaxResumePct","MinResumeDurationSeconds","LibraryMonitorDelay",
                    "LogFileRetentionDays","ActivityLogRetentionDays")
@@ -376,7 +377,10 @@ def registry(db, rows, docker=None):
                 row.update(supported=False,blockedBy=other[0])
         saved = control.tracked_plan(db,target)
         if saved:
-            row.update(desired=saved["after"], drift=saved["after"] != row["values"],
+            observed = row["values"]
+            if section=="limits" and "retention" not in saved["after"]:
+                observed = {k:v for k,v in observed.items() if k!="retention"}
+            row.update(desired=saved["after"], drift=saved["after"] != observed,
                        sourceChanged=owner_changed(saved,row))
     return dict(apps=results)
 

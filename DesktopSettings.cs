@@ -145,9 +145,9 @@ partial class Dashboard {
             return AppName(parts[1])+(parts.Length==2?"":parts[2]=="limits"?" · Release limits":parts[2]=="rss"?" · RSS":" · "+Words(parts[2]));
         return DisplayName(target);
     }
-    const string LimitsImpact="Applies to future release choices. Zero means no delay or size cap. Restoring limits cannot undo downloads.";
+    const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
-        if(key=="maximumSize" && value is int && (int)value==0) return "Unlimited";
+        if((key=="maximumSize" || key=="retention") && value is int && (int)value==0) return "Unlimited";
         if(key=="minimumAge" && value is int && (int)value==0) return "No delay";
         return Val(value);
     }
@@ -590,6 +590,7 @@ partial class Dashboard {
             case "hideAvailable":return "Hide available titles";
             case "rssSyncInterval":return "RSS interval (minutes)";
             case "minimumAge":return "Minimum Usenet age (min)";
+            case "retention":return "Usenet retention (days)";
             case "maximumSize":return "Max release size (MB)";
             case "dl_limit":return "Download (KiB/s)";
             case "up_limit":return "Upload (KiB/s)";
@@ -680,7 +681,7 @@ partial class Dashboard {
                 else if(p.Key=="theme") options[p.Key]=new object[]{"auto","dark","light"};
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
-                else if(p.Key=="minimumAge" || p.Key=="maximumSize") bounds[p.Key]=new[]{0,Int32.MaxValue};
+                else if(p.Key=="minimumAge" || p.Key=="maximumSize" || p.Key=="retention") bounds[p.Key]=new[]{0,Int32.MaxValue};
                 else if(p.Key.EndsWith("_limit")) bounds[p.Key]=new[]{0,2097151};
                 else { footer.Text="Unsupported application field."; return; }
             }
@@ -770,7 +771,7 @@ partial class Dashboard {
             }
             if(previous.Count!=0 && canSet) {
                 restore=Command(form,"Load previous",22,y+33,132);
-                restore.Click+=delegate { load(previous); };
+                restore.Click+=delegate { load(values); load(previous); };
             }
             if(n.Map("rss").Yes("supported")) Command(form,"RSS schedule",166,y+33,131).Click+=delegate {
                 form.Close(); Edit(new Entry{id=r.id,record=n.Map("rss"),cells=r.cells},"media");
@@ -782,8 +783,8 @@ partial class Dashboard {
                 string option=(string)modes.First(b=>b.Checked).Tag;
                 bool editing=option=="set",desired=option=="desired";
                 draft["action"]=desired?"set":option;
+                load(values);
                 if(desired) load(n.Get("desired") as Obj ?? new Obj{{"value",n.Get("desired")}});
-                else load(values);
                 if(restore!=null) restore.Enabled=editing;
                 foreach(var c in controls.Values) c.Enabled=editing;
                 note.Text=editing || desired?impact:option=="external"?

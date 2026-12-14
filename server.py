@@ -304,6 +304,10 @@ def restore_preview(db,request,docker):
     if route=="media":
         section = plan.get("section")
         current,_ = media.verified_read(db,plan["app"],docker,section)
+        if section=="limits" and "retention" not in plan["after"]:
+            # Older receipts only covered age and size. Keep the observed retention.
+            for side in ("before","after"):
+                plan[side]["retention"] = current["values"]["retention"]
         if media.instance(current)!=plan["instance"] or current["values"]!=plan["after"]:
             raise ValueError("Application identity or preferences changed. Review the current settings.")
         return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],

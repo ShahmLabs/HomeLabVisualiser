@@ -303,6 +303,7 @@ def read(db, docker, snapshot, variables_only=False):
                         edit = item["supported"] and key in rules
                         scope = {"rss":"RSS","limits":"Release limits"}.get(section,"Application")
                         impact = {"minimumAge":"Delay new Usenet releases. Zero disables the delay.",
+                                  "retention":"Skip Usenet releases older than this many days. Zero removes the age limit.",
                                   "maximumSize":"Skip larger releases. Zero removes the size limit."}.get(key)
                         row = field("media",target,key,name,scope,source,
                                     impact or ("Indexer schedule" if section=="rss" else "All transfers" if name=="qbittorrent" else "All users"),
@@ -346,7 +347,8 @@ def read(db, docker, snapshot, variables_only=False):
         editor = editors.get(target,{})
         if "desired" in editor and adapter != "compose" and "access" not in row:
             desired = editor["desired"]
-            row["desired"] = desired[row["key"]] if isinstance(desired,dict) else desired
+            if not isinstance(desired,dict) or row["key"] in desired:
+                row["desired"] = desired[row["key"]] if isinstance(desired,dict) else desired
         if editor.get("outcome") in ("Pending","Recovery required"):
             row["status"] = editor["outcome"]
         elif editor.get("sourceChanged") and row.get("status") != "Unavailable":

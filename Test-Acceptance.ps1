@@ -115,7 +115,7 @@ try {
         if (!$limits -or $limits.binding.uid -ne $app.binding.uid -or $limits.source -ne $app.rss.source) {
             throw 'Release limits and RSS were not observed from the same configuration'
         }
-        foreach ($key in 'minimumAge','maximumSize') {
+        foreach ($key in 'minimumAge','retention','maximumSize') {
             $field = @($index.rows | Where-Object { $_.target -eq "media/$($app.app)/limits" -and $_.key -eq $key })
             if ($field.Count -ne 1 -or $field[0].stored -ne $limits.values.$key -or
                 $field[0].PSObject.Properties.Name -contains 'effective') {

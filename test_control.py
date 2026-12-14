@@ -633,9 +633,9 @@ class MediaSettings(unittest.TestCase):
         self.indexer = dict(id=1,minimumAge=0,maximumSize=0,retention=30,rssSyncInterval=120)
         original = self.indexer.copy()
         app = media.registry(self.db,self.docker())["apps"][0]
-        limits = dict(self.draft,section="limits",source=app["limits"]["source"],values=dict(minimumAge=15,maximumSize=4096))
+        limits = dict(self.draft,section="limits",source=app["limits"]["source"],values=dict(minimumAge=15,retention=365,maximumSize=4096))
         rss = dict(self.draft,section="rss",source=app["rss"]["source"],values=dict(rssSyncInterval=60))
-        for invalid in [dict(minimumAge=True),dict(maximumSize=-1),dict(retention=0),dict(minimumAge=2**31)]:
+        for invalid in [dict(minimumAge=True),dict(maximumSize=-1),dict(retention=-1),dict(minimumAge=2**31)]:
             with self.assertRaises(ValueError):
                 media.preview(self.db,dict(limits,values={**limits["values"],**invalid}),self.docker)
         stale = media.preview(self.db,rss,self.docker)
@@ -661,6 +661,21 @@ class MediaSettings(unittest.TestCase):
         self.assertFalse(blocked["supported"])
         with self.assertRaisesRegex(ValueError,"indexer receipt"):
             media.preview(self.db,dict(rss,revision=blocked["revision"],source=blocked["source"]),self.docker)
+
+    def test_previous_limits_do_not_own_retention(self):
+        settings.initialize_settings(self.db)
+        self.interval = 120
+        self.indexer = dict(id=1,minimumAge=0,maximumSize=0,retention=30,rssSyncInterval=120)
+        with patch.dict(media.INDEXER_FIELDS,limits={"minimumAge":range(2**31),"maximumSize":range(2**31)}):
+            prior,_ = media.verified_read(self.db,"sonarr",self.docker,"limits")
+            draft = dict(self.draft,section="limits",source=prior["source"],values=dict(minimumAge=15,maximumSize=0))
+            receipt = media.apply(self.db,media.preview(self.db,draft,self.docker),self.docker)
+        self.indexer["retention"] = 90
+        limits = media.registry(self.db,self.docker())["apps"][0]["limits"]
+        self.assertFalse(limits["drift"])
+        self.assertNotIn("retention",limits["desired"])
+        undo = restore_preview(self.db,dict(id=receipt["id"],fingerprint=receipt["fingerprint"]),self.docker)
+        self.assertEqual(undo["plan"]["after"],dict(minimumAge=0,retention=90,maximumSize=0))
 
     def test_concurrent_edit_before_write_is_never_reverted(self):
         approval = media.preview(self.db,self.draft,self.docker)

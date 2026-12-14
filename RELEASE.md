@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.120
+# Homelab Visualizer 0.121
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.121 preview
+
+Scheduler failures can trigger an Events refresh between full scans. Routine reads use Windows Event Log APIs directly and retain the existing cursor and gap checks. Windows inventory reuses task registrations within each scan.
+
+On December 14, all selected fields matched the PowerShell reader on 500 retained events and 22 incremental events. One 22-record comparison took 4 ms with the native reader and 631 ms with PowerShell. Two separate failure notifications reached the standalone reader in 764 and 911 ms. These samples do not establish sustained performance or dashboard delivery time.
 
 ## 0.120 preview
 

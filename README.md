@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.148
+# Homelab Visualizer 0.149
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -782,6 +782,19 @@ To connect, enter an existing Seerr API key and a lifetime of 1–365 days. The 
 Only the encrypted key and its binding are saved in the connections table. The key is bound to this Windows account, service, container ID, image ID, port, version of the connection and expiry. The API, receipts, AI and diagnostics exclude it. An expired or changed binding requires reconnecting. To rotate, obtain the replacement from Seerr and preview a replacement here. An unsuccessful replacement keeps the previous connection. Preview disconnect removes the local reference after approval, even if Seerr is offline. To revoke access in Seerr, use Seerr's own key management. Disconnecting does not erase older encrypted backups. Uninstall retains the database. Review connections after restoring a backup.
 
 Configured means a current local reference matches this binding. Edits require a fresh authenticated check. An approved settings change posts only changed booleans to the fixed main settings route. Verification compares authenticated values with the public settings seen by clients. On disagreement, check History before retrying. The previous selections are available for a new approved rollback when the source is still supported. Neither connecting nor reading the public settings authorizes a change.
+
+## PowerShell change review
+
+Start PowerShell as a standard user. Elevated dashboard, collector and MCP launches are rejected. Use the dashboard for Windows actions that require UAC.
+
+List managed projects with `.\Configure.ps1 -Compose -Deployments`. For example, preview a local Compose file without deploying it.
+
+```powershell
+$draft = .\Configure.ps1 -Adapter deploy -Preview @{text=(Get-Content .\compose.yaml -Raw); override=''; inputs=''}
+$draft.plan | ConvertTo-Json -Depth 16
+```
+
+After reviewing the complete plan, use `.\Configure.ps1 -Approve $draft -ConfirmName '<exact name>'` for `deploy`, `config` or `restart`. For `watch` and `dns` use `-Approve $draft` alone. Each adapter takes the same preview fields as its local API route.
 
 ## CLI and additional API routes
 

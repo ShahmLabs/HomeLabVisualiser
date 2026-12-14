@@ -1,8 +1,13 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.148 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.149 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
+
+## Remaining verification
+
+- Exercise full one-hour expiry during authorized Windows work. Short expiry and early termination were checked separately.
+- Keep direct CPU limit editing for external stacks deferred. In a disposable Docker trial, setting CPU count to zero left the prior cap in place.
 
 ## Open operational work
 

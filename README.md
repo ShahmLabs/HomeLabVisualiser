@@ -202,6 +202,53 @@ Verification checks two local endpoints separately from Docker health. A matchin
 
 **Needs review** groups a passing endpoint with its missing Docker probe. Choose **Show all** to see each result separately. When both checks are current, MCP includes the independent evidence under `endpoint` on the container row even when passing rows are filtered out.
 
+#### Docker health checks for owner review
+
+These are separate drafts for two different Compose projects. Each command passed inside its running container on December 14, 2026. The visualizer does not install them. Merge only the matching service's healthcheck into its owner's deployment source. Do not edit AWAC's generated relay override.
+
+The gateway check verifies a model list without loading a model. A failure can also indicate an unavailable upstream.
+
+```yaml
+services:
+  awac-gateway:
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -B
+        - -c
+        - >-
+          import json,sys,urllib.request as u;
+          r=u.urlopen('http://127.0.0.1:11434/api/tags',timeout=3);
+          sys.exit(0 if r.status==200 and isinstance(json.load(r)['models'],list) else 1)
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+```
+
+PocketRisu checks the HTML page without signing in or following redirects.
+
+```yaml
+services:
+  pocketrisu:
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)})
+          .then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1))
+          .catch(()=>process.exit(1))
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+```
+
+Before deployment, verify the resolved project differs only by the intended check, review unhealthy-state automation and preserve the previous configuration and image. Each service needs an approved recreation and a brief interruption. Verify Docker health and independent endpoint access afterward. Rollback requires restoring the previous configuration and recreating the affected service with its original image.
+
 ## Data and trust boundary
 
 Under **Inventory → Service**, search by Windows service name or display name. **Needs** and **Used by** count direct links between observed Windows services. **Inspect** includes the exact name, process ID when present, running dependent count and whether the service reported accepting stop requests. This flag cannot establish permission or whether stopping is safe. **Impact** traces possible consequences without changing the service. Configured startup requirements alone cannot prove a runtime outage.

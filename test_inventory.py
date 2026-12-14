@@ -59,11 +59,13 @@ class InventoryTests(unittest.TestCase):
         checks = results()
         self.assertEqual(checks["container:ui"]["status"],"Unknown")
         self.assertEqual(checks[uid]["status"],"Passed")
+        self.assertEqual(checks["container:ui"]["endpoint"]["status"],"Passed")
         self.assertTrue(checks[uid]["review"])
         self.assertNotIn("invalid",checks[uid])
         docker = snapshot["sources"]["Docker"]
         docker["observed"] -= 500
         self.assertEqual(results()[uid]["invalid"],"Docker observation stale")
+        self.assertNotIn("endpoint",results()["container:ui"])
         ports["6001/tcp"][0]["HostIp"] = "0.0.0.0"
         snapshot["sources"]["Docker"] = graph("Docker",[row])
         self.assertIn("invalid",results()[uid])

@@ -567,10 +567,15 @@ partial class Dashboard {
                     show("Expires",When(n.Get("expires")));
                     show("Scope","Configured certificate only. Trust and the live TLS connection are untested.");
                 } else show("Evidence",n.Str("detail"));
+                var endpoint=n.Map("endpoint");
+                if(endpoint.Count>0) {
+                    show(endpoint.Str("source")+" endpoint",endpoint.Str("status")+"    ·    "+When(endpoint.Get("observed")));
+                    show("Endpoint evidence",endpoint.Str("detail"));
+                }
                 show("Check run",When(extra.Get("checked")));
-                if(row.id.StartsWith("endpoint:")) show("Scope",n.Str("source")=="AWAC"?
+                if(row.id.StartsWith("endpoint:") || endpoint.Count>0) show("Scope",endpoint.Str("source",n.Str("source"))=="AWAC"?
                     "AWAC reports local HTTP readiness from a sample up to 45 seconds old. Sign-in and app functions are untested.":
-                    "The gateway returned model metadata. No inference was requested.");
+                    "The check requests model metadata only. It does not run inference.");
                 if(secondary.Visible) action(secondary.Text,132,More);
             } else if(page=="Backups") {
                 var result=n.Map("result");

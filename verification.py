@@ -311,19 +311,19 @@ def endpoint_checks(sources, checks):
         observed = data.get("observed")
         status,detail = "Unknown",source+" observation unavailable"
         if observed and not data.get("error") and not data.get("pending"):
-            if source=="Ollama":
+            try:
+                started = datetime.fromisoformat(node["started"]).timestamp()
+            except (KeyError,TypeError,ValueError,OverflowError,OSError):
+                started = observed
+            # AWAC's HTTP sample may predate the telemetry read by up to 45 seconds.
+            if observed-started <= (45 if source=="AWAC" else 0):
+                detail = "Waiting for a post-start sample"
+            elif source=="Ollama":
                 if any(n["kind"]=="model" for n in data["nodes"].values()):
                     status,detail = "Passed","Catalog and residency APIs responded"
             else:
                 online = data["nodes"].get("controller:AWAC",{}).get("pocketRisuOnline")
-                try:
-                    started = datetime.fromisoformat(node["started"]).timestamp()
-                except (KeyError,TypeError,ValueError,OverflowError,OSError):
-                    started = observed
-                # AWAC's independent HTTP sample may predate the telemetry read by up to 45 seconds.
-                if observed-started<=45:
-                    detail = "Waiting for a post-start sample"
-                elif type(online) is bool:
+                if type(online) is bool:
                     status,detail = ("Passed","HTTP responder online") if online else ("Review","HTTP readiness not confirmed")
         checks["endpoint:"+uid] = dict(name=name,source=source,status=status,detail=detail,
             observed=observed,container=uid,fingerprint=digest([checks[uid]["fingerprint"],status,detail]))
@@ -674,4 +674,8 @@ def report(db, root, snapshot):
                 if row.get("invalid") or row["status"]!="Passed"}
     for uid,row in checks.items():
         row["review"] = (row.get("container") or uid) in affected
+        endpoint = checks.get("endpoint:"+uid)
+        if (endpoint and endpoint.get("container")==uid and row["detail"]=="No Docker health probe"
+                and not row.get("invalid") and not endpoint.get("invalid")):
+            row["endpoint"] = {k:endpoint[k] for k in ("source","status","detail","observed")}
     return dict(id=run_id,checked=checked,version=version,checks=checks)

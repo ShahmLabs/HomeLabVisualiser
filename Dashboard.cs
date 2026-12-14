@@ -916,7 +916,8 @@ partial class Dashboard : Form {
             int count=rows.Count(r=>r.record.ContainsKey("invalid") || r.record.Str("status")!="Passed");
             review.Visible=term=="" && count>0 && rows.Any(r=>!r.record.Yes("review"));
             review.Text=reviewOnly?"Show all":"Needs review";
-            if(review.Visible && reviewOnly && term=="") query=query.Where(r=>r.record.Yes("review"));
+            if(review.Visible && reviewOnly && term=="") query=query.Where(r=>r.record.Yes("review") &&
+                !(r.id.StartsWith("endpoint:") && extra.Map("checks").Map(r.record.Str("container")).Map("endpoint").Str("status")=="Passed"));
             subtitle.Text=term!=""?"Search results":rows.Count==0?"No saved checks":count==0?"All passed":count+" to review";
         }
         if(page=="Settings" || page=="Environment") {
@@ -1333,8 +1334,9 @@ partial class Dashboard : Form {
                 var n=(Obj)p.Value;
                 string label=p.Key.StartsWith("container:") || p.Key.StartsWith("endpoint:")?ServiceName(n.Str("name")):
                     DisplayName(n.Str("name")).Replace(" | "," · ");
-                Row(p.Key,n,label,n.Str("source"),n.ContainsKey("invalid")?"Recheck":n.Str("status"),
-                    n.Str("invalid",n.Str("detail")));
+                string evidence=n.Str("invalid",n.Str("detail"));
+                if(n.Map("endpoint").Str("status")=="Passed") evidence="No probe   ·   "+n.Map("endpoint").Str("source")+" endpoint passed";
+                Row(p.Key,n,label,n.Str("source"),n.ContainsKey("invalid")?"Recheck":n.Str("status"),evidence);
             }
         } else if(page=="Backups") {
             var disk=extra.Map("disk");

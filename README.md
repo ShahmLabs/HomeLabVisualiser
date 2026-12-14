@@ -198,7 +198,9 @@ Verification opens on exceptions and related checks for the same container. Sear
 
 In MCP, `homelab_verify()` returns exceptions with component IDs where available. Pass `component_id` to see that component's results and counts, including successes. Setting `run=true` refreshes the whole report before filtering. Invalidated checks return `status=Invalid` and retain their original `recordedStatus`.
 
-Version 6 checks two local endpoints separately from Docker health. A matching container name, reviewed image ID, Compose service and loopback binding are required. The Ollama check reads the model catalog and residency list without running inference. AWAC's PocketRisu HTTP observation may be up to 45 seconds old at collection. A recent restart can leave the result unknown. An HTTP response cannot verify user sign-in or application functions. Neither result substitutes for a missing Docker probe.
+Verification checks two local endpoints separately from Docker health. A matching container name, reviewed image ID, Compose service and loopback binding are required. The Ollama check reads the model catalog and residency list without running inference. AWAC's PocketRisu HTTP observation may be up to 45 seconds old at collection. A recent restart can leave the result unknown. An HTTP response cannot verify user sign-in or application functions. Neither result substitutes for a missing Docker probe.
+
+**Needs review** groups a passing endpoint with its missing Docker probe. Choose **Show all** to see each result separately. When both checks are current, MCP includes the independent evidence under `endpoint` on the container row even when passing rows are filtered out.
 
 ## Data and trust boundary
 

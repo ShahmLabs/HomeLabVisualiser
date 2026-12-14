@@ -760,7 +760,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
         status = "Invalid" if check.get("invalid") else check["status"]
         counts[status] += 1
         if component_id or include_passed or status!="Passed":
-            row = fields(check,"name status invalid detail source observed ttl answers hostnameMatches validFrom expires")
+            row = fields(check,"name status invalid detail source observed ttl answers hostnameMatches validFrom expires endpoint")
             if status=="Invalid":
                 row.update(status=status,recordedStatus=check["status"])
             if identity:

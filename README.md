@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.77
+# Homelab Visualizer 0.78
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -428,7 +428,7 @@ Review the next sign-in effect, expiry, target and fingerprint. Request administ
 
 Choose **Media apps → Preferences** to change the clock and short or long date formats for all users of one application. Sonarr, Radarr and Lidarr support calendar headings. Radarr also supports movie runtime in minutes or hours and minutes. The examples use Tuesday, 4 March 2025 at 17:30 and a 75-minute movie. The choices come from the UI bundles of the supported versions. Custom formats stay masked and unchanged. The source fingerprint covers the whole UI configuration, including fields outside the editor. Restoring an older receipt preserves newer fields it never tracked.
 
-In **Media apps → Bulk edit**, select Sonarr, Radarr, Lidarr or Prowlarr. Set shared display preferences and review each difference. Unchanged apps drop out of the preview. One remaining app uses its individual editor's approval path. All users of each selected application see changes after reloading.
+In **Media apps → Bulk edit → Display preferences**, select Sonarr, Radarr, Lidarr or Prowlarr. Set shared display preferences and review each difference. Unchanged apps drop out of the preview. One remaining app uses its individual editor's approval path. All users of each selected application see changes after reloading.
 
 For a shared edit over MCP, use `homelab_preview_media(targets=["media/sonarr","media/radarr"], values={"theme":"dark"})`. Select two to four distinct targets with actual changes. Each must support every proposed value. Use **homelab_preview** for a single target.
 
@@ -466,6 +466,12 @@ Use **Release limits** on Sonarr, Radarr or Lidarr to set a minimum age for new 
 The limits and RSS editors have separate histories but update the same native resource. A new receipt in either invalidates a pending approval in the other. Both preserve unrelated fields, verify the full configuration and check scheduler identity and interval. An uncertain write blocks further changes to that indexer resource until the operator reconciles the affected section. Use History → Preview restore to review a compensating change.
 
 For Sonarr, Radarr and Lidarr, the RSS control affects polling of all enabled RSS indexers. It accepts whole minutes from 10 through 120. A shorter interval can cause a sync to become due immediately or increase requests. A longer interval can delay detection. The editor stays read-only if the app version, schema, scheduler identity or interval cannot be verified. Prowlarr job schedules are read-only.
+
+Use **Media apps → Bulk edit → RSS schedules** to compare intervals and next runs. The editor starts with the first selected app's current interval. Estimated daily syncs sum 1,440 divided by each selected interval. Request counts depend on the indexers. Only changed schedules enter the approval plan.
+
+For MCP, check `homelab_settings(query="rssSyncInterval")` and select two or three distinct targets that need a change. For example, `homelab_preview_media(targets=["media/sonarr/rss","media/radarr/rss"], values={"rssSyncInterval":60})` prepares a shared interval. Use `homelab_preview` for a single target. Keep schedule changes separate from display preferences.
+
+The group follows the same health, maintenance, approval and receipt checks as shared display changes. The collector waits for the native scheduler to adopt each interval and rechecks the entire group. Restoring any member previews each app's own previous interval. Reversal cannot undo requests or downloads. If a scheduler fails to catch up, check each receipt for rollback or recovery status.
 
 Preview and approve the exact application and interval. The visualizer preserves other indexer fields, polls the scheduler for adoption with a five-second deadline and verifies the configuration, task identity, interval and application response. On failure it attempts restoration only while the written configuration and task remain identifiable. Returning to a previous interval cannot reverse requests already made. Use Load previous for rollback or Load desired to review correction of drift. Display preferences have independent revisions.
 

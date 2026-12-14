@@ -104,6 +104,13 @@ async def check(entry):
             assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
+            path = await call("environment",view="path")
+            if path["status"]=="Duplicates":
+                cleanup = await call("preview",target="user/PATH",values=dict(removeDuplicates=True))
+                assert cleanup["positions"]==path["duplicates"] and not cleanup["restoreEntries"]
+                assert cleanup["after"]["count"]==path["user"]["count"]-len(path["duplicates"])
+                assert (await call("apply",fingerprint=cleanup["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==cleanup
             monitors = (await call("settings",query="latencyAlert",limit=50))["rows"]
             editable_monitor = next((r for r in monitors if r["access"]=="Edit" and r["stored"] is None),None)
             if editable_monitor:

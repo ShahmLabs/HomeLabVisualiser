@@ -233,6 +233,47 @@ class ComposeOverrides(unittest.TestCase):
         self.assertIsNone(control.latest(self.db,self.target))
 
 
+class SearchPath(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        control.initialize(self.db)
+        settings.initialize_settings(self.db)
+        self.machine = r"C:\Tools"
+        self.user = self.original = r"C:\Tools;D:\Private;C:\Tools;C:\tools;D:\Private;C:\Tools"
+        self.enterContext(patch.object(control,"path_values",side_effect=lambda:(self.machine,self.user)))
+        self.write = self.enterContext(patch.object(control,"write_user",side_effect=lambda k,v:setattr(self,"user",v)))
+        self.fresh = self.enterContext(patch.object(control,"fresh_environment",side_effect=lambda **kw:self.machine+";"+self.user))
+        report = control.path_report(self.db,inspect=False)
+        self.draft = dict(target="user/PATH",version=0,user=report["user"],machine=report["machine"],action="set")
+
+    def test_preserve_order_and_restore_from_positions(self):
+        request = control.preview(self.db,self.draft)
+        result = control.apply(self.db,request)
+        self.assertEqual(self.user,r"C:\Tools;D:\Private;C:\tools")
+        self.assertNotIn("Private",control.latest(self.db,"user/PATH")[1])
+        reverse = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+        self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
+        self.assertEqual(self.user,self.original)
+        with self.assertRaises(ValueError):
+            control.apply(self.db,request)
+        self.assertEqual(self.write.call_count,2)
+
+    def test_reject_custom_edits_drift_and_unverified_write(self):
+        with self.assertRaises(ValueError):
+            control.preview(self.db,dict(self.draft,positions=[]))
+        request = control.preview(self.db,self.draft)
+        self.machine += r";C:\Other"
+        with self.assertRaises(ValueError):
+            control.apply(self.db,request)
+        self.write.assert_not_called()
+        self.machine = r"C:\Tools"
+        self.fresh.side_effect = lambda **kw:self.machine+";"+self.original
+        with self.assertRaisesRegex(ValueError,"Rolled back"):
+            control.apply(self.db,request)
+        self.assertEqual(self.user,self.original)
+
+
 class WindowsPreferences(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
@@ -242,7 +283,7 @@ class WindowsPreferences(unittest.TestCase):
         self.key = "DOCKER_CLI_HINTS"
         self.draft = dict(target="user/"+self.key, version=0, observed="false", action="set", value="true")
         self.enterContext(patch.object(control, "stored", side_effect=lambda scope,key: self.values[scope] if key == self.key else None))
-        self.fresh = self.enterContext(patch.object(control, "fresh_environment", side_effect=lambda: {
+        self.fresh = self.enterContext(patch.object(control, "fresh_environment", side_effect=lambda path_only=False: None if path_only else {
             self.key: self.values["user"] if self.values["user"] is not None else self.values["machine"]}))
         self.write = self.enterContext(patch.object(control, "write_user", side_effect=lambda k,v: self.values.update(user=v)))
         self.machine = self.enterContext(patch.object(control, "write_machine"))

@@ -24,6 +24,7 @@ partial class Dashboard {
     static string SettingOwner(Obj field) {
         if(field.Str("containerUid")!="") return field.Str("containerUid");
         string adapter=field.Str("adapter");
+        if(adapter=="path") return "windows";
         return adapter=="media" || adapter=="compose"?field.Str("target"):adapter;
     }
     string OwnerTitle(string id,Obj field) {
@@ -157,6 +158,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
+        if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
         if(target=="assistant") return "Local assistant";
         if(target=="Monitoring") return "Visualizer settings";
@@ -209,6 +211,7 @@ partial class Dashboard {
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         object v=n[field];
+        if(n.Str("adapter")=="path" && v is int) return v+((int)v==1?" entry":" entries");
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
@@ -364,6 +367,74 @@ partial class Dashboard {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
         } finally { if(!IsDisposed && token==generation) Actions(); }
     }
+    const string PathImpact="Only your user PATH changes. Running processes keep their environment. New sessions use the revised order.";
+    async void ReviewPath() {
+        int token=generation;
+        searchPath.Enabled=false;
+        try {
+            var report=await Api("windows/path");
+            if(!IsDisposed && generation==token) using(var sheet=PathSheet(report)) sheet.ShowDialog(this);
+        } catch(Exception ex) {
+            if(!IsDisposed && generation==token) footer.Text=ex is ApiError?ex.Message:"Could not read PATH. Refresh and try again.";
+        } finally { if(!IsDisposed) searchPath.Enabled=true; }
+    }
+    static string[] PathEntries(Obj identity,EnvironmentVariableTarget scope) {
+        if(identity.Count==0) return null;
+        string raw=Environment.GetEnvironmentVariable("Path",scope);
+        if(raw==null) return null;
+        using(var sha=System.Security.Cryptography.SHA256.Create()) {
+            string digest=BitConverter.ToString(sha.ComputeHash(Encoding.Unicode.GetBytes(raw))).Replace("-","");
+            if(!digest.Equals(identity.Str("digest"),StringComparison.OrdinalIgnoreCase)) return null;
+        }
+        return raw.Split(';');
+    }
+    Form PathSheet(Obj report) {
+        var user=PathEntries(report.Map("user"),EnvironmentVariableTarget.User);
+        var machine=PathEntries(report.Map("machine"),EnvironmentVariableTarget.Machine);
+        bool ready=user!=null && machine!=null;
+        string status=report.Str("status");
+        var f=Details("Windows PATH","Windows search path",ready?
+            machine.Length+" machine entries   ·   "+user.Length+" user entries   ·   "+(report.Yes("matches")?"New session verified":"New session differs"):
+            status=="Unavailable"?"Review requires plain, absolute paths in both Windows registry values.":"PATH changed during review. Reopen to refresh.",
+            ready?status:"Unavailable");
+        var history=Command(f,"History",22,463,105); history.BringToFront();
+        history.Click+=delegate { f.Close(); Navigate("History",ownerId:"user/PATH"); };
+        if(!ready) return f;
+        string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)+"\\";
+        foreach(string scope in new[]{"Review","user","machine"}) {
+            bool review=scope=="Review";
+            var list=DetailPage(f,Sentence(scope),review?"Entry":"Order","Folder","Finding");
+            list.Columns[0].FillWeight=65; list.Columns[1].FillWeight=235;
+            foreach(var row in report.Rows("rows").OrderByDescending(r=>r.Str("scope")=="user")) {
+                string source=row.Str("scope"),state=row.Str("state");
+                bool copy=row.ContainsKey("first");
+                if(review?!copy && state=="Folder":source!=scope) continue;
+                string entry=(source=="user"?user:machine)[(int)row.Num("position")-1];
+                if(entry.StartsWith(home,StringComparison.OrdinalIgnoreCase)) entry="~\\"+entry.Substring(home.Length);
+                string finding=copy?"Copy of "+row.Str("first"):"";
+                if(state!="Folder") finding+=(copy?" · ":"")+state;
+                list.Rows.Add((review?Sentence(source)+" ":"")+row.Str("position"),entry,finding==""?"—":finding);
+            }
+            if(review && list.RowCount==0) list.Rows.Add("","No duplicate or unavailable folders.","");
+        }
+        bool recovery=status=="Recovery required";
+        if(report.Yes("matches") && (status=="Duplicates" || recovery)) {
+            var preview=Command(f,recovery?"Review recovery":"Preview cleanup",408,463,172); preview.BringToFront(); Accent(preview);
+            preview.Click+=async delegate {
+                f.Enabled=false;
+                try {
+                    var approval=await Api("windows/preview",new { target="user/PATH",version=report.Get("version"),
+                        user=report.Get("user"),machine=report.Get("machine"),action=recovery?"adopt":"set" });
+                    if(!f.IsDisposed && await Confirm(f,recovery?"Review interrupted change":"Remove duplicate entries","path",approval,PathImpact)) {
+                        f.Close(); Reload(true);
+                    }
+                } catch(Exception ex) {
+                    if(!f.IsDisposed) MessageBox.Show(f,ex is ApiError?ex.Message:"Check History before retrying.","Windows PATH");
+                } finally { if(!f.IsDisposed) f.Enabled=true; }
+            };
+        }
+        return f;
+    }
     async void PreviewRestore(Obj receipt) {
         string route=receipt.Str("restore");
         if(route=="") return;
@@ -377,13 +448,14 @@ partial class Dashboard {
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="assistant"?"assistant preferences":route=="startup"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
+                route=="assistant"?"assistant preferences":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="assistant"?AssistantImpact:
                 route=="latency"?LatencyImpact:
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
                 route=="startup"?StartupImpact(plan):
+                route=="path"?PathImpact:
                 route=="windows"?"Updates the Windows environment for new processes.":
                 plan.Str("section")=="rss"?"Changes the RSS schedule for all indexers. A sync may run immediately.":
                 plan.Str("section")=="limits"?LimitsImpact:
@@ -601,6 +673,9 @@ partial class Dashboard {
             case "Settings":
                 var field=row.record;
                 string target=field.Str("target"),route=field.Str("adapter");
+                if(route=="path" || (page=="Environment" && variableOwner=="windows" && field.Str("key")=="PATH")) {
+                    ReviewPath(); break;
+                }
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
                 if(route=="ram") {
@@ -1241,6 +1316,7 @@ partial class Dashboard {
             if(!fields.ContainsKey(key)) return "Not tracked";
             object v=fields[key];
             if(target=="media/jellyfin") return JellyfinValue(key,v);
+            if(target=="user/PATH") return fields.Map(key).Str("count")+" entries";
             if(target.StartsWith("user/") || target.StartsWith("machine/")) return WindowsValue(v);
             return LimitValue(key,v);
         };
@@ -1280,6 +1356,7 @@ partial class Dashboard {
         if(route=="latency") target=DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
+        if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         var changes=DetailPage(review,tracking?"Tracking":"Changes",
@@ -1294,6 +1371,11 @@ partial class Dashboard {
         }
         if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
         if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
+        if(route=="path") {
+            Fact(exact,"Machine SHA-256",plan.Map("machine").Str("digest"));
+            Fact(exact,"User before",plan.Map("before").Str("digest"));
+            Fact(exact,"User after",plan.Map("after").Str("digest"));
+        }
         if(route=="assistant") {
             Fact(exact,"Previous digest",plan.Map("before").Str("modelDigest"));
             Fact(exact,"New digest",plan.Map("after").Str("modelDigest"));
@@ -1332,6 +1414,12 @@ partial class Dashboard {
             TrackingDiff(changes,plan);
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";
+        } else if(route=="path") {
+            foreach(var p in plan.Rows("positions")) {
+                string duplicate="Copy of entry "+p.Str("first");
+                changes.Rows.Add("User entry "+p.Str("position"),plan.Yes("restoreEntries")?"Absent":duplicate,
+                    plan.Yes("restoreEntries")?duplicate:"Removed");
+            }
         } else if(route=="startup") {
             impact=StartupImpact(plan);
             changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));
@@ -1411,7 +1499,7 @@ partial class Dashboard {
         }
         parent.Enabled=false;
         try {
-            var response=await Api((route=="startup"?"windows":route)+"/apply",approval);
+            var response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
             if(response.ContainsKey("receipts")) {
                 var receipts=response.Rows("receipts").ToArray();
                 string lines=String.Join(Environment.NewLine,receipts.Select(r=>(route=="windows"?ReceiptName(r.Str("target")):r.Str("target").Substring(8))+"  ·  "+r.Str("outcome")+"  #"+r.Str("id")));

@@ -567,7 +567,9 @@ partial class Dashboard {
                     var diff=DetailPage(f,tracking?"Tracking":"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
                     if(tracking) TrackingDiff(diff,n);
-                    else if(n.Str("target").StartsWith("latency/")) {
+                    else if(n.Str("target")=="user/PATH") {
+                        diff.Rows.Add("User PATH entries",before.Str("count"),after.Str("count"));
+                    } else if(n.Str("target").StartsWith("latency/")) {
                         diff.Rows.Add("Latency alert",LatencyRule(n.Get("before")),LatencyRule(n.Get("after")));
                     } else if(n.Str("target").StartsWith("ram/")) {
                         diff.Rows.Add("RAM alert",RamRule(n.Get("before")),RamRule(n.Get("after")));

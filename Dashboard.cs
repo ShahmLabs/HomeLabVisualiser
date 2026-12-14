@@ -67,7 +67,8 @@ partial class Dashboard : Form {
         subtitle = Caption("",Section,Ink), footer = Caption("",Small,Hint);
     readonly Button find = ActionButton("Find   Ctrl+P"), refresh = ActionButton("Refresh"), primary = ActionButton("Inspect"), secondary = ActionButton("Environment"),
         environment = ActionButton("Environment"), review = ActionButton("Needs review"), brief = ActionButton("AI brief"),
-        views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact");
+        views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact"),
+        searchPath=ActionButton("PATH");
     readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
     AlertSession notifications=new AlertSession();
     double nextResume;
@@ -185,7 +186,7 @@ partial class Dashboard : Form {
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
-        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact});
+        toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath});
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
         alerts.Click+=delegate { AlertMenu(); };
@@ -199,6 +200,7 @@ partial class Dashboard : Form {
         tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
         inputs.Click+=delegate { ComposeInputs(); };
+        searchPath.Click+=delegate { ReviewPath(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
         Accent(primary);
         for(int i=0;i<4;i++) {
@@ -378,11 +380,12 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         int right=w;
-        foreach(var b in new[]{primary,secondary,environment,impact,review,brief,views,inputs,alerts}) if(b.Visible) {
-            int size=Math.Max(D(90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
+        foreach(var b in new[]{primary,secondary,environment,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
+            int size=Math.Max(D(b==searchPath?64:90),TextRenderer.MeasureText(b.Text,Strong).Width+D(26));
             b.SetBounds(right-size,D(5),size,D(32)); right-=size+D(8);
         }
         int width=Math.Max(D(136),Math.Min(D(239),right-D(board.Visible?238:158)));
+        if(page=="Windows") width=Math.Min(right,D(239));
         if((page=="Containers" || page=="Incidents" || page=="Overview") && right-width<D(125)) width=right;
             if((page=="Environment" && showOwners || ScopedInventory) && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
@@ -455,7 +458,7 @@ partial class Dashboard : Form {
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows";
-        review.Text=key=="Windows"?"Edit user settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
+        review.Text=key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
@@ -943,7 +946,7 @@ partial class Dashboard : Form {
         grid.Columns[5].MinimumWidth=D(109);
         foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
             string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
-            if(adapter=="windows") owner+=" · "+n.Str("scope");
+            if(adapter=="windows" || adapter=="path") owner+=" · "+n.Str("scope");
             if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
             if(adapter=="ram") owner=ServiceName(owner);
             if(variableOwner!="" && variableOwner!="startup") owner=adapter=="ram"?"RAM alert":n.Str("scope");
@@ -957,7 +960,7 @@ partial class Dashboard : Form {
                 basis="Inherited"; field="effective";
             }
             if(latency) basis=n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms";
-            Row(n.Str("target")+"/"+key,n,latency?DisplayName(n.Str("owner")).Replace(" | "," · "):LabelFor(key),DisplayName(owner),
+            Row(n.Str("target")+"/"+key,n,latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
         }
         grid.Columns[5].Visible=!monitoring && !assistant && (!latency || entries.Any(n=>n.Str("access")!="Edit"));
@@ -1113,6 +1116,7 @@ partial class Dashboard : Form {
         impact.Enabled=r!=null && !disconnected && Fresh(serviceList?"Windows":"Docker");
         views.Visible=page=="Inventory";
         inputs.Visible=page=="Environment" && showOwners && extra.Items("inputs").Length>0;
+        searchPath.Visible=page=="Windows";
         brief.Visible=page=="Containers" || page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);

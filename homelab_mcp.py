@@ -470,7 +470,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]):
             continue
-        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest")
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if r.get("monitorUid"):
@@ -482,9 +482,15 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","windows"]="variables",
+def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","windows","path"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Search a fileId across files and layers to find consumers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name."""
+    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Search a fileId across files and layers to find consumers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names."""
+    if view=="path":
+        if key or component_id:
+            raise ToolError("PATH is a Windows report. Filter by scope or status using query.")
+        report = api("windows/path")
+        return dict(page(report["rows"],query,offset,limit),
+                    **fields(report,"target status observed matches version user machine duplicates"))
     index = api("environment")
     rows = []
     if view=="files":
@@ -655,6 +661,7 @@ IMPACT = {
     "compose":"Local override draft only. No files deployed or services restarted.",
     "media":"Live application preferences. Affects all users of this instance.",
     "windows":"Windows environment. Changes apply to new processes.",
+    "path":"Only repeated user PATH entries change. New sessions inherit the result. Machine PATH and running processes stay unchanged.",
     "startup":"Windows scheduled task. Changes apply at next sign-in.",
 }
 pending = {}
@@ -666,6 +673,8 @@ def remember(adapter, approval):
         raise ToolError("Only Compose drafts and Windows user preferences support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
+    if adapter=="path":
+        view.update(fields(plan,"machine positions restoreEntries"))
     if adapter=="windows" and "changes" not in plan:
         view["stored"] = plan["source"]
         if plan["scope"]=="machine":
@@ -696,7 +705,7 @@ def remember(adapter, approval):
         view.pop("path",None)
     if len(pending)>=8:
         pending.pop(next(iter(pending)))
-    route = "windows" if adapter=="startup" else adapter
+    route = "windows" if adapter in ("startup","path") else adapter
     pending[fingerprint] = (route,fields(approval,"plan fingerprint"),view)
     return view
 
@@ -840,6 +849,8 @@ def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=Non
 @mcp.tool(annotations=READ)
 def homelab_preview_tracking(target: str, action: Literal["adopt","external"]) -> dict[str,Any]:
     """Preview adopting observed settings or stopping tracking (external) for an entire Windows, startup or media target. This changes only the local registry."""
+    if target=="user/PATH" and action=="adopt":
+        return preview_path(action)
     index = api("registry")
     editor = index["editors"].get(target)
     row = next((r for r in index["rows"] if r["target"]==target and r["access"]!="Read only"),None)
@@ -871,9 +882,18 @@ def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
     return remember("windows",api("windows/preview",dict(changes=changes)))
 
 
+def preview_path(action):
+    draft = dict(fields(api("windows/path"),"target version machine user"),action=action)
+    return remember("path",api("windows/preview",draft))
+
+
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). Nothing applied."""
+    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH pass only removeDuplicates=true to remove later exact user duplicates. Nothing applied."""
+    if target=="user/PATH":
+        if set(values)!={"removeDuplicates"} or values["removeDuplicates"] is not True:
+            raise ToolError("PATH accepts removeDuplicates=true only.")
+        return preview_path("set")
     index = api("registry")
     rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft","Preview")}
     editor = index["editors"].get(target)

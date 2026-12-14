@@ -14,6 +14,7 @@ param(
     [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$AssistantDraft,
     [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
+    [Parameter(ParameterSetName='Windows')][switch]$SearchPath,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
     [Parameter(ParameterSetName='Schedules',Mandatory)][switch]$Schedules,
     [Parameter(ParameterSetName='Maintenance',Mandatory)][switch]$Maintenance,
@@ -101,6 +102,7 @@ if ($Registry -and $null -ne $AssistantDraft) {
 if ($Registry -and $null -ne $RamDraft) { return Invoke-VisualizerApi 'ram/preview' $RamDraft }
 if ($Registry) { return Invoke-VisualizerApi 'registry' }
 if ($Environment) { return Invoke-VisualizerApi 'environment' }
+if ($Windows -and $SearchPath) { return Invoke-VisualizerApi 'windows/path' }
 if ($Windows) { return Invoke-VisualizerApi 'windows' }
 if ($Startup) { return Invoke-VisualizerApi 'startup' }
 if ($Schedules) { return Invoke-VisualizerApi 'schedules' }
@@ -149,7 +151,7 @@ if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi
 if ($Approve -and $Approve.plan.target -like 'ram/*') { return Invoke-VisualizerApi 'ram/apply' $Approve }
 if ($Approve -and $Approve.plan.scope -eq 'latency') { return Invoke-VisualizerApi 'latency/apply' $Approve }
 if ($Preference) { return Invoke-VisualizerApi 'windows/preview' $Preference }
-if ($Approve -and $Approve.plan.scope -in 'machine','user','startup') { return Invoke-VisualizerApi 'windows/apply' $Approve }
+if ($Approve -and $Approve.plan.scope -in 'machine','user','startup','path') { return Invoke-VisualizerApi 'windows/apply' $Approve }
 if ($Approve) { return Invoke-VisualizerApi 'settings/apply' $Approve }
 $current = Invoke-VisualizerApi 'settings'
 if ($Preview) {

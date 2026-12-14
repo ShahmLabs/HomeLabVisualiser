@@ -242,6 +242,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
+                "path": ("version","target","user","machine","duplicates"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged","setting","brokerReady"),
                 "media": ("app","section","supported","source","revision","values","formats","customFormats","trackingOnly","version","sourceChanged"),
             }[adapter]
@@ -299,6 +300,14 @@ def read(db, docker, snapshot, variables_only=False):
                         stored=saved[key],choices=choices,status=state)
             if key=="model":
                 row["modelDigest"] = saved["modelDigest"]
+
+        path = control.path_report(db,inspect=False)
+        row = field("path","user/PATH","PATH","Windows","User",r"HKCU\Environment",
+                    "Remove exact repeats in the user search path. New sessions only.",
+                    path if path["status"] in ("Duplicates","Recovery required") and path.get("matches") else None,
+                    stored=path.get("user",{}).get("count"),duplicates=len(path["duplicates"]),status=path["status"])
+        if path.get("matches"):
+            row["sessionEntries"] = path["machine"]["count"]+path["user"]["count"]
 
         kuma = snapshot.get("sources",{}).get("Kuma",{})
         current = fresh(snapshot,kuma)
@@ -480,7 +489,7 @@ def read(db, docker, snapshot, variables_only=False):
                 row["status"] = "Matches" if row["desired"] == row.get("stored",row.get("effective")) else "Drift"
             else:
                 row["status"] = row.get("access","External")
-        row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed",
+        row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
                                          "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale")
         if adapter == "settings":
@@ -506,7 +515,7 @@ def read(db, docker, snapshot, variables_only=False):
                         history[target] = verified["after"],last[1]
             last = history[target]
             if last:
-                applied = last[0]
+                applied = last[0]["count"] if adapter=="path" else last[0]
                 if adapter not in ("media","assistant") or row["key"] in applied:
                     row.update(lastApplied=applied[row["key"]] if adapter in ("media","assistant") else applied,appliedAt=last[1])
         if adapter=="windows" and row["scope"]=="Machine":

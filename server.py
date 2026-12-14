@@ -325,6 +325,9 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="path":
+        return control.path_preview(db,dict(target=plan["target"],version=version,action="set",
+                                            machine=plan["machine"],user=plan["after"]),plan)
     if route=="latency":
         prior = plan["before"] or dict(milliseconds=0,required=1)
         return control.latency_preview(db,dict(uid=plan["uid"],version=version,**prior),latency_monitors())
@@ -534,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/environment",
+        if self.path in ("/api/topology", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification",
                          "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry"):
             if not self.authorized():
@@ -578,6 +581,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(media.registry(db,containers,PROBES["Docker"])).encode())
                     if self.path == "/api/startup":
                         return self.respond(json.dumps(control.startup_registry(db)).encode())
+                    if self.path == "/api/windows/path":
+                        return self.respond(json.dumps(control.path_report(db)).encode())
                     if self.path == "/api/windows":
                         return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/history":

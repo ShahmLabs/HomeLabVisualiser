@@ -1,11 +1,13 @@
 """Approved changes to typed, non-secret Windows preferences."""
 import ctypes
 from ctypes import wintypes
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import subprocess
 import threading
 import time
@@ -61,7 +63,7 @@ def stored(scope, key):
         return None
 
 
-def fresh_environment():
+def fresh_environment(*,path_only=False):
     # Ask Windows to compose the current user's new process environment without
     # inheriting stale values from this already-running collector.
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -78,7 +80,10 @@ def fresh_environment():
         while line := ctypes.wstring_at(ptr):
             name, _, value = line.partition("=")
             key = name.upper()
-            if key in KEYS:
+            if path_only:
+                if key=="PATH":
+                    return value
+            elif key in KEYS:
                 result[key] = safe_value(key, value)
             elif re.fullmatch(r"[\w().-]{1,128}", name):
                 result[key] = "Present" if value else "Empty"
@@ -87,12 +92,118 @@ def fresh_environment():
         if block.value:
             userenv.DestroyEnvironmentBlock(block)
         kernel.CloseHandle(token)
-    return result
+    return None if path_only else result
 
 
 def observe(key, effective):
     return dict(user=stored("user", key), machine=stored("machine", key),
                 effective=effective.get(key), process=safe_value(key, os.getenv(key)))
+
+
+def path_identity(value):
+    return dict(count=len(value.split(";")),digest=hashlib.sha256(value.encode("utf-16-le")).hexdigest())
+
+
+def path_values():
+    values = []
+    for scope in ("machine","user"):
+        with winreg.OpenKey(*SCOPES[scope]) as handle:
+            value,kind = winreg.QueryValueEx(handle,"Path")
+        if (kind!=winreg.REG_SZ or not value or len(value)>16384 or value.count(";")>=128 or
+                any(not re.fullmatch(r"[A-Za-z]:\\[\w.() \\-]+",p) or os.path.isreserved(p) or
+                    any(not part or part.endswith((" ",".")) for part in p[3:].removesuffix("\\").split("\\"))
+                    for p in value.split(";"))):
+            raise ValueError("PATH requires plain, absolute local folders in both registry scopes.")
+        values.append(value)
+    return tuple(values)
+
+
+def path_folder(folder):
+    path = Path(folder)
+    if ctypes.windll.kernel32.GetDriveTypeW(path.anchor)!=3:
+        return "Not checked"
+    try:
+        for part in [*reversed(path.parents),path]:
+            info = part.lstat()
+            if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                return "Linked"
+        return "Folder" if stat.S_ISDIR(info.st_mode) else "Not a folder"
+    except FileNotFoundError:
+        return "Missing"
+    except OSError:
+        return "Not checked"
+
+
+def path_report(db, *, inspect=True):
+    last = latest(db,"user/PATH")
+    result = dict(target="user/PATH",version=last[0] if last else 0,observed=time.time(),rows=[],duplicates=[])
+    try:
+        machine,user = path_values()
+        matches = fresh_environment(path_only=True)==machine+";"+user
+    except (OSError,ValueError):
+        return dict(result,status="Unavailable")
+    result.update(machine=path_identity(machine),user=path_identity(user),matches=matches)
+    for scope,raw in (("machine",machine),("user",user)):
+        seen = {}
+        for index,folder in enumerate(raw.split(";"),1):
+            first = seen.setdefault(folder,index)
+            row = dict(scope=scope,position=index)
+            if inspect:
+                row["state"] = path_folder(folder)
+            if first!=index:
+                row["first"] = first
+                if scope=="user":
+                    result["duplicates"].append(dict(position=index,first=first))
+            result["rows"].append(row)
+    result["status"] = (last[2] if last and last[2] in ("Recovery required","Pending") else
+                        "Unverified" if not matches else "Duplicates" if result["duplicates"] else "Current")
+    return result
+
+
+def edit_path(raw,positions,restore):
+    parts = raw.split(";")
+    for item in positions if restore else reversed(positions):
+        index,first = item["position"]-1,item["first"]-1
+        if not 0<=first<index<=len(parts):
+            raise ValueError("PATH positions changed.")
+        if restore:
+            parts.insert(index,parts[first])
+        elif index<len(parts) and parts[index]==parts[first]:
+            parts.pop(index)
+        else:
+            raise ValueError("PATH entries are no longer identical.")
+    return ";".join(parts)
+
+
+def path_preview(db,draft,prior=None):
+    if set(draft)!={"target","version","machine","user","action"} or draft["target"]!="user/PATH":
+        raise ValueError("PATH only supports removing exact duplicate user entries.")
+    report = path_report(db,inspect=False)
+    if (not report.get("matches") or type(draft.get("version")) is not int or draft["version"]!=report["version"]
+            or draft.get("user")!=report["user"] or draft.get("machine")!=report["machine"]):
+        raise ValueError("Refresh PATH. The registry and new session must match the review.")
+    action = draft.get("action")
+    last = latest(db,"user/PATH")
+    check_recovery(last,action)
+    adopting = action=="adopt" and report["status"]=="Recovery required"
+    if not adopting and action!="set":
+        raise ValueError("Choose duplicate cleanup or review an interrupted change.")
+    restore = prior is not None and not prior["restoreEntries"]
+    positions = [] if adopting else prior["positions"] if prior else report["duplicates"]
+    if not adopting and not positions:
+        raise ValueError("No exact duplicates in the user PATH.")
+    machine,user = path_values()
+    if path_identity(machine)!=report["machine"] or path_identity(user)!=report["user"]:
+        raise ValueError("PATH changed. Refresh and review again.")
+    revised = edit_path(user,positions,restore)
+    if prior and path_identity(revised)!=prior["before"]:
+        raise ValueError("Could not reconstruct the previous PATH.")
+    plan = dict(target="user/PATH",scope="path",action=action,key="Path",path=r"HKCU\Environment",
+                version=report["version"],machine=report["machine"],before=report["user"],after=path_identity(revised),
+                positions=positions,restoreEntries=restore,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if adopting:
+        review_tracking(db,plan,last)
+    return dict(plan=plan,fingerprint=sign({"windows":plan}))
 
 
 def environment_source(values):
@@ -283,6 +394,7 @@ def receipts(db, target=None, receipt_id=None):
                                        CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
                                             WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
                                             WHEN target LIKE 'latency/%' AND outcome IN ('Saved','Disabled') THEN 'latency'
+                                            WHEN target='user/PATH' AND outcome='Verified' THEN 'path'
                                             WHEN target LIKE 'ram/%' AND outcome IN ('Saved','Disabled') THEN 'ram'
                                             WHEN outcome='Verified' AND json_extract(plan,'$.action')='set' THEN
                                                 CASE json_extract(plan,'$.scope')
@@ -302,8 +414,8 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,
-                 before=json.loads(old) if old and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/","latency/"))) else old,
-                 after=json.loads(new) if new and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/","latency/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","ram/","latency/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","ram/","latency/"))) else new)
             for i,t,a,f,h,u,o,old,new,tracking,route,key in changes]
 
 
@@ -338,6 +450,8 @@ def registry(db, include_session=False):
 
 
 def preview(db, draft):
+    if draft.get("target")=="user/PATH":
+        return path_preview(db,draft)
     rows = registry(db)["rows"]
     if "changes" in draft:
         items = draft["changes"]
@@ -512,6 +626,10 @@ def write_machine(plan, fingerprint):
 
 def verify(plan, value, require_broker=False):
     key, scope = plan["key"], plan["scope"]
+    if scope=="path":
+        machine,user = path_values()
+        return (path_identity(machine)==plan["machine"] and path_identity(user)==value and
+                fresh_environment(path_only=True)==machine+";"+user)
     if scope == "startup":
         state = startup_state()
         if require_broker and plan["action"] == "set" and not startup_broker(state,key):
@@ -531,6 +649,13 @@ def finish(db, change_id, outcome):
 
 def apply_user(db, plan, fingerprint):
     items = plan.get("changes",[plan])
+    path_edit = plan["scope"]=="path"
+    if path_edit:
+        machine,user = path_values()
+        revised = edit_path(user,plan["positions"],plan["restoreEntries"])
+        if (path_identity(machine)!=plan["machine"] or path_identity(user)!=plan["before"]
+                or path_identity(revised)!=plan["after"]):
+            raise ValueError("PATH changed. Review again.")
     receipts = []
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -555,7 +680,7 @@ def apply_user(db, plan, fingerprint):
         for item in items:
             if plan["expires"] <= time.time() or not verify(item,item["before"]):
                 raise ValueError("Approval expired or source changed before write")
-            write_user(item["key"],item["after"])
+            write_user(item["key"],revised if path_edit else item["after"])
             written.add(item["key"])
             if not verify(item,item["after"]):
                 raise ValueError("Windows did not verify the new setting")
@@ -569,7 +694,9 @@ def apply_user(db, plan, fingerprint):
             receipt["outcome"] = "Recovery required"
             try:
                 key = item["key"]
-                if key in written and stored("user",key)==item["after"]:
+                if path_edit and key in written and path_values()==(machine,revised):
+                    write_user(key,user)
+                elif not path_edit and key in written and stored("user",key)==item["after"]:
                     write_user(key,item["before"])
                 if verify(item,item["before"]):
                     receipt["outcome"] = "Rolled back" if key in written else "Unchanged"
@@ -596,7 +723,7 @@ def apply(db, request):
         raise ValueError("Another Windows preference is being verified")
     try:
         scope = plan["scope"]
-        if scope == "user" and plan["action"] == "set":
+        if scope in ("user","path") and plan["action"] == "set":
             return apply_user(db,plan,fingerprint)
         if scope == "machine" and plan["action"] == "set" and not machine_ready():
             raise ValueError("Start the administrator broker and preview the machine preference again.")

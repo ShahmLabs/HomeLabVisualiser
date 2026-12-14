@@ -12,7 +12,7 @@ import time
 import control
 import maintenance
 from discovery import DOCKER, image_defaults
-from environment import ROOTS, OVERRIDES, PREFERENCES, preferences, yaml_document
+from environment import ROOTS, OVERRIDES, PREFERENCES, file_identity, preferences, yaml_document
 from network import read_config
 from settings import sign
 
@@ -36,25 +36,66 @@ def deployment_map():
         return {}
 
 
+def mapped_paths(entry,service):
+    services,files = entry["Services"],entry["Files"]
+    directory = Path(entry["Directory"])
+    if (not isinstance(services,list) or len(services) > 128 or services.count(service) != 1
+            or not isinstance(files,list) or not 1 <= len(files) <= 12):
+        raise ValueError
+    mapped = [Path(name) for name in files]
+    if directory != mapped[0].parent or len(set(mapped)) != len(mapped):
+        raise ValueError
+    for i,path in enumerate(mapped):
+        roots = ROOTS if i == 0 else ROOTS + OVERRIDES
+        if (not any(path.is_relative_to(root) for root in roots) or ".." in path.parts or
+                ":" in str(path)[2:] or path.suffix.lower() not in (".json",".yaml",".yml")):
+            raise ValueError
+    return mapped
+
+
+def source_layers(rows):
+    """Compare ordered references only. Never open an extra file or infer deployment from a map."""
+    projects = deployment_map()
+    observed = time.time()
+    result = []
+    for row in rows[:128]:
+        if len(row)<=15 or not row[6] or not row[7] or not row[15]:
+            continue
+        owner = dict(uid="container:"+row[0],owner=row[1].lstrip("/"),observedAt=observed,layers=[])
+        entry = projects.get(row[6])
+        if not entry:
+            owner["status"] = "No verified map"
+        elif row[15].count(",")>=12:
+            owner["status"] = "File count limit"
+        elif isinstance(entry.get("Services"),list) and row[7] not in entry["Services"]:
+            owner["status"] = "Service not listed"
+        else:
+            try:
+                mapped = mapped_paths(entry,row[7])
+            except maintenance.READ_ERRORS:
+                owner["status"] = "Map unverified"
+            else:
+                paths = [Path(name) for name in row[15].split(",")]
+                owner["status"] = "Same paths" if paths==mapped else "Different paths"
+                for i in range(max(len(paths),len(mapped))):
+                    layer = dict(role=f"Override {i}" if i else "Base")
+                    if i<len(paths):
+                        layer["docker"] = file_identity(paths[i])
+                    if i<len(mapped):
+                        layer["mapped"] = file_identity(mapped[i])
+                    layer["status"] = ("Map only" if i>=len(paths) else "Docker only" if i>=len(mapped) else
+                                       "Same path" if paths[i]==mapped[i] else "Different")
+                    owner["layers"].append(layer)
+        result.append(owner)
+    return sorted(result,key=lambda item:(item["status"]=="Same paths",item["owner"]))
+
+
 def owner_files(entry,service,paths):
     if not entry:
         return dict(state="No verified deployment map")
     try:
-        services,files = entry["Services"],entry["Files"]
-        directory = Path(entry["Directory"])
-        if (not isinstance(services,list) or len(services) > 128 or services.count(service) != 1
-                or not isinstance(files,list) or not 1 <= len(files) <= 12):
-            raise ValueError
-        mapped = [Path(name) for name in files]
-        if directory != mapped[0].parent or len(set(mapped)) != len(mapped):
-            raise ValueError
-        hashes = []
-        for i,path in enumerate(mapped):
-            roots = ROOTS if i == 0 else ROOTS + OVERRIDES
-            if (not any(path.is_relative_to(root) for root in roots) or ".." in path.parts or
-                    ":" in str(path)[2:] or path.suffix.lower() not in (".json",".yaml",".yml")):
-                raise ValueError
-            hashes.append(read_config(path)[1])
+        mapped = mapped_paths(entry,service)
+        hashes = [read_config(path)[1] for path in mapped]
         state = ("Same files" if paths == mapped else "Map has additional layers"
                  if mapped[:len(paths)] == paths else "Different file chain")
         return dict(state=state,files=[str(p) for p in mapped],

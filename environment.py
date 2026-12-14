@@ -197,6 +197,13 @@ def compare_settings(entries, nodes, preferences):
             item.setdefault("comparison", {})[key] = dict(current=current, result=result)
 
 
+def file_identity(path):
+    item = dict(fileId=hashlib.sha256(str(path).encode()).hexdigest()[:24])
+    if re.fullmatch(r"[\w.-]{1,128}",path.name):
+        item["name"] = path.name
+    return item
+
+
 def compose_inventory(rows):
     entries = []
     gaps = {}
@@ -205,9 +212,7 @@ def compose_inventory(rows):
     def evidence(uid, role, path=None, *, reason=None, keys=None, count=1):
         item = dict(uid=uid,role=role,status=reason or "Read",review=bool(reason))
         if path is not None:
-            item["fileId"] = hashlib.sha256(str(path).encode()).hexdigest()[:24]
-            if re.fullmatch(r"[\w.-]{1,128}",path.name):
-                item["name"] = path.name
+            item.update(file_identity(path))
         if keys is not None:
             item["keys"] = len(keys)
         if count>1:

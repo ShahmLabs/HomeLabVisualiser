@@ -492,9 +492,9 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","windows","path"]="variables",
+def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers","files","deployment","windows","path"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Search a fileId across files and layers to find consumers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names."""
+    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names."""
     if view=="path":
         if key or component_id:
             raise ToolError("PATH is a Windows report. Filter by scope or status using query.")
@@ -503,16 +503,17 @@ def homelab_environment(query: str="", view: Literal["variables","inputs","revie
                     **fields(report,"target status observed matches version user machine duplicates"))
     index = api("environment")
     rows = []
-    if view=="files":
+    if view in ("files","deployment"):
         if key:
-            raise ToolError("Use layers to look up a variable, or query files by name or fileId.")
-        if "files" not in index:
+            raise ToolError("Use layers to look up a variable, or search by name or fileId.")
+        if view not in index:
             raise ToolError("Update the collector for source file coverage.")
-        for item in index["files"]:
+        for item in index[view]:
             owner = reference(item["uid"])
             if not component_id or owner==component_id:
-                rows.append(dict(fields(item,"owner observedAt role name fileId status review count keys"),componentId=owner))
-        rows.sort(key=lambda row:(not row["review"],row["owner"]))
+                rows.append(dict(fields(item,"owner observedAt role name fileId status review count keys layers"),componentId=owner))
+        if view=="files":
+            rows.sort(key=lambda row:(not row["review"],row["owner"]))
         return dict(page(rows,query,offset,limit),missing=[s for s in index["missing"] if s=="Docker"])
     if view=="windows":
         if component_id:

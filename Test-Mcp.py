@@ -96,6 +96,11 @@ async def check(entry):
                 assert not {"path","uid","values"} & first.keys()
                 owner = await call("environment",view="files",component_id=first["componentId"])
                 assert owner["rows"] and all(r["componentId"]==first["componentId"] for r in owner["rows"])
+                mapping = await call("environment",view="deployment",component_id=first["componentId"])
+                for item in mapping["rows"]:
+                    assert item["componentId"]==first["componentId"] and "uid" not in item
+                    for layer in item["layers"]:
+                        assert all(set(layer.get(k,{}))<={"name","fileId"} for k in ("docker","mapped"))
             scopes = await call("environment",view="windows",key="Path")
             assert scopes["total"]==1 and scopes["rows"][0]["key"]=="PATH"
             assert all(scopes["rows"][0][k] in ("Absent","Present","Empty","Unknown")

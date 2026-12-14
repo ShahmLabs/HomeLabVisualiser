@@ -120,6 +120,7 @@ partial class Dashboard {
         if(files.Length==0) return null;
         var gaps=files.Where(n=>n.Yes("review")).ToArray();
         string state=disconnected || !Fresh("Docker") || extra.Items("missing").Contains("Docker")?"Stale":gaps.Length>0?"Partial":"";
+        var deployment=extra.Rows("deployment").Where(n=>variableOwner=="" || n.Str("uid")==variableOwner).ToArray();
         var form=Details("Environment","Source files","Docker   ·   "+When(files[0].Get("observedAt")),state);
         var open=Command(form,"Show variables",22,463,154);
         open.BringToFront();
@@ -132,6 +133,7 @@ partial class Dashboard {
             FilterVariables("",ownerId:uid);
         };
         open.Click+=delegate { navigate(); };
+        string observed=form.Controls["Context"].Text;
         foreach(var group in new[]{gaps,files}) {
             if(group.Length==0 || group==gaps && gaps.Length==files.Length) continue;
             string label=group==gaps?"Needs review":"All sources";
@@ -151,13 +153,91 @@ partial class Dashboard {
             table.KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; navigate(); }
             };
-            table.VisibleChanged+=delegate { if(table.Visible && table.CurrentRow!=null) table.CurrentRow.Selected=true; };
+            table.VisibleChanged+=delegate {
+                if(!table.Visible) return;
+                form.Controls["Context"].Text=observed;
+                if(table.CurrentRow!=null) table.CurrentRow.Selected=true;
+            };
         }
+        if(deployment.Length>0) DeploymentMap(form,deployment,navigate);
         form.Shown+=delegate {
             var table=active();
             if(table!=null) { table.CurrentCell=table[table.Columns[0].Visible?0:1,0]; table.Rows[0].Selected=true; table.Focus(); }
         };
         return form;
+    }
+    void DeploymentMap(Form form,Obj[] owners,Action navigate) {
+        var table=DetailPage(form,"Deployment map","Container","First change","Docker files","Map files","Result");
+        table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        var compare=Command(form,"Compare layers",188,463,155);
+        compare.Visible=false; compare.BringToFront();
+        bool scoped=variableOwner!="";
+        string selected=variableOwner;
+        Action show=delegate {
+            bool detail=selected!="";
+            table.Rows.Clear();
+            table.Columns[0].Visible=!detail;
+            table.Columns[0].FillWeight=192;
+            table.Columns[1].HeaderText=detail?"Layer":"First change";
+            table.Columns[2].HeaderText=detail?"Docker label":"Docker files";
+            table.Columns[3].HeaderText=detail?"Map":"Map files";
+            table.Columns[1].FillWeight=122;
+            table.Columns[2].FillWeight=detail?240:110;
+            table.Columns[3].FillWeight=detail?240:96;
+            table.Columns[4].FillWeight=146;
+            compare.Text=detail?"All containers":"Compare layers";
+            foreach(var owner in owners) {
+                var layers=owner.Rows("layers").ToArray();
+                if(!detail) {
+                    var first=layers.FirstOrDefault(l=>l.Str("status")!="Same path");
+                    int i=table.Rows.Add(EnvironmentOwner(owner),first.Str("role","—"),
+                        layers.Length==0?"—":layers.Count(l=>l.ContainsKey("docker")).ToString(),
+                        layers.Length==0?"—":layers.Count(l=>l.ContainsKey("mapped")).ToString(),owner.Str("status"));
+                    table.Rows[i].Tag=owner.Str("uid");
+                    if(owner.Str("status")!="Same paths") table.Rows[i].Cells[4].Style.ForeColor=Amber;
+                } else if(owner.Str("uid")==selected) {
+                    foreach(var layer in layers.DefaultIfEmpty(new Obj())) {
+                        var docker=layer.Map("docker"); var mapped=layer.Map("mapped");
+                        int i=table.Rows.Add("",layer.Str("role","—"),docker.Str("name",docker.Count>0?"Hidden":"—"),
+                            mapped.Str("name",mapped.Count>0?"Hidden":"—"),
+                            layer.Str("status",owner.Str("status")));
+                        table.Rows[i].Tag=selected;
+                        if(layer.Str("status")!="Same path") table.Rows[i].Cells[4].Style.ForeColor=Amber;
+                        table.Rows[i].Cells[2].ToolTipText=docker.Str("name")+"\n"+docker.Str("fileId");
+                        table.Rows[i].Cells[3].ToolTipText=mapped.Str("name")+"\n"+mapped.Str("fileId");
+                    }
+                }
+            }
+        };
+        Action update=delegate {
+            if(!table.Visible || table.CurrentRow==null || table.CurrentRow.Tag==null) return;
+            var owner=owners.First(o=>o.Str("uid")==(string)table.CurrentRow.Tag);
+            compare.Enabled=selected!="" || owner.Items("layers").Length>0;
+            form.Controls["Context"].Text=(selected==""?"":EnvironmentOwner(owner)+"   ·   ")+"Paths only   ·   "+When(owner.Get("observedAt"));
+        };
+        Action toggle=delegate {
+            string previous=selected;
+            if(selected=="") {
+                if(!compare.Enabled || table.CurrentRow==null) return;
+                selected=(string)table.CurrentRow.Tag;
+            } else selected="";
+            show();
+            var target=table.Rows.Cast<DataGridViewRow>().FirstOrDefault(row=>selected==""?
+                (string)row.Tag==previous:(string)row.Cells[4].Value!="Same path");
+            table.CurrentCell=(target??table.Rows[0]).Cells[selected==""?0:1];
+            table.Focus();
+            update();
+        };
+        show();
+        compare.Click+=delegate { toggle(); };
+        table.VisibleChanged+=delegate { compare.Visible=table.Visible && !scoped; update(); };
+        table.CurrentCellChanged+=delegate { update(); };
+        table.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
+            if(e.RowIndex>=0) { if(selected=="") toggle(); else navigate(); }
+        };
+        table.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; if(selected=="") toggle(); else navigate(); }
+        };
     }
     void EnvironmentFiles() {
         string uid=variableOwner;

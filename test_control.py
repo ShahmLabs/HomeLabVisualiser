@@ -146,6 +146,29 @@ class ComposeOverrides(unittest.TestCase):
                 compose.read_project("local-webui",[path])
         self.run.assert_not_called()
 
+    def test_source_layers_compare_positions_without_opening_label_paths(self):
+        base = compose.ROOTS[0]/"stack"
+        first = base/"compose.yaml"
+        override = base/"current"/"web.yaml"
+        owner = dict(Project="stack",Services=["web"],Directory=str(base),Files=[str(first),str(override)])
+        self.row[15] = ",".join(map(str,[first,base/"old"/"web.yaml",base/"last.yaml"]))
+        def compare():
+            self.read.reset_mock()
+            self.read.return_value = (json.dumps([owner]),"digest")
+            result = compose.source_layers(self.docker())[0]
+            self.read.assert_called_once_with(compose.MAP)
+            self.assertNotIn("Compose",json.dumps(result))
+            return result
+        layers = compare()["layers"]
+        self.assertEqual([r["status"] for r in layers],["Same path","Different","Docker only"])
+        self.assertNotEqual(layers[1]["mapped"]["fileId"],layers[1]["docker"]["fileId"])
+        self.row[15] = str(first)
+        self.assertEqual(compare()["layers"][1]["status"],"Map only")
+        owner["Files"] = [str(first),str(base/".."/"unexpected.yaml")]
+        self.assertEqual(compare()["layers"],[])
+        owner["Services"] = ["other"]
+        self.assertEqual(compare()["status"],"Service not listed")
+
     def test_owner_review_limits_merge_redacts_output_and_rejects_map_drift(self):
         project = "unowned-services"
         directory = compose.ROOTS[0]/project

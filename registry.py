@@ -530,5 +530,8 @@ def read(db, docker, snapshot, variables_only=False):
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
     if variables_only:
         index.update(session=report.get("session"),sessionAt=report.get("observed"))
-        return environment(snapshot,index)
+        result = environment(snapshot,index)
+        sources = {s["uid"] for s in result["files"]}
+        result["deployment"] = [item for item in compose.source_layers(containers or []) if item["uid"] in sources]
+        return result
     return index

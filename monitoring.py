@@ -429,10 +429,12 @@ def task_runs(current, old, windows=None):
     prior = old.get("records", [])
     records = {(e["record"], e["at"]): e for e in prior}
     incoming = {(e["record"], e["at"]): e for e in batch}
-    if prior and batch and max(e["record"] for e in batch) < prior[0]["record"]:
+    lost = current.pop("lostOverlap",False)
+    if prior and batch and (max(e["record"] for e in batch) < prior[0]["record"] or
+                            any(e["record"]==prior[0]["record"] and e["at"]!=prior[0]["at"] for e in batch)):
         records.clear()
         current["gap"] = current["observed"]
-    elif prior and len(batch) == 500 and records.keys().isdisjoint(incoming):
+    elif lost or prior and len(batch) == 500 and records.keys().isdisjoint(incoming):
         current["gap"] = current["observed"]
     elif "gap" in old:
         current["gap"] = old["gap"]

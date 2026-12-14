@@ -257,6 +257,29 @@ class InventoryTests(unittest.TestCase):
         gap = collect([event(i, str(i), 100) for i in range(10, 510)])
         self.assertIn("gap", gap)
 
+    def test_event_cursor_survives_failure_and_detects_reused_record_ids(self):
+        from unittest.mock import patch
+        from discovery import task_events
+        def event(record, at):
+            return dict(task="Example", run=str(at), record=record, at=at, event=100, result=None)
+        def collect():
+            return json.loads(scan(self.db, {"Events":task_events}))["sources"]["Events"]
+        first, second = event(15,1000), event(30,2000)
+        with patch("discovery.sync_holds",return_value=None), patch("discovery.run") as query:
+            query.side_effect = [json.dumps([first]), OSError(), json.dumps([second,first]),
+                                 json.dumps([second]), json.dumps([event(30,3000)])]
+            collect()
+            self.assertNotIn("-LastRecord",query.call_args.args)
+            self.assertIn("error",collect())
+            result = collect()
+            self.assertEqual(query.call_args.args[-4:],("-LastRecord","15","-LastAt","1000"))
+            self.assertNotIn("gap",result)
+            self.assertEqual(len(collect()["runs"]["Example"]),2)
+            self.assertEqual(query.call_args.args[-4:],("-LastRecord","30","-LastAt","2000"))
+            reset = collect()
+            self.assertIn("gap",reset)
+            self.assertEqual(len(reset["runs"]["Example"]),1)
+
     def test_sync_holds_are_redacted_and_only_link_to_unique_completed_runs(self):
         import discovery
         from io import BytesIO

@@ -287,7 +287,8 @@ def graph(source, rows):
     if source == "Network":
         return network.local_graph(rows)
     if source == "Events":
-        return dict(nodes={}, edges=[], events=rows["events"], syncHolds=rows.get("syncHolds"), observed=time.time())
+        return dict(nodes={}, edges=[], events=rows["events"], syncHolds=rows.get("syncHolds"),
+                    lostOverlap=rows.get("lostOverlap",False), observed=time.time())
     if source == "Stats":
         return dict(nodes={}, edges=[], samples=rows, observed=time.time())
     nodes, edges = {}, []
@@ -515,13 +516,21 @@ def admission():
     return json.loads(run(sys.executable, "-I", "-c", AWAC, "admission"))
 
 
+def task_events(anchor=None):
+    args = ()
+    if anchor:
+        args = ("-LastRecord", str(anchor[0]), "-LastAt", str(anchor[1]))
+    events = json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1", *args))
+    lost = bool(anchor) and not any((e["record"],e["at"]) == anchor for e in events)
+    return dict(events=events, syncHolds=sync_holds(), lostOverlap=lost)
+
+
 PROBES = {
     "Windows": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1")),
     "Stats": docker_stats,
     "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
     "Docker": docker,
-    "Events": lambda: dict(events=json.loads(run(PS, "-NoProfile", "-File", ROOT / "TaskEvents.ps1")),
-                           syncHolds=sync_holds()),
+    "Events": task_events,
     "AWAC": lambda: json.loads(run(sys.executable, "-I", "-c", AWAC)),
     "Kuma": kuma,
     "Ollama": local_ai.catalog,

@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from functools import lru_cache
+from functools import lru_cache, partial
 import gzip
 import hashlib
 import json
@@ -27,7 +27,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, admission, graph
+from discovery import DOCKER, PROBES, WUD_TASK, admission, graph, task_events
 from environment import profiles, save_profile
 from monitoring import acknowledge, docker_event, history, incident_context, initialize, recent_activity, record, task_runs, trend
 
@@ -54,6 +54,11 @@ def observe(source, probe):
 
 def scan(db, probes=PROBES, prior=None):
     start = time.monotonic()
+    if probes.get("Events") is task_events:
+        anchor = db.execute("""SELECT json_extract(body,'$.records[0].record'),json_extract(body,'$.records[0].at')
+                               FROM snapshot WHERE source='Events'""").fetchone()
+        if anchor and all(type(n) is int and n>0 for n in anchor):
+            probes = dict(probes, Events=partial(task_events,anchor))
     with ThreadPoolExecutor(max_workers=3) as pool:
         pending = {source: pool.submit(observe, source, probe) for source, probe in probes.items()}
     config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])

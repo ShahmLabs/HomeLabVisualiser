@@ -482,6 +482,30 @@ class EnvironmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             declarations(["TZ=UTC", "TZ=other"])
 
+    def test_compose_pass_through_keeps_null_and_bare_distinct_from_empty(self):
+        import registry
+        from environment import compose_inventory
+        from time import time
+        files = {"compose.yaml":"services:\n  web:\n    environment: {ZONE: null, EMPTY: ''}\n    env_file: app.env",
+                 "override.yaml":"services:\n  web:\n    environment: [REGION]",
+                 ".env":"ZONE= # literal value\nREGION=",
+                 "app.env":"OTHER\nTZ='UTC' # note\nLANG=C # note\nTOKEN='private # text' # note"}
+        root = "D:/Docker/Compose/web/"
+        row = ["id"] + [None]*6 + ["web"] + [None]*7 + [root+"compose.yaml,"+root+"override.yaml"]
+        with patch("environment.read_config", side_effect=lambda p: (files[p.name], "")):
+            entries, gaps, _ = compose_inventory([row])
+        self.assertFalse(gaps)
+        self.assertEqual(entries[1]["keys"],dict(OTHER="unresolved",TZ="UTC",LANG="C",TOKEN="masked"))
+        node = dict(kind="container",name="web",environment=["ZONE","EMPTY"])
+        docker = dict(nodes={"container:id":node},environment=entries,observed=time())
+        result = registry.environment(dict(sources={"Docker":docker,"Windows":{"observed":time()}}),
+                                      dict(missing=[],rows=[],editors={},broker=False))
+        self.assertEqual([(i["input"],i["rule"],i["candidate"]) for i in result["inputs"]],
+                         [("ZONE","Pass through","Listed"),("REGION","Pass through","Empty")])
+        values = {r["key"]:r["declared"] for r in result["rows"] if "declared" in r}
+        self.assertEqual((values["ZONE"],values["REGION"],values["EMPTY"]),("null","unresolved","empty"))
+        self.assertNotIn("private",str(result))
+
     def test_compose_references_keep_only_input_names_and_preserve_rank(self):
         import registry
         from environment import compose_inventory

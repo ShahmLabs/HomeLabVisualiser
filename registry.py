@@ -18,7 +18,7 @@ import seerr
 import settings
 import verification
 
-INPUT_RULES = {"":"Direct", "?":"Must be set", ":?":"Must be nonempty", "-":"Default if unset",
+INPUT_RULES = {"":"Direct", "pass":"Pass through", "?":"Must be set", ":?":"Must be nonempty", "-":"Default if unset",
                ":-":"Default if unset or empty", "+":"Alternate if set", ":+":"Alternate if nonempty"}
 
 
@@ -97,12 +97,16 @@ def environment(snapshot, index):
                 declaration = dict(scope=item["scope"],path=item["path"],rank=rank,value=value)
                 reference = item.get("references",{}).get(key)
                 names = reference if isinstance(reference,list) else [reference]
-                if value=="masked" and 1 <= len(names) <= 16 and all(isinstance(k,str) and KEY.fullmatch(k) for k in names):
+                rules = item.get("inputRules",{}).get(key,[])
+                passthrough = item["scope"]=="environment" and value in ("null","unresolved")
+                if passthrough:
+                    names, rules = [key], [(key,"pass")]
+                if (passthrough or value=="masked") and 1 <= len(names) <= 16 and all(isinstance(k,str) and KEY.fullmatch(k) for k in names):
                     declaration["inputs"] = names
                     if len(names)==1:
                         declaration["reference"] = names[0]
                     if rank!="Candidate":
-                        for name,operator in item.get("inputRules",{}).get(key,[]):
+                        for name,operator in rules:
                             if name not in names or operator not in INPUT_RULES:
                                 continue
                             candidate = ("Empty" if candidates.get(name)=="empty" else

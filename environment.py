@@ -183,8 +183,15 @@ def declarations(lines, quoted=True, references=None, *, raw=False):
             raise ValueError("Unsupported environment syntax")
         if not raw:
             value = value.strip()
-        if not raw and value.startswith(("'", '"')) and not re.fullmatch(r"""(['"]).*\1(?:\s+#.*)?""", value):
-            raise ValueError("Unsupported multiline value")
+        if quoted and not raw:
+            # In dotenv only, a whitespace-separated # outside quotes starts a comment.
+            if value.startswith(("'", '"')):
+                match = re.fullmatch(r"""((['"])(?:\\.|(?!\2)[^\\])*\2)(?:\s+#.*)?""", value)
+                if not match:
+                    raise ValueError("Unsupported quoted value")
+                value = match[1]
+            else:
+                value = re.split(r"\s#", value, maxsplit=1)[0].rstrip()
         name = name.strip()
         if name in result:
             raise ValueError("Duplicate environment key")

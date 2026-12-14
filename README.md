@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.66
+# Homelab Visualizer 0.67
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -131,6 +131,12 @@ The Stats collector samples Docker CPU, memory, network and block I/O independen
 The incident list groups repeated unhealthy checks, disk free space below the configured threshold (default 10%), and collector failures. A healthy check, sufficient space or successful collection closes the corresponding incident. Missing checks and failed scans leave the last symptom unresolved. Disappearance after successful discovery closes an incident without claiming recovery. Overview shows open incidents. By default, Incidents also shows up to 200 closed records. Acknowledgment records operator review and leaves the symptom open.
 
 Use Incidents → Alerts off to opt into Windows notifications for the current session. Select a source or all incidents. Notifications group openings and recoveries by source and suppress repeats for 1, 5 or 15 minutes. Clicking an alert about one incident selects it in Incidents.
+
+**Containers → Restart alert** sets one threshold for all containers. Each container ID has its own rolling 15-minute window. Zero turns alerts off. Choose 1–100 or use `homelab_preview(target="monitoring", values={"restartCount":3})` to preview a threshold of three. Approval updates the collector at the next full scan. Docker restart policies stay unchanged.
+
+The table shows Docker’s current restart counter. Above the charts, recent activity counts increases between consecutive Docker observations. A range means an increase crossed the window boundary. Only confirmed increases open an incident. Recovery requires a running container with even the highest possible count below the threshold. A reset, interrupted evidence or changed threshold starts a new baseline and closes the old alert without claiming recovery. Out-of-memory events appear in Docker activity separately.
+
+In MCP, `homelab_components(kind="container")` includes `restarts` and, after two comparable observations, `restartWindow`. Check freshness and the window start before using the confirmed count or upper bound. The count can miss restarts between counter resets.
 
 **Monitors → Latency alert** sets a local threshold for an up HTTP or TCP port monitor with an identified target and a response time. **Settings → Latency alerts** lists the rules and last readings. Choose 1–60000 ms and 1–10 consecutive readings. Zero ms disables a rule. Preview and approve the change. The chart draws a dashed line when the threshold is in range. History offers a restore preview. The visualizer never changes the Kuma monitor or sends additional probes.
 

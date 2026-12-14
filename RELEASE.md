@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.66
+# Homelab Visualizer 0.67
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.67 preview
+
+The Containers page shows recent restart activity beside the selected container’s charts. **Restart alert** opens a single setting shared by the fleet. MCP exposes the same threshold, counter and per-container evidence. The Docker activity stream also accepts out-of-memory events.
+
+All 36 live containers supplied comparable readings after two scans. The native and MCP previews left alerts off. Isolated checks covered simultaneous health incidents, counter resets, partial intervals, collection gaps, stopped containers, recovery, threshold changes, out-of-memory event parsing and compatibility with older monitoring revisions. No workload was restarted to test this release.
 
 ## 0.66 preview
 

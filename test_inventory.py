@@ -621,6 +621,44 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(listing()["limits"]["values"],dict(backupCount=50,backupMiB=256))
             self.assertEqual(listing()["count"],51)
 
+    def test_recovery_copy_requires_the_reviewed_disk_and_current_quota(self):
+        import hashlib, verification
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        with TemporaryDirectory() as folder, patch("verification.installed",return_value=("Passed","",None)):
+            root = Path(folder).resolve()/"release"
+            target = root.parent/"copies"
+            disk = dict(id="A"*64,folder=str(target),disk=1,sourceDisk=0)
+            with patch("verification.recovery_disks",return_value=[disk]), patch("verification.subprocess.run") as run:
+                approval = verification.backup(self.db,root,dict(action="plan",disk=disk["id"]))
+                request = dict(action="store",disk=disk["id"],**approval)
+                self.assertFalse(target.exists())
+                for change in (dict(disk="B"*64),dict(plan=dict(request["plan"],name="../other.dpapi"))):
+                    with self.assertRaises(ValueError):
+                        verification.backup(self.db,root,{**request,**change})
+                disk["disk"] = 2
+                with self.assertRaisesRegex(ValueError,"changed"):
+                    verification.backup(self.db,root,request)
+                disk["disk"] = 1
+                run.assert_not_called()
+                path = target/request["plan"]["name"]
+                def snapshot(command,**kwargs):
+                    if "-VerifyOnly" in command:
+                        return verification.subprocess.CompletedProcess(command,0,json.dumps(dict(
+                            sha256=hashlib.sha256(b"copy").hexdigest().upper(),startup=dict(status="Passed"))))
+                    self.assertEqual(command[-2:],["-RecoveryId",disk["id"]])
+                    target.mkdir()
+                    path.write_bytes(b"copy")
+                run.side_effect = snapshot
+                self.assertFalse(verification.backup(self.db,root,request)["failed"])
+                with self.assertRaisesRegex(ValueError,"changed"):
+                    verification.backup(self.db,root,request)
+                self.assertEqual(verification.archives(self.db,root)["count"],0)
+                verification.backup(self.db,root,dict(action="verify",name=path.name,disk=disk["id"]))
+                rows = verification.backup(self.db,root,dict(action="list",disk=disk["id"]))["rows"]
+                self.assertEqual(rows[0]["result"]["fingerprint"],approval["fingerprint"])
+
     def test_selected_preferences_require_the_verified_archive_until_apply(self):
         import hashlib, settings, verification, control
         from pathlib import Path

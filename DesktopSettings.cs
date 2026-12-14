@@ -287,7 +287,7 @@ partial class Dashboard {
             if(id!=generation || IsDisposed) return;
             if(path=="verification") { extra=result; Populate(); }
             else if(path=="acknowledge") Reload(true);
-            else if(path=="backups") Navigate("Backups",selectId:result.Str("name"));
+            else if(path=="backups") Navigate("Backups",ownerId:variableOwner,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(id==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Request failed. Refresh to verify the outcome.";
         } finally { if(!IsDisposed && id==generation) Actions(); }
@@ -332,7 +332,7 @@ partial class Dashboard {
                 if(r.record.ContainsKey("connection")) Connection(r.record);
                 else Schedule(r);
                 break;
-            case "Backups": Run("backups",new {action="verify",name=r.id}); break;
+            case "Backups": CheckArchive(r.id); break;
             default: Edit(r,"ram"); break;
         }
     }
@@ -403,6 +403,74 @@ partial class Dashboard {
             f.ShowDialog(this);
             if(page=="Startup" && !IsDisposed) LoadSection();
         }
+    }
+    void CheckArchive(string name) {
+        var request=new Obj{{"action","verify"},{"name",name}};
+        if(variableOwner!="") request["disk"]=variableOwner;
+        Run("backups",request);
+    }
+    async void SelectRecoveryDisk() {
+        if(variableOwner!="") { Navigate("Backups"); return; }
+        int token=generation;
+        review.Enabled=false;
+        footer.Text="Checking fixed disks and folder permissions…";
+        try {
+            var result=await Api("backups",new {action="disks"});
+            if(IsDisposed || token!=generation) return;
+            var disks=result.Rows("disks").ToArray();
+            if(disks.Length==0) { footer.Text="No eligible NTFS volume on a separate fixed disk."; return; }
+            if(disks.Length==1) { Navigate("Backups",ownerId:disks[0].Str("id")); return; }
+            var menu=new ContextMenuStrip {Font=TextFont};
+            menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+            foreach(var d in disks) menu.Items.Add(d.Str("drive")+"    Disk "+d.Str("disk")+"    "+Capacity(d.Get("free"))+" free",
+                null,delegate { Navigate("Backups",ownerId:d.Str("id")); });
+            footer.Text="Choose a destination.";
+            menu.Show(review,0,review.Height);
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Cannot check recovery disks.";
+        } finally { if(!IsDisposed) review.Enabled=true; }
+    }
+    Form RecoveryCopySheet(Obj approval) {
+        var plan=approval.Map("plan");
+        var form=Details("Review backup","Encrypted backup","Recovery requires this Windows profile. Existing files stay in place.",
+            "Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"));
+        var details=DetailPage(form,"New copy");
+        Fact(details,"Private folder",plan.Str("folder"));
+        Fact(details,"New file",plan.Str("name"));
+        Fact(details,"Source","Live inventory and settings at creation · revision "+plan.Str("revision"));
+        Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
+        Fact(details,"Check after creation","SHA-256, decryption and database startup in memory");
+        Fact(details,"Approval expires",When(plan.Get("expires")));
+        var evidence=DetailPage(form,"Plan details");
+        evidence.Columns[0].FillWeight=27;
+        evidence.Columns[1].DefaultCellStyle.Font=Small;
+        Fact(evidence,"Fingerprint",approval.Str("fingerprint"));
+        Fact(evidence,"Destination ID",plan.Str("disk"));
+        Fact(evidence,"Settings digest",plan.Str("settings"));
+        Fact(evidence,"Version",plan.Str("release"));
+        var save=Command(form,"Create and check",22,463,175);
+        save.DialogResult=DialogResult.OK; Accent(save); save.BringToFront();
+        return form;
+    }
+    async void PreviewRecoveryCopy() {
+        int token=generation;
+        string disk=variableOwner;
+        primary.Enabled=false; footer.Text="Checking recovery disk…";
+        try {
+            var approval=await Api("backups",new {action="plan",disk});
+            if(IsDisposed || token!=generation) return;
+            using(var form=RecoveryCopySheet(approval)) {
+                if(form.ShowDialog(this)!=DialogResult.OK) { Filter(); return; }
+            }
+            footer.Text="Creating and checking encrypted backup…";
+            var result=await Api("backups",new {action="store",disk,plan=approval.Map("plan"),fingerprint=approval.Str("fingerprint")});
+            if(IsDisposed || token!=generation) return;
+            if(result.Yes("failed") || result.Str("startup")!="Passed")
+                MessageBox.Show(this,"File created. Check integrity and database startup before relying on it.","Backup needs review");
+            Navigate("Backups",ownerId:disk,selectId:result.Str("name"));
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Refresh the disk and check for the file before retrying.";
+        } finally { if(!IsDisposed && token==generation) Actions(); }
     }
     async void PreviewBackupLimits() {
         int token=generation;

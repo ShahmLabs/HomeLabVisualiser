@@ -200,6 +200,16 @@ async def check(entry):
             assert not backup["created"] and backup.get("blocked")==archives["blocked"]
             assert len(prompts)==count+(0 if archives["blocked"] else 1)
             assert (await call("backups"))["count"]==archives["count"]
+            disks = (await call("recovery_disks"))["disks"]
+            if disks:
+                target = disks[0]
+                assert target["disk"]!=target["sourceDisk"]
+                copies = await call("backups",disk=target["id"])
+                if not copies["blocked"]:
+                    review = await call("preview_recovery_copy",disk=target["id"])
+                    assert review["folder"]==target["folder"] and review["count"]==copies["count"]
+                    assert not (await call("apply",fingerprint=review["fingerprint"]))["applied"]
+                    assert json.loads(prompts[-1].split("\n",1)[1])==review
             apps = (await call("media"))["apps"]
             formats = (await call("settings",query="timeFormat"))["rows"]
             clock = next((r for r in formats if r["key"]=="timeFormat" and r["access"]=="Edit"),None)

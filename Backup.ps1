@@ -1,6 +1,10 @@
 [CmdletBinding(DefaultParameterSetName='Backup')]
 param(
-    [Parameter(Mandatory)][string]$Path,
+    [Parameter(ParameterSetName='Backup',Mandatory)]
+    [Parameter(ParameterSetName='Check',Mandatory)]
+    [Parameter(ParameterSetName='Restore',Mandatory)][string]$Path,
+    [Parameter(ParameterSetName='Targets',Mandatory)][switch]$Targets,
+    [Parameter(ParameterSetName='Backup')][string]$RecoveryId,
     [Parameter(ParameterSetName='Backup')][switch]$Portable,
     [Parameter(ParameterSetName='Backup')][long]$MaxBytes = 129MB,
     [Parameter(ParameterSetName='Check',Mandatory)][switch]$VerifyOnly,
@@ -8,6 +12,49 @@ param(
     [Parameter(ParameterSetName='Restore',Mandatory)][string]$RestoreDirectory
 )
 $ErrorActionPreference = 'Stop'
+if ($Targets -or $RecoveryId) {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true,$false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        $sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    function Test-RecoveryDirectory([string]$Folder) {
+        $item = Get-Item -LiteralPath $Folder -Force
+        if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        $security = Get-Acl -LiteralPath $Folder
+        return $security.GetOwner([Security.Principal.SecurityIdentifier]) -eq $sid -and
+            $security.GetSecurityDescriptorSddlForm('Access') -eq $acl.GetSecurityDescriptorSddlForm('Access')
+    }
+    $source = Get-Partition -DriveLetter $PSScriptRoot[0] | Get-Disk
+    $eligible = @()
+    if ($source.UniqueId -and $source.BusType -in 'NVMe','SATA','SAS','ATA') {
+        foreach ($part in Get-Partition | Where-Object { $_.DriveLetter -match '^[A-Z]$' -and $_.DiskNumber -ne $source.Number }) {
+            $disk = $part | Get-Disk
+            if (!$disk.UniqueId -or $disk.UniqueId -eq $source.UniqueId -or $disk.IsOffline -or $disk.IsReadOnly -or
+                $disk.BusType -notin 'NVMe','SATA','SAS','ATA' -or $part.IsReadOnly -or $part.IsOffline) { continue }
+            $volume = $part | Get-Volume
+            if (!$volume.UniqueId -or $volume.DriveType -ne 'Fixed' -or $volume.FileSystem -ne 'NTFS' -or
+                $volume.HealthStatus -ne 'Healthy') { continue }
+            $drive = "$($part.DriveLetter):"
+            $folder = "$drive\HomelabVisualizer-Recovery"
+            if ((Test-Path -LiteralPath $folder) -and !(Test-RecoveryDirectory $folder)) { continue }
+            $identity = "$($source.UniqueId)|$($disk.UniqueId)|$($volume.UniqueId)|$folder|$sid"
+            $eligible += @{
+                id=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($identity)))
+                drive=$drive; disk=$disk.Number; sourceDisk=$source.Number; folder=$folder; free=$volume.SizeRemaining
+            }
+        }
+    }
+    if ($Targets) { return ConvertTo-Json -InputObject $eligible -Compress }
+    $target = $eligible | Where-Object { $_.id -ceq $RecoveryId }
+    if (!$target -or [IO.Path]::GetDirectoryName($Path) -cne $target.folder -or
+        [IO.Path]::GetFileName($Path) -cnotmatch '^homelab-\d{8}T\d{6}Z\.dpapi$') { throw 'Recovery destination changed.' }
+    if (!(Test-Path -LiteralPath $target.folder)) {
+        [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($target.folder),$acl)
+    }
+    if (!(Test-RecoveryDirectory $target.folder)) { throw 'Check permissions on the recovery folder.' }
+}
 $python = (Get-Command python.exe).Source
 $scope = [Security.Cryptography.DataProtectionScope]::CurrentUser
 $archive = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
@@ -90,6 +137,10 @@ if ($LASTEXITCODE) { throw 'Snapshot verification failed.' }
 if ($RestoreDirectory) { Get-Item -LiteralPath $db; return }
 $encrypted = [Security.Cryptography.ProtectedData]::Protect([Convert]::FromBase64String($encoded),$null,$scope)
 if ($encrypted.LongLength -gt $MaxBytes) { throw 'Encrypted backup exceeds remaining storage.' }
+if ($RecoveryId -and (!(Test-RecoveryDirectory $target.folder) -or
+    [IO.DriveInfo]::new($target.drive).AvailableFreeSpace -lt $encrypted.LongLength+64MB)) {
+    throw 'Recovery destination unavailable or full.'
+}
 $stream = [IO.File]::Open($archive,'CreateNew','Write')
 try { $stream.Write($encrypted) } finally { $stream.Dispose() }
 Get-Item -LiteralPath $archive

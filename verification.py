@@ -13,6 +13,7 @@ import zipfile
 import zlib
 from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 
 import control
 from discovery import graph, PS
@@ -94,27 +95,42 @@ def rehearse(db):
         return dict(status="Failed",stage=stage)
 
 
-def archives(db,root):
+def recovery_disks(root):
+    if installed(root)[0] != "Passed":
+        raise ValueError("Verify the installation before checking recovery disks.")
+    try:
+        reply = subprocess.run([PS,"-NoProfile","-NonInteractive","-File",str(root/"Backup.ps1"),"-Targets"],
+                               capture_output=True,check=True,timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
+        return json.loads(reply.stdout)
+    except (OSError,subprocess.SubprocessError,ValueError):
+        raise ValueError("Cannot verify recovery disks or private folder permissions.") from None
+
+
+def archives(db,root,disk=None):
     if installed(root)[0] != "Passed":
         raise ValueError("Recovery requires an active installation with matching files")
+    folder = Path(disk["folder"]) if disk else root.parent
+    prefix = disk["id"]+"/" if disk else ""
+    if disk and folder.resolve()!=folder:
+        raise ValueError("Recovery location changed. Refresh the disk list.")
     checks = {name:(modified,size,at,json.loads(body)) for name,modified,size,at,body in
               db.execute("SELECT * FROM archive_checks")}
     current = settings.recovery_marks(db)
     config = settings.read(db)
     rows = []
-    for path in root.parent.glob("*.dpapi"):
+    for path in folder.glob("*.dpapi"):
         if not ARCHIVE.fullmatch(path.name) or not path.is_file() or path.resolve() != path:
             continue
         info = path.stat()
         row = dict(name=path.name,modified=info.st_mtime,size=info.st_size)
-        prior = checks.get(path.name)
+        prior = checks.get(prefix+path.name)
         if prior and prior[:2] == (info.st_mtime_ns,info.st_size):
             result = prior[3]
             if result.get("startup",{}).get("release") != root.name:
                 result.pop("startup",None)
             startup = result.get("startup",{})
             stored = startup.pop("preferences",{})
-            if stored and startup.get("status")=="Passed" and not result.get("failed"):
+            if not disk and stored and startup.get("status")=="Passed" and not result.get("failed"):
                 row["preferences"] = {k:dict(current=config["values"][k],saved=v) for k,v in stored.items()
                                       if k in settings.SCHEMA and v!=config["values"][k]}
             saved = result.pop("marks",{})
@@ -133,14 +149,14 @@ def archives(db,root):
     reason = None
     if capacity > 128*1024**2:
         reason = "Database exceeds the 128 MiB backup budget."
-    elif shutil.disk_usage(root.parent).free < estimate+64*1024**2:
-        reason = "Insufficient free space for a local archive."
+    elif shutil.disk_usage(folder.parent if disk else folder).free < estimate+64*1024**2:
+        reason = "Insufficient free space for an archive."
     elif len(rows)>=count or total+estimate>budget:
         reason = "Backup count limit reached." if len(rows)>=count else "Next backup exceeds the storage limit."
         needed = dict(backupCount=max(count,len(rows)+1),backupMiB=max(limits["backupMiB"],(total+estimate+1048575)//1048576))
-        if all(v<=settings.BACKUPS[k]["max"] for k,v in needed.items()):
+        if not disk and all(v<=settings.BACKUPS[k]["max"] for k,v in needed.items()):
             suggested = needed
-    return dict(folder=str(root.parent),rows=rows[:ARCHIVE_MAX],count=len(rows),size=total,blocked=reason,
+    return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],count=len(rows),size=total,blocked=reason,
                 estimatedBytes=estimate,suggestedLimits=suggested,
                 limits=dict(revision=config["revision"],schema=settings.BACKUPS,values=limits))
 
@@ -157,16 +173,40 @@ def check_archive_digest(path, expected):
 
 
 def backup(db,root,request):
+    action = request.get("action")
+    if action=="disks":
+        return dict(disks=recovery_disks(root))
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Wait for the current operation to finish")
     try:
-        listing = archives(db,root)
-        create = request == {"action":"create"}
-        preview = request.get("action")=="preview"
+        disk = None
+        if "disk" in request or action in ("list","plan","store"):
+            if action not in ("list","plan","store","verify"):
+                raise ValueError("Unsupported recovery disk operation")
+            disk = next((d for d in recovery_disks(root) if d["id"]==request.get("disk")),None)
+            if not disk:
+                raise ValueError("Recovery disk changed or unavailable. Select a separate fixed disk.")
+        listing = archives(db,root,disk)
+        if action=="list":
+            return dict(listing,disk=disk)
+        create = request == {"action":"create"} or action in ("plan","store")
+        preview = action=="preview"
         if create:
             if listing["blocked"]:
                 raise ValueError(listing["blocked"])
             name = time.strftime("homelab-%Y%m%dT%H%M%SZ.dpapi",time.gmtime())
+            if disk:
+                state = dict(disk=disk["id"],folder=disk["folder"],sourceDisk=disk["sourceDisk"],
+                             destinationDisk=disk["disk"],revision=listing["limits"]["revision"],release=root.name,
+                             count=listing["count"],size=listing["size"],settings=digest(settings.recovery_marks(db)))
+                if action=="plan":
+                    plan = dict(state,name=name,expires=int(time.time())+300,estimatedBytes=listing["estimatedBytes"])
+                    return dict(plan=plan,fingerprint=settings.sign({"recoveryCopy":plan}))
+                plan = request.get("plan")
+                if (not isinstance(plan,dict) or request.get("fingerprint")!=settings.sign({"recoveryCopy":plan})
+                        or plan["expires"]<=time.time() or any(plan[k]!=v for k,v in state.items())):
+                    raise ValueError("Recovery plan changed or expired. Preview again.")
+                name = plan["name"]
         else:
             name = request.get("name")
             row = next((r for r in listing["rows"] if r["name"]==name),None)
@@ -179,14 +219,17 @@ def backup(db,root,request):
                         or len(set(keys))!=len(keys) or request.get("sha256")!=row["result"]["sha256"]
                         or request.get("revision")!=listing["limits"]["revision"]):
                     raise ValueError("Check this archive and select changed preferences from the current revision.")
-        path = root.parent/name
+        path = Path(listing["folder"])/name
         args = [PS,"-NoProfile","-NonInteractive","-File",str(root/"Backup.ps1"),"-Path",str(path)]
         options = dict(capture_output=True,check=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
         if create:
             try:
                 remaining = listing["limits"]["values"]["backupMiB"]*1024**2-listing["size"]
-                subprocess.run([*args,"-MaxBytes",str(remaining)],**options)
+                target = ["-RecoveryId",disk["id"]] if disk else []
+                subprocess.run([*args,"-MaxBytes",str(remaining),*target],**options)
             except (OSError,subprocess.SubprocessError):
+                if disk:
+                    raise ValueError("Cannot confirm backup creation. Refresh the recovery disk and check the file before retrying.") from None
                 raise ValueError("Backup failed. Check available space and the installation folder.") from None
         info = path.stat()
         if info.st_size > 129*1024**2 or path.resolve(strict=True) != path:
@@ -207,12 +250,20 @@ def backup(db,root,request):
             values.update({k:startup["preferences"][k] for k in keys})
             source = dict(name=name,sha256=result["sha256"],revision=result["revision"])
             return settings.preview(db,dict(revision=request["revision"],values=values),archive=source)
+        key = disk["id"]+"/"+name if disk else name
+        if disk and create:
+            result["fingerprint"] = request["fingerprint"]
+        elif disk:
+            prior = row.get("result",{})
+            if prior.get("fingerprint") and result.get("sha256") and prior.get("sha256")==result["sha256"]:
+                result["fingerprint"] = prior["fingerprint"]
         with db:
             db.execute("INSERT OR REPLACE INTO archive_checks VALUES(?,?,?,?,?)",
-                       (name,info.st_mtime_ns,info.st_size,time.time(),json.dumps(result)))
+                       (key,info.st_mtime_ns,info.st_size,time.time(),json.dumps(result)))
             db.execute("""DELETE FROM archive_checks WHERE name IN
                 (SELECT name FROM archive_checks ORDER BY checked DESC LIMIT -1 OFFSET ?)""",(ARCHIVE_MAX,))
-        return dict(name=name,failed=bool(result.get("failed")))
+        return dict(name=name,failed=bool(result.get("failed")),sha256=result.get("sha256"),
+                    startup=result.get("startup",{}).get("status"))
     finally:
         control.LOCK.release()
 

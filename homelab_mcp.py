@@ -764,23 +764,33 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
 def archive_summary(row):
     result = row.get("result",{})
     return dict(fields(row,"name modified size checked coverage"),failed=bool(result.get("failed")) if "checked" in row else None,
-                **fields(result,"revision sha256 startup"))
+                **fields(result,"revision sha256 startup fingerprint"))
 
 
 @mcp.tool(annotations=READ)
-def homelab_backups(offset: int=0) -> dict[str,Any]:
-    """Local encrypted archives, current-release database startup checks and capacity. Preview suggestedLimits with homelab_preview(target="monitoring",values=...)."""
-    data = api("backups")
+def homelab_recovery_disks() -> dict[str,Any]:
+    """Find healthy fixed NTFS volumes on a separate physical disk. Use the id with homelab_backups or homelab_preview_recovery_copy. No directory is created."""
+    return api("backups",dict(action="disks"))
+
+
+def backup_listing(disk):
+    return api("backups",dict(action="list",disk=disk)) if disk else api("backups")
+
+
+@mcp.tool(annotations=READ)
+def homelab_backups(offset: int=0, disk: str="") -> dict[str,Any]:
+    """Encrypted archives, current-release database startup checks and capacity. Defaults to the data folder. Use a homelab_recovery_disks id to select a separate disk."""
+    data = backup_listing(disk)
     rows = (archive_summary(r) for r in data["rows"])
-    return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits"),limits=data["limits"]["values"])
+    return dict(page(rows,"",offset,20),**fields(data,"count size blocked estimatedBytes suggestedLimits disk"),limits=data["limits"]["values"])
 
 
 def run_backup(request):
     result = api("backups",request)
-    listing = api("backups")
+    listing = backup_listing(request.get("disk"))
     row = next((r for r in listing["rows"] if r["name"]==result["name"]),None)
     summary = archive_summary(row) if row else None
-    if not summary or summary["failed"]!=result["failed"]:
+    if not summary or summary["failed"]!=result["failed"] or summary.get("sha256")!=result.get("sha256"):
         raise ToolError("Archive changed or unavailable after the operation. Check homelab_backups before retrying.")
     return dict(summary,currentRevision=listing["limits"]["revision"],**fields(row,"preferences"))
 
@@ -799,11 +809,15 @@ async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=LOCAL)
-def homelab_check_backup(name: str) -> dict[str,Any]:
-    """Verify an encrypted archive and rehearse startup in memory. On success, preferences lists explicitly stored visualizer settings that differ. Use currentRevision and sha256 with homelab_preview_backup. No live restoration."""
-    if not any(row["name"]==name for row in api("backups")["rows"]):
-        raise ToolError("Choose an existing archive from homelab_backups.")
-    return run_backup(dict(action="verify",name=name))
+def homelab_check_backup(name: str, disk: str="") -> dict[str,Any]:
+    """Verify an encrypted archive and rehearse startup in memory. Optional disk is a homelab_recovery_disks id. Only data-folder archives support homelab_preview_backup."""
+    return run_backup(dict(action="verify",name=name,**({"disk":disk} if disk else {})))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_recovery_copy(disk: str) -> dict[str,Any]:
+    """Preview one new encrypted inventory backup on a separate disk from homelab_recovery_disks. Use homelab_apply to request operator confirmation. No writes."""
+    return remember("recovery",api("backups",dict(action="plan",disk=disk)))
 
 
 @mcp.tool(annotations=READ)
@@ -814,6 +828,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
     "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
     "settings":"Local collector and archive limits. Check the next scan and stored settings.",
     "ram":"Local warning only. Container limits are unchanged.",
@@ -863,6 +878,8 @@ def remember(adapter, approval):
     fingerprint = approval["fingerprint"]
     view.update(fingerprint=fingerprint,expires=plan["expires"],
                 rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
+    if adapter=="recovery":
+        view.update(plan,rollback="No live settings change. The new file stays on disk for manual management.")
     if "historyExpiry" in plan:
         view.update(historyExpiry=plan["historyExpiry"],impact="Estimated rows eligible to expire at preview time. Counts can change before the next scan.",
                     rollback=plan["historyExpiry"]["warning"])
@@ -1276,6 +1293,10 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
         return {"applied":False,"reason":"Confirmation declined"}
     if view["expires"]<=time.time():
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")
+    if route=="recovery":
+        result = run_backup(dict(action="store",disk=view["disk"],**approval))
+        return dict(result,created=True,applied=not result["failed"] and result.get("startup",{}).get("status")=="Passed",
+                    fingerprint=fingerprint)
     receipt = api(route+"/apply",approval)
     result = fields(receipt,"id target outcome revision approved fingerprint")
     if "receipts" in receipt:

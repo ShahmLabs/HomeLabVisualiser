@@ -560,13 +560,14 @@ partial class Dashboard {
                 }
                 var check=Command(f,"Check archive",22,463,143);
                 Accent(check); check.BringToFront();
-                check.Click+=delegate { f.Close(); Run("backups",new {action="verify",name=row.id}); };
+                check.Click+=delegate { f.Close(); CheckArchive(row.id); };
                 if(n.Map("preferences").Count>0) ArchiveRestorePage(f,n,extra.Map("limits").Get("revision"),check);
                 else if(n.ContainsKey("preferences")) show("Preferences","All stored visualizer preferences match.");
                 else if(startup.Str("status")=="Passed" && result.Num("revision")==0) show("Preferences","No saved visualizer settings in this archive.");
                 var evidence=DetailPage(f,"Evidence");
                 Fact(evidence,"Archive",row.id);
                 Fact(evidence,"Directory",extra.Str("folder"));
+                if(result.ContainsKey("fingerprint")) Fact(evidence,"Approval",result.Str("fingerprint"));
                 Fact(evidence,"SHA-256",result.Str("sha256"));
                 Fact(evidence,"Tested with",startup.Str("release"));
                 foreach(var p in result.Map("counts")) Fact(evidence,p.Key=="snapshot"?"Collectors":

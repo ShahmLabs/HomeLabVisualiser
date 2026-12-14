@@ -373,6 +373,7 @@ partial class Dashboard : Form {
         };
         primary.Click+=delegate {
             if(page=="Verification") Run("verification",new {run=true});
+            else if(page=="Backups" && variableOwner!="") PreviewRecoveryCopy();
             else if(page=="Backups" && extra.Get("suggestedLimits")!=null) PreviewBackupLimits();
             else if(page=="Backups") Run("backups",new {action="create"});
             else if(page=="Environment" && !showOwners && Selected!=null) Inspect(Selected);
@@ -380,6 +381,7 @@ partial class Dashboard : Form {
         };
         secondary.Click+=delegate { More(); };
         review.Click+=delegate {
+            if(page=="Backups") { SelectRecoveryDisk(); return; }
             if(page=="Inventory") {
                 if(showKinds) Navigate("Inventory",view:new Obj{{"name","All components"}});
                 else Navigate("Inventory");
@@ -597,7 +599,9 @@ partial class Dashboard : Form {
         string route=endpoints[page];
         subtitle.Text="Reading…";
         try {
-            var result=await Api(route,page=="History" && variableOwner!=""?new {target=variableOwner}:null,true);
+            object request=page=="History" && variableOwner!=""?new {target=variableOwner}:null;
+            if(page=="Backups" && variableOwner!="") request=new {action="list",disk=variableOwner};
+            var result=await Api(route,request,true);
             if(id!=generation || IsDisposed) return;
             extra=result; Populate();
         } catch(Exception ex) {
@@ -956,6 +960,8 @@ partial class Dashboard : Form {
             string showing=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total:
                 total!=extra.Num("count")?total+" shown":"Enter for details";
             footer.Text=used+"    ·    "+extra.Str("blocked",showing);
+            if(extra.ContainsKey("disk")) footer.Text=extra.Map("disk").Str("drive")+"    ·    "+used+"    ·    "+
+                extra.Str("blocked",rows.Count==0?"Ready for the first copy":showing);
         }
         if(page=="Settings" || page=="Environment") {
             var missing=extra.Items("missing");
@@ -1273,7 +1279,8 @@ partial class Dashboard : Form {
                     n.Str("invalid",n.Str("detail")));
             }
         } else if(page=="Backups") {
-            Columns("Local recovery","Archive","Modified","MiB","Integrity","Settings","DB startup");
+            var disk=extra.Map("disk");
+            Columns(disk.Count==0?"Local recovery":disk.Str("drive")+"   Disk "+disk.Str("disk"),"Archive","Modified","MiB","Integrity","Settings","DB startup");
             grid.Columns[0].FillWeight=119; grid.Columns[2].FillWeight=59;
             grid.Columns[1].FillWeight=grid.Columns[5].FillWeight=129;
             foreach(var n in extra.Rows("rows")) {
@@ -1305,6 +1312,7 @@ partial class Dashboard : Form {
         environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || page=="Windows";
         environment.Enabled=page=="Windows" || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
         if(page=="Backups") {
+            review.Visible=true; review.Text=variableOwner==""?"Other disk":"Data folder";
             environment.Visible=true; environment.Text="Limits";
             environment.Enabled=extra.ContainsKey("limits");
         }
@@ -1366,6 +1374,7 @@ partial class Dashboard : Form {
             Arrange();
         }
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        if(page=="Backups") secondary.Visible=secondary.Enabled;
         if(page=="History") {
             secondary.Enabled=r!=null && r.record.Str("restore")!="";
             if(r!=null && r.record.Num("batchSize")>1) secondary.Text="Preview group restore";

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.67
+# Homelab Visualizer 0.68
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -183,6 +183,10 @@ Mappings require matching Docker mounts and a unique alias or DNS name on a shar
 ## Windows automation and WSL
 
 Open Operations → Scheduled tasks to search task names, principals, run levels, result codes and trigger text. Upcoming sorts future scheduled times. Event log only means the definition is missing from the local inventory. Scheduler results and execution events can refer to different runs. Select a name or event outcome for its evidence.
+
+**Current schedule** shows the visible Windows task’s trigger type, start, repetition interval and run policy. It omits calendar exceptions and event filters. MCP returns the same summary in homelab_task_runs with separate Windows and event log timestamps. Task verification compares the latest reported outcome’s definition at first observation with the current definition. Partial means the collector lacks a registration fingerprint for one of those observations, including runs retained across the upgrade. Matched cannot establish what ran before the first observation.
+
+The Windows collector computes a local digest of each readable registration, including hidden tasks. It reuses static definitions in memory only when the task list and fingerprints match. It reads run details and rechecks script files on every scan. A changed or incomplete index requires a full definition read. Collectors and homelab_status report Full or Rechecked. Registration XML stays inside the inventory process.
 
 Read broker schedules requests a snapshot of seven specific maintenance tasks for AWAC, Dynamic Island, WhisperSubs and WUD. The optional broker returns schedule, state, missed count, times and last result only. The local view discards this supplemental snapshot after 90 seconds. A schedule alone cannot establish a matching task definition or a successful application run. No task actions or arguments are returned by this route.
 

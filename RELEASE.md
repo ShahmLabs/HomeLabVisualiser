@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.67
+# Homelab Visualizer 0.68
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.68 preview
+
+Open a scheduled task or linked run and choose **Current schedule**. Task verification now flags definition changes and incomplete comparisons alongside the outcome. MCP exposes the schedule and Windows observation time separately from the event timeline. Changes to registration fields such as private command arguments can now be detected without returning their contents.
+
+On this host, the Windows collector returned matching static task details for 252 registrations and matching evidence for 62 scripts. One paired warm read took 2.68 seconds and 1.64 CPU seconds, compared with 3.42 seconds and 2.33 CPU seconds on 0.67. The cold read took 4.40 seconds. Changing a cached fingerprint forced a full read. No Windows tasks were edited.
 
 ## 0.67 preview
 

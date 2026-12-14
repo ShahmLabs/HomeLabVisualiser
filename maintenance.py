@@ -26,7 +26,7 @@ HEVC = Path("D:/Docker/Automation/Media-HEVC-Worker")
 AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
-MOBILE_RUNNER = "5ddb7345f4620a67ca7445be6315d4ee8e710f42899a32d7a62e49605f1d0f81"
+MOBILE_RUNNER = "b3ef06e5ae2ffbac73b15e1caf92ca7589e1ce9ed49dee71530ff66700b44b27"
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)|Docker Shared Network Guard|VHDX|FinalMaintenance", re.I)
 MARKERS = {
@@ -541,8 +541,8 @@ def runner_matches():
         if runner==RUNNER:
             return "Standard"
         if (runner==MOBILE_RUNNER and read_config(V19/"Assert-WUDV16Readiness.ps1")[1]==
-                "bbc4a08901a9175d71fdd1d54d51177a376e94a21eaa6a4cf3877c9a86ed47e3" and
-                read_config(V19/"PackageHashes.json")[1]=="e833a7ecb59ea6d6f7f9e6e445ded72230fba7aaf226d47e0f57018d1f170acd"):
+                "b08b5a23dff48a8944d018bc189632f47d530c298b0cd01f0c080bb3ca011fc1" and
+                read_config(V19/"PackageHashes.json")[1]=="01e1a3cab04500d5b9b1b20f164fe963ce3047184c9218720e586e857657ca22"):
             return "Mobile identity check"
     except READ_ERRORS:
         pass

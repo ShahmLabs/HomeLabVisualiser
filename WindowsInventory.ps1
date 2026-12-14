@@ -53,7 +53,7 @@ function Get-ScriptEvidence([string]$Path) {
     return $result
 }
 
-function Get-TaskIndex($scheduler) {
+function Get-TaskIndex($scheduler,$registrations) {
     # Read hidden tasks as well. XML can contain private action arguments and stays in this process.
     try {
         $folders = [Collections.Generic.Queue[object]]::new()
@@ -67,10 +67,11 @@ function Get-TaskIndex($scheduler) {
                 if (!$xml) { return $null }
                 $fingerprint = [Security.Cryptography.SHA256]::HashData([Text.Encoding]::Unicode.GetBytes($xml))
                 $items.Add($task.Path,[Convert]::ToHexString($fingerprint))
+                $registrations.Add($task.Path,$task)
             }
         }
         return $items
-    } catch { return $null }
+    } catch { $registrations.Clear(); return $null }
 }
 
 function Get-TaskDefinitions {
@@ -110,7 +111,8 @@ function Get-TaskDefinitions {
 $os = Get-CimInstance Win32_OperatingSystem
 $scheduler = New-Object -ComObject Schedule.Service
 $scheduler.Connect()
-$index = Get-TaskIndex $scheduler
+$registrations = @{}
+$index = Get-TaskIndex $scheduler $registrations
 $reuse = $ReuseAnalysis -and $index -and $cache.tasks.Count -eq $index.Count -and
     !($cache.tasks | Where-Object { !$_.registration -or $_.registration -cne $index[$_.Name] })
 if ($reuse) {
@@ -119,7 +121,8 @@ if ($reuse) {
     $tasks = @(Get-TaskDefinitions)
     # Only bind a definition when its registration matched on both sides of the CIM read.
     if ($index) {
-        $confirmed = Get-TaskIndex $scheduler
+        $registrations.Clear()
+        $confirmed = Get-TaskIndex $scheduler $registrations
         foreach ($item in $tasks) {
             $digest = $index[$item.Name]
             if ($digest -and $confirmed -and $confirmed[$item.Name] -ceq $digest) { $item.registration = $digest }
@@ -130,14 +133,19 @@ $states = 'Unknown','Disabled','Queued','Ready','Running'
 $folders = @{}
 foreach ($item in $tasks) {
     try {
-        $dir = [IO.Path]::GetDirectoryName($item.Name)
-        if (!$folders.ContainsKey($dir)) { $folders[$dir] = $scheduler.GetFolder($dir) }
-        $info = $folders[$dir].GetTask([IO.Path]::GetFileName($item.Name))
+        $info = $registrations[$item.Name]
+        if (!$info) {
+            $dir = [IO.Path]::GetDirectoryName($item.Name)
+            if (!$folders.ContainsKey($dir)) { $folders[$dir] = $scheduler.GetFolder($dir) }
+            $info = $folders[$dir].GetTask([IO.Path]::GetFileName($item.Name))
+        }
         if ($reuse) { $item.state = $states[[int]$info.State] ?? 'Unknown' }
         $item.lastResult = '0x{0:X8}' -f [int]$info.LastTaskResult
         $item.missed = $info.NumberOfMissedRuns
-        if ($info.LastRunTime.Year -gt 1900) { $item.lastRun = $info.LastRunTime.ToString('o') }
-        if ($info.NextRunTime.Year -gt 1900) { $item.nextRun = $info.NextRunTime.ToString('o') }
+        $last = $info.LastRunTime
+        $next = $info.NextRunTime
+        if ($last.Year -gt 1900) { $item.lastRun = $last.ToString('o') }
+        if ($next.Year -gt 1900) { $item.nextRun = $next.ToString('o') }
     } catch {
         $item.Remove('registration')
         if (!$item.state) { $item.state = 'Unknown' }

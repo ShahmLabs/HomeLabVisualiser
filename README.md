@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.152
+# Homelab Visualizer 0.153
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -252,7 +252,7 @@ PocketRisu requires the reviewed image, single runtime file and Compose hash. In
 
 Individual PocketRisu review also checks the expected save volume and server backup folder. A fixed Node command checks the path marker and counts archive and temporary filenames in `/app/backups` only. Custom paths and unreadable folders remain unknown. **Container only** means recreating the container removes that folder even if the save volume persists. The Deployment tab lists recovery steps. MCP returns `backupStorage` with the same evidence. Counts cannot establish integrity or restore success.
 
-Choose **Check save data** in the PocketRisu review or call `homelab_check_pocketrisu` with the container component ID. A disposable checker mounts the reviewed volumes read-only. It checks hashes against two reads, rebuilds SQLite shared memory from the copied files and runs quick checks on the four databases.
+Choose **Save data > Check live copy** in the PocketRisu review or call `homelab_check_pocketrisu` with the container component ID. A disposable checker mounts the reviewed volumes read-only. It checks hashes against two reads, rebuilds SQLite shared memory from the copied files and runs quick checks on the four databases.
 
 **Offline startup** uses the pinned PocketRisu image with networking disabled. A second memory copy must match the checked file names and hashes. The checker runs the two reviewed UI patches and verifies that the server opens a copied SQLite database and serves the patched page on loopback. MCP reports this as `startup`, separately from the file and database `status`. A change during the check can leave startup unverified. Neither check creates a backup, confirms sign-in or guarantees a consistent point in time across databases.
 
@@ -782,6 +782,16 @@ To connect, enter an existing Seerr API key and a lifetime of 1–365 days. The 
 Only the encrypted key and its binding are saved in the connections table. The key is bound to this Windows account, service, container ID, image ID, port, version of the connection and expiry. The API, receipts, AI and diagnostics exclude it. An expired or changed binding requires reconnecting. To rotate, obtain the replacement from Seerr and preview a replacement here. An unsuccessful replacement keeps the previous connection. Preview disconnect removes the local reference after approval, even if Seerr is offline. To revoke access in Seerr, use Seerr's own key management. Disconnecting does not erase older encrypted backups. Uninstall retains the database. Review connections after restoring a backup.
 
 Configured means a current local reference matches this binding. Edits require a fresh authenticated check. An approved settings change posts only changed booleans to the fixed main settings route. Verification compares authenticated values with the public settings seen by clients. On disagreement, check History before retrying. The previous selections are available for a new approved rollback when the source is still supported. Neither connecting nor reading the public settings authorizes a change.
+
+## PocketRisu recovery
+
+Select PocketRisu in Containers, choose **Test probe**, then **Save data**. Use **Back up to disk** for a signed preview or **Verify saved backup** to start the latest verified archive offline. Initialize the private folder with a visualizer recovery copy in Backups first. The destination must be separate from the visualizer and Docker Desktop's configured WSL data disk.
+
+The archive contains private application data and two reviewed UI scripts. The collector compresses the checked files in memory and uses Windows DPAPI for the current user with the ASCII entropy string `Homelab/PocketRisu/1`. Only encrypted bytes are written to the recovery disk. Keep the Windows profile, original Docker image and visualizer receipts for verification. The decrypted format is gzip-compressed tar. The app does not overwrite the live volume or test sign-in.
+
+Each approval covers one exact save manifest and destination. A changed save requires a fresh preview. After decryption, a disposable container with networking disabled checks file hashes, opens a copied database and serves the patched page without mounting the live volume. Only then can the single previous copy listed for that disk be permanently removed. Failed startup keeps the previous copy available for verification. Inspect History before attempting recovery. File consistency checks do not prove a coordinated transaction across databases.
+
+For MCP use `homelab_pocketrisu_backup(disk=..., action="preview")` with an ID from `homelab_recovery_disks`. Review the replacement list before approving. Use `action="check"` to rehearse startup again.
 
 ## Test a missing health probe
 

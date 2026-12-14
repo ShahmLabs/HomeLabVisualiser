@@ -293,6 +293,8 @@ partial class Dashboard {
             return;
         }
         if(Board=="Maintenance review") {
+            if(n.ContainsKey("started")) add("Update attempt",ArchiveTime(n.Get("started")));
+            if(n.ContainsKey("database")) add("Archived database",n.Str("database")+"    ·    Restore untested");
             var tasks=extra.Map("tasks");
             add("Windows scan",When(tasks.Get("windows"))); add("Broker scan",When(tasks.Get("broker")));
             add("Runner",tasks.Str("runner"));

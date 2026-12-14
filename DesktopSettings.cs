@@ -1296,7 +1296,8 @@ partial class Dashboard {
             if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
             if(model.ContainsKey("projectInput")) lines.Add(ProjectInputResult(model));
             string status=item.Str("recoveryEvidence");
-            if(status=="Checked") lines.Add("Images and archive checksum match the receipt. Restore untested.");
+            if(item.ContainsKey("database")) lines.Add("Archived database    ·    "+item.Str("database")+"    ·    Restore untested");
+            else if(status=="Checked") lines.Add("Images and archive checksum match the receipt. Restore untested.");
             else if(status=="Recheck") lines.Add("Check recovery to refresh the receipt, image and archive evidence.");
             detail.Text=String.Join("\r\n",lines);
         };
@@ -1504,9 +1505,11 @@ partial class Dashboard {
                     related.Count(n=>n.Str("relation")=="usedBy")+(coverage==""?"":"    ·    "+coverage));
                 string recovery=report.Str("recoveryEvidence");
                 show("Recovery",last.Count==0?"Use Recheck for current maintenance and recovery evidence.":
+                    last.ContainsKey("database")?ArchiveTime(last.Get("started"))+" update    ·    "+recovery+"    ·    Restore untested":
                     recovery=="Checked"?"Images and archive checksum match the receipt. Restore untested.":
                     recovery=="No receipt"?"No update receipt for this container and policy.":
                     recovery+"    ·    See Deployment for receipt and image checks.");
+                if(last.ContainsKey("database")) show("Archived database",last.Str("database"));
                 show("Next step","Review file order and recovery with the stack owner before any recreation.");
                 foreach(var p in report.Map("observed")) {
                     string mapped=model.Map("mapped").Str(p.Key,"Unknown");
@@ -1541,9 +1544,11 @@ partial class Dashboard {
                     if(last.Items("markers").Length>0) Fact(owner,"Marker files",Val(last.Get("markers"))+". File presence alone cannot confirm a lock.");
                     if(last.Items("unknownMarkers").Length>0) Fact(owner,"Markers unknown",Val(last.Get("unknownMarkers")));
                     Fact(owner,"Update receipt",last.Str("receipt","None for this container and policy"));
+                    if(last.ContainsKey("started")) Fact(owner,"Update attempt",ArchiveTime(last.Get("started")));
                     Fact(owner,"Running image",last.Str("runtime"));
                     Fact(owner,"Recovery image",last.Str("recovery"));
                     Fact(owner,"Data archive",last.Str("archive"));
+                    if(last.ContainsKey("database")) Fact(owner,"Archived database",last.Str("database"));
                 }
                 foreach(string reason in report.Items("restrictions")) Fact(owner,"Restriction",reason);
                 int step=0;

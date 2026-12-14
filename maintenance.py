@@ -1,12 +1,16 @@
 """Read-only deployment policy and maintenance evidence. Never acquire coordinator locks."""
+from contextlib import closing
 from datetime import datetime
 import hashlib
 import itertools
 import json
 from pathlib import Path
 import re
+import sqlite3
+import struct
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 
@@ -136,7 +140,93 @@ def recovery_images():
     return dict(line.split() for line in output.splitlines() if line)
 
 
-def archive(folder, budget):
+def webui_snapshot(image,wal):
+    """Check the current WAL generation in memory. Accept only complete, committed 4 KiB frames."""
+    if (not image.startswith(b"SQLite format 3\0\x10\x00\x02\x02") or len(image)%4096 or
+            len(wal)<32+4120 or (len(wal)-32)%4120 or len(wal)>8*1024**2):
+        raise ValueError
+    magic,version,page = struct.unpack_from(">III",wal)
+    if magic not in (0x377f0682,0x377f0683) or version!=3007000 or page!=4096:
+        raise ValueError
+    words = "<II" if magic==0x377f0682 else ">II"
+    a = b = 0
+    def checksum(block):
+        nonlocal a,b
+        for x,y in struct.iter_unpack(words,block):
+            a = (a+x+b)&0xffffffff
+            b = (b+y+a)&0xffffffff
+        return struct.pack(">II",a,b)
+    if checksum(wal[:24])!=wal[24:32]:
+        raise ValueError
+    pages = 0
+    previous = None
+    for offset in range(32,len(wal),4120):
+        frame = wal[offset:offset+4120]
+        if frame[8:16]!=wal[16:24]:
+            # SQLite can leave frames from a previous checkpoint at the end of the log.
+            if (int.from_bytes(wal[16:20],"big")-int.from_bytes(frame[8:12],"big"))%2**32!=1:
+                raise ValueError
+            if previous and previous!=frame[8:16]:
+                raise ValueError
+            previous = frame[8:16]
+            continue
+        number,pages = struct.unpack_from(">II",frame)
+        if previous or not 1<=number<=3072 or pages>3072 or checksum(frame[:8]+frame[24:])!=frame[16:24]:
+            raise ValueError
+        end = number*4096
+        if end>len(image):
+            image.extend(bytes(end-len(image)))
+        image[end-4096:end] = frame[24:]
+        if pages:
+            if len(image)<pages*4096:
+                raise ValueError
+            del image[pages*4096:]
+    if not pages or image[28:32]!=pages.to_bytes(4,"big") or image[18:20]!=b"\x02\x02":
+        raise ValueError
+    # Only the isolated, merged copy uses rollback mode for sqlite3_deserialize.
+    image[18:20] = b"\x01\x01"
+    return image
+
+
+def webui_database(data):
+    """Read only the two expected root files from the checksum-verified, uncompressed WUD archive."""
+    try:
+        offset,files = 0,{}
+        for _ in range(512):
+            if data[offset:offset+1024]==bytes(1024) and not any(data[offset:]):
+                break
+            entry = tarfile.TarInfo.frombuf(bytes(data[offset:offset+512]),"utf-8","strict")
+            offset += 512
+            if entry.type not in (tarfile.REGTYPE,tarfile.DIRTYPE) or not 0<=entry.size<=len(data)-offset:
+                raise ValueError
+            name = entry.name.removeprefix("./")
+            if name!="." and ("\\" in name or {"",".",".."} & set(name.split("/")) or name=="webui.db-journal"):
+                raise ValueError
+            if name in ("webui.db","webui.db-wal"):
+                if name in files or not entry.isfile() or entry.size>12*1024**2:
+                    raise ValueError
+                files[name] = data[offset:offset+entry.size]
+            offset += (entry.size+511)//512*512
+        else:
+            raise ValueError
+        image = webui_snapshot(files["webui.db"],files["webui.db-wal"])
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE,True)
+            db.execute("PRAGMA trusted_schema=OFF")
+            db.execute("PRAGMA temp_store=MEMORY")
+            db.execute("PRAGMA query_only=ON")
+            db.deserialize(image)
+            deadline = time.monotonic()+2
+            db.set_progress_handler(lambda: time.monotonic()>=deadline,10000)
+            if db.execute("""SELECT count(*) FROM sqlite_schema WHERE type='table'
+                             AND name IN ('user','chat','auth')""").fetchone()!=(3,):
+                return "Schema unverified"
+            return "Quick check passed" if db.execute("PRAGMA quick_check(1)").fetchone()==("ok",) else "Quick check failed"
+    except (*READ_ERRORS,tarfile.TarError,sqlite3.Error,OverflowError,struct.error):
+        return "Unverified"
+
+
+def archive(folder, budget, item=None):
     path = folder/"data.tar"
     consumed = 0
     try:
@@ -148,6 +238,7 @@ def archive(folder, budget):
         if not 0 < size <= min(budget,256*1024**2):
             return "Outside read budget",0
         digest = hashlib.sha256()
+        data = bytearray() if item and item["name"]=="open-webui" and size<=32*1024**2 else None
         with path.open("rb") as stream:
             while consumed < size:
                 block = stream.read(min(size-consumed,1024**2))
@@ -155,11 +246,17 @@ def archive(folder, budget):
                     return "Changed during check",consumed
                 consumed += len(block)
                 digest.update(block)
+                if data is not None:
+                    data.extend(block)
         after = path.stat()
         if ((before.st_ino,size,before.st_mtime_ns) != (after.st_ino,after.st_size,after.st_mtime_ns)
                 or expected != read_config(folder/"data.sha256")[0].strip().lower()):
             return "Changed during check",size
-        return ("Checksum matched" if digest.hexdigest() == expected else "Checksum mismatch"),size
+        if digest.hexdigest()!=expected:
+            return "Checksum mismatch",size
+        if item and item["name"]=="open-webui":
+            item["database"] = webui_database(data) if data is not None else "Outside read budget"
+        return "Checksum matched",size
     except READ_ERRORS:
         return "Unavailable",consumed
 
@@ -259,7 +356,7 @@ def review(snapshot, docker):
             item["runtime"] = "Unknown" if not row else "Matches receipt" if row[2] == expected else "Different image"
             item["recovery"] = ("Unknown" if images is None else "Tag missing" if not image else
                                 "Previous image matched" if image == attempt["previous"] else "Different image")
-            item["archive"],size = archive(folder,budget)
+            item["archive"],size = archive(folder,budget,item)
             budget -= size
             item["bytes"] = size
         report.update(rows=rows,finished=time.time())

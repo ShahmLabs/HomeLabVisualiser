@@ -616,6 +616,8 @@ def recovery_evidence(last,item):
         return ("No receipt" if receipt and "attempts" in last else "Unknown"),{}
     if receipt.get("runtime")=="Different image" or receipt.get("recovery")=="Different image" or receipt.get("archive")=="Checksum mismatch":
         return "Mismatch",receipt
+    if receipt.get("name")=="open-webui" and receipt.get("database")!="Quick check passed":
+        return "Unverified",receipt
     if (receipt["receipt"] in ("Healthy","RollbackHealthy") and receipt.get("runtime")=="Matches receipt"
             and receipt.get("recovery")=="Previous image matched" and receipt.get("archive")=="Checksum matched"):
         return "Checked",receipt
@@ -647,7 +649,9 @@ def survey(db,docker):
             if current.get(target) != item or live[item["uid"]] not in confirmed:
                 result.update(model=dict(reason="Service changed during review. Refresh and retry."),fileChain="Unknown",status="Unverified")
                 continue
-            result["recoveryEvidence"] = recovery_evidence(last,item)[0]
+            result["recoveryEvidence"],receipt = recovery_evidence(last,item)
+            if "database" in receipt:
+                result["database"] = receipt["database"]
             result["status"] = comparison_status(result["model"])
             result["draft"] = dict(target=target,version=item.get("version",0),source=item["source"],
                                    values={} if item.get("sourceChanged") else item.get("desired",{}))
@@ -794,13 +798,15 @@ def review(db,draft,docker):
             windows=last["tasks"].get("windows"),broker=last["tasks"].get("broker"),
             markers=[k for k,v in last["markers"].items() if v["state"] == "Present"],
             unknownMarkers=[k for k,v in last["markers"].items() if v["state"] == "Unknown"],
-            **{k:receipt[k] for k in ("receipt","started","runtime","recovery","archive") if k in receipt})
+            **{k:receipt[k] for k in ("receipt","started","runtime","recovery","archive","database") if k in receipt})
         if last["tasks"]["busy"]:
             report["restrictions"].append("Review active maintenance tasks.")
         if not last["tasks"].get("broker") or not last["tasks"].get("windows"):
             report["restrictions"].append("Maintenance task coverage is incomplete.")
         if report["recoveryEvidence"]=="No receipt":
             report["restrictions"].append("No update receipt for this container and policy.")
+        elif "database" in receipt and receipt["database"]!="Quick check passed":
+            report["restrictions"].append("Verify the archived Open WebUI database and write-ahead log before recovery.")
         elif report["recoveryEvidence"]!="Checked":
             report["restrictions"].append("Verify the update receipt, running image, recovery image and archive checksum.")
     else:

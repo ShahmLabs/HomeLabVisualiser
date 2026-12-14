@@ -616,7 +616,7 @@ def homelab_update_reports() -> dict[str,Any]:
 def homelab_maintenance(run: bool=False, query: str="", offset: int=0) -> dict[str,Any]:
     """Read the last maintenance review or request a fresh one. Recovery evidence never authorizes deployments."""
     report = api("maintenance",{"run":True} if run else None)
-    rows = (fields(r,"name policy state health receipt started runtime recovery archive bytes") for r in report.get("rows",[]))
+    rows = (fields(r,"name policy state health receipt started runtime recovery archive database bytes") for r in report.get("rows",[]))
     return dict(page(rows,query,offset,20),**fields(report,"checked finished runnerMatches baseline policyCount attempts unresolved"),
                 busyCount=len(report["tasks"]["busy"]) if "tasks" in report else None,
                 markers={k:v["state"] for k,v in report.get("markers",{}).items()})
@@ -847,7 +847,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
         if refresh_maintenance:
             api("maintenance",{"run":True})
         report = api("compose/survey",{"run":True})
-        rows = [dict(fields(row,"target fileChain staged status recoveryEvidence"),**compose_checks(row["model"])) for row in report["rows"]]
+        rows = [dict(fields(row,"target fileChain staged status recoveryEvidence database"),**compose_checks(row["model"])) for row in report["rows"]]
         return dict(fields(report,"checked maintenanceChecked deployable"),counts=dict(Counter(r["status"] for r in rows)),rows=rows)
     index = api("registry")
     editor = index["editors"].get(target)

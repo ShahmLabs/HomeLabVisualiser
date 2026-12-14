@@ -605,6 +605,35 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(verification.check_zip("sonarr",build(image,"<Config>"))[0],"Failed")
             self.assertEqual(verification.check_zip("sonarr",build(image[:18]+b"\x02\x02"+image[20:]))[0],"Unknown")
 
+    def test_webui_archive_needs_the_committed_log_and_rejects_corruption(self):
+        from contextlib import closing
+        from io import BytesIO
+        from pathlib import Path
+        import tarfile
+        from tempfile import TemporaryDirectory
+        import maintenance
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory)/"webui.db"
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA page_size=4096")
+                db.execute("PRAGMA journal_mode=WAL")
+                for name in ("user","chat","auth"):
+                    db.execute("CREATE TABLE "+name+"(id INTEGER PRIMARY KEY)")
+                image = path.read_bytes()
+                wal = path.with_name("webui.db-wal").read_bytes()
+        def check(log):
+            stream = BytesIO()
+            with tarfile.open(fileobj=stream,mode="w") as archive:
+                for name,content in (("./webui.db",image),("./webui.db-wal",log)):
+                    member = tarfile.TarInfo(name)
+                    member.size = len(content)
+                    archive.addfile(member,BytesIO(content))
+            return maintenance.webui_database(bytearray(stream.getvalue()))
+        self.assertEqual(check(wal),"Quick check passed")
+        self.assertEqual(check(wal[:-1]),"Unverified")
+        self.assertEqual(check(wal[:-1]+bytes([wal[-1]^1])),"Unverified")
+
     def test_recovery_checks_bind_journal_to_receipt_and_archive(self):
         import hashlib
         from pathlib import Path

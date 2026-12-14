@@ -925,26 +925,31 @@ partial class Dashboard {
         BindGroupReview(form,preview,status,changes,"Release limits","media");
         return form;
     }
-    Form MediaGroupSheet() {
-        var form=Sheet("Media apps · Bulk edit",486);
-        var title=Caption("Display preferences",Section,Ink);
+    Form MediaGroupSheet(bool retries=false) {
+        string caption=retries?"Failed downloads":"Display preferences";
+        var form=Sheet("Media apps · Bulk edit",retries?286:486);
+        var title=Caption(caption,Section,Ink);
         title.SetBounds(D(22),D(10),D(545),D(38)); form.Controls.Add(title);
         var apps=new List<CheckBox>();
         foreach(var app in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr","prowlarr"}.Contains(a.Str("app")))) {
-            var select=new CheckBox {Text=AppName(app.Str("app")),Tag=app,Enabled=MediaGroupReady(app,app)};
+            if(retries && app.Str("app")=="prowlarr") continue;
+            var settings=retries?app.Map("retries"):app;
+            var select=new CheckBox {Text=AppName(app.Str("app")),Tag=settings,Enabled=MediaGroupReady(app,settings)};
             select.SetBounds(D(22+apps.Count*139),D(51),D(135),D(32)); apps.Add(select); form.Controls.Add(select);
         }
         var inputs=new Dictionary<string,ComboBox>();
         int y=99;
-        foreach(string key in new[]{"theme","firstDayOfWeek","timeFormat","shortDateFormat","longDateFormat","showRelativeDates","enableColorImpairedMode"}) {
+        var keys=retries?new[]{"autoRedownloadFailed","autoRedownloadFailedFromInteractiveSearch"}:
+            new[]{"theme","firstDayOfWeek","timeFormat","shortDateFormat","longDateFormat","showRelativeDates","enableColorImpairedMode"};
+        foreach(string key in keys) {
             var label=Caption(LabelFor(key),TextFont,Ink);
             label.SetBounds(D(22),D(y),D(275),D(29)); form.Controls.Add(label);
             var input=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=label.Text};
             input.SetBounds(D(302),D(y),D(264),D(29)); form.Controls.Add(input);
             inputs[key]=input; y+=40;
         }
-        var status=Caption("",Small,Hint); status.SetBounds(D(22),D(376),D(545),D(50)); form.Controls.Add(status);
-        var preview=Command(form,"Review changes",22,431,171); Accent(preview);
+        var status=Caption("",Small,Hint); status.SetBounds(D(22),D(y-3),D(545),D(50)); form.Controls.Add(status);
+        var preview=Command(form,"Review changes",22,y+52,171); Accent(preview);
         var changes=new List<Obj>();
         bool updating=false;
         EventHandler refresh=delegate(object sender,EventArgs e) {
@@ -973,8 +978,11 @@ partial class Dashboard {
                 var values=new Obj(current);
                 foreach(var p in inputs.Where(p=>p.Value.SelectedIndex>0))
                     values[p.Key]=((object[])p.Value.Tag)[p.Value.SelectedIndex-1];
-                if(values.Any(p=>!Object.Equals(current.Get(p.Key),p.Value)))
-                    changes.Add(new Obj{{"app",app.Str("app")},{"revision",app.Get("revision")},{"source",app.Str("source")},{"action","set"},{"values",values}});
+                if(values.Any(p=>!Object.Equals(current.Get(p.Key),p.Value))) {
+                    var change=new Obj{{"app",app.Str("app")},{"revision",app.Get("revision")},{"source",app.Str("source")},{"action","set"},{"values",values}};
+                    if(retries) change["section"]="retries";
+                    changes.Add(change);
+                }
             }
             preview.Enabled=changes.Count>0;
             status.Text=selected.Length==0?"Select the apps to edit. Unavailable apps require a health or settings review.":
@@ -985,7 +993,7 @@ partial class Dashboard {
         foreach(var b in apps) b.CheckedChanged+=refresh;
         foreach(var box in inputs.Values) box.SelectedIndexChanged+=refresh;
         refresh(null,EventArgs.Empty);
-        BindGroupReview(form,preview,status,changes,"Display preferences","media");
+        BindGroupReview(form,preview,status,changes,caption,"media");
         return form;
     }
     void BindGroupReview(Form form,Button preview,Label status,List<Obj> changes,string caption,string route) {

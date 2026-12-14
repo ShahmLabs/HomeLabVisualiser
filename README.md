@@ -1,6 +1,6 @@
 # Homelab Visualizer 0.101
 
-**Media apps → Retries** edits failed download retries in Sonarr, Radarr or Lidarr, including the separate setting for interactive search selections. Preview one application at a time. For example, `homelab_preview(target="media/sonarr/retries", values={"autoRedownloadFailedFromInteractiveSearch":false})` prepares a change. The working folders, completed download handling and polling interval are preserved. Restoring the settings cannot undo searches or replacement downloads.
+**Media apps → Retries** edits failed download retries in Sonarr, Radarr or Lidarr, including the separate setting for interactive search selections. For a shared change, choose **Bulk edit → Failed downloads**. Leave a setting on its current or mixed selection to keep each app’s value. MCP accepts two or three `/retries` targets with `homelab_preview_media`. For example, `homelab_preview(target="media/sonarr/retries", values={"autoRedownloadFailedFromInteractiveSearch":false})` prepares a change. The working folders, completed download handling and polling interval are preserved. Restoring the settings cannot undo searches or replacement downloads.
 
 **Backups · Blocked** in the navigation means the last full scan found a capacity limit on new local copies. Open Backups for a fresh check and the reason. MCP status includes `backupCapacity` on current scans. This estimate checks file metadata, database size and free space. Archive integrity still requires **Check archive**.
 

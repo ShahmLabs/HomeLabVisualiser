@@ -495,11 +495,11 @@ def preview(db, draft, docker):
         keys = {"app","action","revision","source","values"}
         if section:
             keys.add("section")
-        if (set(draft)!={"changes"} or section not in (None,*INDEXER_FIELDS)
+        if (set(draft)!={"changes"} or section not in (None,*INDEXER_FIELDS,"retries")
                 or any(set(c)!=keys or c.get("section")!=section
                        or c["action"]!="set" or not isinstance(c["app"],str) or c["app"] not in apps for c in changes)
                 or len({c["app"] for c in changes})!=len(changes)):
-            raise ValueError("Choose different apps. Keep release limits, RSS schedules and display preferences in separate plans.")
+            raise ValueError("Choose different apps. Keep retries, release limits, RSS schedules and display preferences in separate plans.")
         items = [preview(db,c,docker)["plan"] for c in changes]
         if any(h["level"]=="error" for item in items for h in item["health"]):
             raise ValueError("Review application health errors before changing multiple apps.")
@@ -674,7 +674,7 @@ def apply_group(db,plan,fingerprint,docker):
         for item in items:
             target = item["target"]
             last = control.latest(db,target)
-            if section:
+            if section in INDEXER_FIELDS:
                 other = other_indexer_change(db,item["app"],section)
                 if (other[0] if other else 0)!=item["relatedRevision"]:
                     raise ValueError("Related indexer settings changed. Preview again.")

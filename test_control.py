@@ -1245,6 +1245,12 @@ class MediaSettings(unittest.TestCase):
                 return self.respond(app,binding,path)
             if path=="health":
                 return []
+            if path.startswith("config/downloadclient"):
+                if body:
+                    self.assertEqual(path,"config/downloadclient/1")
+                    self.writes.append(app)
+                    configs[app] = body.copy()
+                return configs[app].copy()
             if body:
                 self.assertEqual(path,"config/indexer/1")
                 self.writes.append(app)
@@ -1254,6 +1260,23 @@ class MediaSettings(unittest.TestCase):
             return configs[app].copy()
         media.request.side_effect = respond
         return docker,intervals,configs
+
+    def test_retry_group_preserves_interactive_policy_and_rolls_back_in_reverse(self):
+        docker,_,configs = self.indexer_group()
+        changes = []
+        for app in configs:
+            configs[app] = dict(id=1,downloadClientWorkingFolders="",enableCompletedDownloadHandling=True,
+                                autoRedownloadFailed=True,autoRedownloadFailedFromInteractiveSearch=app=="sonarr")
+            row,_ = media.verified_read(self.db,app,docker,"retries")
+            changes.append(dict(app=app,section="retries",action="set",source=row["source"],revision=0,
+                                values=dict(row["values"],autoRedownloadFailed=False)))
+        before = configs.copy()
+        approval = media.preview(self.db,dict(changes=changes),docker)
+        with patch("media.check_errors",side_effect=[None,ValueError,None,None]):
+            with self.assertRaisesRegex(ValueError,"Rolled back.*Rolled back"):
+                media.apply(self.db,approval,docker)
+        self.assertEqual(self.writes,["sonarr","lidarr","lidarr","sonarr"])
+        self.assertEqual(configs,before)
 
     def test_release_group_preserves_intervals_and_restores_individual_limits(self):
         docker,intervals,configs = self.indexer_group()

@@ -1155,13 +1155,14 @@ def tracked_draft(adapter, editor, action):
 
 @mcp.tool(annotations=READ)
 def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
-    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
+    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/retries for autoRedownloadFailed and autoRedownloadFailedFromInteractiveSearch (booleans), media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
     if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
         raise ToolError("Choose two to four different apps and at least one shared setting.")
     indexer = any(all(t in (f"media/sonarr/{s}",f"media/radarr/{s}",f"media/lidarr/{s}") for t in targets)
                   for s in ("rss","limits"))
-    if not indexer and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
-        raise ToolError("Choose one section across supported apps. Use display, RSS or release limits.")
+    retries = all(t in ("media/sonarr/retries","media/radarr/retries","media/lidarr/retries") for t in targets)
+    if not indexer and not retries and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
+        raise ToolError("Choose one section across supported apps. Use display, retries, RSS or release limits.")
     index = api("registry")
     changes = []
     for target in targets:
@@ -1173,7 +1174,7 @@ def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str
             if any(k not in rules or "min" not in rules[k] or type(v) is not int or not rules[k]["min"]<=v<=rules[k]["max"] for k,v in values.items()):
                 raise ToolError(f"Review the editable keys and whole-number ranges for {target}.")
         elif any(not any(type(v)==type(x) and v==x for x in rules.get(k,{}).get("choices",[])) for k,v in values.items()):
-            raise ToolError(f"Review editable display choices for {target}.")
+            raise ToolError(f"Review editable choices for {target}.")
         after = {**editor["values"],**values}
         if after==editor["values"]:
             raise ToolError(f"No changes for {target}. Omit it and preview again.")

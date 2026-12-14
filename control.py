@@ -229,6 +229,7 @@ def receipts(db, target=None, receipt_id=None):
                                    json_extract(plan,'$.before'),json_extract(plan,'$.after'),json_extract(plan,'$.tracking'),
                                    CASE WHEN id=(SELECT max(id) FROM control_changes WHERE target=c.target) THEN
                                        CASE WHEN target LIKE 'compose/%' AND outcome IN ('Staged','Cleared') THEN 'compose'
+                                            WHEN target='assistant' AND outcome='Verified' THEN 'assistant'
                                             WHEN target LIKE 'ram/%' AND outcome IN ('Saved','Disabled') THEN 'ram'
                                             WHEN outcome='Verified' AND json_extract(plan,'$.action')='set' THEN
                                                 CASE json_extract(plan,'$.scope')
@@ -248,8 +249,8 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,
-                 before=json.loads(old) if old and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else old,
-                 after=json.loads(new) if new and (t == "Monitoring" or t.startswith(("media/","compose/","ram/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant") or t.startswith(("media/","compose/","ram/"))) else new)
             for i,t,a,f,h,u,o,old,new,tracking,route,key in changes]
 
 

@@ -489,7 +489,10 @@ partial class Dashboard {
                     foreach(var count in n.Map("retained")) show(HistoryLabel(count.Key),Convert.ToInt32(count.Value).ToString("N0")+" stored");
                     show("Effect",n.Str("impact"));
                     if(n.Get("min")!=null) show("Allowed range",n.Str("min")+" – "+n.Str("max")+(n.Str("key")=="historyThousands"?" thousand points":""));
-                    if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
+                    if(n.Str("adapter")=="assistant") {
+                        show("Choices",String.Join(", ",n.Items("choices").Select(v=>LimitValue(n.Str("key"),v))));
+                        show("Model digest",n.Str("modelDigest"));
+                    } else if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
                 if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)

@@ -317,6 +317,10 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="assistant":
+        prior = plan["before"]
+        return local_ai.preview(db,dict(version=version,modelDigest=prior["modelDigest"],
+                                        values=dict(endpoint=prior["endpoint"],model=prior["model"])))
     if route=="compose":
         def reversal(revision,item):
             return dict(target=item["target"],source=item["source"],version=revision,values=item["before"])
@@ -388,6 +392,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
+                             "/api/assistant/preview", "/api/assistant/apply",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/ram/preview", "/api/ram/apply",
@@ -425,6 +430,8 @@ class Handler(BaseHTTPRequestHandler):
                 snapshot = json.loads(latest)
                 if self.path == "/api/brief":
                     result = local_ai.brief(snapshot, request["id"])
+                    with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                        result["preferences"] = local_ai.preferences(db)
                 else:
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
@@ -447,6 +454,10 @@ class Handler(BaseHTTPRequestHandler):
                     result = dict(receipts=control.receipts(db,target=target))
                 elif self.path == "/api/history/preview":
                     result = restore_preview(db,request,PROBES["Docker"])
+                elif self.path == "/api/assistant/preview":
+                    result = local_ai.preview(db,request)
+                elif self.path == "/api/assistant/apply":
+                    result = local_ai.apply(db,request)
                 elif self.path == "/api/ram/preview":
                     result = control.ram_preview(db,request,PROBES["Docker"])
                 elif self.path == "/api/ram/apply":

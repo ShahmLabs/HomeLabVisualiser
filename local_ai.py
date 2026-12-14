@@ -3,13 +3,15 @@ from collections import Counter, OrderedDict
 import hashlib
 import json
 import math
+import os
 import re
 import threading
 import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+import control
 from network import fresh, monitor_targets
-from settings import SCHEMA
+from settings import SCHEMA, sign
 
 ENDPOINTS = {"loopback": "http://127.0.0.1:11434", "https": "https://ollama.lab.home.arpa"}
 TOPICS = {
@@ -90,6 +92,60 @@ def catalog(endpoint="loopback"):
     if placements:
         raise ValueError("Resident model missing from catalog")
     return list(models.values())
+
+
+def preferences(db):
+    last = control.latest(db,"assistant")
+    if not last:
+        return dict(version=0,values=dict(endpoint="loopback",model=None,modelDigest=None))
+    return dict(version=last[0],values=json.loads(last[1])["after"])
+
+
+def selection(endpoint, model):
+    if not isinstance(endpoint,str) or endpoint not in ENDPOINTS:
+        raise ValueError("Choose a supported AWAC gateway.")
+    digest = None
+    if model is not None:
+        try:
+            digest = next(m["digest"] for m in catalog(endpoint) if m["name"]==model and m["eligible"])
+        except Exception:
+            raise ValueError("Choose a resident 4B model on this gateway or clear the preference.") from None
+    return dict(endpoint=endpoint,model=model,modelDigest=digest)
+
+
+def preview(db, draft):
+    current = preferences(db)
+    values = draft.get("values")
+    if (type(draft.get("version")) is not int or draft["version"]!=current["version"]
+            or not isinstance(values,dict) or set(values)!={"endpoint","model"}):
+        raise ValueError("Refresh the assistant settings and select a gateway and model preference.")
+    after = selection(**values)
+    if "modelDigest" in draft and draft["modelDigest"]!=after["modelDigest"]:
+        raise ValueError("Model identity changed. Refresh the model list.")
+    if after==current["values"]:
+        raise ValueError("No changes to preview")
+    plan = dict(target="assistant",scope="assistant",version=current["version"],before=current["values"],
+                after=after,expires=int(time.time())+300)
+    return dict(plan=plan,fingerprint=sign({"assistant":plan}))
+
+
+def apply(db, approval):
+    plan,fingerprint = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or fingerprint!=sign({"assistant":plan}) or plan["expires"]<=time.time():
+        raise ValueError("Invalid or expired assistant approval")
+    after = plan["after"]
+    if selection(after["endpoint"],after["model"])!=after:
+        raise ValueError("Model identity changed. Preview the new selection.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        if preferences(db)!=dict(version=plan["version"],values=plan["before"]) or plan["expires"]<=now:
+            raise ValueError("Stale assistant preferences. Preview again.")
+        change = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+            VALUES('assistant',?,?,?,?,?,'Verified')""",(now,now,fingerprint,json.dumps(plan),os.getlogin())).lastrowid
+        if preferences(db)!=dict(version=change,values=after):
+            raise ValueError("Assistant preference readback failed")
+    return dict(id=change,outcome="Verified",fingerprint=fingerprint)
 
 
 # Model inputs use an explicit vocabulary. No component names, raw logs, user text,

@@ -10,6 +10,7 @@ param(
     [Parameter(ParameterSetName='Read')][hashtable]$Explain,
     [Parameter(ParameterSetName='Registry',Mandatory)][switch]$Registry,
     [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$RamDraft,
+    [Parameter(ParameterSetName='Registry')][ValidateNotNull()][hashtable]$AssistantDraft,
     [Parameter(ParameterSetName='Environment',Mandatory)][switch]$Environment,
     [Parameter(ParameterSetName='Windows',Mandatory)][switch]$Windows,
     [Parameter(ParameterSetName='Startup',Mandatory)][switch]$Startup,
@@ -89,6 +90,10 @@ if ($Explain) {
     return Invoke-VisualizerApi 'explain' (@{id=$Brief} + $Explain)
 }
 if ($Brief) { return Invoke-VisualizerApi 'brief' @{id=$Brief} }
+if ($Registry -and $null -ne $AssistantDraft) {
+    if ($null -ne $RamDraft) { throw 'Preview assistant and RAM preferences separately.' }
+    return Invoke-VisualizerApi 'assistant/preview' $AssistantDraft
+}
 if ($Registry -and $null -ne $RamDraft) { return Invoke-VisualizerApi 'ram/preview' $RamDraft }
 if ($Registry) { return Invoke-VisualizerApi 'registry' }
 if ($Environment) { return Invoke-VisualizerApi 'environment' }
@@ -134,6 +139,7 @@ if ($SaveProfile) { return Invoke-VisualizerApi 'profiles' $SaveProfile }
 if ($ComposeDraft) { return Invoke-VisualizerApi 'compose/preview' $ComposeDraft }
 if ($ComposeReview) { return Invoke-VisualizerApi 'compose/review' $ComposeReview }
 if ($Approve -and $Approve.plan.scope -eq 'compose') { return Invoke-VisualizerApi 'compose/apply' $Approve }
+if ($Approve -and $Approve.plan.scope -eq 'assistant') { return Invoke-VisualizerApi 'assistant/apply' $Approve }
 if ($MediaDraft) { return Invoke-VisualizerApi 'media/preview' $MediaDraft }
 if ($Approve -and $Approve.plan.scope -eq 'media') { return Invoke-VisualizerApi 'media/apply' $Approve }
 if ($Approve -and $Approve.plan.target -like 'ram/*') { return Invoke-VisualizerApi 'ram/apply' $Approve }

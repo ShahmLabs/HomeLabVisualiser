@@ -9,6 +9,8 @@ import compose
 import control
 from discovery import image_defaults
 from environment import KEY, PREFERENCES
+import local_ai
+from network import fresh
 import media
 import qbittorrent
 import seerr
@@ -235,6 +237,7 @@ def read(db, docker, snapshot, variables_only=False):
             # Carry only data used by the matching preview form. Exclude connection and job records.
             keys = {
                 "settings": ("values","schema","previous","revision"),
+                "assistant": ("values","version","choices","digests"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged"),
                 "windows": ("version","target","scope","user","machine","choices"),
@@ -277,6 +280,24 @@ def read(db, docker, snapshot, variables_only=False):
                 row["retained"] = retained[key]
             if current is not None:
                 row["effective"] = current
+
+        assistant = local_ai.preferences(db)
+        saved = assistant["values"]
+        ollama = snapshot.get("sources",{}).get("Ollama",{})
+        current = fresh(snapshot,ollama)
+        models = {n["name"]:n["digest"] for n in ollama.get("nodes",{}).values() if current and n.get("eligible")}
+        assistant["digests"] = models
+        assistant["choices"] = dict(endpoint=list(local_ai.ENDPOINTS),model=[None,*models])
+        for key,choices in assistant["choices"].items():
+            state = "Current"
+            if key=="model" and saved["model"] is not None:
+                state = ("Unverified" if not current else "Not resident" if saved["model"] not in models else
+                         "Mismatch" if models[saved["model"]]!=saved["modelDigest"] else "Current")
+            row = field("assistant","assistant",key,"Local assistant","AI brief","inventory.sqlite",
+                        "Default selection for manual reviews. No model loads or automatic inference.",assistant,
+                        stored=saved[key],choices=choices,status=state)
+            if key=="model":
+                row["modelDigest"] = saved["modelDigest"]
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         tasks = pool.submit(control.startup_state)
@@ -432,7 +453,7 @@ def read(db, docker, snapshot, variables_only=False):
                 row["status"] = row.get("access","External")
         row["review"] = row["status"] in ("Drift","Pending","Recovery required","Source changed",
                                          "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
-                                         "Cap changed","No sample","Stopped","Alert")
+                                         "Cap changed","No sample","Stopped","Alert","Not resident")
         if adapter == "settings":
             if config.get("approved") and row["key"] in config["storedKeys"]:
                 row.update(lastApplied=row["stored"],appliedAt=config["approved"])
@@ -457,8 +478,8 @@ def read(db, docker, snapshot, variables_only=False):
             last = history[target]
             if last:
                 applied = last[0]
-                if adapter != "media" or row["key"] in applied:
-                    row.update(lastApplied=applied[row["key"]] if adapter=="media" else applied,appliedAt=last[1])
+                if adapter not in ("media","assistant") or row["key"] in applied:
+                    row.update(lastApplied=applied[row["key"]] if adapter in ("media","assistant") else applied,appliedAt=last[1])
         if adapter=="windows" and row["scope"]=="Machine":
             row["brokerReady"] = state["broker"]
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else

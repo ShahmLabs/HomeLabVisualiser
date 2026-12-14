@@ -918,8 +918,8 @@ partial class Dashboard : Form {
     }
     void SettingRows() {
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || SettingOwner(n)==variableOwner).ToArray();
-        bool monitoring=variableOwner=="settings";
-        title.Text=monitoring?"Visualizer settings":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
+        bool monitoring=variableOwner=="settings",assistant=variableOwner=="assistant";
+        title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
         showOwners=GroupSettings;
         if(showOwners) { SettingOwners(entries); return; }
         Columns("All settings","Setting","Owner / scope","Value","Basis","Status","Access");
@@ -927,7 +927,8 @@ partial class Dashboard : Form {
         grid.Columns[4].Visible=monitoring?entries.Any(n=>n.Str("status")!="Current"):
             variableOwner=="" || entries.Any(n=>n.Str("status")!="External" && n.Str("status")!="No draft");
         grid.Columns[0].FillWeight=165; grid.Columns[1].FillWeight=monitoring?85:147;
-        grid.Columns[2].FillWeight=96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
+        grid.Columns[2].FillWeight=assistant?210:96; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=95;
+        grid.Columns[1].Visible=!assistant;
         grid.Columns[3].MinimumWidth=D(105);
         grid.Columns[5].MinimumWidth=D(109);
         foreach(var n in entries.OrderByDescending(p=>p.Yes("review"))) {
@@ -948,9 +949,9 @@ partial class Dashboard : Form {
             Row(n.Str("target")+"/"+key,n,LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,n.Str("status"),n.Str("access"));
         }
-        grid.Columns[5].Visible=!monitoring;
-        grid.Columns[3].Visible=!monitoring || entries.Any(n=>!n.ContainsKey("effective"));
-        grid.Columns[2].HeaderText=grid.Columns[3].Visible?"Value":"Effective value";
+        grid.Columns[5].Visible=!monitoring && !assistant;
+        grid.Columns[3].Visible=!assistant && (!monitoring || entries.Any(n=>!n.ContainsKey("effective")));
+        grid.Columns[2].HeaderText=assistant?"Selection":grid.Columns[3].Visible?"Value":"Effective value";
     }
     void Populate() {
         rows.Clear();
@@ -1116,7 +1117,7 @@ partial class Dashboard : Form {
         if(page=="Containers" || page=="Monitors") title.Text=r==null?page:r.cells[0];
         if(metrics.Visible) PlotSelection();
         bool increase=page=="Backups" && extra.Get("suggestedLimits")!=null;
-        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
+        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";

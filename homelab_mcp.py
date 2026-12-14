@@ -405,7 +405,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
 def homelab_local_review(id: str, model_id: str="",
                          topic: Literal["health","dependencies","resources","configuration","operations","faster","lighter","ram"]="health",
                          endpoint: Literal["loopback","https"]="loopback", refresh: bool=False) -> dict[str,Any]:
-    """Omit model_id for local evidence only. On operator request, supply an eligible resident model ID to rank evidence through idle AWAC. refresh bypasses the ranking cache. Proposals never apply."""
+    """Omit model_id for evidence only. On operator request, use model_id="saved" for the saved gateway and model, or supply a resident model ID. refresh bypasses the cache. Proposals never apply."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
@@ -413,10 +413,17 @@ def homelab_local_review(id: str, model_id: str="",
         raise ToolError("Refresh the component selection.")
     brief = api("brief",{"id":uid})
     if model_id:
-        model = next((n for k,n in snap["sources"].get("Ollama",{}).get("nodes",{}).items()
-                      if reference(k)==model_id and n.get("eligible")),None)
-        if not model or freshness(snap,"Ollama")!="Current":
+        saved = brief["preferences"]["values"] if model_id=="saved" else None
+        if saved and not saved["model"]:
+            raise ToolError("No model preference. Use homelab_settings with target assistant.")
+        match = next(((reference(k),n) for k,n in snap["sources"].get("Ollama",{}).get("nodes",{}).items()
+                      if n.get("eligible") and (n["name"]==saved["model"] and n["digest"]==saved["modelDigest"]
+                                                if saved else reference(k)==model_id)),None)
+        if not match or freshness(snap,"Ollama")!="Current":
             raise ToolError("Refresh the eligible resident model selection.")
+        model_id,model = match
+        if saved:
+            endpoint = saved["endpoint"]
         answer = api("explain",dict(id=uid,model=model["name"],digest=model["digest"],endpoint=endpoint,
                                      topic=topic,refresh=refresh,fingerprint=brief["fingerprint"]))
         refs = answer["answer"]
@@ -439,7 +446,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]):
             continue
-        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState")
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest")
         if r.get("containerUid"):
             row["componentId"] = reference(r["containerUid"])
         if not component_id or component_id==row.get("componentId"):
@@ -614,6 +621,7 @@ def homelab_check_backup(name: str) -> dict[str,Any]:
 
 
 IMPACT = {
+    "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
     "settings":"Local collector and archive limits. Check the next scan and stored settings.",
     "ram":"Local warning only. Container limits are unchanged.",
     "compose":"Local override draft only. No files deployed or services restarted.",
@@ -837,7 +845,7 @@ def homelab_preview_windows(values: dict[str,str | None]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null removes a Windows value or Compose draft key. ramAlert needs percent (0 disables) and required (1-10). Nothing applied."""
+    """Preview changes to one exact homelab_settings target. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent (0 disables) and required (1-10). Nothing applied."""
     index = api("registry")
     rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft","Preview")}
     editor = index["editors"].get(target)
@@ -852,6 +860,9 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             raise ToolError("Use an exact choice from homelab_settings.")
     if adapter=="settings":
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
+    elif adapter=="assistant":
+        digest = editor["digests"].get(values["model"]) if "model" in values else editor["values"]["modelDigest"]
+        draft = dict(version=editor["version"],modelDigest=digest,values={**fields(editor["values"],"model endpoint"),**values})
     elif adapter in ("windows","startup","media"):
         draft = tracked_draft(adapter,editor,"set")
         if adapter=="media":

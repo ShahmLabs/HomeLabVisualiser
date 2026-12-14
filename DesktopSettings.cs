@@ -151,6 +151,7 @@ partial class Dashboard {
         return rule.Str("threshold")+"% · "+rule.Str("required")+(rule.Num("required")==1?" sample":" samples");
     }
     static string ReceiptName(string target) {
+        if(target=="assistant") return "Local assistant";
         if(target=="Monitoring") return "Visualizer settings";
         if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
         var parts=target.Split('/');
@@ -163,6 +164,9 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(key=="endpoint" && value is string) return (string)value=="https"?"AWAC HTTPS":"Local AWAC";
+        if(key=="model" && value==null) return "No preference";
+        if(key=="modelDigest" && value is string && ((string)value).Length==64) return ((string)value).Substring(0,12)+"…";
         if(key=="firstDayOfWeek" && value is int && (int)value>=0 && (int)value<7)
             return Inv.DateTimeFormat.DayNames[(int)value];
         if(key=="theme" && value is string) return (string)value=="auto"?"Automatic":Sentence((string)value);
@@ -200,7 +204,7 @@ partial class Dashboard {
         object v=n[field];
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
-        if(n.Str("adapter")=="media") return LimitValue(n.Str("key"),v);
+        if(n.Str("adapter")=="media" || n.Str("adapter")=="assistant") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
@@ -364,9 +368,10 @@ partial class Dashboard {
             string name=route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="media"?AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="startup"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
+                route=="assistant"?"assistant preferences":route=="startup"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
+                route=="assistant"?AssistantImpact:
                 route=="ram"?"Changes the local alert for this container. The RAM limit stays unchanged.":
                 route=="startup"?StartupImpact(plan):
                 route=="windows"?"Updates the Windows environment for new processes.":
@@ -619,6 +624,9 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "endpoint":return "Gateway";
+            case "model":return "Preferred model";
+            case "modelDigest":return "Model digest";
             case "TZ":return "Time zone";
             case "LANG":return "Language and locale";
             case "S6_VERBOSITY":return "s6 log verbosity";
@@ -717,6 +725,19 @@ partial class Dashboard {
             impact=backups?"Limits apply to new backups. Lowering a limit pauses creation if there is no room. Existing files stay in place.":
                 history?"Points are capped separately for resource samples and monitor heartbeats. Set 0 to use the time limit alone.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
+        } else if(route=="assistant") {
+            caption="Local assistant";
+            impact=AssistantImpact;
+            draft["version"]=n.Get("version");
+            foreach(string key in new[]{"endpoint","model"}) {
+                labels[key]=LabelFor(key);
+                values[key]=n.Map("values").Get(key);
+                options[key]=n.Map("choices").Items(key);
+            }
+            if(values["model"]!=null && n.Map("digests").Str((string)values["model"])!=n.Map("values").Str("modelDigest")) {
+                values["model"]="";
+                impact="The saved model is unavailable or changed. Choose a resident model or clear the preference.";
+            }
         } else if(route=="ram") {
             bool registry=n.ContainsKey("after");
             var policy=registry?n:Stats.Map("pressure").Map(r.id);
@@ -835,7 +856,7 @@ partial class Dashboard {
             Control input;
             if(options.ContainsKey(k)) {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
-                foreach(var v in options[k]) combo.Items.Add(route=="media"?LimitValue(k,v):
+                foreach(var v in options[k]) combo.Items.Add(route=="media" || route=="assistant"?LimitValue(k,v):
                     route=="windows" && v!=null?WindowsValue(v)+" ("+Val(v)+")":
                     v==null && (omitNull || userGroup)?"Inherit":Val(v));
                 combo.SelectedIndex=Array.IndexOf(options[k],p.Value);
@@ -929,6 +950,7 @@ partial class Dashboard {
                 draft["changes"]=changes;
             } else if(route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
             else draft["values"]=result;
+            if(route=="assistant") draft["modelDigest"]=result["model"]==null?null:n.Map("digests").Get((string)result["model"]);
             if(sender==impactCheck) { ComposeReview(form,draft); return; }
             preview.Enabled=false; error.Text="Checking the current values…";
             foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
@@ -1222,6 +1244,7 @@ partial class Dashboard {
         bool userGroup=route=="windows" && plan.ContainsKey("changes");
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
+        if(route=="assistant") target="Local assistant    ·    Manual reviews";
         if(route=="ram") target=ServiceName(plan.Str("name"))+"    ·    RAM alert";
         if(route=="startup") target=plan.Str("name");
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
@@ -1238,6 +1261,10 @@ partial class Dashboard {
         }
         if(approval.ContainsKey("rollback")) Fact(exact,"Rollback fingerprint",approval.Map("rollback").Str("fingerprint"));
         if(plan.ContainsKey("version")) Fact(exact,"Version",plan.Str("version"));
+        if(route=="assistant") {
+            Fact(exact,"Previous digest",plan.Map("before").Str("modelDigest"));
+            Fact(exact,"New digest",plan.Map("after").Str("modelDigest"));
+        }
         if(route=="media") foreach(var report in plan.Rows("health"))
             Fact(exact,report.Str("check"),Sentence(report.Str("level")));
         if(plan.ContainsKey("revision")) Fact(exact,"Revision",plan.Str("revision"));

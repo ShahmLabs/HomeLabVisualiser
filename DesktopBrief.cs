@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 partial class Dashboard {
+    const string AssistantImpact="AI briefs start with this selection. Only Ask model starts a review.";
     void ComponentBrief(string uid) {
         var node=nodes.Map(uid);
         string name=ComponentName(node);
@@ -63,6 +64,7 @@ partial class Dashboard {
             };
             var more=Command(f,"All evidence",326,490,137);
             var edit=Command(f,"Edit suggestion",473,490,202);
+            var save=Command(f,"Save as default",473,490,202);
             var close=Command(f,"Close",685,490,115); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
 
             string[] keys={"health","configuration","resources","dependencies","operations","faster","lighter","ram"};
@@ -73,7 +75,7 @@ partial class Dashboard {
             bool busy=false, expanded=false;
             Action<bool> working=delegate(bool active) {
                 busy=active;
-                reload.Enabled=topic.Enabled=model.Enabled=endpoint.Enabled=edit.Enabled=more.Enabled=!active;
+                reload.Enabled=topic.Enabled=model.Enabled=endpoint.Enabled=edit.Enabled=save.Enabled=more.Enabled=!active;
                 run.Enabled=!active && data.Yes("current") && model.SelectedIndex>=0 && Fresh("Ollama");
             };
             facts.CurrentCellChanged+=delegate {
@@ -107,6 +109,11 @@ partial class Dashboard {
                 if(facts.RowCount>0) facts.CurrentCell=facts[0,0];
                 run.Text=result==null?"Ask model":"Ask again";
                 edit.Visible=result.Get("proposal")!=null;
+                var saved=data.Map("preferences").Map("values");
+                save.Visible=!edit.Visible && model.SelectedIndex>=0 &&
+                    (models[model.SelectedIndex].Str("digest")!=saved.Str("modelDigest") ||
+                     models[model.SelectedIndex].Str("name")!=saved.Str("model") ||
+                     endpoint.SelectedIndex!=(saved.Str("endpoint")=="https"?1:0));
                 if(edit.Visible) edit.Text=keys[topic.SelectedIndex]=="ram"?"Edit RAM alert · "+result.Str("proposal")+"%":
                     "Edit scan delay · "+result.Str("proposal")+" s";
                 statusLine.ForeColor=Hint;
@@ -114,13 +121,14 @@ partial class Dashboard {
                     (edit.Visible?"     Draft only. Review before applying.":""):
                     !data.Yes("current")?"Stale evidence. Reload after the next successful scan.":
                     models.Length==0?"No eligible resident 4B model in the latest scan.":
+                    model.SelectedIndex<0?"Saved model missing or changed. Select a verified resident model.":
                     related.Length==0?"No specific evidence for this topic in the current scan.":
                     keys[topic.SelectedIndex]=="ram"?"Suggest an alert between "+data.Map("ram").Str("low")+"% and "+
                         data.Map("ram").Str("high")+"% of the Docker cap. This leaves the cap unchanged.":
                     "Ask the model to rank evidence when AWAC is idle.";
             };
             more.Click+=delegate { expanded=!expanded; display(); };
-            EventHandler reset=delegate { if(!busy) { result=null; expanded=false; display(); } };
+            EventHandler reset=delegate { if(!busy) { result=null; expanded=false; display(); working(false); } };
             topic.SelectedIndexChanged+=reset; model.SelectedIndexChanged+=reset; endpoint.SelectedIndexChanged+=reset;
             EventHandler request=async delegate(object sender,EventArgs args) {
                 working(true);
@@ -145,10 +153,12 @@ partial class Dashboard {
                         }
                         models=Sources.Map("Ollama").Map("nodes").Values.OfType<Obj>()
                             .Where(n=>n.Yes("eligible") && Fresh("Ollama")).ToArray();
-                        string previous=model.Text;
+                        var saved=data.Map("preferences").Map("values");
+                        endpoint.SelectedIndex=saved.Str("endpoint")=="https"?1:0;
                         model.Items.Clear();
                         foreach(var m in models) model.Items.Add(m.Str("name")+" · "+m.Str("device"));
-                        if(models.Length>0) model.SelectedIndex=Math.Max(0,model.Items.IndexOf(previous));
+                        if(models.Length>0) model.SelectedIndex=saved.Get("model")==null?0:Array.FindIndex(models,
+                            m=>m.Str("name")==saved.Str("model") && m.Str("digest")==saved.Str("modelDigest"));
                     }
                     expanded=false; display();
                 } catch(Exception ex) {
@@ -158,6 +168,23 @@ partial class Dashboard {
                 } finally { if(f.Visible) working(false); }
             };
             f.Shown+=request; reload.Click+=request; run.Click+=request;
+            save.Click+=async delegate {
+                if(model.SelectedIndex<0) return;
+                working(true);
+                try {
+                    var selected=models[model.SelectedIndex];
+                    var approval=await Api("assistant/preview",new {version=data.Map("preferences").Get("version"),
+                        modelDigest=selected.Str("digest"),values=new {model=selected.Str("name"),endpoint=endpoint.SelectedIndex==0?"loopback":"https"}});
+                    if(f.Visible && await Confirm(f,"Save default selection","assistant",approval,AssistantImpact)) {
+                        var current=await Api("brief",new {id=uid});
+                        if(!f.Visible) return;
+                        data["preferences"]=current.Get("preferences");
+                        display(); statusLine.Text="Default selection saved.";
+                    }
+                } catch(Exception ex) {
+                    if(f.Visible) statusLine.Text=ex is ApiError?ex.Message:"Check History and reload the evidence.";
+                } finally { if(f.Visible) working(false); }
+            };
             edit.Click+=async delegate {
                 working(true);
                 try {
@@ -185,7 +212,7 @@ partial class Dashboard {
                     statusLine.ForeColor=Amber; statusLine.Text=ex is ApiError?ex.Message:"Could not check the latest settings.";
                 } finally { if(f.Visible) working(false); }
             };
-            edit.Visible=false; working(true);
+            edit.Visible=save.Visible=false; working(true);
             f.ShowDialog(this);
         }
     }

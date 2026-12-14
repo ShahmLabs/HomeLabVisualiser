@@ -98,6 +98,13 @@ async def check(entry):
             assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
+            assistant = {r["key"]:r for r in (await call("settings",target="assistant"))["rows"]}
+            if assistant["model"]["stored"] is None:
+                gateway = "https" if assistant["endpoint"]["stored"]=="loopback" else "loopback"
+                selection = await call("preview",target="assistant",values={"endpoint":gateway})
+                assert selection["after"]["endpoint"]==gateway and selection["after"]["model"] is None
+                assert (await call("apply",fingerprint=selection["fingerprint"]))["applied"] is False
+                assert json.loads(prompts[-1].split("\n",1)[1])==selection
             windows = (await call("settings",query="windows",limit=50))["rows"]
             editable = [r for r in windows if r["adapter"]=="windows" and r["scope"]=="User" and r["access"]=="Edit"]
             if len(editable)>=2:

@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import time
 import unittest
 from unittest.mock import patch
@@ -28,6 +29,31 @@ class BriefTests(unittest.TestCase):
             self.assertNotRegex(json.dumps(body), "private|secret|ignore instructions|task:id")
             return self.reply
         return dict(models=[self.model] if method == "tags" else [self.resident])
+
+    def test_assistant_preferences_bind_model_and_recheck_before_save_and_restore(self):
+        from server import initialize, restore_preview
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        initialize(db)
+        with patch.object(ai,"request",side_effect=self.gateway) as gateway:
+            pin = ai.preview(db,dict(version=0,values=dict(endpoint="https",model=self.model["name"])))
+            with patch.dict(self.model,digest="b"*64), patch.dict(self.resident,digest="b"*64):
+                with self.assertRaisesRegex(ValueError,"identity changed"):
+                    ai.apply(db,pin)
+            self.assertEqual(ai.preferences(db)["version"],0)
+            saved = ai.apply(db,pin)
+            self.assertEqual(ai.preferences(db)["values"]["modelDigest"],self.model["digest"])
+            with self.assertRaisesRegex(ValueError,"Stale"):
+                ai.apply(db,pin)
+            clear = ai.preview(db,dict(version=saved["id"],values=dict(endpoint="loopback",model=None)))
+            receipt = ai.apply(db,clear)
+            request = dict(id=receipt["id"],fingerprint=receipt["fingerprint"])
+            with patch.dict(self.model,digest="b"*64), patch.dict(self.resident,digest="b"*64):
+                with self.assertRaisesRegex(ValueError,"identity changed"):
+                    restore_preview(db,request,None)
+            ai.apply(db,restore_preview(db,request,None))
+            self.assertEqual(ai.preferences(db)["values"],pin["plan"]["after"])
+            self.assertTrue(all(c.args[1] in ("tags","ps") for c in gateway.call_args_list))
 
     def test_monitor_evidence_requires_current_unique_route_and_scoped_change(self):
         now = time.time()

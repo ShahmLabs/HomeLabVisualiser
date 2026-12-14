@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.146
+# Homelab Visualizer 0.147
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.147 preview
+
+The container Settings menu and MCP can change the Docker restart policy for 11 existing Compose services. The dashboard checks the container ID, start time, health and current policy before and after a change. An isolated Redis rehearsal passed update, replay rejection and History restoration without a restart. Production policy changes remain untested.
 
 ## 0.146 preview
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.146
+# Homelab Visualizer 0.147
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -471,6 +471,16 @@ Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **O
 For persistent data, declare `volumes: {store: {}}` at the top level and `volumes: ["store:/data"]` under the service. Map every volume declared by the image. Each project supports up to eight active named volumes, with one service and one directory per volume. Supported paths are `/data`, `/config`, `/storage`, `/var/lib/<name>` and `/app/data`, `/app/save`, `/app/config` or `/app/storage`.
 
 Review **Storage** for the Docker name and action. Creation requires a free name. Reuse requires matching ownership, creation time, service, directory and image ID. Removing a stack keeps its volumes. **Saved stacks → Storage retained** reloads the last configuration for review. Missing, replaced or shared storage blocks reuse. **Rollback does not undo writes to a reused volume.** Keep independent application backups because writes inside volumes survive rollback.
+
+### Existing container restart policies
+
+Open **Containers**, inspect a healthy service, then choose **Settings > Restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
+
+The supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
+
+Use the ID of a current `homelab_components(kind="container")` row with `restartTarget` in `homelab_preview_restart_policy(component_id=..., policy="unless-stopped")`. Other choices are `no`, `on-failure` and `always`. The authenticated API accepts `uid` and `policy` at `POST /api/restart/preview`. Send the signed plan, fingerprint and exact name as `confirm` to `POST /api/restart/apply` only after approval.
+
+### Managed service settings
 
 For a deployed stack, open its container and choose **Manage**. You can also choose **Edit** on a supported variable in Environment. Adjust CPU, memory, restart policy or environment overrides. **Use image default** removes an override. Review checks live ownership and preserves deployed image IDs even if a local tag has moved. Service recreation loses temporary data.
 

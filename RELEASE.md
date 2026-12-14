@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.51
+# Homelab Visualizer 0.52
 
 December 14, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 14, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences and two supported sign-in tasks use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.52 preview
+
+MCP can now request an encrypted local backup with operator confirmation and check individual scheduled media archives by ID. The collector enforces the same capacity limits as the desktop. Local checks return the verified revision, file digest and settings coverage when available.
 
 ## 0.51 preview
 

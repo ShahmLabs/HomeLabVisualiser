@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.51
+# Homelab Visualizer 0.52
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -39,6 +39,10 @@ Run .\Update.ps1 from the new extracted package. Run .\Update.ps1 -Rollback to s
 Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filename for runtime versions, database size, SQLite quick check, last successful collector times, aggregate counts and settings revision. Use -Portable for portable installations. This report also checks the installed file hashes and counts stored events. It omits component names, inventory paths, operator notes and logs.
 
 ## Backup and recovery
+
+Through MCP, use `homelab_backups()` to check capacity, then `homelab_create_backup()` for one local copy. When capacity permits, the operator must confirm in the MCP client. The collector chooses the filename. Check both `created` and `failed`, since a new archive can fail verification. Use `homelab_check_backup(name=…)` to refresh the digest, revision and settings coverage of an existing copy.
+
+For scheduled media backups, use `homelab_media(backup_app="sonarr")` and then `homelab_check_media_backup(app="sonarr", id=…)` with a returned ID. Radarr, Lidarr and Prowlarr also support this check. The list returns up to 20 entries per page, newest first. Use `offset` to see older entries. Checking a ZIP does not prove that a running application can restore it.
 
 **Backups** lists recognized visualizer DPAPI archives in the installation folder. **Create backup** takes a consistent copy and checks the encrypted result. **Check archive** uses the same Windows account to decrypt a selected archive into memory. It applies the [SQLite deserialize requirement](https://www.sqlite.org/c3ref/deserialize.html) for WAL headers on the memory copy only, runs integrity checks and reads the inventory tables. The app independently checks SHA-256. Press Enter for the filename, directory, counts and digest. A pass applies to the check time. Size or modification time changes hide the previous result. Recheck before relying on a file.
 

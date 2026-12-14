@@ -8,7 +8,7 @@ import time
 import compose
 import control
 from discovery import image_defaults
-from environment import KEY, PHOTO_WORKERS, PREFERENCES
+from environment import KEY, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
 import local_ai
 from network import fresh
 import media
@@ -424,6 +424,8 @@ def read(db, docker, snapshot, variables_only=False):
                         impact += " Indexing concurrency can affect CPU and memory. Check PhotoPrism config."
                     elif key=="PHOTOPRISM_LOG_LEVEL":
                         impact += " Filters application logs. Check PhotoPrism config."
+                    elif key in WUD_LIMITS:
+                        impact += " Simultaneous registry requests. Higher limits can trigger rate limiting."
                     row = field("compose",target,key,target[8:],"Compose",item.get("files",[]),
                                 impact,
                                 item if key in observed else None,choices=PREFERENCES[key],status=state,

@@ -357,6 +357,14 @@ def inventory(snap):
                 rows[uid].update(fields(n,"tls hostnameMatches"))
             if n["kind"]=="model":
                 rows[uid].update(fields(n,"device epoch context"))
+            if n["kind"]=="update":
+                rows[uid].update(fields(n,"policy modified"))
+    if freshness(snap,"WUD")=="Current" and freshness(snap,"Docker")=="Current":
+        for edge in snap["sources"]["WUD"].get("edges",[]):
+            if edge["relation"]=="same container name" and edge["a"] in rows and edge["b"] in rows:
+                target = rows[edge["b"]]
+                rows[edge["a"]]["dockerByName"] = dict(fields(target,"id state health observed"),
+                                                       **fields(edge,"startedAfterReport"))
     return rows
 
 
@@ -390,7 +398,7 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. For Kuma monitors and groups compare heartbeat (Unix seconds) with observed and intervalSeconds. For service check serviceCoverage. For container, restartWindow gives confirmed and possible Docker restart increments since the reported time (up to 15 min). Check freshness. Use IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)
@@ -848,6 +856,8 @@ def remember(adapter, approval):
         raise ToolError("This adapter does not support multiple targets.")
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
+    if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
+        view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
     if adapter=="media" and plan.get("section")=="rss":
         view["impact"] = ("All enabled RSS indexers in each listed app. Shorter intervals can trigger an immediate sync. "
                           "Longer intervals can delay detection. Restoring the schedule cannot undo requests or downloads.")

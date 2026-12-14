@@ -34,6 +34,21 @@ class ComposeOverrides(unittest.TestCase):
         source = compose.bindings(self.docker())[self.target]["source"]
         self.draft = dict(target=self.target,source=source,version=0,values={"TZ":"Asia/Amman"})
 
+    def test_wud_request_limits_require_the_reviewed_image_and_service(self):
+        from environment import WUD_IMAGE
+        key = "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY"
+        self.row[1:4] = ["/wud",WUD_IMAGE,"local/wud-managed:v15"]
+        self.row[6:8] = ["wud","wud"]
+        self.row[12] = [key,"WUD_TRIGGER_COMMAND_MANAGEDUPDATE_AUTO",None]
+        self.row[18] = [key+"=1","WUD_TRIGGER_COMMAND_MANAGEDUPDATE_AUTO=true",None]
+        self.assertEqual(compose.container_preferences(self.row),{key:"1"})
+        for index in (1,2,6,7):
+            other = self.row.copy()
+            other[index] = "different"
+            self.assertEqual(compose.container_preferences(other),{})
+        self.row[12].append(key)
+        self.assertEqual(compose.container_preferences(self.row),{})
+
     def test_photo_options_require_the_service_and_unambiguous_worker_key(self):
         self.row[12][:0] = ["PHOTOPRISM_WORKERS","PHOTOPRISM_LOG_LEVEL"]
         self.row[18][:0] = ["PHOTOPRISM_WORKERS=2","PHOTOPRISM_LOG_LEVEL=info"]

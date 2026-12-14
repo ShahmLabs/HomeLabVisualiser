@@ -7,6 +7,11 @@ partial class Dashboard {
     readonly ComboBox board=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Operations view",Visible=false };
     readonly Timer activityTimer=new Timer {Interval=1000};
     string Board { get { return page=="Operations"?board.Text:""; } }
+    Obj UpdateMatch(string id) {
+        if(!Fresh("WUD") || !Fresh("Docker")) return null;
+        return Sources.Map("WUD").Rows("edges").FirstOrDefault(e=>e.Str("a")==id &&
+            e.Str("relation")=="same container name" && nodes.ContainsKey(e.Str("b")));
+    }
     void CreateOperations() {
         board.Items.AddRange(new[]{"Scheduled tasks","Task verification","Maintenance review","Workloads","WUD updates",
             "Container resources","Service reliability","Dependencies","Storage and backups","Scripts","Recent changes","Docker activity","Collectors"});
@@ -209,8 +214,8 @@ partial class Dashboard {
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
         else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
         else {
-            Columns("","Service","Last result","Policy","Reported");
-            grid.Columns[0].FillWeight=160; grid.Columns[2].FillWeight=108;
+            Columns("","Service","Last result","Policy","Docker now");
+            grid.Columns[0].FillWeight=160; grid.Columns[1].FillWeight=108; grid.Columns[2].FillWeight=119;
         }
         foreach(var p in items) {
             var n=p.n;
@@ -225,7 +230,13 @@ partial class Dashboard {
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {
                 Row(p.id,n,name,Sentence(kind),state,source,When(kind=="coordinator"?n.Get("finished"):Sources.Map(source).Get("observed")));
             } else if(Board=="WUD updates" && (kind=="update" || kind=="coordinator")) {
-                Row(p.id,n,name,state,Words(n.Str("policy","—")),When(kind=="coordinator"?n.Get("finished"):n.Get("modified")));
+                var match=kind=="update"?UpdateMatch(p.id):null;
+                string docker=kind=="coordinator"?"—":match==null?"Unknown":Sentence(State(match.Str("b")));
+                if(match!=null && docker=="Running") {
+                    docker=Sentence(nodes.Map(match.Str("b")).Str("health","running"));
+                    if(match.Yes("startedAfterReport") && (docker=="Running" || docker=="Healthy")) docker="Started later";
+                }
+                Row(p.id,n,name,state,Words(n.Str("policy","—")),docker);
             } else if(Board=="Scripts" && kind=="script") {
                 Row(p.id,n,name,Fresh(source)?n.Str("analysis","—"):"Stale",n.Str("commandCount","—"),n.Str("tryBlocks","—"),Val(n.Get("operations")));
             } else if(Board=="Storage and backups" && new[]{"drive","disk","backup"}.Contains(kind)) {

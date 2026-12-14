@@ -719,6 +719,15 @@ partial class Dashboard {
                         if(row.cells[i]!="Focus") show(key,row.cells[i]);
                     }
                 }
+                if(Board=="WUD updates" && kind=="update") {
+                    show("Registry report",When(n.Get("modified")));
+                    var match=UpdateMatch(id);
+                    if(match!=null) {
+                        show("Docker start",DateLabel(nodes.Map(match.Str("b")).Str("started"),true));
+                        if(match.Yes("startedAfterReport")) show("Timing","Started after the WUD report. Check the running image before acting.");
+                        show("Match","Current container with the same name. The report does not identify a container ID.");
+                    }
+                }
                 if(Board=="Collectors") {
                     if(n.Get("taskRead")!=null) show("Task definitions",n.Str("taskRead")=="Rechecked"?
                         "Fingerprints matched. Windows refreshed run details.":"Full read from Windows");

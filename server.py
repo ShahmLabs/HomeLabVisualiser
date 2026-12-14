@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime
 from functools import lru_cache, partial
 import gzip
 import hashlib
@@ -154,8 +155,18 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None):
             report["edges"].append(dict(a="coordinator:wud-v19",b=task,
                                         relation="coordinator task" if name == WUD_TASK else "reported wait"))
     for uid, node in sources.get("Docker", {}).get("nodes", {}).items():
-        if node["kind"] == "container" and "update:"+node["name"] in report.get("nodes", {}):
-            report["edges"].append(dict(a="update:"+node["name"], relation="same container name", b=uid))
+        if node["kind"] != "container":
+            continue
+        update = "update:"+node["name"]
+        if update in report.get("nodes", {}):
+            edge = dict(a=update,relation="same container name",b=uid)
+            try:
+                started = datetime.fromisoformat(node["started"])
+                if started.tzinfo and started.year>1970:
+                    edge["startedAfterReport"] = started.timestamp()>report["nodes"][update]["modified"]
+            except (KeyError,TypeError,ValueError,OverflowError,OSError):
+                pass
+            report["edges"].append(edge)
     models = sources.get("Ollama", {})
     controller = sources.get("AWAC", {})
     if ("controller:AWAC" in controller.get("nodes", {}) and not controller.get("error")

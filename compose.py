@@ -912,6 +912,8 @@ def review(db,draft,docker):
         report["restrictions"].append("Confirm deployment file order with the stack owner.")
     if report["status"]!="Matches":
         report["restrictions"].append("Resolve configuration differences or missing evidence.")
+    if target=="compose/wud/wud":
+        report["restrictions"].append("Registry request limits only. WUD owns update scheduling and the managed update bridge.")
     if model.get("aliasChanges"):
         report["restrictions"].append("Verify clients of changed network aliases before recreation.")
     if model.get("networkChanges"):
@@ -920,7 +922,11 @@ def review(db,draft,docker):
         report["restrictions"].append("Service health is not confirmed.")
     if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):
         report["restrictions"].append("Review differences in direct Compose dependencies.")
-    if model.get("changed"):
+    if model.get("changed") and target=="compose/wud/wud":
+        report["steps"] = ["Review per-registry request limits with the WUD owner. Higher concurrency can increase throttling.",
+                           "Preserve the watcher schedule, excluded services, trigger policy and managed update bridge.",
+                           "The running WUD coordinator cannot deploy this draft through the visualizer."]
+    elif model.get("changed"):
         report["steps"] = [
             "Reconcile source and runtime differences with the owner. Verify maintenance clearance, current image and a restorable data backup.",
             f"After separate approval, recreate only {row[6]}/{row[7]} with the reviewed override. Keep dependencies and the local image unchanged.",

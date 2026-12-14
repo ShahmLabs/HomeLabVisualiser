@@ -17,6 +17,10 @@ REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?:(:?[-+?])[^{}$\r\n]*)?\}")
 PHOTO_WORKERS = ("PHOTOPRISM_INDEX_WORKERS","PHOTOPRISM_WORKERS")
 PHOTO_OPTIONS = {**dict.fromkeys(PHOTO_WORKERS,("auto",*map(str,range(1,17)))),
                  "PHOTOPRISM_LOG_LEVEL":("info","warning","error")}
+# Managed WUD 9.9.0. Only registry request concurrency, never pull or trigger settings.
+WUD_IMAGE = "sha256:4943341d0e502f32e958711e66dc0b615b1e7a29ee69ba1358b9a99aa704c2b8"
+WUD_LIMITS = {f"WUD_REGISTRY_{registry}_PUBLIC_CONCURRENCY":("1","2","3","4")
+              for registry in ("HUB","GHCR","LSCR")}
 # Creation evidence only. These keys must never become draft or profile choices.
 OLLAMA_READINGS = {
     "OLLAMA_CONTEXT_LENGTH": ("2048","4096","8192","16384","32768","65536","131072","262144"),
@@ -33,6 +37,7 @@ PREFERENCES = {
     "S6_VERBOSITY": ("0", "1", "2", "3"),
     "AIO_LOG_LEVEL": ("warn", "info", "error"),
     **PHOTO_OPTIONS,
+    **WUD_LIMITS,
 }
 
 
@@ -49,6 +54,9 @@ def preferences(keys, matches, choices=PREFERENCES):
 
 def container_preferences(row):
     values = preferences(row[12],row[18])
+    if (row[1],row[2],row[6],row[7]) != ("/wud",WUD_IMAGE,"wud","wud"):
+        for key in WUD_LIMITS:
+            values.pop(key,None)
     if not values.keys() & PHOTO_OPTIONS.keys():
         return values
     if (row[1]!="/photoprism" or row[7]!="photoprism"

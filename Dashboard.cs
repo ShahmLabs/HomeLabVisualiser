@@ -357,6 +357,7 @@ partial class Dashboard : Form {
         environment.Click+=delegate {
             var row=Selected;
             if(page=="Backups") Edit(new Entry{id="monitoring",record=extra.Map("limits"),cells=new[]{"Backup limits"}},"settings","backupCount");
+            else if(Board=="WUD updates") EditRegistryLimits();
             else if(page=="Media apps" && row!=null) Edit(new Entry{id=row.id,record=row.record.Map("limits"),cells=row.cells},"media");
             else if(page=="Settings" && showOwners) FilterVariables("",true);
             else if(page=="Settings") Navigate("Environment",ownerId:variableOwner);
@@ -892,11 +893,11 @@ partial class Dashboard : Form {
                 if(left) return x.CompareTo(y);
                 return StringComparer.CurrentCultureIgnoreCase.Compare(a,b);
             });
-            if(col.Name=="Last evidence" || (Board=="WUD updates" && col.Name=="Reported")) {
+            if(col.Name=="Last evidence") {
                 Func<Entry,double> key=r=>page=="Incidents" || page=="Overview"?
                     r.record.Num(r.record.ContainsKey("evidenceAt")?"evidenceAt":"last_seen"):
                     r.record.Str("kind")=="coordinator"?r.record.Num("finished"):
-                    Board=="WUD updates"?r.record.Num("modified"):Sources.Map(owners.Str(r.id)).Num("observed");
+                    Sources.Map(owners.Str(r.id)).Num("observed");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
             }
             else if(Board=="Collectors" && (col.Name=="Run time" || col.Name=="CPU" || col.Name=="Wait")) {
@@ -986,9 +987,12 @@ partial class Dashboard : Form {
                 " "+When(Sources.Map(source).Get("observed"))+"    ·    Esc returns to groups";
         }
         if(showKinds) footer.Text=nodes.Count+" components    ·    Ctrl+F searches all components";
-        if(Board=="WUD updates" && Sources.Map("WUD").Yes("automaticUnavailable")) {
-            footer.Text="Automatic update reports unavailable. Showing registry results only.";
-            footer.ForeColor=Amber;
+        if(Board=="WUD updates") {
+            var report=Sources.Map("WUD");
+            var run=report.Map("nodes").Map("coordinator:wud-v19");
+            footer.Text=(Fresh("WUD")?"Registry report   ":"Stale registry report   ")+When(report.Get("reported"))+
+                "    ·    Coordinator   "+(report.Yes("automaticUnavailable")?"Unavailable":When(run.Get("finished")));
+            if(report.Yes("automaticUnavailable") || !Fresh("WUD")) footer.ForeColor=Amber;
         }
         if(absent) footer.Text="Selection unavailable. Choose a current result.";
         if(Board=="Maintenance review") {
@@ -1059,7 +1063,7 @@ partial class Dashboard : Form {
     }
     static string ComposeName(string target) {
         var parts=target.Split('/');
-        return ServiceName(parts[2])+"   ·   "+ServiceName(parts[1]);
+        return ServiceName(parts[2])+(parts[2]==parts[1]?"":"   ·   "+ServiceName(parts[1]));
     }
     static string Units(string raw) {
         return Regex.Replace(raw,@"(\d+(?:\.\d+)?)([kKMGT]?i?B)\b",m=>
@@ -1386,12 +1390,19 @@ partial class Dashboard : Form {
                 State(r.id)=="up" && r.record.Get("pingMs")!=null && Fresh("Kuma"));
         }
         if(page=="Operations") {
+            if(Board=="WUD updates") {
+                environment.Visible=true; environment.Text="Registry limits";
+                environment.Enabled=Fresh("Docker") && !disconnected;
+            }
             if(Board=="Dependencies") primary.Text="Trace impact";
             secondary.Text=Board=="Collectors"?"Docker activity":Board=="Docker activity"?"Container":Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
                 Board=="Container resources"?"RAM alert":"Topology";
             secondary.Visible=Board!="Recent changes";
             secondary.Enabled=Board=="Collectors" || Board=="Maintenance review" || Board=="Scheduled tasks" ||
                 (r!=null && nodes.ContainsKey(Board=="Docker activity"?r.record.Str("uid"):r.id));
+            if(Board=="WUD updates" && r!=null && r.record.Str("kind")=="update") {
+                secondary.Text="Settings"; secondary.Enabled=UpdateMatch(r.id)!=null;
+            }
         }
         if(page=="Environment") {
             string access=r==null?"Read only":r.record.Str("access","Read only");

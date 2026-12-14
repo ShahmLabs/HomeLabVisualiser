@@ -322,7 +322,14 @@ partial class Dashboard {
                     else Navigate(key.StartsWith("monitor:")?"Monitors":"Containers",selectId:key);
                 }
                 break;
-            case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;
+            case "Operations":
+                if(Board=="Container resources") Edit(r,"ram");
+                else if(Board=="WUD updates" && r.record.Str("kind")=="update") {
+                    var match=UpdateMatch(r.id);
+                    if(match==null) { footer.Text="Refresh WUD and Docker before opening settings."; return; }
+                    Navigate("Settings",ownerId:match.Str("b"));
+                } else FocusMap(r.id);
+                break;
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
             case "Inventory": FocusMap(r.id); break;
@@ -403,6 +410,24 @@ partial class Dashboard {
             f.ShowDialog(this);
             if(page=="Startup" && !IsDisposed) LoadSection();
         }
+    }
+    async void EditRegistryLimits() {
+        int token=generation;
+        const string target="compose/wud/wud";
+        environment.Enabled=false;
+        footer.Text="Checking WUD settings…";
+        try {
+            var editor=(await Api("compose")).Map(target);
+            if(IsDisposed || token!=generation) return;
+            if(editor.Yes("sourceChanged") || !editor.Map("observed").Keys.Any(k=>k.StartsWith("WUD_REGISTRY_"))) {
+                footer.Text="WUD settings unavailable or changed. Review the service in Compose.";
+                return;
+            }
+            Filter();
+            Edit(new Entry{id=target,record=editor,cells=new[]{"WUD"}},"compose");
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Cannot read WUD settings.";
+        } finally { if(!IsDisposed && token==generation) Actions(); }
     }
     void CheckArchive(string name) {
         var request=new Obj{{"action","verify"},{"name",name}};
@@ -1154,6 +1179,9 @@ partial class Dashboard {
             case "AIO_LOG_LEVEL":return "AIO log level";
             case "PHOTOPRISM_WORKERS":case "PHOTOPRISM_INDEX_WORKERS":return "Indexing workers";
             case "PHOTOPRISM_LOG_LEVEL":return "Log level";
+            case "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY":return "Docker Hub requests";
+            case "WUD_REGISTRY_GHCR_PUBLIC_CONCURRENCY":return "GitHub registry requests";
+            case "WUD_REGISTRY_LSCR_PUBLIC_CONCURRENCY":return "LinuxServer requests";
             case "MinResumePct":return "Resume from";
             case "MaxResumePct":return "Mark watched after";
             case "MinResumeDurationSeconds":return "Minimum item duration";
@@ -1342,7 +1370,7 @@ partial class Dashboard {
             caption=ComposeName(r.id);
             omitNull=true;
             foreach(var p in n.Map("observed")) {
-                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+Val(p.Value);
+                labels[p.Key]=LabelFor(p.Key)+(r.id=="compose/wud/wud"?"   ·   At creation ":"   ·   Docker ")+Val(p.Value);
                 options[p.Key]=new object[]{null}.Concat(Sources.Map("Docker").Map("choices").Items(p.Key)).ToArray();
                 values[p.Key]=n.Map("desired").Get(p.Key);
                 if(n.ContainsKey("previous")) previous[p.Key]=n.Map("previous").Get(p.Key);
@@ -1350,6 +1378,10 @@ partial class Dashboard {
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
             if(n.ContainsKey("trackingVersion")) draft["trackingVersion"]=n.Get("trackingVersion");
             impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
+            if(r.id=="compose/wud/wud") {
+                caption="WUD · Registry limits";
+                impact="Local draft only. More simultaneous requests can trigger rate limits. Update schedules and triggers stay unchanged.";
+            }
         } else {
             if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";

@@ -1,5 +1,6 @@
 """On-demand local checks with versioned, expiring evidence."""
 import hashlib
+import http.client
 import json
 import re
 import shutil
@@ -11,13 +12,14 @@ import xml.etree.ElementTree as XML
 import zipfile
 import zlib
 from contextlib import closing
+from datetime import datetime
 
 import control
 from discovery import graph, PS
 import media
 import settings
 
-VERSION = 5
+VERSION = 6
 LOCK = threading.Lock()
 
 
@@ -179,6 +181,45 @@ def backup(db,root,request):
         control.LOCK.release()
 
 
+def endpoint_checks(sources, checks):
+    docker = sources.get("Docker",{})
+    for name,project,port,source,image in (
+        ("awac-gateway","local-ai/awac-gateway",11434,"Ollama","b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c"),
+        ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC","7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee")):
+        matches = [(uid,n) for uid,n in docker.get("nodes",{}).items() if n["kind"]=="container" and n["name"]==name]
+        if len(matches)!=1:
+            continue
+        uid,node = matches[0]
+        if uid not in checks or node["state"]!="running" or node.get("privileged") is not False:
+            continue
+        edges = docker["edges"]
+        if ([e["a"] for e in edges if e["relation"]=="instantiated by" and e["b"]==uid]!=["compose:"+project]
+                or [e["b"] for e in edges if e["relation"]=="uses image" and e["a"]==uid]!=["image:sha256:"+image]
+                or [e["b"] for e in edges if e["relation"]=="publishes" and e["a"]==uid
+                    and e["internal"]==f"{port}/tcp"]!=[f"port:[127.0.0.1]:{port}/tcp"]):
+            continue
+        data = sources.get(source,{})
+        observed = data.get("observed")
+        status,detail = "Unknown",source+" observation unavailable"
+        if observed and not data.get("error") and not data.get("pending"):
+            if source=="Ollama":
+                if any(n["kind"]=="model" for n in data["nodes"].values()):
+                    status,detail = "Passed","Catalog and residency APIs responded"
+            else:
+                online = data["nodes"].get("controller:AWAC",{}).get("pocketRisuOnline")
+                try:
+                    started = datetime.fromisoformat(node["started"]).timestamp()
+                except (KeyError,TypeError,ValueError,OverflowError,OSError):
+                    started = observed
+                # AWAC's independent HTTP sample may predate the telemetry read by up to 45 seconds.
+                if observed-started<=45:
+                    detail = "Waiting for a post-start sample"
+                elif type(online) is bool:
+                    status,detail = ("Passed","HTTP responder online") if online else ("Review","HTTP readiness not confirmed")
+        checks["endpoint:"+uid] = dict(name=name,source=source,status=status,detail=detail,
+            observed=observed,container=uid,fingerprint=digest([checks[uid]["fingerprint"],status,detail]))
+
+
 def workload_checks(sources):
     checks = {}
     for source,kind in (("Docker","container"),("Kuma","monitor")):
@@ -207,6 +248,7 @@ def workload_checks(sources):
                 identity = {k:node.get(k) for k in ("name","check","intervalSeconds","state","hostHash","protocol","port")}
             checks[uid] = dict(name=node["name"],source=source,status=status,detail=detail,
                                observed=observed,fingerprint=digest([uid,identity]))
+    endpoint_checks(sources,checks)
     return checks
 
 
@@ -357,13 +399,15 @@ def run(db, root, snapshot, probes):
     try:
         sources = {}
         checks = {}
-        for key in ("Docker","Kuma"):
+        for key in ("Docker","Kuma","AWAC","Ollama"):
+            if key not in probes:
+                continue
             try:
                 rows = probes[key]()
                 sources[key] = graph(key,rows)
                 if key == "Docker":
                     checks.update(media_checks(rows))
-            except (OSError,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError):
+            except (OSError,http.client.HTTPException,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError,RuntimeError):
                 pass
         checks.update(workload_checks(sources))
         now = time.time()
@@ -410,16 +454,22 @@ def report(db, root, snapshot):
                                     snapshot.get("revision") != saved["revision"] or snapshot.get("collectorError")):
             row["invalid"] = "Settings or adoption changed"
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
-                source.get("error") or now-source.get("observed",0) > freshness):
+                source.get("error") or not -5<=now-source.get("observed",0)<=freshness):
             row["invalid"] = "Collector unavailable"
         elif row.get("container") and row["container"] not in current:
             row["invalid"] = "Application container changed"
-        elif uid.startswith(("container:","monitor:")) and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
+        elif uid.startswith("endpoint:") and not -5<=now-snapshot["sources"]["Docker"]["observed"]<=freshness:
+            row["invalid"] = "Docker observation stale"
+        elif uid.startswith(("container:","monitor:","endpoint:")) and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
             row["invalid"] = "State or identity changed"
         elif now-checked > 900 or now < checked:
             row["invalid"] = "Expired"
     for uid,row in current.items():
         if uid not in checks:
             checks[uid] = dict(name=row["name"],source=row["source"],status="Unknown",
-                               detail="Not checked in this run",observed=None)
+                               detail="Not checked in this run",observed=None,container=row.get("container"))
+    affected = {row.get("container") or uid for uid,row in checks.items()
+                if row.get("invalid") or row["status"]!="Passed"}
+    for uid,row in checks.items():
+        row["review"] = (row.get("container") or uid) in affected
     return dict(id=run_id,checked=checked,version=version,checks=checks)

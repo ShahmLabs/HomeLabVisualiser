@@ -39,6 +39,39 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("invalid",checks["container:first"])
         self.assertEqual(checks["container:replacement"]["detail"],"Not checked in this run")
 
+    def test_endpoint_evidence_stays_separate_and_follows_the_verified_binding(self):
+        from pathlib import Path
+        from datetime import datetime, timezone
+        from discovery import graph
+        import verification
+        image = "sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee"
+        ports = {"6001/tcp":[dict(HostIp="127.0.0.1",HostPort="6001")]}
+        row = ["ui","/local-pocketrisu",image,"app","running",None,"pocketrisu","pocketrisu",
+               None,{},ports,[],[None],0,"2026-01-01T00:00:00Z","",[],False]
+        probes = {"Docker":lambda:[row],"AWAC":lambda:dict(pocketRisuOnline=True)}
+        root = Path(__file__).parent.parent
+        snapshot = self.collect(probes["Docker"])
+        snapshot["sources"]["AWAC"] = graph("AWAC",probes["AWAC"]())
+        verification.run(self.db,root,snapshot,probes)
+        def results():
+            return verification.report(self.db,root,snapshot)["checks"]
+        uid = "endpoint:container:ui"
+        checks = results()
+        self.assertEqual(checks["container:ui"]["status"],"Unknown")
+        self.assertEqual(checks[uid]["status"],"Passed")
+        self.assertTrue(checks[uid]["review"])
+        self.assertNotIn("invalid",checks[uid])
+        docker = snapshot["sources"]["Docker"]
+        docker["observed"] -= 500
+        self.assertEqual(results()[uid]["invalid"],"Docker observation stale")
+        ports["6001/tcp"][0]["HostIp"] = "0.0.0.0"
+        snapshot["sources"]["Docker"] = graph("Docker",[row])
+        self.assertIn("invalid",results()[uid])
+        ports["6001/tcp"][0]["HostIp"] = "127.0.0.1"
+        row[14] = datetime.now(timezone.utc).isoformat()
+        snapshot["sources"]["Docker"] = graph("Docker",[row])
+        self.assertEqual(verification.workload_checks(snapshot["sources"])[uid]["status"],"Unknown")
+
     def test_coordinator_report_redacts_unrecognized_fields_and_preserves_file_age(self):
         from discovery import update_report
         row = dict(Container="app", Status="DigestChangedReview", Mode="ManualRegistry", Source="private")

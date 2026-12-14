@@ -366,11 +366,12 @@ partial class Dashboard {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
         string id=incident?n.Str("uid"):row.id;
-        bool component=nodes.ContainsKey(id);
+        bool component=page!="Verification" && nodes.ContainsKey(id);
         var node=nodes.Map(id);
         string kind=node.Str("kind"),source=owners.Str(id);
         string name=component?ComponentName(node):row.cells[0],context=Board==""?page:Board,state="";
         if(incident) { context=n.Str("source")+"    ·    "+n.Str("evidenceKind","Last observed")+" "+row.cells[3]; state=row.cells[2]; }
+        else if(page=="Verification") { context=n.Str("source")+"    ·    "+When(n.Get("observed")); state=row.cells[2]; }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
         else if(page=="Settings") {
@@ -413,6 +414,15 @@ partial class Dashboard {
                     if(error!="") show("Task result",TaskResult(error,true));
                     else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
                 }
+            } else if(page=="Verification") {
+                if(n.ContainsKey("invalid")) show("Recheck",n.Str("invalid"));
+                show("Recorded result",n.Str("status"));
+                show("Evidence",n.Str("detail"));
+                show("Check run",When(extra.Get("checked")));
+                if(row.id.StartsWith("endpoint:")) show("Scope",n.Str("source")=="AWAC"?
+                    "AWAC reports local HTTP readiness from a sample up to 45 seconds old. Sign-in and app functions are untested.":
+                    "The gateway returned model metadata. No inference was requested.");
+                if(secondary.Visible) action(secondary.Text,132,More);
             } else if(page=="Backups") {
                 var result=n.Map("result");
                 show("Modified",row.cells[1]);
@@ -633,6 +643,8 @@ partial class Dashboard {
                 }
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
+                if(page=="Containers" || page=="Monitors")
+                    action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));
                 if(!incident && (kind=="model" || id=="controller:AWAC"))

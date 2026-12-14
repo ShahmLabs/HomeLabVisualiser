@@ -195,7 +195,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     controller = sources.get("AWAC",{}).get("nodes",{}).get("controller:AWAC",{})
     result["awac"] = fields(controller,"state maintenance training workloads transition availability residency profile")
     if freshness(snap,"AWAC")=="Current":
-        result["awac"].update(fields(controller,"availableForBrief briefHold requestedProfile placementStable pressureHold policy"))
+        result["awac"].update(fields(controller,"availableForBrief briefHold requestedProfile placementStable pressureHold pocketRisuOnline policy"))
     result["localAI"] = dict(fields(activity["ai"],"verified deferred failed cacheHits"),busy=activity["busy"])
     for source,kind in (("Docker","container"),("Kuma","monitor")):
         result[kind+"s"] = dict(Counter(n.get("state","unknown") for n in sources.get(source,{}).get("nodes",{}).values()
@@ -622,13 +622,23 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0) -> dict[s
 
 
 @mcp.tool(annotations=LOCAL)
-def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0) -> dict[str,Any]:
-    """Get current check results, optionally running and recording fresh checks. Invalid or expired evidence is counted separately."""
+def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, component_id: str="") -> dict[str,Any]:
+    """Get verification exceptions and counts. Pass a container or monitor component_id for all its checks, including passed endpoints. Run always refreshes the full report before filtering. Invalid or expired evidence is counted separately."""
     report = api("verification",{"run":True} if run else None)
-    checks = list(report["checks"].values())
-    return dict(page((fields(c,"name status invalid detail source observed") for c in checks
-                      if include_passed or c.get("invalid") or c["status"]!="Passed"),"",offset,25),
-                checked=report.get("checked"),counts=dict(Counter("Invalid" if c.get("invalid") else c["status"] for c in checks)))
+    counts,rows = Counter(),[]
+    for uid,check in report["checks"].items():
+        target = check.get("container") or uid
+        identity = reference(target) if target.startswith(("container:","monitor:")) else None
+        if component_id and identity!=component_id:
+            continue
+        status = "Invalid" if check.get("invalid") else check["status"]
+        counts[status] += 1
+        if component_id or include_passed or status!="Passed":
+            row = fields(check,"name status invalid detail source observed")
+            if identity:
+                row["componentId"] = identity
+            rows.append(row)
+    return dict(page(rows,"",offset,25),checked=report.get("checked"),version=report.get("version"),counts=dict(counts))
 
 
 @mcp.tool(annotations=READ)

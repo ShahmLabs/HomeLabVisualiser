@@ -555,7 +555,8 @@ partial class Dashboard : Form {
         restoreSelection=selectId!=""?selectId:view.Str("uid");
         offset=0;
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
-        reviewOnly=false; review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
+        reviewOnly=key=="Verification" && selectId=="";
+        review.Visible=key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
         review.Text=key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
@@ -760,7 +761,8 @@ partial class Dashboard : Form {
                     next.Length>26?Sources.Keys.Count(Fresh)+" of "+Sources.Count+" collectors current":"Check  "+next);
             status.ForeColor=next==""?Hint:Amber;
             if(data!=null || next!=freshness) {
-                if(page=="Environment" && subtitle.Text!="Reading…") LoadSection();
+                if((page=="Environment" || page=="Verification" && primary.Enabled && extra.ContainsKey("checks"))
+                    && subtitle.Text!="Reading…") LoadSection();
                 else if(!endpoints.ContainsKey(page)) Populate();
             }
             freshness=next;
@@ -839,6 +841,13 @@ partial class Dashboard : Form {
             || (r.record!=null && r.record.Str("name").IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0)
             || (Board=="Scheduled tasks" && (r.record.Str("lastResult")+" "+r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Incidents" && reviewOnly) query=query.Where(r=>r.record.Get("ended")==null);
+        if(page=="Verification") {
+            int count=rows.Count(r=>r.record.ContainsKey("invalid") || r.record.Str("status")!="Passed");
+            review.Visible=term=="" && count>0 && rows.Any(r=>!r.record.Yes("review"));
+            review.Text=reviewOnly?"Show all":"Needs review";
+            if(review.Visible && reviewOnly && term=="") query=query.Where(r=>r.record.Yes("review"));
+            subtitle.Text=term!=""?"Search results":rows.Count==0?"No saved checks":count==0?"All passed":count+" to review";
+        }
         if(page=="Settings" || page=="Environment") {
             if(page=="Environment") {
                 bool canFilter=variableOwner=="";
@@ -915,6 +924,9 @@ partial class Dashboard : Form {
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
             total==0?"No matches":total==rows.Count?total+(total==1?" result":" results"):total+" of "+rows.Count;
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
+        if(page=="Verification") footer.Text=rows.Count==0?"Choose Run checks to verify the current inventory.":
+            "Checked "+When(extra.Get("checked"))+"    ·    v"+extra.Str("version")+"    ·    "+
+            (total>PageSize?(offset+1)+"–"+(offset+visible.Count):total.ToString())+" of "+rows.Count;
         if(page=="History") footer.Text=rows.Count==0?(variableOwner==""?"No changes recorded.":"No receipts for this target."):
             total+" of "+rows.Count+" recent changes"+(rows.Count==50?"    ·    Latest 50":"")+"    ·    Enter for details";
         if(page=="Backups") {
@@ -994,7 +1006,7 @@ partial class Dashboard : Form {
     }
     static readonly Dictionary<string,string> Brands=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
         {"cpu","CPU"},{"gpu","GPU"},{"aio","AIO"},{"awac","AWAC"},{"wud","WUD"},{"webui","WebUI"},{"hevc","HEVC"},
-        {"photoprism","PhotoPrism"},{"mariadb","MariaDB"},{"whispersubs","WhisperSubs"},{"coredns","CoreDNS"},
+        {"photoprism","PhotoPrism"},{"mariadb","MariaDB"},{"whispersubs","WhisperSubs"},{"coredns","CoreDNS"},{"pocketrisu","PocketRisu"},
         {"rustdesk","RustDesk"},{"qbittorrent","qBittorrent"},{"nginx","NGINX"},{"flaresolverr","FlareSolverr"}
     };
     static string ComponentName(Obj node) {
@@ -1221,10 +1233,15 @@ partial class Dashboard : Form {
             grid.Columns[2].FillWeight=130;
             foreach(var n in extra.Rows("receipts")) Row(n.Str("fingerprint")+n.Str("id"),n,ReceiptName(n.Str("target")),n.Str("outcome"),When(n.Get("approved")),DisplayName(n.Str("actor")),n.Str("id"));
         } else if(page=="Verification") {
-            Columns("Check results","Component","Status","Evidence");
-            foreach(var p in extra.Map("checks").OrderBy(p=>(p.Value as Obj).Str("status")=="Passed")) {
+            Columns("Check results","Component","Source","Status","Evidence");
+            grid.Columns[0].FillWeight=150; grid.Columns[1].FillWeight=70; grid.Columns[3].FillWeight=205;
+            foreach(var p in extra.Map("checks").OrderByDescending(p=>((Obj)p.Value).Yes("review"))
+                .ThenBy(p=>((Obj)p.Value).Str("name")).ThenBy(p=>((Obj)p.Value).Str("source")!="Docker")) {
                 var n=(Obj)p.Value;
-                Row(p.Key,n,DisplayName(n.Str("name")),n.Str("invalid",n.Str("status")),n.Str("detail"));
+                string label=p.Key.StartsWith("container:") || p.Key.StartsWith("endpoint:")?ServiceName(n.Str("name")):
+                    DisplayName(n.Str("name")).Replace(" | "," · ");
+                Row(p.Key,n,label,n.Str("source"),n.ContainsKey("invalid")?"Recheck":n.Str("status"),
+                    n.Str("invalid",n.Str("detail")));
             }
         } else if(page=="Backups") {
             Columns("Local recovery","Archive","Modified","MiB","Integrity","Settings","DB startup");
@@ -1306,7 +1323,16 @@ partial class Dashboard : Form {
             }
             Arrange();
         }
-        if(page=="Verification") Arrange();
+        if(page=="Verification") {
+            if(r!=null && r.record.Str("source")!="Media") {
+                string key=r.record.Str("container",r.id);
+                if(nodes.ContainsKey(key)) {
+                    secondary.Text=key.StartsWith("monitor:")?"Monitor":"Container";
+                    secondary.Visible=true;
+                }
+            }
+            Arrange();
+        }
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="History") secondary.Enabled=r!=null && r.record.Str("restore")!="";
         if(page=="Monitors") {

@@ -291,7 +291,13 @@ partial class Dashboard {
         switch(page) {
             case "History": PreviewRestore(r.record); break;
             case "Monitors": Edit(r,"latency","milliseconds"); break;
-            case "Verification": Navigate("Media apps",selectId:r.id.Split(':')[1]); break;
+            case "Verification":
+                if(r.record.Str("source")=="Media") Navigate("Media apps",selectId:r.id.Split(':')[1]);
+                else {
+                    string key=r.record.Str("container",r.id);
+                    Navigate(key.StartsWith("monitor:")?"Monitors":"Containers",selectId:key);
+                }
+                break;
             case "Operations": if(Board=="Container resources") Edit(r,"ram"); else FocusMap(r.id); break;
             case "Settings": Inspect(r); break;
             case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;

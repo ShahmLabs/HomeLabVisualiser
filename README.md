@@ -188,9 +188,11 @@ The owner script requires an explicit recreation and provides no automatic rollb
 
 ### Compose overrides and profiles
 
-Use Settings → Compose → Bulk edit for a common preference on 2–8 explicitly selected services. Choose a value or Inherit to remove that key. The list shows the Docker and staged values for eligible services. Other keys are preserved. Review each diff and the shared fingerprint. The app checks every selected source and revision before committing all overrides in one local transaction. No container is recreated. History shows a receipt per target with the same approval fingerprint.
+In Compose → Bulk edit, choose a variable or **Saved profile** and select one to eight services. Choose Inherit to remove a single override. A saved profile includes its base choices and applies only within its project scope. The table lists changed fields, the current Docker values and the proposed overrides. Skipped keys are unsupported on that service. Unrelated overrides stay in place. Changing the selection of variable, value or profile clears all checks. Services with changed sources require individual review.
 
-Choose Preview restoration on the result screen to review the reverse batch. Approve restoration saves new revisions only if all targets still match. After leaving the result screen use Load previous on individual services. When a source changes, review that service separately.
+Review each diff and the shared fingerprint. The app checks every selected source and revision before committing all overrides in one local transaction. No container is recreated. History shows a receipt per target with the same approval fingerprint.
+
+For a batch, choose Preview restoration on the result screen to review the reverse changes. Approving restoration saves new revisions only if all targets still match. Later, use Preview restore from History for the batch or Load previous on an individual service. When a source changes, review that service separately.
 
 Settings → Compose lists uniquely identified running services with supported choices and readable Compose files. Select Review, or use Env → Draft changes on a container. Inherit omits a key from the override. Select a value to pin it. The application compares the full proposed override with the staged revision, fingerprints the runtime identity, image ID, selected observations and labeled Compose sources, and checks the standalone JSON structure with Docker Compose. The check uses config with interpolation, env_file resolution, path resolution, normalization and whole-project consistency disabled. Standalone staging validation does not read the underlying project through Compose. Review recreation performs the separate mapped project comparison.
 

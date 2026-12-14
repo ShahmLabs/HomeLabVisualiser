@@ -80,13 +80,13 @@ def dns_templates(text, digest):
     return dict(nodes=nodes, edges=[], observed=time.time())
 
 
-def commit_corefile(path, expected, data):
+def commit_config(path, expected, data):
     """Keep the existing NTFS file identity, owner and ACL. No nontransactional fallback."""
     import msvcrt
     import os
     from ctypes import wintypes
     if path.resolve(strict=True)!=path:
-        raise ValueError("Linked Corefile")
+        raise ValueError("Linked configuration file")
     ktm = ctypes.WinDLL("ktmw32",use_last_error=True)
     kernel = ctypes.WinDLL("kernel32",use_last_error=True)
     ktm.CreateTransaction.restype = kernel.CreateFileTransactedW.restype = wintypes.HANDLE
@@ -109,13 +109,13 @@ def commit_corefile(path, expected, data):
             info = os.fstat(fd)
             if (info.st_size>262144 or info.st_nlink!=1 or info.st_file_attributes & 0x400 or
                     hashlib.sha256(stream.read(262145)).hexdigest()!=expected):
-                raise ValueError("Corefile changed or linked")
+                raise ValueError("Configuration changed or linked")
             stream.seek(0)
             stream.write(data)
             stream.truncate()
             stream.seek(0)
             if stream.read()!=data:
-                raise ValueError("Corefile transaction readback failed")
+                raise ValueError("Configuration transaction readback failed")
         if not ktm.CommitTransaction(tx):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:

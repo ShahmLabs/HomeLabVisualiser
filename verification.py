@@ -622,7 +622,7 @@ def dns_apply(db,request):
 def deploy_dns(plan,original,candidate):
     stamp = plan["sha256"]
     try:
-        network.commit_corefile(network.COREFILE,stamp,candidate)
+        network.commit_config(network.COREFILE,stamp,candidate)
     except (OSError,ValueError):
         return "Unchanged"
     try:
@@ -632,7 +632,7 @@ def deploy_dns(plan,original,candidate):
         pass
     try:
         # The transaction checks the exact candidate under its write lock before restoring.
-        network.commit_corefile(network.COREFILE,plan["proposedSha256"],original)
+        network.commit_config(network.COREFILE,plan["proposedSha256"],original)
         if dns_reloaded(plan,stamp):
             return "Restored"
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):

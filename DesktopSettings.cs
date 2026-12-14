@@ -790,7 +790,7 @@ partial class Dashboard {
             var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
-            string name=route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
+            string name=route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
@@ -2403,11 +2403,12 @@ partial class Dashboard {
         template.Visible=!draft.Yes("inspect");
         var volume=Command(sheet,"Check save data",155,463,154); volume.Visible=false; volume.BringToFront();
         var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
+        var write=Command(sheet,"Save file…",468,463,116); write.Visible=false; write.BringToFront();
         var recheck=Command(sheet,"Recheck",464,463,112); recheck.Enabled=false; recheck.BringToFront();
         recheck.AccessibleName="Refresh maintenance and compare Docker again";
         Obj report=null;
         EventHandler refresh=async delegate(object sender,EventArgs args) {
-            recheck.Enabled=copy.Enabled=template.Enabled=save.Visible=volume.Visible=false;
+            recheck.Enabled=copy.Enabled=template.Enabled=save.Visible=volume.Visible=write.Visible=false;
             copy.Text="Copy review";
             foreach(var table in sheet.Controls.OfType<Table>()) table.Rows.Clear();
             try {
@@ -2551,6 +2552,13 @@ partial class Dashboard {
                 copy.Enabled=true; template.Enabled=report.Get("template")!=null;
                 save.Text=report.Get("probeDraft")!=null?"Export probe":report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
                 save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null || report.Get("probeDraft")!=null;
+                if(report.Yes("fileEditable")) {
+                    copy.Text="Copy"; copy.Width=D(74);
+                    template.Text="Template"; template.Left=D(104); template.Width=D(100);
+                    save.Text="Export"; save.Left=D(212); save.Width=D(92);
+                    recheck.Left=D(312); recheck.Width=D(112);
+                    write.Left=D(432); write.Width=D(146); write.Visible=true; Accent(write);
+                }
             } catch(Exception ex) {
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 sheet.Controls["Context"].Text=ex is ApiError?ex.Message:"Comparison unavailable. Refresh the service and retry.";
@@ -2594,6 +2602,20 @@ partial class Dashboard {
         };
         template.Click+=delegate { SaveReview(sheet,template,report,true); };
         save.Click+=delegate { SaveReview(sheet,save,report,false); };
+        write.Click+=async delegate {
+            sheet.Enabled=false;
+            try {
+                var approval=await Api("config/preview",draft);
+                if(sheet.IsDisposed) return;
+                sheet.Enabled=true;
+                if(await Confirm(sheet,"Save Compose file · "+approval.Map("plan").Str("name"),"config",approval,"")) {
+                    sheet.Close();
+                    Reload(true);
+                }
+            } catch(Exception ex) {
+                if(!sheet.IsDisposed) sheet.Controls["Context"].Text=ex is ApiError?ex.Message:"Check History before retrying.";
+            } finally { if(!sheet.IsDisposed) sheet.Enabled=true; }
+        };
         return sheet;
     }
     static void TrackingDiff(Table table,Obj item) {
@@ -2667,6 +2689,7 @@ partial class Dashboard {
             ramGroup?new[]{"Container","RAM cap","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
+            route=="config"?new[]{"Variable","File","Proposed","Docker"}:
             route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
         exact.Columns[0].FillWeight=34;
@@ -2727,7 +2750,17 @@ partial class Dashboard {
                 (plan.Str("originAfter")=="User"?"Your user override stays in effect. ":"")+"Affects new sessions for all users without an override.":
                 "New sessions use the resulting value. Already running processes keep their environment.";
         }
-        if(route=="restart") {
+        if(route=="config") {
+            changes.Columns[0].FillWeight=180;
+            foreach(string key in plan.Map("after").Keys)
+                changes.Rows.Add(key,plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
+            Fact(exact,"File order",plan.Str("fileChain"));
+            Fact(exact,"Before SHA-256",plan.Str("sha256"));
+            Fact(exact,"After SHA-256",plan.Str("proposed"));
+            Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
+            impact=(plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
+                "Only the file changes. Docker keeps its current values until the service is recreated.";
+        } else if(route=="restart") {
             changes.Rows.Add("Restart policy",PolicyName(plan.Str("before")),PolicyName(plan.Str("after")));
             var identity=plan.Map("identity");
             Fact(exact,"Container",identity.Str("uid").Substring(10));
@@ -2949,11 +2982,11 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
-        if(route=="deploy" || route=="restart") {
+        if(route=="deploy" || route=="restart" || route=="config") {
             rollback.Text="Type "+plan.Str("name")+" to confirm. Failed checks trigger rollback when safe.";
-            var confirm=new TextBox {AccessibleName=route=="restart"?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
+            var confirm=new TextBox {AccessibleName=route=="config"?"Confirm service name":route=="restart"?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="restart"?"Apply policy":plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="config"?"Save file":route=="restart"?"Apply policy":plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

@@ -392,6 +392,8 @@ def restore_preview(db,request,docker):
         return settings.preview(db,dict(revision=version,values=receipt["before"]))
     body = db.execute("SELECT plan FROM control_changes WHERE id=?",(version,)).fetchone()
     plan = json.loads(body[0])
+    if route=="config":
+        return deployment.file_preview(db,None,plan)
     if route=="restart":
         return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
@@ -508,6 +510,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/preview", "/api/deploy/apply",
                              "/api/restart/preview", "/api/restart/apply",
+                             "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save",
                              "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
@@ -607,6 +610,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = verification.dns_preview(db,request)
                 elif self.path == "/api/dns/apply":
                     result = verification.dns_apply(db,request)
+                elif self.path == "/api/config/preview":
+                    result = deployment.file_preview(db,request)
+                elif self.path == "/api/config/apply":
+                    result = deployment.file_apply(db,request)
+                    docker_changed.set()
                 elif self.path == "/api/restart/preview":
                     result = deployment.restart_preview(db,request)
                 elif self.path == "/api/restart/apply":
@@ -619,6 +627,9 @@ class Handler(BaseHTTPRequestHandler):
                     docker_changed.set()
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
+                    result["fileEditable"] = bool(result.get("override") and result["target"][8:] in deployment.RESTART_SERVICES
+                        and result["policy"]=="ManualRegistry" and result["fileChain"] in ("Same files","Map has additional layers")
+                        and result["target"].split("/")[1] in ("standalone-migration","unowned-services"))
                     if result["model"].get("aliasChanges"):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/check-save":

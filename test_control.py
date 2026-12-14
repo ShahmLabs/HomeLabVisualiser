@@ -17,6 +17,19 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_canonical_file_changes_only_selected_existing_values(self):
+        for env in ({"TZ":"UTC"},["TZ=UTC"]):
+            doc = dict(services=dict(web=dict(environment=env),worker=dict(environment={"TZ":"UTC"})))
+            raw = json.dumps(doc,indent=2).replace("\n","\r\n").encode()
+            prior,changed = deployment.patch_preferences(raw,"web",{"TZ":"Asia/Amman"})
+            self.assertEqual(changed,raw.replace(b"UTC",b"Asia/Amman",1))
+            self.assertEqual(deployment.patch_preferences(changed,"web",prior)[1],raw)
+            for values in ({"LANG":"C"},{"TZ":"invalid"},{"TOKEN":"UTC"}):
+                with self.assertRaises(ValueError):
+                    deployment.patch_preferences(raw,"web",values)
+            with self.assertRaises(ValueError):
+                deployment.patch_preferences(raw+b"\n","web",{"TZ":"Asia/Amman"})
+
     def test_restart_policy_rolls_back_health_failure_and_blocks_uncertain_writes(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

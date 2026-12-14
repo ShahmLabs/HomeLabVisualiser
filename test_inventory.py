@@ -114,7 +114,7 @@ class InventoryTests(unittest.TestCase):
               patch.object(v.maintenance,"LOCKS",locks),patch.object(v.media,"check_updates"),
               patch.object(v.control,"protect_token",side_effect=lambda value,**kw:value),
               patch.object(network,"read_config",return_value=(text,digest(text))),
-              patch.object(network,"commit_corefile") as write,
+              patch.object(network,"commit_config") as write,
               patch.object(v,"dns_reloaded",side_effect=[False,True,True])):
             approval = v.dns_preview(self.db,request)
             self.assertEqual(v.dns_apply(self.db,approval)["outcome"],"Restored")

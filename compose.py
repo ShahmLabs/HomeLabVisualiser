@@ -308,7 +308,7 @@ def checked_service(draft, services):
     return target,after,current
 
 
-def project_config(project,paths,overlay=None,hashes=False,webui_input=False):
+def project_config(project,paths,overlay=None,hashes=False,webui_input=False,replacement=None):
     args = [DOCKER,"--context","desktop-linux","compose","-p",project,"--project-directory",str(paths[0].parent)]
     if webui_input:
         if (project!="local-webui" or paths[0]!=ROOTS[0]/"open-webui"/"compose.yaml"
@@ -319,8 +319,8 @@ def project_config(project,paths,overlay=None,hashes=False,webui_input=False):
         if not re.fullmatch(r"WEBUI_SECRET_KEY=[A-Za-z0-9+/=_-]{1,4096}(?:\r?\n)?",text):
             raise ValueError
         args.extend(("--env-file",str(dotenv)))
-    for path in paths:
-        args.extend(("-f",str(path)))
+    for index,path in enumerate(paths):
+        args.extend(("-f","-" if index==0 and replacement is not None else str(path)))
     if overlay:
         args.extend(("-f","-"))
     args.extend(("config","--no-env-resolution"))
@@ -329,7 +329,7 @@ def project_config(project,paths,overlay=None,hashes=False,webui_input=False):
     args.extend(("--hash","open-webui" if webui_input else "*") if hashes else ("--format","json"))
     env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
     env["COMPOSE_DISABLE_ENV_FILE"] = "1"
-    body = overlay if isinstance(overlay,str) else json.dumps(overlay) if overlay else ""
+    body = replacement if replacement is not None else overlay if isinstance(overlay,str) else json.dumps(overlay) if overlay else ""
     result = subprocess.run(args,input=body,encoding="utf8",timeout=4 if hashes else 8,
                             env=env,cwd=Path(__file__).parent,capture_output=True,check=True,
                             creationflags=subprocess.CREATE_NO_WINDOW)

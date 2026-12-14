@@ -1,5 +1,6 @@
 """Docker Compose projects managed through signed local plans."""
 import _winapi
+import hashlib
 from contextlib import ExitStack
 import json
 import os
@@ -10,7 +11,9 @@ import subprocess
 import time
 
 import control
+import compose as mapping
 import maintenance
+import network
 from compose import CHECK_IMAGE
 from discovery import DOCKER, docker
 from environment import compose_document, declarations, PREFERENCES
@@ -591,6 +594,141 @@ def restart_state(uid):
     identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
                     restarts=row[13],target=f"restart/{row[6]}/{row[7]}")
     return identity,row[22],row[4:6]==["running","healthy"]
+
+
+def patch_preferences(original,service,values):
+    data = json.loads(original)
+    def encode():
+        return json.dumps(data,indent=2,ensure_ascii=False).replace("\n","\r\n").encode()
+    if encode()!=original:
+        raise ValueError("The file format changed. Refusing to rewrite unrelated text.")
+    env = data["services"][service]["environment"]
+    prior = {}
+    for key,value in values.items():
+        if value not in PREFERENCES.get(key,()):
+            raise ValueError("Choose a supported environment preference.")
+        if isinstance(env,list):
+            indexes = [i for i,entry in enumerate(env) if entry.partition("=")[0]==key]
+            if len(indexes)!=1:
+                raise ValueError("Expected one existing environment value.")
+            old = env[indexes[0]].partition("=")[2]
+            env[indexes[0]] = key+"="+value
+        else:
+            old = env.get(key)
+            env[key] = value
+        if old not in PREFERENCES[key]:
+            raise ValueError("Only supported literal values can be changed.")
+        prior[key] = old
+    if prior==values:
+        raise ValueError("The file already has these settings.")
+    return prior,encode()
+
+
+def file_plan(db,draft,restore=None):
+    rows = docker()
+    services = mapping.registry(db,rows)
+    if restore:
+        target = restore["serviceTarget"]
+        current = services.get(target,{})
+        draft = dict(target=target,values=restore["before"],source=current.get("source"),version=current.get("version",0))
+    target,values,item = mapping.checked_service(draft,services)
+    _,project,service = target.split("/")
+    if (project not in ("unowned-services","standalone-migration") or f"{project}/{service}" not in RESTART_SERVICES
+            or item["policy"]!="ManualRegistry" or item["owner"]["state"] not in ("Same files","Map has additional layers")):
+        raise ValueError("No verified canonical file writer for this service.")
+    row = next(r for r in rows if "container:"+r[0]==item["uid"])
+    if row[5]!="healthy" or row[17]:
+        raise ValueError("Check container health and ownership before changing its file.")
+    key = "config/"+project
+    last = control.latest(db,key)
+    control.check_recovery(last,"set")
+    paths = [Path(p) for p in item["owner"]["files"]]
+    path = paths[0]
+    if path!=mapping.ROOTS[0]/project/"compose.canonical.json" or path.stat().st_nlink!=1:
+        raise ValueError("Choose the original canonical Compose file.")
+    try:
+        stamps = [network.read_config(p)[1] for p in paths]
+        original = network.read_config(path)[0].encode()
+        if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[0]:
+            raise ValueError
+        before,candidate = patch_preferences(original,service,values)
+        model,hashes,unresolved = mapping.read_project(project,paths)
+        env = model["services"][service]["environment"]
+        if unresolved or any(env.get(k)!=v for k,v in before.items()):
+            raise ValueError
+        env.update(values)
+        if mapping.project_config(project,paths,replacement=candidate.decode())!=model:
+            raise ValueError
+        if stamps!=[network.read_config(p)[1] for p in paths]:
+            raise ValueError
+    except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+        raise ValueError("Cannot verify the exact file edit across all Compose layers. Check format, values and overrides.") from None
+    layers = hashlib.sha256(json.dumps([item["owner"]["files"],stamps[1:]],sort_keys=True).encode()).hexdigest()
+    proposed = hashlib.sha256(candidate).hexdigest()
+    if restore and (restore["proposed"]!=stamps[0] or restore["sha256"]!=proposed or
+                    restore["layers"]!=layers or restore["uid"]!=item["uid"]):
+        raise ValueError("The service or its Compose files changed. Review the current configuration.")
+    plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
+                version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
+                sha256=stamps[0],proposed=proposed,layers=layers,before=before,after=values,
+                running={k:item["observed"][k] for k in values},fileChain=item["owner"]["state"],
+                creationMatches=hashes.get(service)==row[19],siblings=len(model["services"])-1)
+    return plan,original,candidate,paths,model,stamps
+
+
+def file_preview(db,draft,restore=None):
+    check_locks()
+    plan = file_plan(db,draft,restore)[0]
+    plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=sign({"config":plan}))
+
+
+def file_apply(db,approval):
+    plan,fp = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or sign({"config":plan})!=fp or approval.get("confirm")!=plan["name"]:
+        raise ValueError("Confirm the exact service and fingerprint.")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Change in progress.")
+    try:
+        with ExitStack() as locks:
+            check_locks(locks)
+            draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
+            checked,original,candidate,paths,model,stamps = file_plan(db,draft)
+            if dict(checked,nonce=plan["nonce"],expires=plan["expires"])!=plan:
+                raise ValueError("The file or service changed. Preview again.")
+            sealed = control.protect_token(original.hex())
+            if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original or time.time()>=plan["expires"]:
+                raise ValueError("Backup verification failed or approval expired.")
+            if [network.read_config(p)[1] for p in paths]!=stamps:
+                raise ValueError("Compose files changed while preparing recovery.")
+            with db:
+                rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,
+                    json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
+            outcome = "Recovery required"
+            path = paths[0]
+            try:
+                network.commit_config(path,plan["sha256"],candidate)
+                if (mapping.project_config(model["name"],paths)==model and
+                        [network.read_config(p)[1] for p in paths]==[plan["proposed"],*stamps[1:]]):
+                    outcome = "Verified"
+            except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+                pass
+            if outcome!="Verified":
+                try:
+                    stamp = network.read_config(path)[1]
+                    if stamp==plan["sha256"]:
+                        outcome = "Unchanged"
+                    elif stamp==plan["proposed"]:
+                        network.commit_config(path,stamp,original)
+                        if network.read_config(path)[1]==plan["sha256"]:
+                            outcome = "Rolled back"
+                except maintenance.READ_ERRORS:
+                    pass
+            control.finish(db,rid,outcome)
+            return dict(id=rid,target=plan["target"],fingerprint=fp,outcome=outcome)
+    finally:
+        control.LOCK.release()
 
 
 def restart_preview(db,request,restore=None):

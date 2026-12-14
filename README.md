@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.54
+# Homelab Visualizer 0.55
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -145,6 +145,10 @@ For a scheduler incident, pass its `componentId` to **homelab_task_runs**. You c
 Operations → Live verification checks the installed files against the local installation manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads fresh Docker and Kuma results. It does not trigger health probes. The database stores ten reports. The latest is shown with its check version and time. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check. Valid results apply only to the named observation. An unknown Docker probe, a green heartbeat and an application transaction are different kinds of evidence.
 
 ## Data and trust boundary
+
+Under **Inventory → Service**, search by Windows service name or display name. **Needs** and **Used by** count direct links between observed Windows services. **Inspect** includes the exact name, process ID when present, running dependent count and whether the service reported accepting stop requests. This flag cannot establish permission or whether stopping is safe. **Impact** traces possible consequences without changing the service. Configured startup requirements alone cannot prove a runtime outage.
+
+Windows CIM supplies the service inventory and Win32_DependentService links. **Partial** indicates at least one endpoint outside the observed services, such as a driver. An unavailable dependency query leaves counts unknown. Impact withholds recovery order when any reached service has incomplete evidence. Search with `homelab_components(kind="service", query="Dnscache")`, then pass the ID to `homelab_component` for direct links or `homelab_impact(component_id=…, kind="service")` for the trace. Check freshness, `serviceCoverage` and `incompleteServices` before relying on counts.
 
 The local process queries the desktop-linux Docker CLI, Windows services, tasks and logical disks and the installed AWAC win_pipe client through AWAC-Telemetry. Up to three probes run concurrently with subprocess deadlines of at most 20 seconds each and a default of 60 seconds between rounds. PowerShell inventory jobs run one at a time to limit memory spikes. SQLite writes remain serialized. No remote scans or automatic inference. Missing sources show errors and retain last known data. The visible local view checks every two seconds with If-None-Match. An unchanged snapshot returns HTTP 304 without a body. Updated snapshots support gzip. Cached observations show as stale during startup. The collector retries after 15 seconds on an unexpected failure. Click the collector count for timing and coverage. Stale observations remain searchable. Check timestamps before relying on them.
 

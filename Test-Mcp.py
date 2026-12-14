@@ -1,5 +1,6 @@
 """Live stdio acceptance. The client always declines the confirmation form."""
 import asyncio
+import json
 from pathlib import Path
 import sys
 
@@ -43,6 +44,15 @@ async def check(entry):
             assert len(prompts)==1 and fingerprint in prompts[0] and "pollSeconds" in prompts[0]
             assert (await session.call_tool("homelab_apply",{"fingerprint":fingerprint})).isError
             assert len(prompts)==1
+            choices = await call("settings",query="compose",limit=50)
+            targets = [r["target"] for r in choices["rows"] if r["key"]=="TZ" and r["access"]=="Draft"
+                       and r["status"]=="No draft"][:2]
+            if len(targets)==2:
+                preview = await call("preview_compose",targets=targets,values={"TZ":"UTC"})
+                assert (await call("apply",fingerprint=preview["fingerprint"]))["applied"] is False
+                shown = json.loads(prompts[-1].split("\n",1)[1])
+                assert shown==preview and [c["target"] for c in shown["changes"]]==targets
+                assert all(c["after"]["TZ"]=="UTC" and "source" not in c for c in shown["changes"])
             assert (await call("status"))["revision"]==status["revision"]
             print(f"MCP verified {len(tools)} tools, live reads, preview, decline and replay rejection.")
 

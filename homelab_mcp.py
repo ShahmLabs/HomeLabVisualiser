@@ -235,27 +235,46 @@ def homelab_local_review(id: str, model_id: str,
 
 
 @mcp.tool(annotations=READ)
-def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Search typed settings, scopes, constraints, desired state and runtime evidence. Use exact target and key for a change."""
+def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
+                     target: str="", component_id: str="") -> dict[str,Any]:
+    """Search typed settings and last applied evidence. Optionally filter by exact target or container ID from homelab_components."""
     index = api("registry")
-    rows = (fields(r,"adapter target owner key label scope status review access stored effective desired default choices min max limit impact observedAt effectiveSource")
-            for r in index["rows"] if not review_only or r["review"])
+    rows = []
+    for r in index["rows"]:
+        if (review_only and not r["review"]) or (target and target!=r["target"]):
+            continue
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired lastApplied appliedAt default choices min max limit impact observedAt effectiveSource")
+        if r.get("containerUid"):
+            row["componentId"] = reference(r["containerUid"])
+        if not component_id or component_id==row.get("componentId"):
+            rows.append(row)
     return dict(page(rows,query,offset,limit),missing=index["missing"],broker=index["broker"])
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","inputs","review"]="variables",
-                        offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find masked environment metadata, allowlisted preferences, Compose consumers and possible project inputs. No raw files."""
+def homelab_environment(query: str="", view: Literal["variables","inputs","review","layers"]="variables",
+                        offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
+    """Find masked variables, Compose inputs and declaration layers. Filter by exact key or container ID. In inputs, key selects the input name. Search layer fileId to find shared consumers."""
     index = api("environment")
+    rows = []
     if view=="inputs":
         owners = {r["uid"]:r["owner"] for r in index["rows"] if "uid" in r}
         if "inputs" not in index:
             raise ToolError("Update the collector for Compose input tracing.")
-        rows = (dict(fields(r,"key input rule candidate scope rank coverage"),owner=owners.get(r["uid"])) for r in index["inputs"])
-    else:
-        rows = (fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired target gaps")
-                for r in index["rows"] if view!="review" or r["review"])
+    for r in index["inputs" if view=="inputs" else "rows"]:
+        if key and key!=r.get("input" if view=="inputs" else "key"):
+            continue
+        identity = {"componentId":reference(r["uid"])} if r.get("uid") else {}
+        if component_id and identity.get("componentId")!=component_id:
+            continue
+        if view=="inputs":
+            rows.append(dict(fields(r,"key input rule candidate scope rank coverage"),owner=owners.get(r["uid"]),**identity))
+        elif view=="layers":
+            for declaration in r.get("declarations",[]):
+                rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
+                                 fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
+        elif view!="review" or r["review"]:
+            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed desired target gaps"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 
@@ -290,7 +309,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0) -
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking") for r in data["receipts"]),"",offset,25)
 
 @mcp.tool(annotations=READ)
 def homelab_backups(offset: int=0) -> dict[str,Any]:
@@ -321,17 +340,139 @@ pending = {}
 
 def remember(adapter, approval):
     plan = approval["plan"]
-    if adapter not in IMPACT or "changes" in plan:
-        raise ToolError("Only single-target changes are supported.")
+    if adapter not in IMPACT or "changes" in plan and adapter!="compose":
+        raise ToolError("Only local Compose staging supports multiple targets.")
     fingerprint = approval["fingerprint"]
     view = fields(plan,"target scope action key name path app section health version revision expires before after values effectiveBefore effective originAfter limit policy baseline fileChain observed tracking")
     view.update(fingerprint=fingerprint,impact=IMPACT[adapter],
                 rollback="Preview a restore from the resulting receipt. Recheck current state before approving.")
+    if "changes" in plan:
+        view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]
+        view["rollback"] = "Restoring any member reverses the entire batch. All members must still match."
+    if "tracking" in plan:
+        view["impact"] = "Only the visualizer's desired state changes. No runtime settings are written."
+        view["rollback"] = "Tracking has no automatic restore. Review the prior desired state in History."
+        view.pop("path",None)
     if len(pending)>=8:
         pending.pop(next(iter(pending)))
     route = "windows" if adapter=="startup" else adapter
     pending[fingerprint] = (route,fields(approval,"plan fingerprint"),view)
     return view
+
+
+def compose_draft(target, editor, values):
+    merged = {**editor.get("desired",{}),**values}
+    after = {k:v for k,v in merged.items() if v is not None}
+    if after==editor.get("desired",{}):
+        raise ToolError(f"No draft change for {target}. Check staged values.")
+    return dict(target=target,version=editor.get("version",0),source=editor["source"],values=after)
+
+
+@mcp.tool(annotations=READ)
+def homelab_profiles(query: str="", offset: int=0) -> dict[str,Any]:
+    """List local Compose profiles with inherited values. A blank project permits explicit selection across projects."""
+    return page((fields(p,"id name project parent values effective") for p in api("profiles")["profiles"]),query,offset,25)
+
+
+@mcp.tool(annotations=WRITE)
+async def homelab_save_profile(name: str, project: str, values: dict[str,str], ctx: Context,
+                               parent: int | None=None) -> dict[str,Any]:
+    """Request operator confirmation to save a new local Compose profile. Explicitly choose a project or an empty string for shared. Inheritance never stages or deploys anything."""
+    name = name.strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,47}",name) or (project and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,99}",project)):
+        raise ToolError("Use a short profile name and a Compose project name.")
+    choices = api("topology")["sources"].get("Docker",{}).get("choices",{})
+    if not values or any(v not in choices.get(k,()) for k,v in values.items()):
+        raise ToolError("Use only supported non-secret Compose choices from homelab_settings.")
+    profiles = api("profiles")["profiles"]
+    if len(profiles)>=50 or any(p["name"].lower()==name.lower() for p in profiles):
+        raise ToolError("Review existing profiles. Use a unique name and keep at most 50 profiles.")
+    base = next((p for p in profiles if p["id"]==parent and p["project"] in ("",project)),None)
+    if parent is not None and not base:
+        raise ToolError("Choose a shared base or a base in the same project.")
+    draft = dict(name=name,project=project,values=values,parent=parent)
+    expected = dict(draft,effective={**(base["effective"] if base else {}),**values})
+    if not await confirm(ctx,"Save this local profile? No services will change.",expected):
+        return {"saved":False}
+    saved = api("profiles",draft)["profiles"]
+    for profile in saved:
+        if all(profile.get(k)==v for k,v in expected.items()):
+            return dict(saved=True,id=profile["id"],**expected)
+    raise ToolError("Profile readback failed. Refresh the profile list before retrying.")
+
+
+@mcp.tool(annotations=WRITE)
+async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
+    """Request confirmation to delete an unused local profile. Existing drafts and services stay unchanged."""
+    profiles = api("profiles")["profiles"]
+    profile = next((p for p in profiles if p["id"]==id),None)
+    if not profile or any(p["parent"]==id for p in profiles):
+        raise ToolError("Choose a current profile with no derived profiles.")
+    if not await confirm(ctx,"Permanently remove this local profile?",profile):
+        return {"removed":False}
+    saved = api("profiles",{"remove":id})["profiles"]
+    if any(p["id"]==id for p in saved):
+        raise ToolError("Removal could not be verified. Refresh the profile list.")
+    return {"removed":True,"id":id}
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=None, profile_id: int | None=None) -> dict[str,Any]:
+    """Preview one atomic local draft for 1-8 named Compose targets. Provide shared values OR a saved profile ID. Null removes a staged key. Profiles show skipped keys. No deployment."""
+    if not 1<=len(targets)<=8 or len(set(targets))!=len(targets):
+        raise ToolError("Choose one to eight distinct service targets from homelab_settings.")
+    if (profile_id is None)==(values is None) or values=={}:
+        raise ToolError("Choose one profile or supply nonempty changed values.")
+    profile = None
+    if profile_id is not None:
+        profile = next((p for p in api("profiles")["profiles"] if p["id"]==profile_id),None)
+        if not profile:
+            raise ToolError("Refresh homelab_profiles and choose a current profile.")
+        values = profile["effective"]
+    index = api("registry")
+    changes,skipped = [],{}
+    for target in targets:
+        editor = index["editors"].get(target)
+        choices = {r["key"]:r["choices"] for r in index["rows"] if r["target"]==target and r["access"]=="Draft"}
+        if not choices or not editor or editor.get("sourceChanged"):
+            raise ToolError("Every target must be an editable Compose service with an unchanged source.")
+        if profile and profile["project"] and target.split("/")[1]!=profile["project"]:
+            raise ToolError(f"{target} falls outside the selected profile's project.")
+        patch = {k:v for k,v in values.items() if k in choices}
+        if not patch or (not profile and patch!=values) or any(v is not None and v not in choices[k] for k,v in patch.items()):
+            raise ToolError(f"Check supported keys and choices for {target}.")
+        if patch!=values:
+            skipped[target] = sorted(values.keys()-patch.keys())
+        changes.append(compose_draft(target,editor,patch))
+    draft = changes[0] if len(changes)==1 else dict(changes=changes)
+    view = remember("compose",api("compose/preview",draft))
+    if profile:
+        view["profile"] = fields(profile,"id name project")
+        view["skipped"] = skipped
+    return view
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_tracking(target: str, action: Literal["adopt","external"]) -> dict[str,Any]:
+    """Preview adopting observed settings or stopping tracking (external) for an entire Windows, sign-in or media target. This changes only the local registry."""
+    index = api("registry")
+    editor = index["editors"].get(target)
+    row = next((r for r in index["rows"] if r["target"]==target and r["access"]!="Read only"),None)
+    if not row or not editor or row["adapter"] not in ("windows","startup","media"):
+        raise ToolError("Choose a trackable Windows, startup or media target.")
+    if action=="external" and ("desired" not in editor or row["access"]=="Adopt only"):
+        raise ToolError("Check current tracking and any recovery receipt before stopping tracking.")
+    adapter = row["adapter"]
+    draft = tracked_draft(adapter,editor,action)
+    return remember(adapter,api(adapter+"/preview",draft))
+
+
+def tracked_draft(adapter, editor, action):
+    if adapter=="media":
+        return dict(fields(editor,"app section source revision"),action=action)
+    if adapter=="windows":
+        return dict(fields(editor,"target version"),observed=editor[editor["scope"]],action=action)
+    return dict(fields(editor,"target version binding"),observed=editor["enabled"],action=action)
 
 
 @mcp.tool(annotations=READ)
@@ -351,21 +492,19 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             raise ToolError("Use an exact choice from homelab_settings.")
     if adapter=="settings":
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
-    elif adapter=="media":
-        draft = dict(fields(editor,"app section source revision"),action="set",values={**editor["values"],**values})
+    elif adapter in ("windows","startup","media"):
+        draft = tracked_draft(adapter,editor,"set")
+        if adapter=="media":
+            draft["values"] = {**editor["values"],**values}
+        else:
+            draft["value"] = values[key]
     elif adapter=="compose":
-        merged = {**editor.get("desired",{}),**values}
-        draft = dict(target=target,version=editor.get("version",0),source=editor["source"],
-                     values={k:v for k,v in merged.items() if v is not None})
+        draft = compose_draft(target,editor,values)
     elif adapter=="ram":
         rule = values["ramAlert"]
         if not isinstance(rule,dict) or rule.keys()!={"percent","required"}:
             raise ToolError("Specify percent and required for ramAlert.")
         draft = dict(fields(editor,"uid limit version"),**rule)
-    elif adapter=="windows":
-        draft = dict(target=target,version=editor["version"],action="set",observed=editor[editor["scope"]],value=values[key])
-    elif adapter=="startup":
-        draft = dict(fields(editor,"target version binding"),action="set",observed=editor["enabled"],value=values["enabled"])
     else:
         raise ToolError("Unsupported adapter.")
     approval = api(adapter+"/preview",draft)
@@ -379,7 +518,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[str,Any]:
-    """Preview reversal using a current single-target receipt from homelab_history. Use the same target filter."""
+    """Preview reversal from homelab_history with the same target filter. Any member of a Compose batch restores the entire batch."""
     data = api("history",{"target":target} if target else None)
     receipt = next((r for r in data["receipts"] if r["id"]==id and r["fingerprint"]==fingerprint),None)
     if not receipt or receipt.get("restore") not in IMPACT:
@@ -411,7 +550,10 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     if view["expires"]<=time.time():
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")
     receipt = api(route+"/apply",approval)
-    return fields(receipt,"id outcome revision approved fingerprint")
+    result = fields(receipt,"id target outcome revision approved fingerprint")
+    if "receipts" in receipt:
+        result["receipts"] = [fields(r,"id target outcome fingerprint") for r in receipt["receipts"]]
+    return result
 
 
 @mcp.tool(annotations=WRITE)

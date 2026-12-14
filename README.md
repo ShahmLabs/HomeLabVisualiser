@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.88
+# Homelab Visualizer 0.89
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
@@ -310,7 +310,11 @@ An individual review runs a fixed `photoprism config --tsv` command only for a h
 
 ### Compose recreation review
 
-Call **homelab_compose_review** with `target="all"` for the same fleet comparison as the desktop. Use an exact Compose target from **homelab_settings** for field checks, mapped and running preferences, and ordered file IDs that can be looked up in **homelab_environment** layers. Optional `values` amend the current draft for this comparison only. A null entry inherits from the map. A stale draft is excluded. No files, drafts or containers change.
+In **Compose → Review all**, filter by model result and press Enter on a service for its checks. Review includes running services without editable preferences. The count outside review covers running containers without a usable project and service label pair. Ambiguous identities and unreadable source chains remain unverified. **Inspect** opens read-only checks. Network differences identify attachments seen only in Docker or only in the deployment map. A difference can be intentional. Check with the owner before any recreation.
+
+Call **homelab_compose_review** with `target="all"` for the same fleet comparison. Use an exact `inspectable` target for field checks and file IDs that can be looked up in **homelab_environment** layers. For example, `homelab_compose_review(target="compose/local-monitoring/uptime-kuma")` returns the available checks including `networkChanges` when applicable. The `unidentified` count is separate from the service rows. Omit `values` for `readOnly` services. For editable services, optional `values` amend the current draft for this comparison only. A null entry inherits from the map. A stale draft is excluded. No files, drafts or containers change.
+
+Review recognizes mapped local-monitoring, local-ai, local-databases, private-dns, RustDesk and WUD inputs. For these stacks the parser accepts port-list replacements and Compose checks the original files with interpolation and environment file resolution disabled. Only Kuma's known local build declaration is accepted. No build runs. Unresolved project variables leave the Compose hash unknown. A Windows drive path matching a Docker Desktop host mount only after translation leaves mount identity unverified.
 
 In **Check impact → Services**, compare direct requirements and dependents from Docker labels and the mapped Compose project. These are declared relationships. Application connections can exist without declarations. MCP returns `links` and `linksCompared`. A null list means unavailable labels. An empty list means no direct links were observed in the available sources.
 

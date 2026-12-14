@@ -435,6 +435,8 @@ An individual review runs a fixed `photoprism config --tsv` command only for a h
 
 ### Compose recreation review
 
+**Environment → Inspect override** opens the same review directly from the owner row as **Source files → Inspect project**. When the Ollama CPU creation hash can be reproduced from an earlier name and network definition, the review can export a checked alias-only override. This does not verify the missing file.
+
 **Environment → Source files → Inspect project** compares the AWAC gateway and Ollama CPU against project definitions when their external overrides cannot be read. The gateway is outside the map's service list. Both comparisons are read-only. The known router build context is accepted for configuration inspection only. No image build runs.
 
 In **Compose → Review all**, filter by model result and press Enter on a service for its checks. Review includes running services without editable preferences. The count outside review covers running containers without a usable project and service label pair. Ambiguous identities and unreadable source chains remain unverified. **Inspect** opens read-only checks. Network differences identify attachments seen only in Docker or only in the deployment map. A difference can be intentional. Check with the owner before any recreation.

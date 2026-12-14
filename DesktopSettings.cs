@@ -84,7 +84,15 @@ partial class Dashboard {
                 var issues=group.Where(n=>n.Yes("review")).Select(EnvironmentStatus).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
                 if(reason=="Partial" && first.Map("gaps").Count>0) reason=String.Join(", ",first.Map("gaps").Keys.Select(SourceStatus));
-                Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},EnvironmentOwner(first),
+                var owner=new Obj{{"review",issues.Length>0},{"count",group.Count()}};
+                if(first.Map("gaps").Count>0 && Fresh("Docker") && !disconnected && !extra.Items("missing").Contains("Docker")) {
+                    var project=extra.Rows("deployment").FirstOrDefault(d=>d.Str("uid")==group.Key && d.ContainsKey("reviewTarget"));
+                    if(project!=null) {
+                        owner["reviewTarget"]=project.Str("reviewTarget");
+                        reason="Inspect override →";
+                    }
+                }
+                Row(group.Key,owner,EnvironmentOwner(first),
                     group.Count().ToString(),compared.ToString(),OwnerAccess(group),reason==""?"—":reason);
             }
         } else if(CompareWindows) {
@@ -2081,6 +2089,9 @@ partial class Dashboard {
             default: return "Could not verify the Compose hash with the project .env.";
         }
     }
+    void InspectOverride(Entry owner) {
+        ComposeReview(this,new Obj{{"target",owner.record.Str("reviewTarget")},{"uid",owner.id},{"inspect",true}});
+    }
     void ComposeReview(Form parent,Obj draft) {
         using(var sheet=ComposeReviewSheet(draft)) sheet.ShowDialog(parent);
     }
@@ -2155,6 +2166,8 @@ partial class Dashboard {
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
                 }
                 if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
+                if(history.Count>0 && report.Str("fileChain")=="External override")
+                    show("Creation hash","Earlier name and network settings reproduce the Docker hash. The original override remains unchecked.");
                 if(model.ContainsKey("projectInput")) show("Project input",ProjectInputResult(model));
                 if(appConfig.Count>0) {
                     if(!prefs.Columns.Contains("PhotoPrism")) prefs.Columns.Add("PhotoPrism","PhotoPrism");

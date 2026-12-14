@@ -294,6 +294,21 @@ class ComposeOverrides(unittest.TestCase):
             render.side_effect = [{}]
             self.assertIsNone(compose.historical_match("stack",[compose.Path("current.json")],"web",spec,stamp))
 
+    def test_cpu_rename_review_limits_overlay_to_identity(self):
+        project,service = "ollama-dynamic-router","ollama-cpu"
+        folder = compose.Path("ollama-cpu-20261123-210417")
+        stamp = "a"*64
+        self.read.return_value = ("services:\n  ollama-cpu:\n    container_name: local-ollama-cpu\n"
+                                  "    networks: [app]\n    command: private\n    mem_limit: 4G","digest")
+        spec = dict(container_name=service,networks={"app":{"aliases":[service]}})
+        with patch.object(compose.Path,"glob",return_value=[folder]), patch.object(
+                compose,"project_config",return_value={service:stamp}) as render:
+            match = compose.historical_match(project,[compose.REVIEW_PROJECTS[project]],service,spec,stamp)
+        self.assertEqual(match["fields"],["container_name","networks"])
+        self.assertEqual(match["snapshot"],folder.name)
+        self.assertNotIn("private",str(render.call_args))
+        self.assertNotIn("mem_limit",str(render.call_args))
+
     def test_yaml_review_keeps_interpolation_unresolved_and_checks_inherited_values(self):
         project = "local-webui"
         path = compose.ROOTS[0]/"open-webui"/"compose.yaml"

@@ -409,6 +409,11 @@ partial class Dashboard : Form {
             Filter(fromTop:page=="Inventory" || Board=="Container resources");
         };
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(page=="Environment" && showOwners && e.RowIndex>=0 && e.ColumnIndex==4) {
+                var owner=visible[e.RowIndex];
+                if(owner.record.ContainsKey("reviewTarget")) InspectOverride(owner);
+                return;
+            }
             if(showOwners && e.RowIndex>=0 && e.ColumnIndex==3) {
                 var owner=visible[e.RowIndex];
                 FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
@@ -423,6 +428,7 @@ partial class Dashboard : Form {
             catch(ExternalException) { footer.Text="Clipboard busy. Try again."; }
         };
         grid.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) {
+            if(page=="Environment" && showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && visible[e.RowIndex].record.ContainsKey("reviewTarget")) return;
             if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Address" && grid.Columns[e.ColumnIndex].Name!="Tracking") OpenRow();
         };
         grid.KeyDown+=delegate(object s,KeyEventArgs e) {
@@ -430,6 +436,9 @@ partial class Dashboard : Form {
             e.SuppressKeyPress=true;
             if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 && Selected!=null)
                 ComposeTracking(Selected);
+            else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 &&
+                    Selected!=null && Selected.record.ContainsKey("reviewTarget"))
+                InspectOverride(Selected);
             else OpenRow();
         };
         search.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };

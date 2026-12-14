@@ -361,6 +361,10 @@ def historical_match(project,paths,service,spec,stamp):
     folder = paths[0].parent
     copies = [p/"compose.generated.json" for p in sorted(folder.glob("stage-*"))
               if re.fullmatch(r"stage-\d{8}-\d{6}",p.name)]
+    cpu = (project,service)==("ollama-dynamic-router","ollama-cpu")
+    if cpu:
+        copies = [p/"compose.yaml" for p in sorted((folder/"rename-backups").glob("ollama-cpu-*"))
+                  if re.fullmatch(r"ollama-cpu-\d{8}-\d{6}",p.name)]
     if project == "unowned-services":
         copies.extend(p for p in sorted(MAP.parent.glob("compose.canonical.before-sonarr-memory-*.json"))
                       if re.fullmatch(r"compose\.canonical\.before-sonarr-memory-\d{8}-\d{6}-\d{3}\.json",p.name))
@@ -369,10 +373,10 @@ def historical_match(project,paths,service,spec,stamp):
     for path in copies[:4]:
         try:
             body,digest = read_config(path)
-            prior = json.loads(body)["services"][service]
+            prior = (compose_document(body) if cpu else json.loads(body))["services"][service]
             lines = ["services:","  "+service+":"]
             fields = []
-            for key in ("mem_limit","memswap_limit"):
+            for key in (() if cpu else ("mem_limit","memswap_limit")):
                 value = prior.get(key)
                 if value is not None and not re.fullmatch(r"\d{1,12}[kKmMgG]?",str(value)):
                     raise ValueError
@@ -409,7 +413,7 @@ def historical_match(project,paths,service,spec,stamp):
                     return None
                 tried.add(overlay)
                 if project_config(project,paths,overlay,hashes=True).get(service) == stamp:
-                    return dict(snapshot=path.parent.name if path.name == "compose.generated.json" else path.stem,
+                    return dict(snapshot=path.parent.name if cpu or path.name == "compose.generated.json" else path.stem,
                                 fields=fields,digest=digest)
         except (OSError,KeyError,TypeError,ValueError,AttributeError,RecursionError,subprocess.SubprocessError):
             continue
@@ -810,6 +814,7 @@ def compare_project(row,item,values,cache=None):
         del checks["Supported values"]
     aliases = alias_changes(row,base)
     checks["Network aliases"] = not aliases if aliases is not None else None
+    cpu = (project,service)==("ollama-dynamic-router","ollama-cpu") and item["owner"]["state"]=="External override"
     env = base["services"][service].get("environment",{})
     mapped = {k:env[k] if env.get(k) in PREFERENCES[k] else "Masked" if k in env else "Absent"
               for k in item["observed"]}
@@ -834,9 +839,11 @@ def compare_project(row,item,values,cache=None):
         result["portChanges"] = port_changes
     if networks:
         result["networkChanges"] = networks
+    if checks["Compose hash"] is False and (cpu or project in ("standalone-migration","unowned-services")):
+        result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     if aliases:
         result["aliasChanges"] = aliases
-        if cache is None and not values and not unresolved and item["observed"]:
+        if cache is None and not values and not unresolved and (item["observed"] or cpu and result.get("historical")):
             try:
                 result["aliasDraft"] = alias_draft(row,base,paths,aliases)
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
@@ -872,8 +879,6 @@ def compare_project(row,item,values,cache=None):
         notes.append("Docker Desktop and Windows drive paths align after translation. The mount source is unverified.")
     if notes:
         result["reason"] = " ".join(notes)
-    if checks["Compose hash"] is False and project in ("standalone-migration","unowned-services"):
-        result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     return result
 
 

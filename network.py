@@ -1,5 +1,6 @@
 """Bounded reads of the local CoreDNS and Nginx Proxy Manager configuration."""
 from collections import defaultdict
+import ctypes
 import hashlib
 import ipaddress
 import json
@@ -17,6 +18,33 @@ from probe import run
 COREFILE = Path("D:/Docker/private-dns/Corefile")
 PROXY_DATA = Path("D:/Docker/Volumes/nginx-proxy-manager/data")
 HOSTNAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
+
+
+def udp_bindings():
+    read = ctypes.WinDLL("iphlpapi").GetExtendedUdpTable
+    groups = defaultdict(set)
+    for family,layout in ((socket.AF_INET,"=4sII"),(socket.AF_INET6,"=16sIII")):
+        row = struct.Struct(layout)
+        size = ctypes.c_uint32(65536)
+        for _ in range(4):
+            buf = ctypes.create_string_buffer(size.value)
+            error = read(buf,ctypes.byref(size),False,family,1,0)  # UDP_TABLE_OWNER_PID
+            if error!=122:  # ERROR_INSUFFICIENT_BUFFER if endpoints changed between calls
+                break
+        if error:
+            raise ctypes.WinError(error)
+        count, = struct.unpack_from("=I",buf)
+        if 4+count*row.size>len(buf):
+            raise ValueError("Incomplete UDP table")
+        for index in range(count):
+            raw,*scope,port,pid = row.unpack_from(buf,4+index*row.size)
+            address = socket.inet_ntop(family,raw)
+            if scope and scope[0]:
+                # On this Windows build the DWORD already matches the interface index in CIM and netstat.
+                address += "%"+str(scope[0])
+            groups[address,pid].add(socket.ntohs(port & 0xffff))
+    return [dict(LocalAddress=addr,OwningProcess=pid,ports=sorted(ports))
+            for (addr,pid),ports in groups.items()]
 
 
 def read_config(path):
@@ -477,7 +505,7 @@ def local_graph(rows):
         name = f"[{addr}]:{port}/tcp"
         uid = f"listener:{name}:{pid}"
         scope = "All local addresses" if ip.is_unspecified else "Loopback" if ip.is_loopback else "Specific address"
-        nodes[uid] = dict(kind="listener", name=name, state="Listen", pid=pid,
+        nodes[uid] = dict(kind="listener", name=name, state="Listen", pid=pid, address=addr, port=port,
                           scope=scope, created=sock.get("created"))
         for item in rows["interfaces"]:
             if addr in item["addresses"]:
@@ -485,7 +513,7 @@ def local_graph(rows):
     for sock in rows.get("udp", []):
         addr, pid = sock["LocalAddress"], sock["OwningProcess"]
         uid = f"udp:{addr}:{pid}"
-        nodes[uid] = dict(kind="udp", name=f"[{addr}] UDP · PID {pid}", pid=pid,
+        nodes[uid] = dict(kind="udp", name=f"[{addr}] UDP · PID {pid}", pid=pid, address=addr,
                           ports=sock["ports"], state="Bound")
         for item in rows["interfaces"]:
             if addr in item["addresses"]:

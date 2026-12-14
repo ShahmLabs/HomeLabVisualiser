@@ -223,6 +223,15 @@ partial class Dashboard {
                 show("Retained runs",node.Str("retainedRuns"));
                 show("Need review",node.Str("failedRuns"));
                 break;
+            case "listener": case "udp":
+                show("Process ID",node.Str("pid"));
+                if(node.ContainsKey("address")) show("Local address",node.Str("address"));
+                if(node.ContainsKey("scope")) show("Scope",node.Str("scope"));
+                if(node.ContainsKey("port")) show("TCP port",node.Str("port"));
+                var ports=node.Items("ports");
+                for(int i=0;i<ports.Length;i+=12)
+                    show(i==0?"UDP ports ("+ports.Length+")":"",String.Join(", ",ports.Skip(i).Take(12)));
+                break;
             case "process":
                 show("Started",DateLabel(node.Str("created")));
                 show("Working set",Capacity(node.Get("workingSet")));

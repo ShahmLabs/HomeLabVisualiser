@@ -1,3 +1,4 @@
+param([switch]$SkipUdp)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $namespace = 'root/StandardCimv2'
@@ -53,10 +54,13 @@ $states = @('Unknown','Closed','Listen','SynSent','SynReceived','Established','F
         $name = if ($code -eq 100) { 'Bound' } elseif ($code -lt $states.Length) { $states[$code] } else { 'Unknown' }
         @{Name=$name; Count=$_.Count}
     })
-    udp = @(Get-CimInstance -Namespace $namespace -ClassName MSFT_NetUDPEndpoint -Property LocalAddress,LocalPort,OwningProcess | Group-Object LocalAddress,OwningProcess | ForEach-Object {
-        $first = $_.Group[0]
-        @{LocalAddress=$first.LocalAddress; OwningProcess=$first.OwningProcess
-          ports=@($_.Group.LocalPort | Sort-Object -Unique)}
+    udp = @(if (!$SkipUdp) {
+        Get-CimInstance -Namespace $namespace -ClassName MSFT_NetUDPEndpoint -Property LocalAddress,LocalPort,OwningProcess |
+            Group-Object LocalAddress,OwningProcess | ForEach-Object {
+                $first = $_.Group[0]
+                @{LocalAddress=$first.LocalAddress; OwningProcess=$first.OwningProcess
+                  ports=@($_.Group.LocalPort | Sort-Object -Unique)}
+            }
     })
     listeners = @($tcp | Where-Object State -eq 2 |
         Select-Object LocalAddress,LocalPort,OwningProcess,@{n='created';e={

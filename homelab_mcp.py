@@ -444,7 +444,11 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                     node=rows[other],source=source,freshness=freshness(snap,source)))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
                   observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
-    if node["kind"] == "coordinator":
+    if node["kind"] in ("listener","udp"):
+        result["observed"].update(fields(node,"address port scope"))
+        if "ports" in node:
+            result["observed"].update(ports=node["ports"][:128],portCount=len(node["ports"]))
+    elif node["kind"] == "coordinator":
         result["observed"].update(fields(node,"finished reportsChecked waitTimeouts timeout"))
         result["observed"]["reportedWaits"] = [task_label(name) for name in node["waitingFor"]]
     elif node["kind"] == "monitor" and node.get("latencyKey"):

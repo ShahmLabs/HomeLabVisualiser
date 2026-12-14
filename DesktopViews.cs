@@ -145,6 +145,7 @@ partial class Dashboard {
             case "group": return "Monitor group";
             case "task": return "Scheduled task";
             case "udp": return "UDP endpoint";
+            case "listener": return "TCP listener";
             case "dns": return "DNS record";
             case "proxy": return "Proxy route";
             case "wsl": return "WSL distribution";
@@ -165,6 +166,8 @@ partial class Dashboard {
         switch(kind) {
             case "": Columns(name,"Component","Kind","Source",status,"Observed"); break;
             case "process": Columns(name,"Process","PID","Memory (MiB)"); break;
+            case "udp": Columns(name,"Local address","PID","Ports","Port numbers"); break;
+            case "listener": Columns(name,"Local address","Port","PID","Scope"); break;
             case "service": Columns(name,"Service",status,"Startup","PID","Needs","Used by","Links"); break;
             case "task": Columns(name,"Task",status,"Last result","Next run"); break;
             case "container": Columns(name,"Container","State","Health","Restarts"); break;
@@ -174,6 +177,10 @@ partial class Dashboard {
             default: Columns(name,"Component",status); break;
         }
         grid.Columns[0].FillWeight=kind==""?268:220;
+        if(kind=="udp" || kind=="listener") {
+            grid.Columns[1].FillWeight=grid.Columns[2].FillWeight=70;
+            grid.Columns[3].FillWeight=214;
+        }
         if(kind=="service") {
             grid.Columns[0].FillWeight=247; grid.Columns[2].FillWeight=124;
             grid.Columns[3].FillWeight=65; grid.Columns[4].FillWeight=70; grid.Columns[5].FillWeight=83;
@@ -189,6 +196,14 @@ partial class Dashboard {
             string id=p.Key,label=ComponentName(n),state=Sentence(health?ViewState(id):State(id));
             switch(kind) {
                 case "": Row(id,n,label,KindName(n.Str("kind")),owners.Str(id),state,When(Sources.Map(owners.Str(id)).Get("observed"))); break;
+                case "udp":
+                    var ports=n.Items("ports");
+                    Row(id,n,n.Str("address",label),n.Str("pid"),ports.Length.ToString(),
+                        String.Join(", ",ports.Take(5))+(ports.Length>5?"  +"+(ports.Length-5):""));
+                    break;
+                case "listener":
+                    Row(id,n,n.Str("address",label),n.Str("port","—"),n.Str("pid"),n.Str("scope","—"));
+                    break;
                 case "process":
                     string suffix=" ("+n.Str("pid")+")";
                     if(label.EndsWith(suffix)) label=label.Substring(0,label.Length-suffix.Length);
@@ -220,6 +235,11 @@ partial class Dashboard {
             if(viewFilter.Str("health")!="" && ViewState(row.id)!=viewFilter.Str("health")) return false;
         }
         if(term=="") return true;
+        if(term.StartsWith("port:",StringComparison.OrdinalIgnoreCase)) {
+            string port=term.Substring(5).Trim();
+            return port!="" && (row.record.Str("kind")=="listener" && row.record.Str("port")==port ||
+                row.record.Str("kind")=="udp" && row.record.Items("ports").Any(p=>p.ToString()==port));
+        }
         if(row.searchable==null) row.searchable=String.Join(" ",row.cells)+" "+owners.Str(row.id)+" "+row.id+" "+Json.Encode(row.record)+" "+row.record.Str("name");
         return row.searchable.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
     }

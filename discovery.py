@@ -792,11 +792,22 @@ def task_events(anchor=None):
     return dict(events=events, syncRecords=sync_records(), lostOverlap=lost)
 
 
+def network_inventory():
+    args = (PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")
+    try:
+        udp = network.udp_bindings()
+    except (OSError,ValueError):
+        return json.loads(run(*args))
+    rows = json.loads(run(*args,"-SkipUdp"))
+    rows["udp"] = udp
+    return rows
+
+
 PROBES = {
     "Windows": windows,
     "Stats": docker_stats,
     "Events": task_events,
-    "Network": lambda: json.loads(run(PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")),
+    "Network": network_inventory,
     "Docker": docker,
     "AWAC": awac,
     "Kuma": kuma,

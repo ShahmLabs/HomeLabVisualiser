@@ -954,86 +954,91 @@ partial class Dashboard {
         }
     }
     void ComposeReview(Form parent,Obj draft) {
-        using(var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","")) {
-            var summary=DetailPage(sheet,"Summary");
-            var copy=Command(sheet,"Copy review",22,463,123); copy.Enabled=false; copy.BringToFront();
-            var template=Command(sheet,"Docker template",155,463,154); template.Enabled=false; template.BringToFront();
-            var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
-            sheet.Shown+=async delegate {
-                try {
-                    var report=await Api("compose/review",draft);
-                    if(sheet.IsDisposed || !sheet.Visible) return;
-                    var model=report.Map("model");
-                    var checks=model.Map("checks");
-                    var history=model.Map("historical");
-                    var last=report.Map("maintenance");
-                    sheet.Controls["Context"].Text="Docker    ·    "+Sentence(report.Str("health"))+"    ·    Checked "+When(report.Get("checked"));
-                    sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
-                    Action<string,string> show=(label,value)=>Fact(summary,label,value);
-                    if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
-                    if(model.Get("changed")!=null) {
-                        string names=Val(model.Get("changed"));
-                        show("Draft",names==""?"No changes to mapped preferences":"Changes "+names+" for this service only");
-                    }
-                    if(checks.Count>0) {
-                        var failed=checks.Where(p=>false.Equals(p.Value)).Select(p=>p.Key);
-                        show("Differences",failed.Any()?String.Join(", ",failed):"None in verified checks");
-                        show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
-                    }
-                    if(history.Count>0) show("Earlier hash match",EarlierFields(history));
-                    show("File order",report.Str("fileChain"));
-                    show("Next step","Review with the stack owner. No verified deployment or rollback route is available.");
-                    var prefs=DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
-                    foreach(var p in report.Map("observed")) {
-                        string mapped=model.Map("mapped").Str(p.Key,"Unknown");
-                        int i=prefs.Rows.Add(p.Key,p.Value,mapped,report.Map("values").Str(p.Key,mapped));
-                        if(model.Items("changed").Contains(p.Key)) prefs.Rows[i].Cells[3].Style.ForeColor=Amber;
-                    }
-                    if(checks.Count>0) {
-                        var results=DetailPage(sheet,"Checks","Field","Result");
-                        foreach(var p in checks.OrderBy(p=>true.Equals(p.Value))) {
-                            int i=results.Rows.Add(p.Key,p.Value==null?"Unknown":true.Equals(p.Value)?"Matches":"Differs");
-                            if(!true.Equals(p.Value)) results.Rows[i].Cells[1].Style.ForeColor=Amber;
-                        }
-                    }
-                    var files=DetailPage(sheet,"Files","Order","Docker","Deployment map");
-                    files.Columns[0].FillWeight=24;
-                    var live=report.Items("files"); var mappedFiles=report.Items("mappedFiles");
-                    for(int i=0;i<Math.Max(live.Length,mappedFiles.Length);i++)
-                        files.Rows.Add(i+1,live.ElementAtOrDefault(i)??"—",mappedFiles.ElementAtOrDefault(i)??"—");
-                    var owner=DetailPage(sheet,"Deployment");
-                    Fact(owner,"Target",report.Str("target"));
-                    Fact(owner,"Policy",Words(report.Str("policy"))+"    ·    "+report.Str("baseline"));
-                    Fact(owner,"Earlier snapshot",history.Str("snapshot"));
-                    Fact(owner,"Maintenance",last.Count==0?"No recent review":When(last.Get("checked"))+"    ·    "+last.Str("busy")+" busy tasks    ·    "+last.Items("markers").Length+" markers");
-                    Fact(owner,"Restriction",Val(report.Get("restrictions")));
-                    int step=0;
-                    foreach(string instruction in report.Items("steps")) Fact(owner,"Step "+(++step),instruction);
-                    foreach(var table in sheet.Controls.OfType<Table>()) table.ClearSelection();
-                    copy.Enabled=true;
-                    copy.Click+=delegate {
-                        var text=new StringBuilder(report.Str("target")).Append("    ").AppendLine(When(report.Get("checked")));
-                        foreach(var table in sheet.Controls.OfType<Table>().OrderBy(t=>t.TabIndex)) {
-                            text.AppendLine().AppendLine(table.AccessibleName);
-                            if(table.ColumnHeadersVisible) text.AppendLine(String.Join("\t",table.Columns.Cast<DataGridViewColumn>().Select(c=>c.HeaderText)));
-                            foreach(DataGridViewRow row in table.Rows)
-                                text.AppendLine(String.Join("\t",row.Cells.Cast<DataGridViewCell>().Select(c=>Convert.ToString(c.Value))));
-                        }
-                        try { Clipboard.SetText(text.ToString()); copy.Text="Copied"; }
-                        catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
-                    };
-                    template.Enabled=report.Get("template")!=null;
-                    template.Click+=delegate { SaveReview(sheet,template,report,true); };
-                    save.Visible=report.Get("override")!=null;
-                    save.Click+=delegate { SaveReview(sheet,save,report,false); };
-                } catch(Exception ex) {
-                    if(sheet.IsDisposed || !sheet.Visible) return;
-                    sheet.Controls["Context"].Text="Comparison unavailable";
-                    Fact(summary,"Next step",ex is ApiError?ex.Message:"Refresh the service and retry the check.");
+        using(var sheet=ComposeReviewSheet(draft)) sheet.ShowDialog(parent);
+    }
+    Form ComposeReviewSheet(Obj draft) {
+        var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","");
+        var summary=DetailPage(sheet,"Summary");
+        var copy=Command(sheet,"Copy review",22,463,123); copy.Enabled=false; copy.BringToFront();
+        var template=Command(sheet,"Docker template",155,463,154); template.Enabled=false; template.BringToFront();
+        var save=Command(sheet,"Export draft",319,463,135); save.Visible=false; save.BringToFront();
+        sheet.Shown+=async delegate {
+            try {
+                var report=await Api("compose/review",draft);
+                if(sheet.IsDisposed || !sheet.Visible) return;
+                var model=report.Map("model");
+                var checks=model.Map("checks");
+                var history=model.Map("historical");
+                var last=report.Map("maintenance");
+                sheet.Controls["Context"].Text="Docker    ·    "+Sentence(report.Str("health"))+"    ·    Checked "+When(report.Get("checked"));
+                sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
+                Action<string,string> show=(label,value)=>Fact(summary,label,value);
+                if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
+                if(model.Get("changed")!=null) {
+                    string names=Val(model.Get("changed"));
+                    show("Draft",names==""?"No changes to mapped preferences":"Changes "+names+" for this service only");
                 }
-            };
-            sheet.ShowDialog(parent);
-        }
+                if(checks.Count>0) {
+                    var failed=checks.Where(p=>false.Equals(p.Value)).Select(p=>p.Key);
+                    show("Differences",failed.Any()?String.Join(", ",failed):"None in verified checks");
+                    foreach(var group in model.Map("portChanges").GroupBy(p=>p.Value))
+                        show(group.Key.ToString(),String.Join(", ",group.Select(p=>p.Key)));
+                    show("Unverified",String.Join(", ",checks.Where(p=>p.Value==null).Select(p=>p.Key)));
+                }
+                if(history.Count>0) show("Earlier hash match",EarlierFields(history));
+                show("File order",report.Str("fileChain"));
+                show("Next step","Review with the stack owner. No verified deployment or rollback route is available.");
+                var prefs=DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
+                foreach(var p in report.Map("observed")) {
+                    string mapped=model.Map("mapped").Str(p.Key,"Unknown");
+                    if(model.Map("inherited").ContainsKey(p.Key)) mapped="Image · "+model.Map("inherited").Str(p.Key);
+                    int i=prefs.Rows.Add(p.Key,p.Value,mapped,report.Map("values").Str(p.Key,mapped));
+                    if(model.Items("changed").Contains(p.Key)) prefs.Rows[i].Cells[3].Style.ForeColor=Amber;
+                }
+                if(checks.Count>0) {
+                    var results=DetailPage(sheet,"Checks","Field","Result");
+                    foreach(var p in checks.OrderBy(p=>true.Equals(p.Value))) {
+                        int i=results.Rows.Add(p.Key,p.Value==null?"Unknown":true.Equals(p.Value)?"Matches":"Differs");
+                        if(!true.Equals(p.Value)) results.Rows[i].Cells[1].Style.ForeColor=Amber;
+                    }
+                }
+                var files=DetailPage(sheet,"Files","Order","Docker","Deployment map");
+                files.Columns[0].FillWeight=24;
+                var live=report.Items("files"); var mappedFiles=report.Items("mappedFiles");
+                for(int i=0;i<Math.Max(live.Length,mappedFiles.Length);i++)
+                    files.Rows.Add(i+1,live.ElementAtOrDefault(i)??"—",mappedFiles.ElementAtOrDefault(i)??"—");
+                var owner=DetailPage(sheet,"Deployment");
+                Fact(owner,"Target",report.Str("target"));
+                Fact(owner,"Policy",Words(report.Str("policy"))+"    ·    "+report.Str("baseline"));
+                Fact(owner,"Earlier snapshot",history.Str("snapshot"));
+                Fact(owner,"Maintenance",last.Count==0?"No recent review":When(last.Get("checked"))+"    ·    "+last.Str("busy")+" busy tasks    ·    "+last.Items("markers").Length+" markers");
+                Fact(owner,"Restriction",Val(report.Get("restrictions")));
+                int step=0;
+                foreach(string instruction in report.Items("steps")) Fact(owner,"Step "+(++step),instruction);
+                foreach(var table in sheet.Controls.OfType<Table>()) table.ClearSelection();
+                copy.Enabled=true;
+                copy.Click+=delegate {
+                    var text=new StringBuilder(report.Str("target")).Append("    ").AppendLine(When(report.Get("checked")));
+                    foreach(var table in sheet.Controls.OfType<Table>().OrderBy(t=>t.TabIndex)) {
+                        text.AppendLine().AppendLine(table.AccessibleName);
+                        if(table.ColumnHeadersVisible) text.AppendLine(String.Join("\t",table.Columns.Cast<DataGridViewColumn>().Select(c=>c.HeaderText)));
+                        foreach(DataGridViewRow row in table.Rows)
+                            text.AppendLine(String.Join("\t",row.Cells.Cast<DataGridViewCell>().Select(c=>Convert.ToString(c.Value))));
+                    }
+                    try { Clipboard.SetText(text.ToString()); copy.Text="Copied"; }
+                    catch(System.Runtime.InteropServices.ExternalException) { copy.Text="Try again"; }
+                };
+                template.Enabled=report.Get("template")!=null;
+                template.Click+=delegate { SaveReview(sheet,template,report,true); };
+                save.Visible=report.Get("override")!=null;
+                save.Click+=delegate { SaveReview(sheet,save,report,false); };
+            } catch(Exception ex) {
+                if(sheet.IsDisposed || !sheet.Visible) return;
+                sheet.Controls["Context"].Text="Comparison unavailable";
+                Fact(summary,"Next step",ex is ApiError?ex.Message:"Refresh the service and retry the check.");
+            }
+        };
+        return sheet;
     }
     static void TrackingDiff(Table table,Obj item) {
         var change=item.Map("tracking");

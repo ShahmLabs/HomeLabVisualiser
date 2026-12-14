@@ -110,6 +110,42 @@ class ComposeOverrides(unittest.TestCase):
             render.side_effect = [{}]
             self.assertIsNone(compose.historical_match("stack",[compose.Path("current.json")],"web",spec,stamp))
 
+    def test_yaml_review_keeps_interpolation_unresolved_and_checks_inherited_values(self):
+        project = "local-webui"
+        path = compose.ROOTS[0]/"open-webui"/"compose.yaml"
+        self.read.return_value = ("services:\n  web:\n    image: tag\n    environment:\n      TOKEN: ${PRIVATE}\n","hash")
+        self.row[6] = project
+        image = self.row[2] = "sha256:"+"a"*64
+        self.row[10] = {"80/tcp":[dict(HostIp="127.0.0.1",HostPort="8080")]}
+        self.row.extend(["stamp",2**30,2**31,"no"])
+        item = dict(owner=dict(files=[str(path)]),observed=dict(TZ="UTC"))
+        spec = dict(image="tag",container_name="web",mem_limit="1g",ports=[dict(target=80,published="8080",protocol="tcp")])
+        def config(env):
+            return SimpleNamespace(stdout=json.dumps(dict(name=project,services=dict(web=dict(spec,environment=env)))),stderr="")
+        self.run.side_effect = [config({"TOKEN":"${PRIVATE}"}),SimpleNamespace(returncode=0,stdout=image),
+                                config(["TOKEN=${PRIVATE}","TZ=Asia/Amman"])]
+        with patch.object(compose,"image_defaults",return_value={image:{"TZ":"UTC","TOKEN":"Masked"}}):
+            result = compose.compare_project(self.row,item,dict(TZ="Asia/Amman"))
+        self.assertEqual(result["inherited"],{"TZ":"UTC"})
+        self.assertEqual(result["changed"],["TZ"])
+        self.assertTrue(result["checks"]["Supported values"])
+        self.assertEqual(result["portChanges"],{"80/tcp":"Map omits address"})
+        for key in ("Compose hash","Published ports","Memory limits"):
+            self.assertIsNone(result["checks"][key])
+        self.assertNotIn("PRIVATE",json.dumps(result))
+        for call in self.run.call_args_list[::2]:
+            self.assertIn("--no-interpolate",call.args[0])
+            self.assertIn("--no-env-resolution",call.args[0])
+
+    def test_yaml_review_rejects_ambiguous_layers_before_compose(self):
+        path = compose.ROOTS[0]/"open-webui"/"compose.yaml"
+        for fields in ("image: first\n    image: second","env_file: .env","extends: other",
+                       "image: &name tag","environment:\n      TZ: ${UNSUPPORTED:-UTC}"):
+            self.read.return_value = ("services:\n  web:\n    "+fields,"hash")
+            with self.assertRaises(ValueError):
+                compose.read_project("local-webui",[path])
+        self.run.assert_not_called()
+
     def test_owner_review_limits_merge_redacts_output_and_rejects_map_drift(self):
         project = "unowned-services"
         directory = compose.ROOTS[0]/project

@@ -6,17 +6,20 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 
 import control
 import maintenance
-from discovery import DOCKER
+from discovery import DOCKER, image_defaults
 from environment import ROOTS, OVERRIDES, PREFERENCES, preferences
 from network import read_config
 from settings import sign
 
 MAP = Path("D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json")
+YAML_STACKS = {"local-proxy":"nginx-proxy-manager","local-webui":"open-webui","whispersubs-worker":"whispersubs-worker"}
+sys.path.insert(0, str(Path(__file__).with_name("PyYAML.zip")))
 
 
 def deployment_map():
@@ -164,6 +167,8 @@ def project_config(project,paths,overlay=None,hashes=False):
     if overlay:
         args.extend(("-f","-"))
     args.extend(("config","--no-env-resolution"))
+    if project in YAML_STACKS:
+        args.append("--no-interpolate")
     args.extend(("--hash","*") if hashes else ("--format","json"))
     env = {k:v for k,v in os.environ.items() if not k.startswith("COMPOSE_")}
     env["COMPOSE_DISABLE_ENV_FILE"] = "1"
@@ -175,7 +180,19 @@ def project_config(project,paths,overlay=None,hashes=False):
         raise ValueError
     if hashes:
         return dict(line.split() for line in result.stdout.splitlines() if line)
-    return json.loads(result.stdout)
+    model = json.loads(result.stdout)
+    # With interpolation disabled Compose can change a mapping to a list on merge.
+    for spec in model["services"].values():
+        env = spec.get("environment")
+        if isinstance(env,list):
+            normalized = {}
+            for entry in env:
+                key,sep,value = entry.partition("=")
+                if not sep or not key or key in normalized:
+                    raise ValueError
+                normalized[key] = value
+            spec["environment"] = normalized
+    return model
 
 
 def historical_match(project,paths,service,spec,stamp):
@@ -240,17 +257,40 @@ def historical_match(project,paths,service,spec,stamp):
     return None
 
 
+def memory_bytes(value):
+    if str(value)=="-1":
+        return -1
+    match = re.fullmatch(r"(\d{1,16})([kmg]?)b?",str(value).lower())
+    if not match:
+        raise ValueError
+    return int(match[1]) * {"":1,"k":1024,"m":1024**2,"g":1024**3}[match[2]]
+
+
 def compare_model(row,model,observed,hashes):
     service = row[7]
     spec = model["services"][service]
     env = spec.get("environment",{})
-    ports = set()
+    ports, implicit = set(), set()
     live = {(name,p["HostIp"],p["HostPort"]) for name,items in row[10].items() for p in items or []}
     for p in spec.get("ports",[]):
         name,host = str(p["target"])+"/"+p["protocol"],str(p["published"])
         ports.add((name,p.get("host_ip") or "0.0.0.0",host))
-        if not p.get("host_ip") and (name,"::",host) in live:
-            ports.add((name,"::",host))
+        if not p.get("host_ip"):
+            implicit.add(name)
+            if (name,"::",host) in live:
+                ports.add((name,"::",host))
+    port_changes = {}
+    for name in sorted({p[0] for p in ports ^ live}):
+        if not re.fullmatch(r"\d{1,5}/(tcp|udp|sctp)",name):
+            raise ValueError
+        mapped = {p[2] for p in ports if p[0]==name}
+        running = {p[2] for p in live if p[0]==name}
+        port_changes[name] = ("Docker only" if not mapped else "Map only" if not running else
+                              "Host port differs" if mapped!=running else
+                              "Map omits address" if name in implicit else "Host address differs")
+    ports_match = ports == live
+    if port_changes and set(port_changes.values()) == {"Map omits address"}:
+        ports_match = None
     def mount(kind,src,dst,ro):
         return (kind, str(Path(src)).lower() if kind == "bind" else src, dst, ro)
     mounts = []
@@ -268,24 +308,87 @@ def compare_model(row,model,observed,hashes):
                                timeout=5,capture_output=True,encoding="utf8",creationflags=subprocess.CREATE_NO_WINDOW)
         if image.returncode == 0 and maintenance.IMAGE.fullmatch(image.stdout.strip()):
             image_match = image.stdout.strip() == row[2]
+    expected = env
+    inherited = {}
+    keys = sorted(k for k in row[12] if k is not None)
+    if row[6] in YAML_STACKS and set(keys)-env.keys():
+        defaults = image_defaults((row[2],)).get(row[2]) if image_match else None
+        if defaults is None:
+            expected = None
+        else:
+            expected = {**defaults,**env}
+            inherited = {k:defaults[k] for k in observed if k not in env and defaults.get(k) in PREFERENCES[k]}
+    memory = memory_bytes(spec.get("mem_limit",0)) == row[20]
+    if memory:
+        memory = (None if "memswap_limit" not in spec and row[21] else
+                  memory_bytes(spec.get("memswap_limit",0)) == row[21])
     checks = {
         "Container name":spec.get("container_name") == row[1].removeprefix("/"),
         "Image reference":spec["image"] == row[3],
         "Local image ID":image_match,
-        "Environment keys":sorted(env) == sorted(k for k in row[12] if k is not None),
-        "Supported values":all(env.get(k) == v for k,v in observed.items()),
+        "Environment keys":sorted(expected) == keys if expected is not None else None,
+        "Supported values":(all(expected.get(k) == v for k,v in observed.items()) if expected is not None
+                            and all(expected.get(k) in PREFERENCES[k] for k in observed) else None),
         "Mounts":sorted(mounts) == sorted(mounted),
-        "Published ports":ports == live,
+        "Published ports":ports_match,
         "Networks":networks == set(row[9]),
-        "Memory limits":(int(spec.get("mem_limit",0)),int(spec.get("memswap_limit",0))) == tuple(row[20:22]),
+        "Memory limits":memory,
         "Restart policy":spec.get("restart","no") == row[22],
         "Compose hash":hashes[service] == row[19] if row[19] and service in hashes else None,
     }
-    return checks
+    return checks,inherited,port_changes
+
+
+def yaml_document(text):
+    import yaml
+
+    class StrictLoader(yaml.SafeLoader):
+        def compose_node(self,parent,index):
+            if self.check_event(yaml.AliasEvent) or self.peek_event().anchor is not None:
+                raise ValueError
+            return super().compose_node(parent,index)
+
+        def construct_mapping(self,node,deep=False):
+            result = super().construct_mapping(node,deep)
+            if len(result) != len(node.value) or not all(isinstance(k,str) for k in result):
+                raise ValueError
+            return result
+
+    return yaml.load(text,Loader=StrictLoader)
+
+
+def yaml_inputs(data):
+    if not data.keys() <= {"name","services","networks","volumes"} or not 1 <= len(data["services"]) <= 32:
+        raise ValueError
+    supported = {"image","container_name","restart","ports","environment","volumes","networks","labels","command",
+                 "mem_limit","memswap_limit","healthcheck","gpus","read_only","tmpfs","cap_drop","security_opt","depends_on"}
+    if any("$" in json.dumps(v) for k,v in data.items() if k!="services"):
+        raise ValueError
+    unresolved = 0
+    for service,spec in data["services"].items():
+        if "$" in service or not spec.keys() <= supported:
+            raise ValueError
+        for key,value in spec.get("environment",{}).items():
+            if not isinstance(value,(str,int,float)) or "$" in key:
+                raise ValueError
+            if isinstance(value,str) and "$" in value:
+                if not re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}",value):
+                    raise ValueError
+                unresolved += 1
+        for key,value in spec.items():
+            if key!="environment" and "$" in json.dumps(value).replace("$$",""):
+                raise ValueError
+    return unresolved
 
 
 def read_project(project,paths):
+    unresolved = 0
     for i,path in enumerate(paths):
+        if project in YAML_STACKS:
+            body = read_config(path)[0]
+            data = json.loads(body) if path.suffix.lower()==".json" else yaml_document(body)
+            unresolved += yaml_inputs(data)
+            continue
         if path.suffix.lower() != ".json":
             raise ValueError
         data = json.loads(read_config(path)[0])
@@ -300,23 +403,28 @@ def read_project(project,paths):
     base = project_config(project,paths)
     if base["name"] != project:
         raise ValueError
-    return base,project_config(project,paths,hashes=True)
+    hashes = {} if unresolved else project_config(project,paths,hashes=True)
+    return base,hashes,unresolved
 
 
 def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
-    if project not in ("standalone-migration","unowned-services"):
-        return dict(reason="Review with the stack owner. This project is outside the supported JSON stacks.")
+    if project in YAML_STACKS:
+        first = ROOTS[0]/YAML_STACKS[project]/"compose.yaml"
+    elif project in ("standalone-migration","unowned-services"):
+        first = ROOTS[0]/project/"compose.canonical.json"
+    else:
+        return dict(reason="Review with the stack owner. This project is outside the supported stacks.")
     paths = tuple(Path(name) for name in item["owner"].get("files",[]))
-    if not paths or paths[0] != ROOTS[0]/project/"compose.canonical.json":
+    if not paths or paths[0] != first:
         return dict(reason="The canonical project file is unavailable or unrecognized.")
     if cache is None:
-        base,hashes = read_project(project,paths)
+        base,hashes,unresolved = read_project(project,paths)
     else:
         if paths not in cache:
             cache[paths] = read_project(project,paths)
-        base,hashes = cache[paths]
-    checks = compare_model(row,base,item["observed"],hashes)
+        base,hashes,unresolved = cache[paths]
+    checks,inherited,port_changes = compare_model(row,base,item["observed"],hashes)
     env = base["services"][service].get("environment",{})
     mapped = {k:env[k] if env.get(k) in PREFERENCES[k] else "Masked" if k in env else "Absent"
               for k in item["observed"]}
@@ -328,8 +436,17 @@ def compare_project(row,item,values,cache=None):
         expected = dict(base,services={**base["services"],service:spec})
         if json.dumps(expected,sort_keys=True) != json.dumps(merged,sort_keys=True):
             return dict(reason="The merged project changed outside the selected preferences.",checks=checks)
-    result = dict(checks=checks,mapped=mapped,changed=changed,siblings=len(base["services"])-1)
-    if checks["Compose hash"] is False:
+    result = dict(checks=checks,mapped=mapped,inherited=inherited,changed=changed,siblings=len(base["services"])-1)
+    if port_changes:
+        result["portChanges"] = port_changes
+    notes = []
+    if unresolved:
+        notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
+    if checks["Memory limits"] is None:
+        notes.append("Memory matches. The map omits the combined memory and swap limit.")
+    if notes:
+        result["reason"] = " ".join(notes)
+    if checks["Compose hash"] is False and project not in YAML_STACKS:
         result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     return result
 

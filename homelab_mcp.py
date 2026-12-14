@@ -606,7 +606,7 @@ async def homelab_remove_profile(id: int, ctx: Context) -> dict[str,Any]:
 
 def compose_checks(model):
     checks = model.get("checks",{})
-    result = fields(model,"reason")
+    result = fields(model,"reason portChanges")
     result["differences"] = [k for k,v in checks.items() if v is False]
     result["unknown"] = [k for k,v in checks.items() if v is None]
     result["matched"] = sum(v is True for v in checks.values())
@@ -642,7 +642,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
                   runtimeFileIds=[reference(p) for p in report["files"]],
                   mappedFileIds=[reference(p) for p in report["mappedFiles"]],
-                  **fields(model,"checks mapped changed siblings"))
+                  **fields(model,"checks mapped inherited changed siblings"))
     if "maintenance" in report:
         result["maintenance"] = fields(report["maintenance"],"checked busy recovery archive")
     return result

@@ -209,23 +209,29 @@ partial class Dashboard : Form {
             menu.Items.Add("Open dashboard",null,delegate { Open(null); });
             menu.Items.Add("Incidents",null,delegate { Open(""); });
             var mute=menu.Items.Add("Mute for one hour");
-            menu.Opening+=delegate { mute.Text=background!=null && background.Until("")>Now?"Resume alerts":"Mute for one hour"; };
+            menu.Opening+=delegate {
+                mute.Visible=feed!=null;
+                mute.Text=background!=null && background.Until("")>Now?"Resume alerts":"Mute for one hour";
+            };
             mute.Click+=delegate { if(background!=null) background.mutes[""]=background.Until("")>Now?Now:Now+3600; };
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit alerts",null,delegate { if(background!=null) ExitThread(); });
+            menu.Items.Add("Exit dashboard",null,delegate { if(background!=null) ExitThread(); });
             icon.ContextMenuStrip=menu;
-            icon.DoubleClick+=delegate { Open(""); };
+            icon.MouseClick+=delegate(object sender,MouseEventArgs e) { if(e.Button==MouseButtons.Left) Open(null); };
             icon.BalloonTipClicked+=delegate { if(background!=null) Open(background.notifiedIncident); };
             poll.Tick+=delegate { Check(); };
         }
         protected override void OnMainFormClosed(object sender,EventArgs e) {
             var closed=(Dashboard)MainForm;
             if(!closed.keepOnClose) { base.OnMainFormClosed(sender,e); return; }
-            background=closed.notifications;
+            background=closed.notifications.keep?closed.notifications:new AlertSession();
             MainForm=null;
-            feed=new CollectorClient();
+            icon.Text="Homelab Visualizer";
             icon.Visible=true;
-            Check();
+            if(background.scope!="") {
+                feed=new CollectorClient();
+                Check();
+            }
         }
         async void Check() {
             poll.Stop();
@@ -252,11 +258,13 @@ partial class Dashboard : Form {
                 return;
             }
             if(background==null) return;
-            poll.Stop(); feed.Dispose(); feed=null; icon.Visible=false;
+            poll.Stop();
+            if(feed!=null) { feed.Dispose(); feed=null; }
+            icon.Visible=false;
             var window=new Dashboard { notifications=background,initialIncident=incident };
             background=null;
             MainForm=window;
-            window.tray.Visible=true;
+            window.tray.Visible=window.notifications.scope!="";
             window.Show();
             window.Activate();
         }
@@ -546,7 +554,7 @@ partial class Dashboard : Form {
             if(restore) { connection.Reset(); Reload(false); }
         };
         FormClosed+=delegate(object s,FormClosedEventArgs e) {
-            keepOnClose=e.CloseReason==CloseReason.UserClosing && tray.Visible && notifications.keep;
+            keepOnClose=e.CloseReason==CloseReason.UserClosing;
             tray.Dispose(); timer.Dispose(); connection.Dispose();
         };
         KeyDown+=delegate(object s,KeyEventArgs e) {

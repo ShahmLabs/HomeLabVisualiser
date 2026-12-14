@@ -190,7 +190,9 @@ The incident list groups repeated unhealthy checks, disk free space below the co
 
 Use **Incidents → Alerts off** to opt into Windows notifications for the current session. Choose **All incidents** or **One source**. Notifications group openings and recoveries by source and suppress repeats for 1, 5 or 15 minutes. Clicking an alert about one incident selects it in Incidents.
 
-Closing the dashboard ends alerts by default. To continue receiving them, open the alerts menu again and select **Keep alerts in tray on close**. Closing the window releases the dashboard while keeping the current alert source, mutes and cooldowns. Right-click the tray icon to open the dashboard, go to Incidents, mute for an hour, resume or exit alerts. Exit alerts before updating. The collector keeps running. The tray setting resets at exit or sign-out.
+Closing the dashboard releases the window and leaves an icon in the Windows notification area. Click it to reopen Overview or right-click for Incidents and **Exit dashboard**. Exit the dashboard before updating. The collector keeps running independently.
+
+The tray icon stays idle by default. To keep notifications active, enable alerts and select **Keep alerts in tray on close**. This preserves the alert source, mutes and cooldowns until exit or sign-out. Right-click the icon to mute or resume alerts.
 
 **Containers → Restart alert** sets one threshold for all containers. Each container ID has its own rolling 15-minute window. Zero turns alerts off. Choose 1–100 or use `homelab_preview(target="monitoring", values={"restartCount":3})` to preview a threshold of three. Approval updates the collector at the next full scan. Docker restart policies stay unchanged.
 

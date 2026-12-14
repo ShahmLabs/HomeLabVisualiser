@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.155 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.156 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -18,7 +18,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 | Seerr, qBittorrent and Jellyfin | All three report disconnected. Jellyfin's public identity, service socket and stored preferences were verified. | Connect through native credential entry, verify live reads and test renewal before expiry. Confirm Jellyfin session counts and runtime values before considering a service restart. Keep secrets out of MCP and exports. |
 | Jellyfin startup delay | The new restricted broker is installed. No startup setting was changed. | Verify the authorized delay change and rollback in a maintenance window. |
 | Docker health probes | Both probe commands passed. The December 15 encrypted PocketRisu copy on disk 1 contains 70 save files and four databases. The receipt hash matched the file. Both the creation check and a separate MCP check opened a restored database and served the patched UI with networking disabled and the live volume detached. | Verify sign-in separately. Obtain owner approval before either service recreation. Preserve AWAC control of its generated override. The copy requires the original Windows profile and pinned image. |
-| Windows Update notification | Task Scheduler recorded USO_UxBroker action launch failure 0x80070002 at 02:05 on December 15 for MusNotification.exe. | Check the installed Windows build and task ownership before proposing any repair. Verify a subsequent natural run. |
+| Windows Update notification | Task Scheduler recorded USO_UxBroker action launch failure 0x80070002 at 02:05 on December 15 for MusNotification.exe. | The file is absent from System32 on build 26300.10248. Confirm servicing ownership before considering repairs. Verify a subsequent natural run. |
 | CoreDNS deployment | The protected writer, automatic reload and reversal passed on an isolated copy. Both live zones passed UDP and TCP checks. | Live change and History reversal require separate exact approvals. Verify remote clients in a maintenance window. |
 | Environment changes | The AWAC gateway override is protected. Its reconstructed service hash matched Docker. The original Ollama CPU Desktop override is missing. The archived CPU name and network settings reproduced its creation hash. The old DNS alias is absent from the current map. | Keep both references marked incomplete. Reconcile ownership, aliases and the CPU source chain before any recreation. Verify service health and rollback for each supported target. |
 

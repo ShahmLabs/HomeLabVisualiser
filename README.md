@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.155
+# Homelab Visualizer 0.156
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -27,6 +27,8 @@ In Incidents, **Open only** hides closed entries. Select an open incident and pr
 For a down Kuma check or an active latency alert, the summary shows a possible container and its Docker probe when the current mapping is unique. A slow response can still pass a Docker check. MCP status includes the inferred route and probe state alongside the possible target ID. **Container** opens its resource charts. **Related** lists up to eight other confirmed open incidents on the same container or possible target. Double-click one to select it. The app keeps separate acknowledgments and recovery records and never infers an old route for a closed incident.
 
 For a current scheduler or WUD incident, **Last evidence** shows the task event or report finish time. Other rows show the last observation. MCP separates `evidenceAt` from the scan’s `last_seen`. Under **Operations → WUD updates**, inspect **WUD automatic updates → Attempts** or call **homelab_update_reports**. Up to eight reports show known wait targets. When a single wait target has task history, **Wait task** selects it directly.
+
+Open task incidents show a short explanation for common Windows error codes. In MCP, pass the incident's `scheduler.componentId` and `scheduler.runId` to `homelab_task_runs` for the exact timeline. `taskFailure` identifies the event record and its result. Application exit codes such as 1 or 2 stay numeric. A Windows file error alone cannot identify the missing file.
 
 Use **Task run** or **WUD report** to switch between two open incidents when the latest report falls entirely within the current coordinator run. A match requires one complete enclosing run and a single report within it. Timing alone cannot prove causation. The incidents keep separate acknowledgments. MCP exposes the same timing evidence in **homelab_status** and **homelab_update_reports**. Pass `scheduler.componentId` and `scheduler.runId` to **homelab_task_runs** for the timeline. When events rotate out, the report retains its earlier timing match without a live timeline link.
 

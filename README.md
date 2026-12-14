@@ -1,10 +1,12 @@
-# Homelab Visualizer 0.57
+# Homelab Visualizer 0.58
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 
 For a down Kuma check, the summary shows a possible container and its Docker probe when the current mapping is unique. The two checks can cover different paths. **Container** opens its resource charts. **Related** lists up to eight other confirmed open incidents on the same container or possible target. Double-click one to select it. The app keeps separate acknowledgments and recovery records and never infers an old route for a closed incident.
 
-For a current scheduler or WUD incident, **Last evidence** shows the task event or report finish time. Other rows show the last observation. MCP separates `evidenceAt` from the scan’s `last_seen`. Under **Operations → WUD updates**, inspect **WUD automatic updates → Attempts** or call **homelab_update_reports**. Up to eight reports show known wait targets. When a single target has task history, **Task history** selects it directly.
+For a current scheduler or WUD incident, **Last evidence** shows the task event or report finish time. Other rows show the last observation. MCP separates `evidenceAt` from the scan’s `last_seen`. Under **Operations → WUD updates**, inspect **WUD automatic updates → Attempts** or call **homelab_update_reports**. Up to eight reports show known wait targets. When a single wait target has task history, **Wait task** selects it directly.
+
+Use **Task run** or **WUD report** to switch between two open incidents when the latest report falls entirely within the current coordinator run. A match requires one complete enclosing run and a single report within it. Timing alone cannot prove causation. The incidents keep separate acknowledgments. MCP exposes the same timing evidence in **homelab_status** and **homelab_update_reports**. Pass `scheduler.componentId` and `scheduler.runId` to **homelab_task_runs** for the timeline. When events rotate out, the report retains its earlier timing match without a live timeline link.
 
 Task overlap counts complete scheduler intervals for the named task that intersect the report window. Only holds inside that window count. The collector keeps the fullest matching observation for each report hash as events rotate. This cannot prove a cause or a current lock. Unconfirmed means no matching interval was retained. If `reportsUnavailable` is true, MCP rows may be from an earlier read.
 

@@ -2904,13 +2904,16 @@ partial class Dashboard {
                 if(copies.Length>0) {
                     if(projects.Length>0) menu.Items.Add(new ToolStripSeparator());
                     var verify=new ToolStripMenuItem("Verify volume backup");
+                    var restoreCopy=new ToolStripMenuItem("Restore as new stack…");
                     foreach(var copy in copies) {
                         string label=copy.Str("project")+" · "+copy.Str("service")+" · Disk "+copy.Str("destinationDisk")+" · "+When(copy.Get("saved"));
+                        restoreCopy.DropDownItems.Add(label).Click+=delegate { review(copy,EventArgs.Empty); };
                         verify.DropDownItems.Add(label).Click+=delegate {
                             WorkloadBackup(form,"",true,copy.Str("disk"),project:copy.Str("project"),service:copy.Str("service"));
                         };
                     }
                     menu.Items.Add(verify);
+                    menu.Items.Add(restoreCopy);
                 }
                 menu.Show(managed,new Point(0,managed.Height));
             } catch(Exception) {
@@ -2939,13 +2942,14 @@ partial class Dashboard {
             form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
             try {
                 var recovery=sender as Obj;
-                object request=recovery!=null?(object)new {recover=recovery.Str("name"),version=recovery.Get("version")}:sender==remove?(object)new {remove=remove.Tag}:
+                bool fromBackup=recovery!=null && recovery.ContainsKey("receipt");
+                object request=fromBackup?(object)new {backupReceipt=recovery.Get("receipt")}:recovery!=null?(object)new {recover=recovery.Str("name"),version=recovery.Get("version")}:sender==remove?(object)new {remove=remove.Tag}:
                     new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text,profileId=selectedProfile.Get("id")};
                 var approval=await Api("deploy/preview",request);
                 if(form.IsDisposed) return;
                 form.Enabled=true;
                 var plan=approval.Map("plan");
-                if(await Confirm(form,(recovery!=null?"Review recovery · ":plan.Str("action")+" ")+plan.Str("name"),"deploy",approval,"")) {
+                if(await Confirm(form,(fromBackup?"Restore copy · ":recovery!=null?"Review recovery · ":plan.Str("action")+" ")+plan.Str("name"),"deploy",approval,"")) {
                     form.Close(); Navigate("History");
                 } else status.Text="No changes submitted.";
             } catch(Exception ex) {
@@ -3763,6 +3767,13 @@ partial class Dashboard {
                     impact="Stop "+migration.Str("service")+" and verify "+(copies.Count==1?"one volume copy":copies.Count+" volume copies")+" before upgrading. History restores the original volumes. New writes stay on the copies.";
                 else if(plan.Str("action")=="Restore" && plan.Map("volumeActions").Values.Any(v=>v.ToString()=="Retain"))
                     impact="Switch back to the previous storage. Writes on detached volumes stay there and will be unavailable to the restored service.";
+                if(plan.ContainsKey("volumeBackup")) {
+                    var source=plan.Map("volumeBackup");
+                    impact="Start one service on a private network with fresh volumes. No published ports, dependencies or automatic restart. Removing the copy keeps its volumes.";
+                    changes.Rows.Add("Backup",source.Str("project")+" · "+source.Str("service"),"Disk "+source.Str("destinationDisk"));
+                    Fact(exact,"Backup #"+source.Str("receipt"),source.Str("name"));
+                    Fact(exact,"Backup SHA-256",source.Str("sha256"));
+                }
                 foreach(var key in plan.Map("postgresInit").Keys) {
                     string credentialAddress=plan.Map("postgresInit").Map(key).Str("target");
                     int row=changes.Rows.Add("Initialize PostgreSQL · "+key,"—","Windows credential · postgres");
@@ -4077,7 +4088,7 @@ partial class Dashboard {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power" || reconcile?"":" Failed checks trigger rollback when safe.");
             var confirm=new TextBox {AccessibleName=route=="winget" || route=="vhdx"?"Confirm task name":route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":route=="winget" || route=="vhdx"?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":plan.ContainsKey("volumeBackup")?"Restore copy":route=="winget" || route=="vhdx"?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

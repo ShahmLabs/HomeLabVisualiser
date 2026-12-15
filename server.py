@@ -789,9 +789,9 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/deploy/profiles":
                     result = deployment.project_profiles(db,request)
                 elif self.path == "/api/deploy/preview":
-                    result = deployment.preview(db,request)
+                    result = deployment.preview(db,request,root=ROOT)
                 elif self.path == "/api/deploy/apply":
-                    result = deployment.apply(db,request)
+                    result = deployment.apply(db,request,root=ROOT)
                     docker_changed.set()
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])

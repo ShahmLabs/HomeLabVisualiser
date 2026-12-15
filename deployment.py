@@ -761,7 +761,7 @@ def stack_recovery(db,request):
                 verified=dict(containers=ids,network=net),expires=int(time.time())+300,nonce=secrets.token_hex(12))
 
 
-def preview(db,request):
+def preview(db,request,*,root=None):
     if "recover" in request:
         plan = stack_recovery(db,request)
         return dict(plan=plan,fingerprint=sign({"deploy":plan}))
@@ -771,7 +771,19 @@ def preview(db,request):
     undo = "restore" in request
     remove = "remove" in request
     edit = "project" in request
-    if edit:
+    backup = None
+    if "backupReceipt" in request:
+        import verification
+        name = request.get("name","hv-restore-"+secrets.token_hex(4))
+        if set(request)-{"backupReceipt","name"} or not isinstance(name,str) or not re.fullmatch(NAME,name):
+            raise ValueError("Choose a new hv- project for the restored service.")
+        if control.latest(db,"deploy/"+name):
+            raise ValueError("Choose a new project name. Existing volumes cannot be overwritten.")
+        backup,spec,archive = verification.volume_source(db,root,request["backupReceipt"])
+        after = {backup["service"]:spec}
+        validate_saved(name,after)
+        verification.volume_archive(backup["volumes"],archive=archive)
+    elif edit:
         name = request["project"]
         if (set(request)-{"environmentPeers"}!={"project","service","version","values"}
                 or not isinstance(name,str) or not re.fullmatch(NAME,name)):
@@ -788,6 +800,8 @@ def preview(db,request):
         name,after = parse(request["text"],request.get("override",""),request.get("inputs",""),
                            profile=profile,consumers=consumers,origins=origins)
     version,before,last = state(db,name)
+    if backup and version:
+        raise ValueError("The destination stack changed. Review again.")
     previous_origins = stack_origins(last,prior=last and before==last["before"])
     if edit:
         after = edit_service(before,request,version)
@@ -865,8 +879,13 @@ def preview(db,request):
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 startupSeconds=wait,stopOrder=[group for wave in reversed(waves) if (group:=[k for k in wave if k not in after])],
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if backup:
+        plan.update(action="Restore copy",volumeBackup=backup)
     for key,(service,_) in desired.items():
-        if actions[key]=="Create" and after[service]["id"]==POSTGRES19:
+        if backup:
+            actions[key] = "Restore"
+            storage[key]["incomplete"] = True
+        elif actions[key]=="Create" and after[service]["id"]==POSTGRES19:
             if after[service].get("x-homelab-init")!="postgres":
                 raise ValueError("For a new postgres:19 volume, add x-homelab-init: postgres to the service.")
             target = f"HomelabVisualizer/{name}/{service}/{key}"
@@ -1054,7 +1073,7 @@ def transition(plan,reverse=False):
     return live
 
 
-def apply(db,approval):
+def apply(db,approval,*,root=None):
     plan,fp = approval.get("plan"),approval.get("fingerprint")
     if not isinstance(plan,dict) or sign({"deploy":plan})!=fp or approval.get("confirm")!=plan["name"]:
         raise ValueError("Confirm the exact project and fingerprint.")
@@ -1075,6 +1094,12 @@ def apply(db,approval):
                     VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fp,json.dumps(plan),os.getlogin(),plan["resolution"])).lastrowid
             return dict(id=uid,target=plan["target"],fingerprint=fp,outcome=plan["resolution"])
         ready(plan)
+        if "volumeBackup" in plan:
+            import verification
+            proof,spec,archive = verification.volume_source(db,root,plan["volumeBackup"]["receipt"])
+            if (proof!=plan["volumeBackup"] or proof["checker"]!=CHECK_IMAGE or plan["version"] or
+                    plan["after"]!={proof["service"]:spec} or plan["volumeActions"]!=dict.fromkeys(proof["volumes"],"Restore")):
+                raise ValueError("The backup or destination changed. Review again.")
         with ExitStack() as locks:
             check_locks(locks)
             if (state(db,name)[:2]!=(plan["version"],plan["before"]) or
@@ -1101,6 +1126,11 @@ def apply(db,approval):
             record = json.loads(json.dumps(plan))
             try:
                 check_storage(record,plan["live"]["containers"],create=True)
+                if "volumeBackup" in plan:
+                    verification.volume_archive(proof["volumes"],archive=archive,destination=name)
+                    check_storage(record,{})
+                    for key in proof["volumes"]:
+                        del record["storage"][key]["incomplete"]
                 for key in plan.get("postgresInit",{}):
                     init_postgres(record,key,passwords.pop(key))
                 if record.get("migration"):

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.257
+# Homelab Visualizer 0.258
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -642,6 +642,8 @@ Use the ID of a current `homelab_components(kind="container")` row with `restart
 In **Containers → Manage → Service settings → Volume backup**, choose **Back up stopped service**. Stop the service cleanly through Manage first. Restart it yourself after the check. Use an initialized recovery disk separate from Docker. The app never stops a service to take this backup. It reads all of that service’s named volumes together, up to 96 MiB including tar metadata, 10,000 entries and 20 directory levels. Empty sets, links, special files, extended attributes and set-ID bits are rejected.
 
 The Windows account encrypts the tar archive with DPAPI and the application entropy `Homelab/Stack/1`. Keep the original Windows profile, inventory backup, pinned checker and service image. Each top-level directory in the tar is the logical volume name. **Verify saved copy** decrypts the latest verified `.hvvol` into an isolated Docker memory filesystem with networking disabled. The checker compares file bytes, names, timestamps, modes and ownership by rebuilding the archive. A supported Redis 8 image with a single `/data` volume containing only `dump.rdb` also starts offline and answers PING. Other services report startup untested. No live data is replaced. A new verified copy rotates only the previously verified copy for this project, service and disk.
+
+In **Saved stacks → Restore as new stack**, select the backup and review the destination name before approving. MCP clients can pass a receipt from `homelab_deployments` to `homelab_preview_stack_restore`. Recovery requires the original deployment and backup receipts. It starts just the saved service with its pinned image and fresh volumes on a private network. Published ports, dependencies and automatic restarts are omitted. A service needing peers may fail health checks. Removing the new stack retains its volumes.
 
 After removal, use **Compose → Deploy → Saved stacks → Verify volume backup** to recheck the last verified copy on each disk. The menu is based on saved receipts. Rechecking requires the original Windows account and a running Docker engine with the checker image present.
 

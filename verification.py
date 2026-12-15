@@ -348,7 +348,8 @@ import hashlib,io,json,os,shutil,signal,stat,sys,tarfile
 from pathlib import Path
 signal.alarm(35)
 roots=json.loads(sys.argv[1])
-restore=sys.argv[2]=="check"
+restore=sys.argv[2]!="save"
+persistent=sys.argv[2]=="restore"
 base=Path("/work") if restore else Path("/")
 limit=96*1024**2
 files=total=count=0
@@ -364,7 +365,10 @@ if restore:
                 raise ValueError()
             path=base/item.name
             if item.isdir():
-                path.mkdir()
+                if persistent and len(parts)==1:
+                    if not path.is_mount() or any(path.iterdir()): raise ValueError()
+                else:
+                    path.mkdir()
             elif item.isfile():
                 with archive.extractfile(item) as src,path.open("xb") as dst:
                     shutil.copyfileobj(src,dst)
@@ -416,13 +420,17 @@ else:
 """
 
 
-def volume_archive(roots,*,uid=None,archive=None):
+def volume_archive(roots,*,uid=None,archive=None,destination=None):
     args = compose.isolated_checker()+["--cap-add=DAC_OVERRIDE"]
     if uid:
         args += ["--volumes-from",uid+":ro"]
     else:
         args += ["--cap-add=CHOWN","--cap-add=FOWNER"]
-    args += [compose.CHECK_IMAGE,"python","-IB","-c",VOLUME_ARCHIVE,json.dumps(roots),"save" if uid else "check"]
+    if destination:
+        for key in roots:
+            args += ["--mount",f"type=volume,volume-nocopy,src={destination}_{key},dst=/work/{key}"]
+    args += [compose.CHECK_IMAGE,"python","-IB","-c",VOLUME_ARCHIVE,json.dumps(roots),
+             "save" if uid else "restore" if destination else "check"]
     run = subprocess.run(args,input=archive or b"",capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode:
         raise ValueError("Volume check failed. Check size, file types and Docker availability.")
@@ -552,6 +560,44 @@ def pocket_coverage(db,root,live,image):
     except (ValueError,OSError,KeyError,TypeError):
         pass
     return result
+
+
+def volume_source(db,root,receipt):
+    if type(receipt) is not int or not 0<receipt<2**63:
+        raise ValueError("Choose a verified volume backup.")
+    row = db.execute("""SELECT target,plan FROM control_changes WHERE id=? AND target LIKE 'recovery/hv-%'
+                        AND outcome='Verified'""",(receipt,)).fetchone()
+    if not row or control.latest(db,row[0])[0]!=receipt:
+        raise ValueError("The backup changed. Refresh saved stacks.")
+    saved = json.loads(row[1])
+    project,service = saved["project"],saved["service"]
+    prefix = project+"."+service
+    disk = pocket_disk(root,saved["disk"])
+    if (row[0]!="recovery/"+prefix+"/"+disk["id"] or disk["folder"]!=saved["folder"]
+            or disk["disk"]!=saved["destinationDisk"] or Path(saved["name"]).name!=saved["name"]):
+        raise ValueError("Recovery disk or backup path changed.")
+    source = db.execute("""SELECT plan,outcome FROM control_changes WHERE id=? AND target=?""",
+                        (saved["stackVersion"],"deploy/"+project)).fetchone()
+    if not source or source[1] not in ("Verified","Rolled back"):
+        raise ValueError("Original deployment receipt unavailable.")
+    prior = json.loads(source[0])
+    spec = prior["after" if source[1]=="Verified" else "before"].get(service,{})
+    if (hashlib.sha256(prior["owner"].encode()).hexdigest()!=saved["stackOwner"]
+            or "container:"+prior["verified"]["containers"].get(service,"")!=saved["uid"]
+            or spec.get("id")!=saved["image"] or not saved["volumes"]
+            or dict(entry.split(":") for entry in spec["volumes"])!=saved["volumes"]):
+        raise ValueError("The deployment and volume receipts do not agree.")
+    sealed = pocket_read(Path(disk["folder"])/saved["name"],prefix,"hvvol")
+    if hashlib.sha256(sealed).hexdigest()!=saved["sha256"]:
+        raise ValueError("The encrypted volume backup changed.")
+    archive = workload_crypt(sealed,decrypt=True,stack=True)
+    if hashlib.sha256(archive).hexdigest()!=saved["manifest"]:
+        raise ValueError("Volume manifest mismatch.")
+    proof = {k:saved[k] for k in ("project","service","stackVersion","volumes","files","bytes","destinationDisk",
+                                 "name","sha256","manifest","image")}
+    proof.update(receipt=receipt,checker=compose.CHECK_IMAGE,omittedPorts=spec.get("ports",[]),
+                 omittedDependencies=spec.get("depends_on",[]))
+    return proof,dict(spec,image=spec["id"],ports=[],depends_on=[],restart="no"),archive
 
 
 def workload_backup(db,root,request,docker,*,stack=False):

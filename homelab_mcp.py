@@ -1178,6 +1178,11 @@ def remember(adapter, approval):
                                     **fields(plan["storage"][key],"service path created"))
                                for key,action in plan["volumeActions"].items()]
             view["impact"] += " Named volumes are retained. Rollback does not undo application data changes."
+            if plan.get("volumeBackup"):
+                view["volumeBackup"] = plan["volumeBackup"]
+                view["impact"] = ("Start one pinned service on a private network with fresh volumes. "
+                                  "No published ports, dependencies or automatic restart. Existing volumes stay untouched. "
+                                  "Removing the copy retains its volumes.")
             if plan.get("migration"):
                 view["migration"] = plan["migration"]
                 view["impact"] += " Stop the service once and verify all volume copies before upgrading. Switching back leaves new writes on the copies."
@@ -1883,6 +1888,15 @@ def homelab_preview_stack_settings(project: str, service: str, version: int,
     """Preview selected settings of a deployed service without changing its image ID. Optional environment_peers names other services in this stack to receive only the submitted environment changes, including resets. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart, ports (up to four 127.0.0.1:host:container bindings, preserving stack isolation), depends_on (list of services to wait for), environment keys like TZ or interval, timeout, retries and start_period from healthChoices. Null resets an environment or timing override. Intervals above 15s use at least 15s of startup grace. Recreation loses temporary data."""
     return remember("deploy",api("deploy/preview",dict(project=project,service=service,version=version,values=values,
                                                      environmentPeers=environment_peers or [])))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_stack_restore(backup_receipt: int, project: str = "") -> dict[str,Any]:
+    """Review restoring one saved service into a new private stack with fresh volumes and no published ports."""
+    request = dict(backupReceipt=backup_receipt)
+    if project:
+        request["name"] = project
+    return remember("deploy",api("deploy/preview",request))
 
 
 @mcp.tool(annotations=READ)

@@ -66,7 +66,7 @@ partial class Dashboard {
     }
 
     void ContainerLogs(string id,Obj node) {
-        using(var f=Details("Logs and health checks",ComponentName(node),"Reading Docker…","")) {
+        using(var f=Details("Logs and health checks",ComponentName(node),"Reading Docker…","","Containers","Compare recent log patterns with health checks. Confirm the latest check time before treating an older failure as an active outage.")) {
             var logs=DetailPage(f,"Log patterns","Pattern","Lines","First seen","Last seen");
             logs.Columns[0].FillWeight=142; logs.Columns[1].FillWeight=54;
             logs.Columns[2].FillWeight=logs.Columns[3].FillWeight=108;
@@ -110,8 +110,8 @@ partial class Dashboard {
         }
     }
 
-    Form Details(string caption,string name,string context,string state) {
-        var form=Sheet(caption,516);
+    Form Details(string caption,string name,string context,string state,string topic=null,string explanation=null) {
+        var form=Sheet(caption,516,topic:topic,explain:()=>explanation);
         form.ClientSize=new Size(D(726),D(516));
         var heading=Caption(name,title.Font,Ink);
         heading.SetBounds(D(22),D(11),D(487),D(40));
@@ -904,7 +904,7 @@ partial class Dashboard {
             context=Sentence(kind)+"    ·    "+source+"    ·    "+When(Sources.Map(source).Get("observed"));
             state=Sentence(State(id));
         }
-        using(var f=Details(incident?"Incident":component?"Component details":page,name,context,state=="—"?"":state)) {
+        using(var f=Details(incident?"Incident":component?"Component details":page,name,context,state=="—"?"":state,incident?"Incidents":null)) {
             var summary=DetailPage(f,"Summary");
             Action<string,string> show=(key,value)=>Fact(summary,key,value);
             int left=22;

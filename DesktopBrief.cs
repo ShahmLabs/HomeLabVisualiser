@@ -10,7 +10,7 @@ partial class Dashboard {
         var node=nodes.Map(uid);
         string name=ComponentName(node);
         bool container=node.Str("kind")=="container";
-        using(var f=Sheet("AI brief · "+name,550)) {
+        using(var f=Sheet("AI brief · "+name,550,topic:"AI brief")) {
             f.ClientSize=new Size(D(820),D(550));
             var heading=Caption(name,Section,Ink);
             heading.SetBounds(D(20),D(8),D(438),D(36));

@@ -12,7 +12,7 @@ partial class Dashboard {
         public Action open;
     }
     void QuickFind() {
-        using(var f=Sheet("Find in Homelab",469)) {
+        using(var f=Sheet("Find in Homelab",469,topic:"Inventory")) {
             f.ClientSize=new Size(D(690),D(469));
             var query=new TextBox {AccessibleName="Find a component, variable, setting or view",MaxLength=128,Font=Section};
             query.SetBounds(D(20),D(18),D(650),D(32));
@@ -251,7 +251,7 @@ partial class Dashboard {
         return row.searchable.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
     }
     void ViewPicker() {
-        using(var f=Sheet("Inventory views",514)) {
+        using(var f=Sheet("Inventory views",514,topic:"Saved views")) {
             var list=new ListBox {AccessibleName="Saved views",IntegralHeight=false,BorderStyle=BorderStyle.FixedSingle};
             list.SetBounds(D(21),D(20),D(547),D(113)); f.Controls.Add(list);
             var open=Command(f,"Open view",21,142,136); Accent(open);

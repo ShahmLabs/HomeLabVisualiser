@@ -355,15 +355,16 @@ partial class Dashboard {
         if(n.Str("adapter")=="windows") return WindowsValue(v,n.Str("key"));
         return Val(v);
     }
-    Form Sheet(string caption,int h,bool help=true) {
+    Form Sheet(string caption,int h,bool help=true,string topic=null,Func<string> explain=null) {
         var sheet=new Form { Text=caption,Font=TextFont,BackColor=Surface,ForeColor=Ink,
             AutoScaleMode=AutoScaleMode.None,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
             ClientSize=new Size(D(590),D(h)),FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false };
         if(help) {
             sheet.HelpButton=true;
-            string topic=caption.Contains("administrator session")?"Administrator session":caption.Contains("AI brief")?"AI brief":Topic;
-            sheet.HelpButtonClicked+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { e.Cancel=true; ContextHelp(sheet,topic); };
-            sheet.HelpRequested+=delegate(object sender,HelpEventArgs e) { e.Handled=true; ContextHelp(sheet,topic); };
+            string section=topic??Topic;
+            Action showHelp=()=>ContextHelp(sheet,section,explain==null?null:explain());
+            sheet.HelpButtonClicked+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { e.Cancel=true; showHelp(); };
+            sheet.HelpRequested+=delegate(object sender,HelpEventArgs e) { e.Handled=true; showHelp(); };
         }
         Theme(sheet);
         return sheet;
@@ -482,7 +483,7 @@ partial class Dashboard {
             var plan=approval.Map("plan");
             string hash=approval.Str("fingerprint");
             if(plan.Str("action")!=operation || !System.Text.RegularExpressions.Regex.IsMatch(hash,"^[0-9A-F]{64}$")) throw new InvalidDataException();
-            using(var f=Details("Review change",operation+" update watcher","Windows Update    ·    "+plan.Str("computer"),"Expires "+DateTimeOffset.FromUnixTimeSeconds((long)plan.Num("expires")).LocalDateTime.ToShortTimeString())) {
+            using(var f=Details("Review change",operation+" update watcher","Windows Update    ·    "+plan.Str("computer"),"Expires "+DateTimeOffset.FromUnixTimeSeconds((long)plan.Num("expires")).LocalDateTime.ToShortTimeString(),"Windows","Check the watcher operation and policy values before approval. The watcher handles restart preferences. It never installs updates or restarts Windows.")) {
                 var summary=DetailPage(f,"Review");
                 Fact(summary,"Current mode",plan.Str("mode"));
                 Fact(summary,"Effect",operation=="Enable"?"Check at startup and every 10 minutes. Restore these three values after two matching observations.":operation=="Pause"?"Stop enforcement. Current update settings stay in place.":"Remove the task and watcher script. Keep update settings and History.");
@@ -550,7 +551,7 @@ partial class Dashboard {
         })) {}
     }
     Form AdminSheet(bool requireDelay,bool schedules=false) {
-        var f=Sheet("Windows administrator session",222);
+        var f=Sheet("Windows administrator session",222,topic:"Administrator session");
         var status=Caption("Checking session…",Section,Ink);
         status.SetBounds(D(22),D(14),D(545),D(32));
         var note=Caption("Windows will ask for administrator permission. Each machine or startup change still needs your confirmation.",TextFont,Hint);
@@ -686,7 +687,8 @@ partial class Dashboard {
     }
     const string DnsImpact="CoreDNS reloads automatically. Cached answers may keep the old TTL.";
     Form DnsTtlSheet(string id,Obj node) {
-        var form=Sheet("CoreDNS · Review TTL",342);
+        var form=Sheet("CoreDNS · Review TTL",342,topic:"Settings",explain:()=>
+            "TTL controls how long DNS clients can cache this answer. A shorter time increases lookups. Review the record and test both UDP and TCP after applying a change.");
         var heading=Caption(node.Str("name")+"    ·    A record",Section,Ink);
         heading.SetBounds(D(22),D(13),D(546),D(32));
         var label=Caption("New TTL (seconds)",TextFont,Ink);
@@ -793,7 +795,7 @@ partial class Dashboard {
         var form=Details("Review backup",stack?plan.Str("project")+" · "+plan.Str("service"):pocket?"PocketRisu · Encrypted backup":"Encrypted backup",old.Length>0?
             "After verification, permanently remove "+old.Length+" older "+(old.Length==1?"copy.":"copies."):
             "Recovery requires this Windows profile. Existing files stay in place.",
-            plan.Str("disk")==""?"Data folder":"Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"));
+            plan.Str("disk")==""?"Data folder":"Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"),"Backups","Check the destination and any copies marked for removal. Rotation permanently deletes those copies after the new backup passes verification.");
         var details=DetailPage(form,"New copy");
         Fact(details,"Private folder",plan.Str("folder"));
         Fact(details,"New file",plan.Str("name"));
@@ -890,7 +892,7 @@ partial class Dashboard {
         var f=Details("Windows PATH","Windows search path",ready?
             machine.Length+" machine entries   ·   "+user.Length+" user entries   ·   "+(report.Yes("matches")?"New session verified":"New session differs"):
             status=="Unavailable"?"Review requires plain, absolute paths in both Windows registry values.":"PATH changed during review. Reopen to refresh.",
-            ready?status:"Unavailable");
+            ready?status:"Unavailable","Environment","Windows searches folders in order. Check for duplicate commands before moving a user entry. Open a new terminal after applying a change.");
         var history=Command(f,"History",22,463,105); history.BringToFront();
         history.Click+=delegate { f.Close(); Navigate("History",ownerId:"user/PATH"); };
         if(!ready) return f;
@@ -1236,7 +1238,7 @@ partial class Dashboard {
         string context=live.Count>0?item.Str("sessions")+" sessions    ·    "+item.Str("playback")+" with playback    ·    "+When(item.Get("checked")):
             "Stored in system.xml    ·    Connect to compare live settings and check playback";
         var f=Details("Jellyfin preferences","Jellyfin "+item.Str("version"),context,
-            changed?"Source changed":prior.Count==0?"Not tracked":drift?"Drift":"Matches");
+            changed?"Source changed":prior.Count==0?"Not tracked":drift?"Drift":"Matches","Media apps");
         var table=DetailPage(f,"Preferences","Setting","Stored","Live","Tracked");
         foreach(var p in stored.OrderByDescending(p=>prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key)))) {
             int i=table.Rows.Add(LabelFor(p.Key),JellyfinValue(p.Key,p.Value),live.Count==0?"Unknown":JellyfinValue(p.Key,live.Get(p.Key)),JellyfinValue(p.Key,prior.Get(p.Key)));
@@ -1301,7 +1303,11 @@ partial class Dashboard {
         return count+" "+level+(count==1?"":"s")+(count<reports.Length?" +"+(reports.Length-count):"");
     }
     Form AlertGroupSheet(bool ram,bool watch=false) {
-        var form=Sheet(watch?"Windows services · Outage alerts":ram?"Containers · RAM alerts":"Monitors · Latency alerts",552);
+        var form=Sheet(watch?"Windows services · Outage alerts":ram?"Containers · RAM alerts":"Monitors · Latency alerts",552,
+            topic:watch?"Windows":ram?"Containers":"Monitors",explain:()=>watch?
+            "Choose services to watch for outages. These rules control local alerts. They cannot start or restart a service.":ram?
+            "Select containers and choose a percentage of their RAM caps. Consecutive high samples trigger a warning. The actual Docker limits stay unchanged.":
+            "Select monitors, then set a response time and the number of consecutive slow checks. These local alerts leave Kuma settings unchanged.");
         form.ClientSize=new Size(D(734),D(552));
         var filter=new TextBox {AccessibleName=watch?"Filter services":ram?"Filter containers":"Filter monitors",MaxLength=128};
         filter.SetBounds(D(20),D(20),D(290),D(30));
@@ -1420,7 +1426,8 @@ partial class Dashboard {
             settings.Str("outcome")!="Pending" && settings.Str("outcome")!="Recovery required";
     }
     Form RssGroupSheet() {
-        var form=Sheet("Media apps · RSS schedules",370);
+        var form=Sheet("Media apps · RSS schedules",370,topic:"Media apps",explain:()=>
+            "Choose the apps and sync interval in minutes. Check the projected daily request count before applying. Shorter intervals increase indexer traffic.");
         Action<string,int,int,int> label=(text,x,y,w)=>{
             var field=Caption(text,TextFont,Hint);
             field.SetBounds(D(x),D(y),D(w),D(32)); form.Controls.Add(field);
@@ -1469,7 +1476,7 @@ partial class Dashboard {
     const string ImportImpact="Higher reserves can block imports. Hard links share file contents. Copies can use more space. Restoring settings cannot undo imports.";
     Form ReleaseLimitsSheet(bool imports=false) {
         string section=imports?"imports":"limits",title=imports?"Imports":"Release limits";
-        var form=Sheet("Media apps · "+title,361);
+        var form=Sheet("Media apps · "+title,361,topic:"Media apps",explain:()=>imports?ImportImpact:LimitsImpact);
         Action<string,int,int,int> label=(text,x,y,w)=>{
             var field=Caption(text,TextFont,Hint);
             field.SetBounds(D(x),D(y),D(w),D(32)); form.Controls.Add(field);
@@ -1546,7 +1553,9 @@ partial class Dashboard {
     }
     Form MediaGroupSheet(bool retries=false) {
         string caption=retries?"Failed downloads":"Display preferences";
-        var form=Sheet("Media apps · Bulk edit",retries?286:486);
+        var form=Sheet("Media apps · Bulk edit",retries?286:486,topic:"Media apps",explain:()=>retries?
+            "Select the apps and retry behavior. A retry can start a new search or download. Reverting the setting cannot undo work that already started.":
+            "Choose applications and change only the fields they should share. Review each application's current and proposed values before applying.");
         var title=Caption(caption,Section,Ink);
         title.SetBounds(D(22),D(10),D(545),D(38)); form.Controls.Add(title);
         var apps=new List<CheckBox>();
@@ -1642,7 +1651,7 @@ partial class Dashboard {
         var copies=row.record.Rows("backups").ToArray();
         string status=tasks.Count==0?"Schedule unavailable":tasks.Count+" scheduled jobs";
         string state=MediaHealth(row.record);
-        var form=Details("Health, jobs and backups",AppName(row.id),status,state);
+        var form=Details("Health, jobs and backups",AppName(row.id),status,state,"Media apps");
         form.Controls["State"].ForeColor=state=="Clear"?Sea:Amber;
         if(state!="Clear" || row.record.Yes("queueWarning")) {
             var health=DetailPage(form,"Health","Check","Result","Review");
@@ -1758,7 +1767,9 @@ partial class Dashboard {
         bool exists=current.ContainsKey("deadline");
         bool local=app=="seerr" && item.Yes("localAvailable") && (!exists || current.Yes("containerKey"));
         bool relink=local && exists;
-        var form=Sheet(AppName(app)+" · API connection",300);
+        var form=Sheet(AppName(app)+" · API connection",300,topic:"Media apps",explain:()=>local?
+            "Leave the API key blank and set days to 0 to link Seerr without expiry. Relink if the key rotates or the container identity changes. Removing the link ends local access.":
+            "Check the application and local port before entering a key. Windows protects your saved copy. Removing the connection clears local access but leaves the application's key valid.");
         {
             var state=Caption(ConnectionAccess(item)+(current.Yes("noExpiry")?"    ·    No expiry":exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
@@ -2328,7 +2339,9 @@ partial class Dashboard {
         bool sizeBackups=route=="settings" && page=="Backups" && variableOwner=="" &&
             values.ContainsKey("backupCount") && extra.Num("maximumCopies")>0;
         if(sizeBackups) rows++;
-        var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(grouped?52:0));
+        var form=Sheet(caption,201+rows*step+(track || route=="compose"?46:0)+(grouped?52:0),
+            topic:route=="settings" && focus.StartsWith("backup")?"Backups":EditorTopic(route),
+            explain:()=>"Review the proposed values before approval. "+impact);
         var head=Caption(caption,Section,Ink);
         head.SetBounds(D(22),D(12),D(550),D(39)); form.Controls.Add(head);
         var note=Caption(impact,TextFont,Hint);
@@ -2645,7 +2658,8 @@ partial class Dashboard {
         var services=Json.Parse(project.Str("text")).Map("services");
         var spec=services.Map(service);
         var env=spec.Map("environment");
-        var form=Sheet(name+" · Service settings",506);
+        var form=Sheet(name+" · Service settings",506,topic:"Compose",explain:()=>
+            "Change the selected service and review its dependencies, published ports and limits. Applying a deployment may replace the container and interrupt clients.");
         form.ClientSize=new Size(D(674),D(506));
         Action<string,int,int,int,Font> label=delegate(string text,int x,int y,int width,Font font) {
             var l=Caption(text,font,Ink);
@@ -2823,7 +2837,12 @@ partial class Dashboard {
     }
 
     Form DeploymentSheet() {
-        var form=Sheet("Deploy Compose project",514);
+        int selected=0;
+        var form=Sheet("Deploy Compose project",514,topic:"Compose",explain:()=>
+            selected==3?"Use From service to load registered settings. Keep only changed fields. Choose Review file to save without a restart or Review recreation to replace one supported media service.":
+            selected==2?"Use non-secret KEY=value lines. Reference each key from Compose or use the .env input. Explicit inputs take priority over profiles and defaults.":
+            selected==1?"Override only services named in the base file. Review the merged values before deploying. Use Existing to edit a registered external project.":
+            "Paste or open a Compose file. An external project name creates a separate hv- stack. Use Existing to update registered services. Keep credentials out of all tabs.");
         form.ClientSize=new Size(D(720),D(514));
         var tabs=new List<Button>();
         var editors=new List<TextBox>();
@@ -2848,7 +2867,6 @@ partial class Dashboard {
         fromService.ContextMenuStrip=services;
         form.Disposed+=delegate { services.Dispose(); };
         fromService.Click+=delegate { services.Show(fromService,new Point(0,fromService.Height)); };
-        int selected=0;
         Action<int> select=delegate(int index) {
             if(index==3 || selected==3) status.Text=index==3?existingHint:newHint;
             selected=index;
@@ -3116,7 +3134,8 @@ partial class Dashboard {
         return form;
     }
     Form ComposeSurvey() {
-        var sheet=Sheet("Compose · Docker and deployment files",570);
+        var sheet=Sheet("Compose · Docker and deployment files",570,topic:"Compose",explain:()=>
+            "Compare running containers with their mapped files. A matching file path does not prove the running configuration matches. Check recovery evidence before replacing a service.");
         sheet.ClientSize=new Size(D(882),D(570));
         var title=Caption("Checking running services against the deployment map…",Section,Ink);
         title.SetBounds(D(18),D(7),D(845),D(38));
@@ -3368,7 +3387,7 @@ partial class Dashboard {
         return f;
     }
     Form ComposeReviewSheet(Obj draft) {
-        var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","");
+        var sheet=Details("Compose impact",ComposeName(draft.Str("target")),"Comparing Docker and the deployment map…","","Compose");
         var summary=DetailPage(sheet,"Summary");
         var prefs=draft.Yes("inspect")?null:DetailPage(sheet,"Preferences","Key","Docker","Mapped","Proposed");
         var links=DetailPage(sheet,"Services","Relation","Service","Evidence","State");
@@ -3720,7 +3739,10 @@ partial class Dashboard {
         if(route=="path") target=plan.ContainsKey("moveFrom")?"User PATH    ·    Entry "+plan.Str("moveFrom")+" → "+plan.Str("moveTo"):
             "User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
-        var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
+        var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last(),
+            reconcile?"History":EditorTopic(route),reconcile?"Compare the recorded change with the verified state. Resolving the receipt updates History without repeating the operation.":
+            plan.Yes("previewOnly")?"This preview cannot apply changes. Check the affected resources and resolve the listed issues before requesting another review.":
+            "Check the target, changed values and recovery options. Approve only this exact change. If the plan expires, review a fresh comparison.");
         bool trial=plan.Yes("testAndRestore");
         var changes=DetailPage(review,tracking?"Tracking":trial?"Temporary change":"Changes",
             trial?new[]{"Setting","Original","During test"}:

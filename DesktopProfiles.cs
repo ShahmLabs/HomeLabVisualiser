@@ -34,7 +34,7 @@ partial class Dashboard {
             string gpu=!disconnected && Fresh("Docker")?nodes.Map(item.Str("uid")).Str("gpuRequest","Unknown"):"Unknown";
             context="GPU request    "+gpu+"    ·    "+files+"    ·    Tracking only";
         }
-        var form=Details("Environment tracking",title,context,status);
+        var form=Details("Environment tracking",title,context,status,"Environment");
         var table=DetailPage(form,"Environment",ollama?"Setting":"Variable","Docker","Tracked",ollama?"Map":"Staged");
         if(ollama) { table.Columns[0].FillWeight=162; table.Columns[2].Visible=tracked.Count>0; }
         foreach(string key in observed.Keys.Union(tracked.Keys).Union(staged.Keys).OrderBy(k=>k)) {
@@ -85,7 +85,7 @@ partial class Dashboard {
             .OrderBy(n=>n.Str("rank")=="Overridden").ThenByDescending(n=>n.Yes("review")).ThenByDescending(n=>n.Str("rule").StartsWith("Must"))
             .ThenBy(n=>n.Str("input")).ThenBy(EnvironmentOwner).ToArray();
         if(links.Length==0) return null;
-        var f=Sheet("Compose inputs",445);
+        var f=Sheet("Compose inputs",445,topic:"Environment");
         {
             f.ClientSize=new Size(D(882),D(445));
             var hint=Caption("Select an input to compare Windows and Docker. The original deployment source is unknown.",TextFont,Hint);
@@ -162,7 +162,7 @@ partial class Dashboard {
                     }
                     var rows=result.Rows("rows").ToArray();
                     using(var report=Details("Local input check",owner,"Selected file only. Values and deployment sources stay unverified.",
-                            rows.Count(r=>r.Yes("review"))+" to review")) {
+                            rows.Count(r=>r.Yes("review"))+" to review","Environment")) {
                         var fields=DetailPage(report,"Inputs","Input","File","Rule","Variable");
                         fields.Columns[1].FillWeight=75; fields.Columns[3].FillWeight=170;
                         foreach(var row in rows.OrderByDescending(r=>r.Yes("review"))) {
@@ -193,7 +193,7 @@ partial class Dashboard {
         var gaps=files.Where(n=>n.Yes("review")).ToArray();
         string state=disconnected || !Fresh("Docker") || extra.Items("missing").Contains("Docker")?"Stale":gaps.Length>0?"Partial":"";
         var deployment=extra.Rows("deployment").Where(n=>owner=="" || n.Str("uid")==owner).ToArray();
-        var form=Details("Environment","Source files",(owner==""?"Docker":EnvironmentOwner(files[0]))+"   ·   "+When(files[0].Get("observedAt")),state);
+        var form=Details("Environment","Source files",(owner==""?"Docker":EnvironmentOwner(files[0]))+"   ·   "+When(files[0].Get("observedAt")),state,"Environment");
         var open=Command(form,"Show variables",22,463,154);
         open.BringToFront();
         Func<Table> active=()=>form.Controls.OfType<Table>().FirstOrDefault(t=>t.Visible);
@@ -405,7 +405,7 @@ partial class Dashboard {
             if(picker.ShowDialog(parent)!=DialogResult.OK) return;
             var node=nodes.Map(uid);
             var draft=new Obj();
-            using(var f=Sheet("Compare .env · "+ComponentName(node),494)) {
+            using(var f=Sheet("Compare .env · "+ComponentName(node),494,topic:"Environment")) {
                 f.ClientSize=new Size(D(824),D(494));
                 var summary=Caption("Reading local declarations…",TextFont,Hint);
                 summary.SetBounds(D(20),D(9),D(784),D(40));
@@ -491,7 +491,7 @@ partial class Dashboard {
 
     Form ProfileSheet(string project,Obj pinned,Obj observed,Action<Obj> load,string inputError="",Action<string> removed=null) {
             bool deployment=observed==null;
-            var f=Sheet("Compose profiles · "+project,515);
+            var f=Sheet("Compose profiles · "+project,515,topic:"Compose");
             var list=new ListBox {AccessibleName="Base profile",BorderStyle=BorderStyle.FixedSingle,IntegralHeight=false};
             list.SetBounds(D(20),D(18),D(550),D(96));
             var apply=Command(f,deployment?"Select profile":"Load into draft",20,123,159);

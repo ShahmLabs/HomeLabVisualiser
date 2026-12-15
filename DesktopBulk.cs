@@ -19,7 +19,7 @@ partial class Dashboard {
     }
 
     void BulkCompose() {
-        using(var f=Sheet("Stage Compose preferences",508)) {
+        using(var f=Sheet("Stage Compose preferences",508,topic:"Compose")) {
             f.ClientSize=new System.Drawing.Size(D(824),D(508));
             var key=new ComboBox {AccessibleName="Preference or profile",DropDownStyle=ComboBoxStyle.DropDownList};
             var value=new ComboBox {AccessibleName="Override or saved profile",DropDownStyle=ComboBoxStyle.DropDownList};

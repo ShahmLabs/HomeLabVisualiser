@@ -108,13 +108,30 @@ Administrator session|Request elevation for one supported change or up to one ho
             else if(result==DialogResult.Yes || result==DialogResult.Retry) Practice(this,result==DialogResult.Yes?0:resume,true);
         }
     }
-    void ContextHelp(Form owner,string topic) {
+    static string EditorTopic(string route) {
+        switch(route) {
+            case "config": case "compose": case "deploy": return "Compose";
+            case "windows": case "wsl": case "watch": case "service": return "Windows";
+            case "winget": case "vhdx": return "Maintenance review";
+            case "guard": return "Monitors";
+            case "startup": return "Startup";
+            case "assistant": return "AI brief";
+            case "media": case "connection": return "Media apps";
+            case "latency": case "taskage": return "Monitors";
+            case "power": case "memory": case "ram": case "restart": case "idle": return "Containers";
+            case "path": case "environment": case "ollama": return "Environment";
+            case "deploy/backup": case "compose/save-backup": return "Backups";
+            default: return "Settings";
+        }
+    }
+    void ContextHelp(Form owner,string topic,string explanation=null) {
         int index=Array.FindIndex(Lessons,l=>l[0]==topic);
         if(index<0) index=0;
         var lesson=Lessons[index];
+        string text=String.IsNullOrWhiteSpace(explanation)?lesson[1]:explanation;
         using(var f=Sheet(lesson[0]+" help",184,false)) {
-            var body=Caption(lesson[1],TextFont,Ink);
-            body.SetBounds(D(22),D(14),D(542),D(93));
+            var body=Caption(text,TextFont,Ink);
+            body.SetBounds(D(22),D(14),D(542),D(98));
             f.Controls.Add(body);
             var tryIt=Command(f,"Try this section",22,126,166); Accent(tryIt);
             tryIt.DialogResult=DialogResult.OK;

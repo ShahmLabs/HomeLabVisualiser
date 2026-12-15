@@ -56,7 +56,7 @@ partial class Dashboard {
         using(var f=ImpactSheet(id)) f.ShowDialog(this);
     }
     Form ImpactSheet(string id) {
-        var f=Sheet("Dependency impact · "+ComponentName(nodes.Map(id)),548);
+        var f=Sheet("Dependency impact · "+ComponentName(nodes.Map(id)),548,topic:"Dependencies");
         f.ClientSize=new Size(D(808),D(548));
         var mode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Scenario"};
         mode.Items.AddRange(new[]{"Loss of service","Degraded service"}); mode.SelectedIndex=0;
@@ -159,7 +159,7 @@ partial class Dashboard {
         return f;
     }
     void ExportGraph(string id) {
-        using(var f=Sheet("Export topology",255)) {
+        using(var f=Sheet("Export topology",255,topic:"Topology map",explain:()=>"Keep names hidden for sharing. Inspect the exported file first. Even without names, the connections can reveal how services depend on each other.")) {
             var scope=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Export scope"};
             var format=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="File format"};
             scope.Items.AddRange(new[]{"Focus and direct links","Matching rows","All components"});

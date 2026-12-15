@@ -1247,6 +1247,7 @@ partial class Dashboard {
                 show("Machine",WindowsValue(n.Get("machine"),n.Str("key")));
                 show("User",WindowsValue(n.Get("user"),n.Str("key")));
                 show("New session",WindowsValue(n.Get("session"),n.Str("key"))+"    ·    "+When(n.Get("observedAt")));
+                show("Collector",n.Str("collectorComparison","Unknown")+"    ·    Compared with a new Windows session");
                 show("Inventory process",n.Str("probe")+"    ·    "+When(n.Get("probeAt")));
                 if(n.Str("access")=="Remove empty") {
                     show("User override","The stored entry is empty. New sessions already omit it.");

@@ -109,13 +109,16 @@ partial class Dashboard {
                     group.Count().ToString(),compared.ToString(),owner.ContainsKey("managedService")?"Service settings":OwnerAccess(group),reason==""?"—":reason);
             }
         } else if(CompareWindows) {
-            Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source");
+            Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source","Collector");
             grid.Columns[0].FillWeight=220;
             grid.Columns[4].MinimumWidth=D(109);
             grid.Columns[6].MinimumWidth=D(96);
-            foreach(var n in extra.Rows("windowsScopes").OrderByDescending(n=>n.Yes("typed")).ThenBy(n=>n.Str("key"))) {
+            grid.Columns[7].MinimumWidth=D(116);
+            grid.Columns[7].ToolTipText="Running collector compared with a new Windows session";
+            foreach(var n in extra.Rows("windowsScopes").OrderByDescending(n=>n.Str("collectorComparison")=="Differs")
+                .ThenByDescending(n=>n.Yes("typed")).ThenBy(n=>n.Str("key"))) {
                 Row("windows/"+n.Str("key"),n,n.Str("key"),"Windows",WindowsValue(n.Get("machine"),n.Str("key")),WindowsValue(n.Get("user"),n.Str("key")),
-                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status")=="Empty override"?"Empty entry":n.Str("status"));
+                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status")=="Empty override"?"Empty entry":n.Str("status"),n.Str("collectorComparison","Unknown"));
             }
         } else if(compareFiles) {
             Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");

@@ -177,7 +177,7 @@ EMPTY_OVERRIDE_KEYS = ("ANDROID_HOME","ANDROID_SDK_ROOT","ANDROID_AVD_HOME","AND
                   "NPU_GIT_HOME","NPU_GIT_MODEL","NPU_GIT_SERVER","NPU_GIT_DIFF")
 
 
-def fresh_environment(*,path_only=False):
+def fresh_environment(*,path_only=False,comparison=None):
     # Ask Windows to compose the current user's new process environment without
     # inheriting stale values from this already-running collector.
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -201,6 +201,9 @@ def fresh_environment(*,path_only=False):
                 result[key] = safe_value(key, value)
             elif re.fullmatch(r"[\w().-]{1,128}", name):
                 result[key] = "Present" if value else "Empty"
+            if comparison is not None and key in result:
+                current = os.environ.get(key)
+                comparison[key] = "Session only" if current is None else "Matches" if current==value else "Differs"
             ptr += len(line.encode("utf-16-le", errors="surrogatepass")) + 2
     finally:
         if block.value:
@@ -820,7 +823,8 @@ def receipts(db, target=None, receipt_id=None):
 
 
 def registry(db, include_session=False):
-    effective = fresh_environment()
+    comparison = {}
+    effective = fresh_environment(comparison=comparison) if include_session else fresh_environment()
     rows = []
     for key, (label, choices) in KEYS.items():
         state = observe(key, effective)
@@ -845,6 +849,10 @@ def registry(db, include_session=False):
             rows.append(row)
     report = dict(rows=rows, observed=time.time())
     if include_session:
+        report["collectorComparison"] = comparison
+        for key in os.environ:
+            if key not in effective and re.fullmatch(r"[\w().-]{1,128}",key):
+                comparison[key] = "Collector only"
         report["session"] = {k:v for k,v in effective.items() if k not in KEYS and v in ("Present","Empty")}
     return report
 

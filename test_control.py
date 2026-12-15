@@ -1812,7 +1812,7 @@ class WindowsPreferences(unittest.TestCase):
         self.key = "DOCKER_CLI_HINTS"
         self.draft = dict(target="user/"+self.key, version=0, observed="false", action="set", value="true")
         self.enterContext(patch.object(control, "stored", side_effect=lambda scope,key: self.values[scope] if key == self.key else None))
-        self.fresh = self.enterContext(patch.object(control, "fresh_environment", side_effect=lambda path_only=False: None if path_only else {
+        self.fresh = self.enterContext(patch.object(control, "fresh_environment", side_effect=lambda path_only=False,comparison=None: None if path_only else {
             self.key: self.values["user"] if self.values["user"] is not None else self.values["machine"]}))
         self.write = self.enterContext(patch.object(control, "write_user", side_effect=lambda k,v: self.values.update(user=v)))
         self.machine = self.enterContext(patch.object(control, "write_machine"))
@@ -2165,7 +2165,7 @@ class WindowsPreferences(unittest.TestCase):
         self.assertEqual((plan["effectiveBefore"],plan["effective"],plan["originAfter"]),("false","true","Machine"))
         self.values["user"] = None
         self.assertEqual(read()["User"]["status"],"Inherited")
-        self.fresh.side_effect = lambda: {self.key:"false"}
+        self.fresh.side_effect = lambda comparison=None: {self.key:"false"}
         unexpected = read()["User"]
         self.assertEqual((unexpected["effectiveSource"],unexpected["access"]),("Unverified","Read only"))
         self.assertTrue(unexpected["review"])
@@ -2235,15 +2235,19 @@ class WindowsPreferences(unittest.TestCase):
             restore_preview(self.db,request,None)
 
     def test_windows_scopes_merge_case_and_keep_untyped_values_private(self):
-        self.fresh.side_effect = lambda: {self.key:"false","PATH":"Present","TOKEN":"private","BLANK":"Empty"}
+        def fresh(*,comparison):
+            comparison.update(PATH="Differs",TOKEN="Matches",BLANK="Session only")
+            return {self.key:"false","PATH":"Present","TOKEN":"private","BLANK":"Empty"}
+        self.fresh.side_effect = fresh
         observed = control.registry(self.db,include_session=True)
         self.assertNotIn("private",str(observed))
         windows = dict(environment=dict(machine=["Path"],user=["PATH"],process=["path","TOKEN"]))
         index = dict(rows=[dict(row,adapter="windows",scope=row["scope"].title(),access="Edit")
-                           for row in observed["rows"]],session=observed["session"])
+                           for row in observed["rows"]],session=observed["session"],collectorComparison=observed["collectorComparison"])
         rows = registry.windows_scopes(windows,index,False)
         path, = [r for r in rows if r["key"]=="PATH"]
         self.assertEqual([path[k] for k in ("user","machine","session","probe")],["Present"]*4)
+        self.assertEqual(path["collectorComparison"],"Differs")
         self.assertEqual(next(r for r in rows if r["key"]=="BLANK")["session"],"Empty")
         self.assertEqual(next(r for r in rows if r["key"]==self.key)["status"],"User")
         stale = next(r for r in registry.windows_scopes(windows,index,True) if r["key"]=="PATH")

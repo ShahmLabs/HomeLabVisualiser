@@ -28,7 +28,8 @@ def windows_scopes(windows, index, stale):
     names = {scope:{name.upper() for name in keys} for scope,keys in scopes.items()}
     session = index.get("session")
     typed = {r["key"]:r for r in index["rows"] if r["adapter"]=="windows" and r["scope"]=="User"}
-    keys = set(typed).union(session or {}, *names.values())
+    comparison = index.get("collectorComparison",{})
+    keys = set(typed).union(session or {}, comparison, *names.values())
     rows = []
     def presence(scope, key):
         if scope not in names or stale:
@@ -37,7 +38,7 @@ def windows_scopes(windows, index, stale):
 
     for key in sorted(keys):
         row = dict(key=key, owner="Windows", probe=presence("process",key), probeAt=windows.get("observed"),
-                   observedAt=index.get("sessionAt"), access="Read only")
+                   observedAt=index.get("sessionAt"), access="Read only",collectorComparison=comparison.get(key,"Unknown"))
         if key in typed:
             item = typed[key]
             row.update(machine=item["machine"],user=item["user"],session=item["effective"],
@@ -1056,7 +1057,7 @@ def read(db, docker, snapshot, variables_only=False):
                          else "Edit")
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"],mediaConnections=media_connections)
     if variables_only:
-        index.update(session=report.get("session"),sessionAt=report.get("observed"))
+        index.update(session=report.get("session"),sessionAt=report.get("observed"),collectorComparison=report.get("collectorComparison",{}))
         result = environment(snapshot,index,managed_environment(db,containers) if containers else None)
         sources = {s["uid"] for s in result["files"]}
         result["deployment"] = [item for item in compose.source_layers(containers or []) if item["uid"] in sources]

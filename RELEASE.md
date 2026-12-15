@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.267
+# Homelab Visualizer 0.268
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,14 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.268 preview
+
+- Prowlarr, Sonarr, Radarr and Lidarr support reviewed deployment of saved memory limits or restart policies. All eight live previews passed. Production recreation is still pending.
+- Compose inputs estimate new-session precedence and flag possible file cycles. Active incidents show preceding Docker events for the same container or possible monitor target.
+- Docker cleanup review checks quarter-hour starts, midnight crossings and WUD triggers with seconds. It identifies HEVC timing conflicts without changing scheduled tasks.
+- A managed Seerr backup can now be checked against SQLite and started offline. A disposable copy passed after removal of the original trial volume. Damaged database and WAL files failed verification.
+- Inventory adds Windows firewall profiles and exact-port rule counts. Tailscale peers distinguish active connections from idle membership.
 
 ## 0.267 preview
 

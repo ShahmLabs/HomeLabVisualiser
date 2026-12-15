@@ -1002,11 +1002,13 @@ def remember(adapter, approval):
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter pythonStartup limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
     if adapter=="config":
-        view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
+        view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings savedReceipt"))
         if "recreate" in plan:
             view["recreate"] = fields(plan["recreate"],"previous creation historical proposed image started backup backupId")
             view["impact"] = f"Save the file and replace {plan['name']} now. Requests may fail during restart. No image pull or dependency changes."
-            view["rollback"] = "Restore the original file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
+            if "savedReceipt" in plan:
+                view["impact"] = f"Replace {plan['name']} now using the saved file. Requests may fail during restart."
+            view["rollback"] = "Restore the pre-save file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
         elif "portOverride" in plan["after"]:
             if plan.get("historical"):
                 view["earlierHashFields"] = plan["historical"]["fields"]
@@ -1629,12 +1631,14 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. Otherwise Docker stays unchanged."""
+def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
+    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt from homelab_history and its exact after values. Otherwise Docker stays unchanged."""
     editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")
     draft = dict(target=target,source=editor["source"],version=editor.get("version",0),values=values)
+    if saved_receipt is not None:
+        draft["savedReceipt"] = saved_receipt
     draft["recreate"] = recreate
     return remember("config",api("config/preview",draft))
 

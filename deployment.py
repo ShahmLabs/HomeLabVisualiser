@@ -1232,6 +1232,7 @@ def file_services(db,rows):
 
 def compose_settings(db,rows):
     services = file_services(db,rows)
+    receipt,saved_plan = saved_media(db) if db is not None else (None,None)
     files = {}
     runtime = {"container:"+r[0]:r for r in rows}
     for target,item in services.items():
@@ -1258,6 +1259,9 @@ def compose_settings(db,rows):
             row = runtime.get(item.get("uid"))
             if not row or row[5]!="healthy" or row[17]:
                 continue
+            if (saved_plan and saved_plan["serviceTarget"]==target and saved_plan["uid"]==item["uid"]
+                    and saved_plan["proposed"]==network.read_config(path)[1]):
+                item.update(savedReceipt=receipt,savedValues=saved_plan["after"])
             if schedule:=probe_schedule(row):
                 try:
                     item.update(fileProbe=probe_values(spec["healthcheck"]),probeChoices=PROBE_CHOICES,runningProbe=schedule)
@@ -1336,7 +1340,7 @@ def media_sources(service,image):
         raise ValueError("The local image reference changed.")
 
 
-def media_plan(db,plan,rows,paths,model,candidate,previous):
+def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
     import media
     from verification import check_zip
     app = plan["name"]
@@ -1360,12 +1364,15 @@ def media_plan(db,plan,rows,paths,model,candidate,previous):
     base = dict(model,services={**model["services"],app:original})
     row = next(r for r in rows if "container:"+r[0]==plan["uid"])
     if plan["fileChain"]!="Same files":
-        runtime = mapping.project_config(row[6],list(map(Path,row[15].split(","))))
+        active_paths = list(map(Path,row[15].split(",")))
+        if prior_file is not None and active_paths[0]!=paths[0]:
+            raise ValueError("The runtime file no longer matches the saved source.")
+        runtime = mapping.project_config(row[6],active_paths,replacement=prior_file)
         if runtime["services"][app]!=original or runtime["networks"]!=base["networks"]:
             raise ValueError("The additional deployment layers change this service.")
     historical = None
     if previous!=row[19]:
-        historical = mapping.historical_match(row[6],paths,app,original,row[19])
+        historical = mapping.historical_match(row[6],paths,app,original,row[19],original=prior_file)
         if not historical or set(historical["fields"])!={"mem_limit","memswap_limit"}:
             raise ValueError("The creation hash cannot be explained by earlier memory limits.")
     media_sources(service,row[2])
@@ -1512,7 +1519,26 @@ def proxy_map_plan(db,draft,item,row,restore):
     return plan,original,candidate,[*paths,mapping.MAP],model,[*stamps,stamp]
 
 
+def saved_media(db):
+    last = db.execute("""SELECT id,plan,outcome FROM control_changes WHERE target='config/unowned-services'
+        AND outcome!='Unchanged' ORDER BY id DESC LIMIT 1""").fetchone()
+    if last and last[2]=="Verified":
+        plan = json.loads(last[1])
+        keys = plan["after"].keys()
+        if ("recreate" not in plan and plan["name"] in MEDIA_MODELS and plan["before"]==plan["running"]
+                and (keys==PROBE_CHOICES.keys() or keys<={"TZ","S6_VERBOSITY"})):
+            return last[0],plan
+    return None,None
+
+
 def file_plan(db,draft,restore=None):
+    saved = draft.get("savedReceipt") if draft else None
+    if saved is not None:
+        rid,prior = saved_media(db)
+        if (type(saved) is not int or rid!=saved or draft.get("recreate") is not True or restore
+                or draft.get("target")!=prior["serviceTarget"] or draft.get("values")!=prior["after"]):
+            raise ValueError("Select the latest verified media file save and its exact settings.")
+        restore = prior
     rows = docker()
     services = file_services(db,rows)
     if restore:
@@ -1640,11 +1666,23 @@ def file_plan(db,draft,restore=None):
             raise ValueError("Reconcile the proxy port override with the deployment map before recreation.")
         plan["portOverride"] = item["portOverride"]
         plan["mappedModel"] = hashlib.sha256(json.dumps(resolved,sort_keys=True).encode()).hexdigest()
+    prior_file = None
+    if saved is not None:
+        # The inverse patch above proved the exact pre-save bytes and all unchanged layers.
+        if saved_media(db)[0]!=saved or plan["running"]!=values or before!=prior["after"]:
+            raise ValueError("Saved settings or running values changed.")
+        original,candidate = candidate,original
+        prior_file = original.decode()
+        model = mapping.project_config(project,paths)
+        hashes = mapping.project_config(project,paths,hashes=True,replacement=prior_file)
+        plan.update(savedReceipt=saved,before=values,after=before,sha256=proposed,proposed=stamps[index],
+                    creationMatches=hashes.get(service)==row[19])
+        recreate = True
     if recreate:
-        if restore and restore["recreate"]["proposed"]!=row[19]:
+        if restore and saved is None and restore["recreate"]["proposed"]!=row[19]:
             raise ValueError("The deployed service configuration changed.")
         try:
-            plan["recreate"] = media_plan(db,plan,rows,paths,model,candidate,hashes.get(service))
+            plan["recreate"] = media_plan(db,plan,rows,paths,model,candidate,hashes.get(service),prior_file)
         except ValueError:
             raise
         except Exception:
@@ -1671,6 +1709,8 @@ def file_apply(db,approval):
             draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
             if "recreate" in plan:
                 draft["recreate"] = True
+            if "savedReceipt" in plan:
+                draft["savedReceipt"] = plan["savedReceipt"]
             rollback = None
             if plan["after"].get("portOverride")=="Omitted":
                 last = control.latest(db,plan["target"])
@@ -1695,7 +1735,8 @@ def file_apply(db,approval):
             operation = {"attempted":False}
             applied_uid = None
             try:
-                network.commit_config(path,plan["sha256"],candidate)
+                if "savedReceipt" not in plan:
+                    network.commit_config(path,plan["sha256"],candidate)
                 runtime = paths[:3] if plan["serviceTarget"]==PROXY else paths
                 if "mappedModel" in plan:
                     mapped = paths if plan["portOverride"]=="Included" else [paths[0],*paths[2:]]
@@ -1721,7 +1762,8 @@ def file_apply(db,approval):
             if outcome!="Verified":
                 try:
                     stamp = network.read_config(path)[1]
-                    if stamp==plan["sha256"] and not operation["attempted"]:
+                    unchanged = plan["proposed"] if "savedReceipt" in plan else plan["sha256"]
+                    if stamp==unchanged and not operation["attempted"]:
                         outcome = "Unchanged"
                     elif stamp==plan["proposed"]:
                         network.commit_config(path,stamp,original)

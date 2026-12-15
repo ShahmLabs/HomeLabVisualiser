@@ -922,6 +922,17 @@ partial class Dashboard {
                     if(details!=this) details.Close();
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
                 }));
+            if(editor.ContainsKey("savedReceipt"))
+                file.DropDownItems.Insert(1,new ToolStripMenuItem("Deploy saved change…",null,async delegate {
+                    if(details!=this) details.Close();
+                    try {
+                        var draft=new {target,savedReceipt=editor.Get("savedReceipt"),values=editor.Map("savedValues"),recreate=true};
+                        var approval=await Api("config/preview",draft);
+                        if(!IsDisposed && await Confirm(this,"Deploy saved change","config",approval,"")) Navigate("History");
+                    } catch(Exception ex) {
+                        if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Refresh the service and check the saved change in History.";
+                    }
+                }));
             if(editor.Str("portOverride")=="Omitted")
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Review port mismatch…",null,async delegate {
                     if(details!=this) details.Close();
@@ -3082,7 +3093,7 @@ partial class Dashboard {
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
-            target=(plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
+            target=(plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
@@ -3117,6 +3128,7 @@ partial class Dashboard {
             ramGroup?new[]{"Container","RAM cap","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
+            route=="config" && plan.ContainsKey("savedReceipt")?new[]{"Setting","Rollback","Saved file","Docker"}:
             route=="config"?new[]{"Setting","File","Proposed","Docker"}:
             route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
         var exact=DetailPage(review,"Plan details");
@@ -3198,8 +3210,10 @@ partial class Dashboard {
                 else changes.Rows.Add(LabelFor(key),plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
             Fact(exact,"File",Path.GetFileName(plan.Str("path")));
             Fact(exact,"File order",plan.Str("fileChain"));
-            Fact(exact,"Before SHA-256",plan.Str("sha256"));
-            Fact(exact,"After SHA-256",plan.Str("proposed"));
+            bool saved=plan.ContainsKey("savedReceipt");
+            if(saved) Fact(exact,"Save receipt",plan.Str("savedReceipt"));
+            Fact(exact,saved?"Rollback SHA-256":"Before SHA-256",plan.Str("sha256"));
+            Fact(exact,saved?"Saved SHA-256":"After SHA-256",plan.Str("proposed"));
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             if(plan.Map("historical").Count>0) Fact(exact,"Earlier hash match",EarlierFields(plan.Map("historical")));
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
@@ -3220,7 +3234,8 @@ partial class Dashboard {
                 Fact(exact,"Backup checked",When(proof.Get("backup")));
                 Fact(exact,"Previous service hash",proof.Str("previous"));
                 Fact(exact,"Proposed service hash",proof.Str("proposed"));
-                impact="Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash. Current limits stay in place.":"The image and config folder stay in place.");
+                impact=saved?"Replaces this service using the saved file. Requests may fail. Rollback restores the file and service from before the save.":
+                    "Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash. Current limits stay in place.":"The image and config folder stay in place.");
             }
             if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";

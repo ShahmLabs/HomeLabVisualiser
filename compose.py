@@ -378,7 +378,7 @@ def project_config(project,paths,overlay=None,hashes=False,webui_input=False,rep
     return model
 
 
-def historical_match(project,paths,service,spec,stamp):
+def historical_match(project,paths,service,spec,stamp,*,original=None):
     """Ask Compose to hash a small set of earlier fields. Never load an archive as a project."""
     if not stamp or not re.fullmatch("[0-9a-f]{64}",stamp):
         return None
@@ -439,7 +439,21 @@ def historical_match(project,paths,service,spec,stamp):
                 if time.monotonic() >= until:
                     return None
                 tried.add(overlay)
-                if project_config(project,paths,overlay,hashes=True).get(service) == stamp:
+                if original is None:
+                    hashes = project_config(project,paths,overlay,hashes=True)
+                else:
+                    # Both a replacement and an overlay would need Compose's single stdin.
+                    if identity or project!="unowned-services":
+                        break
+                    base = json.loads(original)
+                    entry = base["services"][service]
+                    for key in fields:
+                        if prior.get(key) is None:
+                            entry.pop(key,None)
+                        else:
+                            entry[key] = prior[key]
+                    hashes = project_config(project,paths,hashes=True,replacement=json.dumps(base))
+                if hashes.get(service) == stamp:
                     return dict(snapshot=path.name if proxy else path.parent.name if cpu or path.name == "compose.generated.json" else path.stem,
                                 fields=fields,digest=digest)
         except (OSError,KeyError,TypeError,ValueError,AttributeError,RecursionError,subprocess.SubprocessError):

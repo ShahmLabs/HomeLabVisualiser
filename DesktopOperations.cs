@@ -139,6 +139,14 @@ partial class Dashboard {
             default:return Sentence(action.Replace("health_status: ","Probe "));
         }
     }
+    void CollectorFooter() {
+        if(training || disconnected || snapshotReadMs<0) return;
+        var reads=snapshot.Map("apiTimings").Map("read");
+        footer.Text="Fetch   "+snapshotReadMs+" ms";
+        if(collectorUpdateMs>=0) footer.Text+="    ·    Rows ready   "+collectorUpdateMs+" ms";
+        if(reads.Get("p95Ms")!=null) footer.Text+="    ·    Read P95   "+reads.Str("p95Ms")+" ms";
+        if(reads.Get("samples")!=null) footer.Text+="    ·    "+reads.Str("samples")+" reads    ·    "+reads.Str("errors")+" errors";
+    }
     static string CollectorTime(Obj source,string key) {
         if(source.Yes("pending") || source.Yes("reused") || source.Get("error")!=null || source.Get("waitMs")==null || source.Get(key)==null) return "—";
         return source.Num(key)<1000?source.Str(key)+" ms":(source.Num(key)/1000).ToString("0.##")+" s";

@@ -310,7 +310,7 @@ def scheduler_window(snap, report):
 @mcp.tool(annotations=READ)
 def homelab_status(include_closed: bool=False, incident_offset: int=0,
                    resource_minutes: Literal[15,60,360,1440]=60) -> dict[str,Any]:
-    """Collector freshness, resource costs and 20 incidents per page. For Kuma use kumaAllUp (null without a current monitor inventory), monitors and groups. kumaReview lists the first 10 exceptions. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. finding is the first captured lead, retained after recovery. A possible cause is unconfirmed. Use scheduler.componentId and runId with homelab_task_runs."""
+    """Collector freshness, resource costs and 20 incidents per page. For Kuma use kumaAllUp (null without a current monitor inventory), monitors and groups. kumaReview lists the first 10 exceptions. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. apiTimings measures authenticated requests until response headers, up to 1024 completions over 15 minutes. GET reads, 304 polls and POST requests are separate. P95 requires 20 samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. finding is the first captured lead, retained after recovery. A possible cause is unconfirmed. Use scheduler.componentId and runId with homelab_task_runs."""
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
@@ -337,6 +337,8 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                               p95=values[math.ceil(0.95*len(values))-1],peak=values[-1])
         result["collectorResources"] = costs
     activity = api("activity")
+    if "apiTimings" in activity:
+        result["apiTimings"] = activity["apiTimings"]
     result["dockerStream"] = dict(status=activity["status"],delivery=activity.get("delivery"),lastReceipt=next((r["received"] for r in activity["events"]),None),
                                   lastNotice=next(iter(activity.get("notices",[])),None))
     if freshness(snap,"Windows")=="Current":

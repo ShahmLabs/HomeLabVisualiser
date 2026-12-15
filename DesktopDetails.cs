@@ -1558,6 +1558,17 @@ partial class Dashboard {
                         show("Check CPU","Worker and direct child CPU time across cores. This can exceed run time.");
                     show("CPU chart","Backend and direct scan commands as a share of host CPU between scans.");
                     show("RAM chart","Backend working set at each scan. Dashboard and external services are excluded.");
+                    var timings=snapshot.Map("apiTimings");
+                    if(!training && !disconnected && timings.Count>0) {
+                        show("Local API",When(timings.Get("observed"))+"    ·    Last 15 min, up to 1,024 requests. Server time until response headers.");
+                        foreach(string key in new[]{"read","post","unchanged"}) {
+                            var metric=timings.Map(key);
+                            if(metric.Count==0) continue;
+                            show(key=="read"?"GET reads":key=="post"?"POST requests":"Unchanged polls",
+                                metric.Str("samples")+" requests    ·    "+metric.Str("errors")+" errors    ·    "+
+                                (metric.Get("p95Ms")!=null?"P95 "+metric.Str("p95Ms")+" ms    ·    ":"")+"Peak "+metric.Str("peakMs")+" ms");
+                        }
+                    }
                 }
                 if(page=="Media apps") {
                     if(n.ContainsKey("connection")) {

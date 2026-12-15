@@ -1434,6 +1434,7 @@ partial class Dashboard : Form {
         button.Text=!blocked?"Backups":rotate?"Backups · Rotate":full?"Backups · Full":"Backups · Blocked";
         button.ForeColor=page=="Backups"?Color.White:blocked && !rotate?Amber:NavText;
     }
+    long snapshotReadMs=-1,collectorUpdateMs=-1;
     async void Reload(bool force) {
         if(training || tourHost!=null) return;
         if(force && Board=="Docker activity") { ReadOperation("activity"); return; }
@@ -1444,6 +1445,7 @@ partial class Dashboard : Form {
         var progress=force || snapshot.Count==0?BeginRead(snapshot.Count==0?"Loading local inventory…":"Refreshing "+PageName(page)+"…"):null;
         try {
             bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
+            var timer=System.Diagnostics.Stopwatch.StartNew();
             var data=await Api(compact?"alerts":"topology",null,force);
             if(IsDisposed || training || tourHost!=null) return;
             if(compact) {
@@ -1451,6 +1453,8 @@ partial class Dashboard : Form {
                 return;
             }
             if(data!=null) {
+                snapshotReadMs=timer.ElapsedMilliseconds;
+                collectorUpdateMs=-1;
                 sectionCache.Clear();
                 snapshot=data; nodes=new Obj(); owners=new Obj();
                 foreach(var source in Sources) foreach(var item in (source.Value as Obj).Map("nodes")) {
@@ -1472,7 +1476,13 @@ partial class Dashboard : Form {
                 if((page=="Environment" || page=="Verification" && primary.Enabled && extra.ContainsKey("checks"))
                     && subtitle.Text!="Reading…") LoadSection();
                 else if(Board=="Service reliability") ReadOperation("verification",automatic:true);
-                else if(!endpoints.ContainsKey(page)) Populate();
+                else if(!endpoints.ContainsKey(page)) {
+                    Populate();
+                    if(CollectorCharts && data!=null) {
+                        collectorUpdateMs=timer.ElapsedMilliseconds;
+                        CollectorFooter();
+                    }
+                }
             }
             freshness=next;
         } catch(Exception) {
@@ -1771,6 +1781,7 @@ partial class Dashboard : Form {
                 (viewFilter.Str("kind")=="process"?"    ·    RAM / VRAM in MiB    ·    I/O in KiB/s":"    ·    Esc returns to groups");
         }
         if(showKinds) footer.Text=nodes.Count+" components    ·    Ctrl+F searches all components";
+        if(CollectorCharts) CollectorFooter();
         if(Board=="WUD updates") {
             var report=Sources.Map("WUD");
             var run=report.Map("nodes").Map("coordinator:wud-v19");

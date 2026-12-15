@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 import _winapi
 import base64
+from collections import deque
 from contextlib import closing
 from datetime import datetime
 from functools import lru_cache, partial
@@ -297,6 +298,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events)
     snapshot.update(history(db,snapshot))
+    snapshot["apiTimings"] = api_timings()
     snapshot["flareIdle"] = flare_idle.status.copy()
     snapshot["backupCapacity"] = space
     snapshot["endpoints"] = verification.endpoint_checks(sources)
@@ -673,13 +675,43 @@ def restore_preview(db,request,docker):
     return review
 
 
+# No route, request body, headers or component identifiers enter timing history.
+API_TIMES = deque(maxlen=1024)
+
+
+def api_timings():
+    now = time.monotonic()
+    rows = [row for row in API_TIMES.copy() if now-900<=row[0]<=now]
+    result = dict(observed=time.time(),windowSeconds=900,limit=API_TIMES.maxlen)
+    for group in ("read","post","unchanged"):
+        values = sorted(ms for _,kind,ms,_ in rows if kind==group)
+        if values:
+            result[group] = dict(samples=len(values),peakMs=values[-1],
+                                 errors=sum(failed for _,kind,_,failed in rows if kind==group))
+            if len(values)>=20:
+                result[group]["p95Ms"] = values[(95*len(values)-1)//100]
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def authorized(self):
-        return secrets.compare_digest(self.headers.get("Authorization", "").encode(),
-                                      ("Bearer " + TOKEN).encode())
+        valid = secrets.compare_digest(self.headers.get("Authorization", "").encode(),
+                                       ("Bearer " + TOKEN).encode())
+        if valid:
+            self.api_start = time.monotonic()
+        return valid
+
+    def send_response(self, code, message=None):
+        started = getattr(self,"api_start",None)
+        if started is not None:
+            self.api_start = None
+            now = time.monotonic()
+            group = "unchanged" if code==304 else "read" if self.command=="GET" else "post"
+            API_TIMES.append((now,group,round((now-started)*1000,2),code>=400))
+        super().send_response(code,message)
 
     def local_host(self):
         return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
@@ -953,7 +985,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                     if self.path == "/api/activity":
-                        return self.respond(json.dumps(dict(docker_activity(db),status=stream_status,
+                        return self.respond(json.dumps(dict(docker_activity(db),status=stream_status,apiTimings=api_timings(),
                             ai=dict(local_ai.USAGE),busy=local_ai.LOCK.locked())).encode())
                     if self.path in ("/api/registry","/api/environment"):
                         index = registry.read(db, PROBES["Docker"], json.loads(latest), self.path=="/api/environment")

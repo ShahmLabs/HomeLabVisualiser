@@ -2302,7 +2302,12 @@ class InventoryTests(unittest.TestCase):
     def test_docker_checkpoint_outside_replay_does_not_skip_the_available_window(self):
         from monitoring import docker_activity, docker_resume
         self.db.execute("INSERT INTO docker_checkpoint VALUES(1,1000)")
+        self.assertEqual(docker_resume(self.db,1002,continuous=True),999)
+        self.assertEqual(docker_resume(self.db,1002),702)
         self.assertEqual(docker_resume(self.db,1300),1000)
         self.assertEqual(docker_activity(self.db)["notices"],[])
-        self.assertEqual(docker_resume(self.db,1400),1100)
+        self.assertEqual(docker_resume(self.db,1400,continuous=True),1100)
         self.assertEqual(docker_activity(self.db)["notices"][0]["reason"],"Checkpoint outside replay window")
+        self.assertEqual(docker_resume(self.db,1400),1100)
+        self.assertEqual(docker_resume(self.db,990,continuous=True),690)
+        self.assertEqual(docker_activity(self.db)["notices"][0]["reason"],"Host clock moved back")

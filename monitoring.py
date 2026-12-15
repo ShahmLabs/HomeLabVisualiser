@@ -200,13 +200,15 @@ def docker_activity(db):
     return dict(events=events,delivery=delivery,notices=notices,checkpoint=checkpoint[0] if checkpoint else None)
 
 
-def docker_resume(db, now):
+def docker_resume(db, now, *, continuous=False):
     prior = db.execute("SELECT observed FROM docker_checkpoint WHERE id=1").fetchone()
     if prior:
         if prior[0] < now-300:
             docker_notice(db,"Checkpoint outside replay window")
         elif prior[0] > now+5:
             docker_notice(db,"Host clock moved back")
+        elif continuous:
+            return max(now-300, min(prior[0],now)-1)
     return now-300
 
 

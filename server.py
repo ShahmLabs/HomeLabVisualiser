@@ -398,12 +398,12 @@ def watch_docker():
             "--format", "{{.TimeNano}} {{.Actor.ID}} {{.Action}}"]
     for action in ("create", "destroy", "start", "stop", "die", "restart", "oom", "pause", "unpause", "rename", "health_status"):
         args.extend(["--filter", "event="+action])
-    resume = None
+    continuous = False
     while not stopping.is_set():
         try:
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                 now = int(time.time())
-                since = docker_resume(db,now) if resume is None else max(now-300,min(resume,now))
+                since = docker_resume(db,now,continuous=continuous)
                 until = now+300
                 with subprocess.Popen([*args, "--since", str(since), "--until", str(until)], stdout=subprocess.PIPE,
                                       stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW) as process:
@@ -423,14 +423,14 @@ def watch_docker():
                 if stopping.is_set() or (process.returncode == 0 and time.time() >= until-1):
                     with db:
                         db.execute("REPLACE INTO docker_checkpoint VALUES(1,?)",(min(int(time.time()),until),))
-                    resume = until-1
+                    continuous = True
                     continue
         except (OSError, ValueError, sqlite3.Error, subprocess.TimeoutExpired):
             pass
         if stopping.is_set():
             return
         stream_status = "Disconnected · possible event gap"
-        resume = 0
+        continuous = False
         try:
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
                 if docker_notice(db,"Stream interrupted"):

@@ -1695,9 +1695,12 @@ class InventoryTests(unittest.TestCase):
                     archive.writestr("sonarr.db",data)
                 return dict(name=name,size=path.stat().st_size)
             record = build(image)
-            self.assertEqual(verification.check_zip("sonarr",record)[0],"Passed")
+            evidence = {}
+            self.assertEqual(verification.check_zip("sonarr",record,evidence=evidence)[0],"Passed")
+            self.assertTrue(verification.media_archive_current("sonarr",evidence))
             self.assertEqual(verification.check_zip("sonarr",dict(record,name="../"+name))[0],"Unknown")
             path.write_bytes(path.read_bytes().replace(b"<Port>",b"<Lost>"))
+            self.assertFalse(verification.media_archive_current("sonarr",evidence))
             self.assertEqual(verification.check_zip("sonarr",record)[0],"Failed")
             self.assertEqual(verification.check_zip("sonarr",build(b"not a database"))[0],"Failed")
             self.assertEqual(verification.check_zip("sonarr",build(image,"<Config>"))[0],"Failed")

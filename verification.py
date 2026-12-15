@@ -32,7 +32,7 @@ import probe
 import seerr
 import settings
 
-VERSION = 12
+VERSION = 13
 LOCK = threading.Lock()
 
 
@@ -1890,17 +1890,32 @@ def check_contents(app,archive):
     return "Passed","ZIP, XML and database restore passed · App startup untested"
 
 
-def check_zip(app,record):
-    name = record["name"]
-    if not re.fullmatch(app+r"_backup_v[0-9.]{3,32}_\d{4}\.\d{2}\.\d{2}_\d{2}\.\d{2}\.\d{2}\.zip",name):
-        return "Unknown","Unsupported archive name"
+def media_archive(app,name):
+    if app not in media.APPS or not re.fullmatch(app+r"_backup_v[0-9.]{3,32}_\d{4}\.\d{2}\.\d{2}_\d{2}\.\d{2}\.\d{2}\.zip",name):
+        raise ValueError
     path = media.CONFIG/app/"Backups"/"scheduled"/name
     if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError
+    info = path.stat()
+    return path,info.st_size,digest([app,name,info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns])
+
+
+def media_archive_current(app,row):
+    try:
+        return media_archive(app,row["archive"])[2]==row["archiveStamp"]
+    except (KeyError,ValueError,OSError,RuntimeError,TypeError):
+        return False
+
+
+def check_zip(app,record,*,evidence=None):
+    name = record["name"]
+    try:
+        path,size,stamp = media_archive(app,name)
+    except (ValueError,OSError,RuntimeError):
         return "Unknown","Backup path unverified"
-    before = path.stat()
-    if before.st_size != record["size"]:
+    if size != record["size"]:
         return "Review","File size differs from application"
-    if before.st_size > 32*1024**2:
+    if size > 32*1024**2:
         return "Unknown","Archive exceeds 32 MiB limit"
     try:
         with zipfile.ZipFile(path) as archive:
@@ -1917,9 +1932,11 @@ def check_zip(app,record):
             result = check_contents(app,archive)
     except (zipfile.BadZipFile,EOFError,zlib.error):
         return "Failed","Corrupt ZIP"
-    after = path.stat()
-    if (before.st_ino,before.st_size,before.st_mtime_ns) != (after.st_ino,after.st_size,after.st_mtime_ns):
+    identity = dict(archive=name,archiveStamp=stamp)
+    if not media_archive_current(app,identity):
         return "Review","Archive changed during check"
+    if evidence is not None:
+        evidence.update(identity)
     return result
 
 
@@ -1977,7 +1994,10 @@ def media_checks(rows):
                 continue
             latest = copies[0]
             item["created"] = latest["time"]
-            status,detail = check_zip(app,latest)
+            item["retained"] = len(copies)
+            if len(copies)>1 and latest["time"]>copies[1]["time"]:
+                item["lastGapSeconds"] = latest["time"]-copies[1]["time"]
+            status,detail = check_zip(app,latest,evidence=item)
             item.update(status=status,detail=detail)
             if status == "Passed":
                 interval = media.tasks(app,binding)["Backup"]["interval"]
@@ -2249,6 +2269,8 @@ def report(db, root, snapshot):
             row["invalid"] = "Collector unavailable"
         elif row["source"]=="Backups" and current.get(uid,{}).get("fingerprint")!=row["fingerprint"]:
             row["invalid"] = "Backup pair changed"
+        elif uid.startswith("backup:") and row["source"]=="Media" and "archiveStamp" in row and not media_archive_current(uid[7:],row):
+            row["invalid"] = "Checked archive changed or disappeared"
         elif uid.startswith("wsl:") and row["fingerprint"]!=wsl_fingerprint(source.get("nodes",{}).get(uid,{})):
             row["invalid"] = "WSL registration, state or settings changed"
         elif row.get("source")=="Media" and row.get("container") and (

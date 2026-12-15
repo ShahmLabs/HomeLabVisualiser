@@ -375,11 +375,24 @@ class ComposeDeployment(unittest.TestCase):
             override = "services: {web: {environment: [LANG=C.UTF-8]}}"
             _,specs = deployment.parse(listed,override,"TZ=UTC")
             self.assertEqual(specs["web"]["environment"],{"TZ":"UTC","LANG":"C.UTF-8"})
+            shared = body.replace("{TZ: '${TZ}'}","{TZ: UTC}")+"\n    env_file: [./.env]"
+            _,specs = deployment.parse(shared,override,"TZ=Asia/Amman\nLANG=C\nS6_VERBOSITY=2")
+            self.assertEqual(specs["web"]["environment"],{"TZ":"UTC","LANG":"C.UTF-8","S6_VERBOSITY":"2"})
+            self.assertNotIn("env_file",specs["web"])
+            for invalid in ("","TZ=UTC\nTOKEN=private","TZ=private","TZ=UTC\nTZ=UTC"):
+                with self.assertRaises(ValueError):
+                    deployment.parse(shared,inputs=invalid)
+            default = body.replace("${TZ}","${TZ:-UTC}")
+            for inputs,expected in (("","UTC"),("TZ=","UTC"),("TZ=Asia/Amman","Asia/Amman")):
+                self.assertEqual(deployment.parse(default,inputs=inputs)[1]["web"]["environment"]["TZ"],expected)
+            for invalid in ("${LANG:-UTC}","${TZ:-private}","${TZ-UTC}"):
+                with self.assertRaises(ValueError):
+                    deployment.parse(body.replace("${TZ}",invalid),inputs="TZ=")
             for invalid in ("TZ","TZ=UTC, TZ=UTC","TOKEN=private","TZ=$HOST","null","TZ: UTC"):
                 with self.assertRaises(ValueError):
                     deployment.parse(body.replace("{TZ: '${TZ}'}", "["+invalid+"]"))
             for field in ("privileged: true","command: anything","volumes: [data:/data]",
-                          "ports: ['0.0.0.0:8080:80']","env_file: .env","build: ."):
+                          "ports: ['0.0.0.0:8080:80']","env_file: ../.env","build: ."):
                 with self.assertRaises(ValueError):
                     deployment.parse(body+"\n    "+field,inputs="TZ=UTC")
             with self.assertRaises(ValueError):

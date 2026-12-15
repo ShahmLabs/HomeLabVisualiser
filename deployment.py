@@ -249,10 +249,10 @@ def parse(text,override="",inputs=""):
     used = set()
     for name,spec in services.items():
         patch = extra["services"].get(name,{})
-        common = {"image","environment","restart","mem_limit","cpus"}
+        common = {"image","environment","env_file","restart","mem_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
                 or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck"} or set(patch)-common):
-            raise ValueError("Use image, environment, restart, mem_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
+            raise ValueError("Use image, environment, env_file, restart, mem_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
         if "user" in spec and (not isinstance(spec["user"],str) or not re.fullmatch(r"[1-9][0-9]{0,5}:[1-9][0-9]{0,5}",spec["user"])):
             raise ValueError('Use a quoted non-root UID:GID such as "999:999".')
         paths = set()
@@ -266,6 +266,16 @@ def parse(text,override="",inputs=""):
             paths.add(path)
             attached.add(key)
         env = {}
+        # Resolve the supplied document before either explicit environment layer.
+        for layer in (spec,patch):
+            if "env_file" in layer:
+                source = layer.pop("env_file")
+                if source not in (".env","./.env",[".env"],["./.env"]) or not values:
+                    raise ValueError("Use env_file: .env and supply non-secret settings in Inputs (.env).")
+                if any(v not in PREFERENCES.get(k,()) for k,v in values.items()):
+                    raise ValueError("Use only supported non-secret values in env_file.")
+                env.update(values)
+                used.update(values)
         for layer in (spec,patch):
             fields = layer.get("environment",{})
             if isinstance(fields,list):
@@ -281,9 +291,16 @@ def parse(text,override="",inputs=""):
             if not isinstance(fields,dict):
                 raise ValueError("Use an environment mapping or a list of KEY=value entries.")
             for key,value in fields.items():
-                if value=="${"+key+"}":
-                    used.add(key)
-                    value = values.get(key)
+                ref = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|-)([^{}$]+))?\}",value) if isinstance(value,str) else None
+                if ref:
+                    fallback = ref[3]
+                    if ref[1]!=key or (fallback is not None and fallback not in PREFERENCES.get(key,())):
+                        raise ValueError("Use a matching input name and a supported non-secret default.")
+                    if key in values:
+                        used.add(key)
+                    value = values.get(key,fallback)
+                    if ref[2]==":-" and value=="empty":
+                        value = fallback
                 if type(value) is int:
                     value = str(value)
                 if value not in PREFERENCES.get(key,()):
@@ -307,7 +324,7 @@ def parse(text,override="",inputs=""):
     if attached!=volumes.keys():
         raise ValueError("Remove unused volume declarations. Existing data is retained.")
     if used!=values.keys():
-        raise ValueError("Supply only inputs referenced by the same environment key.")
+        raise ValueError("Use each input in env_file or reference it by the same environment key.")
     return base["name"],services
 
 

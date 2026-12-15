@@ -2527,11 +2527,15 @@ partial class Dashboard {
         form.ClientSize=new Size(D(720),D(514));
         var tabs=new List<Button>();
         var editors=new List<TextBox>();
+        var useInputs=Command(form,"Use .env",233,458,169);
+        var remove=Command(form,"Review removal…",233,458,169);
+        remove.Visible=false;
         var insert=Command(form,"Add probe ▾",416,458,150);
         int selected=0;
         Action<int> select=delegate(int index) {
             selected=index;
             insert.Visible=index==0;
+            useInputs.Visible=index==0 && remove.Tag==null;
             for(int i=0;i<tabs.Count;i++) {
                 editors[i].Visible=i==index;
                 tabs[i].BackColor=i==index?Color.FromArgb(36,84,96):Paper;
@@ -2557,36 +2561,51 @@ partial class Dashboard {
         insert.ContextMenuStrip=probes;
         insert.Click+=delegate { probes.Show(insert,new Point(0,insert.Height)); };
         form.Disposed+=delegate { probes.Dispose(); };
-        Action<string,string[]> option=(label,args)=>{
-            probes.Items.Add(label).Click+=delegate {
-                var box=editors[0];
-                var images=System.Text.RegularExpressions.Regex.Matches(box.Text,@"(?m)^( +)image: +[^\r\n]+");
-                var line=images.Cast<System.Text.RegularExpressions.Match>().FirstOrDefault(m=>
-                    images.Count==1 || (box.SelectionStart>=m.Index && box.SelectionStart<=m.Index+m.Length));
-                if(selected!=0 || line==null) {
-                    status.Text="Place the cursor on the image line in the Compose YAML first.";
-                    return;
+        Action<string[]> insertSetting=args=>{
+            var box=editors[0];
+            var images=System.Text.RegularExpressions.Regex.Matches(box.Text,@"(?m)^( +)image: +[^\r\n]+");
+            var line=images.Cast<System.Text.RegularExpressions.Match>().FirstOrDefault(m=>
+                images.Count==1 || (box.SelectionStart>=m.Index && box.SelectionStart<=m.Index+m.Length));
+            if(selected!=0 || line==null) {
+                status.Text="Place the cursor on the image line in the Compose YAML first.";
+                return;
+            }
+            string indent=line.Groups[1].Value;
+            string key=args==null?"env_file":"healthcheck";
+            var lines=box.Lines;
+            int imageLine=box.GetLineFromCharIndex(line.Index);
+            for(int direction=-1;direction<=1;direction+=2) {
+                for(int i=imageLine+direction;i>=0 && i<lines.Length;i+=direction) {
+                    var text=lines[i];
+                    if(String.IsNullOrWhiteSpace(text) || text.TrimStart().StartsWith("#")) continue;
+                    if(!text.StartsWith(indent)) break;
+                    if(text.StartsWith(indent+key+":")) {
+                        status.Text="This service already has "+key+". Edit the existing entry.";
+                        return;
+                    }
                 }
-                string indent=line.Groups[1].Value;
-                if(box.Text.Substring(line.Index+line.Length).TrimStart('\r','\n').StartsWith(indent+"healthcheck:")) {
-                    status.Text="A check already follows this image. Edit the test line to change it.";
-                    return;
-                }
-                string probe="\r\n"+indent+"healthcheck:\r\n"+indent+"  test: "+Json.Encode(args);
-                if(box.TextLength+probe.Length>box.MaxLength) { status.Text="The file would exceed 16,384 characters."; return; }
-                box.Select(line.Index+line.Length,0);
-                box.SelectedText=probe;
-                box.Focus(); box.ScrollToCaret();
-                status.Text="Check that the image includes "+args[1]+" and has no built-in check."+
-                    (args[1]=="curl"?" Match the port and path to the service inside the container.":"");
-            };
+            }
+            string addition="\r\n"+indent+(args==null?"env_file: .env":"healthcheck:\r\n"+indent+"  test: "+Json.Encode(args));
+            if(box.TextLength+addition.Length>box.MaxLength) { status.Text="The file would exceed 16,384 characters."; return; }
+            box.Select(line.Index+line.Length,0);
+            box.SelectedText=addition;
+            if(args==null) {
+                select(2);
+                status.Text="Enter non-secret KEY=value lines here. Explicit environment values take precedence. No host file is read automatically.";
+                return;
+            }
+            box.Focus(); box.ScrollToCaret();
+            status.Text="Check that the image includes "+args[1]+" and has no built-in check."+
+                (args[1]=="curl"?" Match the port and path to the service inside the container.":"");
         };
+        useInputs.Click+=delegate { insertSetting(null); };
+        Action<string,string[]> option=(label,args)=>probes.Items.Add(label).Click+=delegate { insertSetting(args); };
         option("HTTP · curl",new[]{"CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"});
         option("Redis · ping",new[]{"CMD","redis-cli","-e","-h","127.0.0.1","ping"});
         option("PostgreSQL · readiness",new[]{"CMD","pg_isready","-h","127.0.0.1"});
-        var remove=Command(form,"Review removal…",233,458,169);
-        remove.Visible=false;
-        foreach(var editor in editors) editor.TextChanged+=delegate { remove.Visible=false; remove.Tag=null; };
+        foreach(var editor in editors) editor.TextChanged+=delegate {
+            remove.Visible=false; remove.Tag=null; useInputs.Visible=selected==0;
+        };
         managed.Click+=async delegate {
             managed.Enabled=false;
             try {
@@ -2605,7 +2624,7 @@ partial class Dashboard {
                             MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                         foreach(var box in editors) box.Clear();
                         editors[0].Text=project.Str("text").Replace("\n","\r\n"); select(0);
-                        remove.Tag=project.Str("name"); remove.Visible=!retained;
+                        remove.Tag=retained?null:project.Str("name"); remove.Visible=!retained; useInputs.Visible=retained;
                         status.Text=project.Items("retained").Length>0?
                             "Retained storage on record    ·    "+String.Join(", ",project.Items("retained")):
                             "Last saved settings. Review checks current Docker resources and resolves local image tags again.";

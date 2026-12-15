@@ -51,7 +51,7 @@ partial class Dashboard {
         double span=86400.0/heartbeatSlots.Length;
         double start=heartbeatEnd-86400+span*slot,end=start+span;
         bool offline=Sources.Map("Windows").Rows("offline").Any(w=>w.Num("start")<=start && w.Num("end")>=end);
-        string state=offline?"NOT RUNNING":"No check recorded";
+        string state=offline?"NOT RUNNING":Sources.Map("Kuma").Yes("limited")?"History incomplete":"No check recorded";
         string period=(offline?"PC offline    ·    ":"")+When(start)+" – "+When(end);
         plotNames[0].Text=state; plotNames[0].ForeColor=Blue;
         plotStats[0].Text=period; plotStats[0].ForeColor=Hint;
@@ -95,6 +95,8 @@ partial class Dashboard {
         }
         var flags=TextFormatFlags.NoPadding|TextFormatFlags.SingleLine;
         var bounds=new Rectangle(0,D(25),width,D(22));
+        if(Sources.Map("Kuma").Yes("limited"))
+            TextRenderer.DrawText(g,"Loading earlier checks…",Small,bounds,Hint,flags|TextFormatFlags.HorizontalCenter);
         TextRenderer.DrawText(g,"24h ago",Small,bounds,Hint,flags);
         TextRenderer.DrawText(g,"Now",Small,bounds,Hint,flags|TextFormatFlags.Right);
     }

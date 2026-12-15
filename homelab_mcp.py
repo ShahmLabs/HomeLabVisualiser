@@ -358,6 +358,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                                         if n["kind"]==kind))
     result["kumaAllUp"] = None
     if result["monitors"] and result["collectors"]["Kuma"]["status"]=="Current":
+        result["kumaHistory"] = fields(sources["Kuma"],"historyRead limited")
         if sources["Kuma"].get("assignmentsAvailable"):
             result["monitorsWithMaintenance"] = sum(n["kind"]=="monitor" and bool(n.get("maintenanceRules"))
                                                     for n in sources["Kuma"]["nodes"].values())

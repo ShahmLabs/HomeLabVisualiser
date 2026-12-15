@@ -325,21 +325,37 @@ function failure(msg) {
 const since = Math.floor(Date.now()/1000)-86400;
 let last = Number(process.argv[1]) || 0;
 const at = Number(process.argv[2]);
-if (last && !db.prepare('SELECT 1 FROM heartbeat WHERE id=? AND unixepoch(time)=?').get(last,at)) last = 0;
+const resume = Number(process.argv[3]) || 0;
+const matches = db.prepare('SELECT 1 FROM heartbeat WHERE id=? AND unixepoch(time)=?');
+if (last && (!matches.get(last,at) || (resume && !matches.get(resume,Number(process.argv[4]))))) last = 0;
 let cursor = last ? [last,at] : null;
 let limited = false;
 const query = db.prepare(`
     SELECT id, monitor_id, unixepoch(time) AS stamp, status, ping, CASE WHEN status=0 THEN substr(msg,1,512) END AS failure
-    FROM heartbeat WHERE id > ? ORDER BY id DESC LIMIT 120001
+    FROM heartbeat WHERE id > ? AND id <= ? ORDER BY id DESC LIMIT ?
 `);
-let count = 0;
-for (const item of process.argv[1]==='latest' ? [] : query.iterate(last)) {
-    if (!count && Number.isSafeInteger(item.stamp)) cursor = [item.id,item.stamp];
-    if (++count > 120000) { limited = item.stamp >= since; break; }
-    if (item.stamp < since || !monitors.has(item.monitor_id) || ![0,1,2,3].includes(item.status)) continue;
-    const reason = failure(item.failure);
-    if (reason) reasons.push([item.monitor_id,item.stamp,reason]);
-    history.push([item.monitor_id,item.stamp,item.status,Number.isFinite(item.ping) && item.ping>=0 ? item.ping : null]);
+// Read new checks first. The optional second pair identifies the first unprocessed older check.
+function readChecks(low,high,budget,live) {
+    let count = 0;
+    for (const item of query.iterate(low,high,budget+1)) {
+        if (live && (!cursor || cursor[0]===last) && Number.isSafeInteger(item.stamp)) cursor = [item.id,item.stamp];
+        if (++count > budget) {
+            if (cursor && item.stamp >= since) {
+                cursor.push(item.id,item.stamp);
+                limited = true;
+            }
+            break;
+        }
+        if (item.stamp < since || !monitors.has(item.monitor_id) || ![0,1,2,3].includes(item.status)) continue;
+        const reason = failure(item.failure);
+        if (reason) reasons.push([item.monitor_id,item.stamp,reason]);
+        history.push([item.monitor_id,item.stamp,item.status,Number.isFinite(item.ping) && item.ping>=0 ? item.ping : null]);
+    }
+    return count;
+}
+if (process.argv[1]!=='latest') {
+    const used = readChecks(last,Number.MAX_SAFE_INTEGER,120000,true);
+    if (last && resume && !limited) readChecks(0,resume,Math.min(30000,120000-used),false);
 }
 const {createHash,createHmac,randomBytes} = require('node:crypto');
 const pushChecks = {};

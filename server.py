@@ -95,9 +95,10 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
                 probes = {name:probe for name,probe in probes.items() if name!="Network"}
     interruptible = on_failure and task_signal and task_signal.subscription and probes.get("Events") is task_events
     if probes.get("Kuma") is kuma:
-        cursor = db.execute("""SELECT json_extract(body,'$.cursor[0]'),json_extract(body,'$.cursor[1]')
-                               FROM snapshot WHERE source='Kuma' AND json_extract(body,'$.reasonHistory')=1""").fetchone()
-        if cursor and all(type(n) is int and n>0 for n in cursor):
+        saved = db.execute("""SELECT json_extract(body,'$.cursor'),json_extract(body,'$.limited')
+                              FROM snapshot WHERE source='Kuma' AND json_extract(body,'$.reasonHistory')=1""").fetchone()
+        cursor = json.loads(saved[0]) if saved and saved[0] else []
+        if len(cursor)==(4 if saved and saved[1] else 2) and all(type(n) is int and n>0 for n in cursor):
             probes = dict(probes, Kuma=partial(kuma,cursor))
     # Serialize the Windows and Network PowerShell jobs. Scheduler queries use the native event API.
     with ThreadPoolExecutor(max_workers=1) as inventory, ThreadPoolExecutor(max_workers=2) as pool:

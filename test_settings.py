@@ -318,6 +318,42 @@ class SettingsTests(unittest.TestCase):
                 settings.apply(self.db,second["rollback"])
 
 class EnvironmentTests(unittest.TestCase):
+    def test_stack_preferences_follow_the_verified_container_and_rollback(self):
+        import registry
+        from time import time
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        initialize(db)
+        spec = dict(id="image",environment={"LOG_LEVEL":"info","TZ":"UTC"})
+        plan = dict(before={"web":spec},after={"web":dict(spec,environment={})},
+                    oldHashes={"web":"original"},newHashes={"web":"changed"},verified={"containers":{"web":"id"}})
+        db.execute("""INSERT INTO control_changes(target,approved,plan,outcome)
+                      VALUES('deploy/hv-test',1,?,'Rolled back')""",(json.dumps(plan),))
+        live = ["id","/web","image",None,None,None,"hv-test","web"]+[None]*4+[
+            ["LOG_LEVEL","TOKEN"],None,None,None,None,False,["LOG_LEVEL=info","TOKEN=private"],"original"]
+        node = dict(kind="container",name="web",environment=live[12])
+        docker = dict(nodes={"container:id":node},observed=time())
+        index = dict(missing=[],rows=[],editors={},broker=False)
+        def read():
+            data = registry.environment(dict(sources={"Docker":docker}),index,registry.managed_environment(db,[live]))
+            return {r["key"]:r for r in data["rows"]}
+        rows = read()
+        self.assertEqual((rows["LOG_LEVEL"]["status"],rows["LOG_LEVEL"]["access"]),("Matches","Edit"))
+        self.assertEqual((rows["TZ"]["status"],rows["TZ"]["observed"]),("Differs","Absent"))
+        self.assertTrue(rows["TZ"]["review"])
+        self.assertEqual(rows["TOKEN"]["access"],"Read only")
+        self.assertNotIn("private",str(rows))
+        docker["pending"] = True
+        self.assertNotIn("stack",read()["LOG_LEVEL"])
+        docker["pending"] = False
+        live[19] = "changed"
+        self.assertNotIn("stack",read()["LOG_LEVEL"])
+        db.execute("UPDATE control_changes SET outcome='Verified'")
+        self.assertEqual(read()["TOKEN"]["stackService"],"web")
+        self.assertNotIn("TZ",read())
+        live[0] = "replacement"
+        self.assertNotIn("stack",read()["TOKEN"])
+
     def test_ollama_image_defaults_stay_scoped_when_another_container_shares_the_image(self):
         import discovery
         import registry

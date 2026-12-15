@@ -9,7 +9,7 @@ import compose
 import control
 import deployment
 from discovery import image_defaults
-from environment import KEY, OLLAMA_READINGS, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
+from environment import preferences, KEY, OLLAMA_READINGS, PHOTO_WORKERS, PREFERENCES, WUD_LIMITS
 import local_ai
 import network
 from network import fresh
@@ -51,7 +51,27 @@ def windows_scopes(windows, index, stale):
     return rows
 
 
-def environment(snapshot, index):
+def managed_environment(db, containers):
+    live = {r[0]:r for r in containers}
+    managed = {}
+    for version,target,body,outcome in deployment.latest_projects(db):
+        if outcome not in ("Verified","Rolled back"):
+            continue
+        plan = json.loads(body)
+        specs = plan["after" if outcome=="Verified" else "before"]
+        hashes = plan["newHashes" if outcome=="Verified" else "oldHashes"]
+        for service,cid in plan["verified"]["containers"].items():
+            row = live.get(cid)
+            if (not row or service not in specs or row[17] or (row[6],row[7])!=(target[7:],service)
+                    or row[2]!=specs[service]["id"] or not row[19] or row[19]!=hashes.get(service)):
+                continue
+            saved = {k:v for k,v in specs[service]["environment"].items() if v in PREFERENCES.get(k,())}
+            managed["container:"+cid] = dict(stack=target[7:],stackService=service,stackVersion=version,
+                saved=saved,values=preferences(row[12],row[18],{k:PREFERENCES[k] for k in saved}))
+    return managed
+
+
+def environment(snapshot, index, managed=None):
     """Compare like-for-like observations only. Never resolve interpolations from the host."""
     now = time.time()
     sources = snapshot.get("sources", {})
@@ -88,6 +108,10 @@ def environment(snapshot, index):
         gaps = docker.get("gaps",{}).get(uid,{})
         candidates = {k:v for item in files.get(uid,[]) if item["scope"]=="interpolation candidate"
                       for k,v in item["keys"].items()}
+        stack = (managed or {}).get(uid) if "Docker" not in missing else None
+        saved = stack["saved"] if stack else {}
+        if stack:
+            known = {**known,**stack["values"]}
         chain = {}
         for item in files.get(uid,[]):
             for key,value in item["keys"].items():
@@ -117,7 +141,7 @@ def environment(snapshot, index):
                                                candidate=candidate,scope=item["scope"],rank=rank,
                                                coverage="Stale" if "Docker" in missing else "Partial" if gaps else "Observed"))
                 chain.setdefault(key,[]).append(declaration)
-        for key in sorted(runtime | chain.keys() | (image or {}).keys()):
+        for key in sorted(runtime | chain.keys() | (image or {}).keys() | saved.keys()):
             entries = chain.get(key,[])
             top = next((e for e in entries if e["rank"]=="Highest observed"),None)
             choices = PREFERENCES.get(key,())
@@ -191,9 +215,13 @@ def environment(snapshot, index):
                     row["desired"] = draft["desired"]
                 if draft["status"]=="Source changed":
                     row.update(status="Source changed",review=True)
-            if node.get("stack") and choices and not draft and status!="Stale" and observed in choices:
-                row.update(adapter="deploy",target="deploy/"+node["stack"],access="Edit",
-                           stack=node["stack"],stackService=node["stackService"])
+            if stack:
+                row.update(stack=stack["stack"],stackService=stack["stackService"],stackVersion=stack["stackVersion"])
+                if key in saved:
+                    result = "Masked" if observed=="Masked" else "Matches" if observed==saved[key] else "Differs"
+                    row.update(source="Saved stack",declared=saved[key],status=result,review=result!="Matches")
+                if choices and not draft and (key in saved or observed in choices):
+                    row.update(adapter="deploy",target="deploy/"+stack["stack"],access="Edit")
             rows.append(row)
 
     windows = sources.get("Windows",{})
@@ -838,7 +866,7 @@ def read(db, docker, snapshot, variables_only=False):
     index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
     if variables_only:
         index.update(session=report.get("session"),sessionAt=report.get("observed"))
-        result = environment(snapshot,index)
+        result = environment(snapshot,index,managed_environment(db,containers) if containers else None)
         sources = {s["uid"] for s in result["files"]}
         result["deployment"] = [item for item in compose.source_layers(containers or []) if item["uid"] in sources]
         return result

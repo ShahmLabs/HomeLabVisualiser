@@ -463,7 +463,8 @@ partial class Dashboard : Form {
             }
             if(showOwners && e.RowIndex>=0 && e.ColumnIndex==3) {
                 var owner=visible[e.RowIndex];
-                FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
+                if(owner.record.ContainsKey("managedService")) ManageStack(owner.id,owner.record.Map("managedService"));
+                else FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
                 return;
             }
             if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name=="Tracking") { ComposeTracking(visible[e.RowIndex]); return; }
@@ -498,6 +499,9 @@ partial class Dashboard : Form {
             e.SuppressKeyPress=true;
             if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Tracking" && Selected!=null)
                 ComposeTracking(Selected);
+            else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==3 &&
+                    Selected!=null && Selected.record.ContainsKey("managedService"))
+                ManageStack(Selected.id,Selected.record.Map("managedService"));
             else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 &&
                     Selected!=null && Selected.record.ContainsKey("reviewTarget"))
                 InspectOverride(Selected);

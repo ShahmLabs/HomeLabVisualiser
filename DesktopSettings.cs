@@ -101,8 +101,9 @@ partial class Dashboard {
                         reason="Inspect override →";
                     }
                 }
+                if(first.ContainsKey("stack")) owner["managedService"]=first;
                 Row(group.Key,owner,EnvironmentOwner(first),
-                    group.Count().ToString(),compared.ToString(),OwnerAccess(group),reason==""?"—":reason);
+                    group.Count().ToString(),compared.ToString(),owner.ContainsKey("managedService")?"Service settings":OwnerAccess(group),reason==""?"—":reason);
             }
         } else if(CompareWindows) {
             Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source");
@@ -152,8 +153,8 @@ partial class Dashboard {
                 string id=n.Str("uid",source)+"/"+key;
                 string status=EnvironmentStatus(n);
                 if(status=="Candidate") status="Project .env";
-                if(image && status=="Matches") status="Matches file";
-                if(image && status=="Differs") status="Differs from file";
+                if(image && status=="Matches") status=source=="Saved stack"?"Matches stack":"Matches file";
+                if(image && status=="Differs") status=source=="Saved stack"?"Differs from stack":"Differs from file";
                 string declared=mapped && n.ContainsKey("mapStatus")?
                     (n.Str("mapped")=="No declaration"?"—":SettingValue(n,"mapped")):SettingValue(n,"declared");
                 Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,

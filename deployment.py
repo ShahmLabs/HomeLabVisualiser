@@ -137,6 +137,8 @@ class FlareIdle:
         if not identity:
             return
         state = self.status
+        state.pop("reclaimableBytes",None)
+        state.pop("totalBytes",None)
         state.update(uid=identity["uid"],checked=time.time())
         try:
             if not control.LOCK.acquire(blocking=False):
@@ -165,7 +167,8 @@ class FlareIdle:
                 state.update(state="Idle",lastTrim=time.time(),beforeBytes=before,afterBytes=after)
                 self.cpu = 0
             else:
-                cpu,cache,_,_ = map(int,result)
+                cpu,cache,_,total = map(int,result)
+                state.update(reclaimableBytes=max(0,cache),totalBytes=total)
                 if not self.cpu or baseline or cpu<self.cpu or cpu-self.cpu>=500000:
                     self.cpu,self.since = cpu,now
                 state["state"] = "Idle" if cache<=64*1024**2 else "Watching"

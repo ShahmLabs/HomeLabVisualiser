@@ -148,6 +148,7 @@ class ComposeDeployment(unittest.TestCase):
                 run.return_value.stdout = output
                 idle.tick(db)
                 self.assertEqual(run.call_args.args[0][-1],baseline)
+                self.assertEqual(idle.status.get("reclaimableBytes"),None if output.startswith((b"busy",b"trim")) else 90000000)
             self.assertEqual(idle.status["afterBytes"],80000000)
             run.reset_mock()
             current.return_value = dict(identity,uid="container:"+"b"*64)

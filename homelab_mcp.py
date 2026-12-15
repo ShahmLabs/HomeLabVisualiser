@@ -270,7 +270,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
-    result["flareIdle"] = fields(snap.get("flareIdle",{}),"state checked beforeBytes afterBytes lastTrim")
+    result["flareIdle"] = fields(snap.get("flareIdle",{}),"state checked totalBytes reclaimableBytes beforeBytes afterBytes lastTrim")
     uid = "visualizer:collector"
     readings = (snap.get("trends",{}).get(uid,[]) if resource_minutes<=60
                 else api("trend",dict(uid=uid,seconds=resource_minutes*60))["points"])

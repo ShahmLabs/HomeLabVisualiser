@@ -270,7 +270,10 @@ partial class Dashboard {
                 if(node.ContainsKey("restartTarget") || node.ContainsKey("stack")) show("Restart policy",PolicyName(node.Str("restartPolicy")));
                 if(node.Str("name")=="flaresolverr") {
                     var idle=snapshot.Map("flareIdle");
-                    show("Idle cleanup",idle.Str("state","Off"));
+                    string cleanup=idle.Str("state","Off");
+                    if(idle.Str("uid")==id && idle.Get("reclaimableBytes")!=null)
+                        cleanup+="    ·    "+Capacity(idle.Get("reclaimableBytes"))+" reclaimable of "+Capacity(idle.Get("totalBytes"));
+                    show("Idle cleanup",Fresh("Docker")?cleanup:"Stale");
                     if(idle.Get("lastTrim")!=null) show("Last cleanup",Capacity(idle.Get("beforeBytes"))+" → "+Capacity(idle.Get("afterBytes"))+"    ·    "+When(idle.Get("lastTrim")));
                 }
                 if(Fresh("Docker") && node.ContainsKey("runtimeBlocker")) show("Control",node.Str("runtimeBlocker"));

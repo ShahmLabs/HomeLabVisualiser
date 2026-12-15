@@ -13,7 +13,10 @@ if (!$serial) { exit 2 }
 $ssd = @(Get-CimInstance -Namespace $ns -ClassName MSFT_PhysicalDisk -Filter 'MediaType=4 AND BusType<>15 AND BusType<>16' -OperationTimeoutSec 5 |
     Where-Object { $_.DeviceId -eq "$($drive.Index)" -and "$($_.SerialNumber)".Trim() -eq $serial })
 if ($ssd.Count -ne 1) { exit 2 }
-$counter = @(Get-CimAssociatedInstance -InputObject $ssd[0] -Association MSFT_PhysicalDiskToStorageReliabilityCounter -ResultClassName MSFT_StorageReliabilityCounter -OperationTimeoutSec 8)
+# Use the same provider method as Get-StorageReliabilityCounter -PhysicalDisk.
+$result = Invoke-CimMethod -Namespace $ns -ClassName PS_StorageCmdlets -MethodName GetStorageReliabilityCounter -Arguments @{PhysicalDisk=$ssd[0]} -OperationTimeoutSec 8
+if ($result.ReturnValue -ne 0) { exit 3 }
+$counter = @($result.StorageReliabilityCounter)
 if ($counter.Count -ne 1 -or $null -eq $counter[0].Wear -or $counter[0].Wear -gt 100) { exit 3 }
 # Reserve low exit codes for failed reads. Zero wear is a valid observation.
 exit (1000 + [int]$counter[0].Wear)

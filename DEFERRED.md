@@ -57,6 +57,8 @@ The installed release passed package integrity, shortcut and MCP checks. An offs
 
 ## Outstanding acceptance and coverage
 
+- Implement the plan’s guided onboarding and contextual help. Offer the full interactive tour at first launch, replay any section or the full tour from Settings, and provide a small native **?** popup for each feature. Use labeled, disposable sample data with no path to live actions.
+
 - Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.
 - Verify empty directory override removal and History restore on an authorized live change. Isolated checks covered changed machine and user values, effective session changes and restoration.
 - Exercise Windows environment, startup task, Jellyfin and media writes with separate approvals. For import preferences, verify copy method and free-space behavior separately on eligible future transfers. Verify restore after interrupted writes and across applications. The successful polling interval rollback only covers the visualizer.

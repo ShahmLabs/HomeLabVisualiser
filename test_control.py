@@ -1433,6 +1433,9 @@ class ComposeOverrides(unittest.TestCase):
             service = json.loads(result["probeDraft"])["services"]["awac-gateway"]
             self.assertEqual(set(service),{"healthcheck"})
             self.assertEqual(service["healthcheck"]["test"][1:],run.call_args.args[0][5:])
+            instruction = result["imageProbe"].splitlines()[-1]
+            self.assertTrue(instruction.startswith("HEALTHCHECK --interval=60s --timeout=5s --start-period=60s --retries=3 CMD "))
+            self.assertEqual(json.loads(instruction.split(" CMD ",1)[1]),service["healthcheck"]["test"][1:])
 
     def test_pocketrisu_replacement_requires_idle_clients_and_empty_backup_folder(self):
         row = self.row

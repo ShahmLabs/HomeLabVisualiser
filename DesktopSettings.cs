@@ -3360,7 +3360,9 @@ partial class Dashboard {
         string caption=template?"Current Docker preferences":aliases?"Network aliases for owner review":"Compose draft for owner review";
         bool probe=!template && report.Get("probeDraft")!=null;
         if(probe) { ext=".healthcheck.review.json"; caption="HTTP health check for owner review"; }
-        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":probe?"probeDraft":aliases?"aliasDraft":"override"))) {
+        bool image=probe && report.Get("imageProbe")!=null;
+        if(image) { ext=".healthcheck.Dockerfile"; caption="AWAC relay Dockerfile fragment"; }
+        if(SaveEnvironmentFile(sheet,name,ext,caption,report.Str(template?"template":image?"imageProbe":probe?"probeDraft":aliases?"aliasDraft":"override"))) {
             save.Text="Saved"; save.Enabled=false;
         }
     }
@@ -3551,7 +3553,7 @@ partial class Dashboard {
                         (model.Yes("relayHashReproduced")?"Gateway model list":"PocketRisu home page"));
                     if(report.Get("probeDraft")!=null) show("HTTP probe",report.Yes("probeEditable")?
                         "Save the check now. It runs every 60 s after recreation.":model.Yes("relayHashReproduced")?
-                        "AWAC must include the probe in its pinned image. Export for review.":"Export for owner review. Requires recreation.");
+                        "Export the Dockerfile fragment for AWAC’s next relay image.":"Export for owner review. Requires recreation.");
                 }
                 if(model.Yes("probeSaved")) {
                     show("HTTP probe","Saved · Requires container replacement");

@@ -958,6 +958,13 @@ def check_probe(result,row,base,paths,command):
         if run.returncode==0:
             result["probeCheck"] = "Passed"
             result["probeDraft"] = json.dumps(draft,indent=2)+"\n"
+            if service=="awac-gateway":
+                result["imageProbe"] = (
+                    "# AWAC relay Dockerfile fragment for the final image stage\n"
+                    f"# Tested against {row[2]}\n"
+                    f"HEALTHCHECK --interval={probe['interval']} --timeout={probe['timeout']} "
+                    f"--start-period={probe['start_period']} --retries={probe['retries']} "
+                    f"CMD {json.dumps(command)}\n")
         elif run.returncode==1:
             result["probeCheck"] = "Failed"
     except subprocess.TimeoutExpired:
@@ -1339,7 +1346,8 @@ def review(db,draft,docker):
                   health=row[5] or "Unknown",image=row[2],fileChain=item["owner"]["state"],layers=len(item["owner"].get("files",[])),
                   runtimeLayers=len(item["files"]),files=item["files"],mappedFiles=item["owner"].get("files",[]),
                   model=model,status=comparison_status(model),deployable=False,readOnly=inspect,
-                  override=export,aliasDraft=alias_export,probeDraft=model.pop("probeDraft",None),template=None if inspect else template,
+                  override=export,aliasDraft=alias_export,probeDraft=model.pop("probeDraft",None),
+                  imageProbe=model.pop("imageProbe",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
     if target==CPU_TARGET and alias_export and model.get("historical") and row[5]=="healthy":
@@ -1383,7 +1391,7 @@ def review(db,draft,docker):
         report["restrictions"].append("AWAC checks the Docker probe against its pinned image. A Compose-only probe fails that check.")
         report["steps"] = [
             "Confirm the live file chain with AWAC. The reconstructed hash does not verify the protected file on disk.",
-            "Have AWAC build and pin a relay image with the probe. Preserve the original image, configuration and mounts for rollback.",
+            "Build and pin the relay through AWAC. Update its image manifest, override and activation pin together. Preserve the prior release for rollback.",
             "Schedule a gateway interruption only after checking active clients and AWAC maintenance clearance.",
             "After approved deployment, verify Docker health, the model list and AWAC routing. On failure restore the original relay through AWAC."]
     elif "backupStorage" in model and row[5]:

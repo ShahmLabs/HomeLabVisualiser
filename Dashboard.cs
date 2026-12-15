@@ -2066,7 +2066,10 @@ partial class Dashboard : Form {
         }
         secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
         if(page=="Containers") Arrange();
-        if(page=="Backups") secondary.Visible=secondary.Enabled;
+        if(page=="Backups") {
+            secondary.Visible=secondary.Enabled;
+            if(backupBusy) primary.Enabled=secondary.Enabled=false;
+        }
         if(page=="History") {
             secondary.Enabled=r!=null && (r.record.Str("restore")!="" || r.record.Yes("recover"));
             if(r!=null && r.record.Yes("recover")) secondary.Text="Review recovery";

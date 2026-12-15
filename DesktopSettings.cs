@@ -380,11 +380,16 @@ partial class Dashboard {
         f.Controls.Add(button);
         return button;
     }
+    bool backupBusy;
     async void Run(string path, object request) {
+        if(path=="backups") {
+            if(backupBusy) return;
+            backupBusy=true;
+        }
         int id=generation;
         primary.Enabled=secondary.Enabled=false;
         var progress=BeginRead(path=="acknowledge"?
-            "Recording incident acknowledgement…":path=="backups"?"Processing the selected backup…":"Updating "+PageName(page)+"…");
+            "Recording incident acknowledgement…":request is Obj && ((Obj)request).Str("action")=="verify"?"Checking archive "+((Obj)request).Str("name")+"…":"Creating encrypted backup…");
         try {
             var result=await Api(path,request);
             if(id!=generation || IsDisposed) return;
@@ -392,7 +397,11 @@ partial class Dashboard {
             else if(path=="backups") Navigate("Backups",ownerId:variableOwner,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(id==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Request failed. Refresh to verify the outcome.";
-        } finally { progress.Dispose(); if(!IsDisposed && id==generation) Actions(); }
+        } finally {
+            progress.Dispose();
+            if(path=="backups") backupBusy=false;
+            if(!IsDisposed && (id==generation || path=="backups" && page=="Backups")) Actions();
+        }
     }
     void More() {
         var r=Selected;
@@ -630,14 +639,15 @@ partial class Dashboard {
                 if(broker==null || requireDelay && !SessionBroker(broker)) {
                     detail.Text="The installed broker cannot start this session. Check the administrator installation."; return;
                 }
+                status.Text="Waiting for Windows approval…"; status.Refresh();
                 RequestBroker(broker,false);
                 status.Text="Waiting for the broker…"; detail.Text="";
                 await Task.Delay(1500);
                 if(!f.IsDisposed && f.Visible) await check();
             } catch(System.ComponentModel.Win32Exception ex) {
-                start.Enabled=true;
+                start.Enabled=true; status.Text="Admin session offline";
                 detail.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not start the broker.";
-            } catch(Exception) { detail.Text="Check the installed broker and PowerShell permissions."; }
+            } catch(Exception) { status.Text="Session unavailable"; start.Enabled=true; detail.Text="Check the installed broker and PowerShell permissions."; }
         };
         end.Click+=async delegate {
             end.Enabled=false;
@@ -847,17 +857,23 @@ partial class Dashboard {
         return form;
     }
     async void PreviewRecoveryCopy() {
+        if(backupBusy) return;
+        backupBusy=true;
         int token=generation;
         string disk=variableOwner;
-        primary.Enabled=false; footer.Text="Checking backup destination…";
+        primary.Enabled=secondary.Enabled=false; footer.Text="Checking backup destination…";
         try {
-            var approval=await Api("backups",new {action="plan",disk});
+            Obj approval;
+            using(var progress=BeginRead("Checking backup destination and retention limits…"))
+                approval=await Api("backups",new {action="plan",disk});
             if(IsDisposed || token!=generation) return;
             using(var form=RecoveryCopySheet(approval)) {
                 if(form.ShowDialog(this)!=DialogResult.OK) { Filter(); return; }
             }
             footer.Text="Creating and checking encrypted backup…";
-            var result=await Api("backups",new {action="store",disk,plan=approval.Map("plan"),fingerprint=approval.Str("fingerprint")});
+            Obj result;
+            using(var progress=BeginRead("Creating encrypted backup and checking database startup…"))
+                result=await Api("backups",new {action="store",disk,plan=approval.Map("plan"),fingerprint=approval.Str("fingerprint")});
             if(IsDisposed || token!=generation) return;
             if(result.Yes("failed") || result.Str("startup")!="Passed")
                 MessageBox.Show(this,"File created. Check integrity and database startup before relying on it.","Backup needs review");
@@ -866,7 +882,10 @@ partial class Dashboard {
             Navigate("Backups",ownerId:disk,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Refresh the disk and check for the file before retrying.";
-        } finally { if(!IsDisposed && token==generation) Actions(); }
+        } finally {
+            backupBusy=false;
+            if(!IsDisposed && page=="Backups") Actions();
+        }
     }
     async void PreviewBackupLimits() {
         int token=generation;
@@ -4506,15 +4525,27 @@ partial class Dashboard {
             }
             if(choice!=DialogResult.Retry || recheck==null) return false;
             parent.Enabled=false;
-            try { approval=await recheck(); }
+            try {
+                using(var progress=new BusyLine(parent,"Rechecking "+caption+"…",D(40)))
+                    approval=await recheck();
+            }
             finally { if(!parent.IsDisposed) parent.Enabled=true; }
             if(parent.IsDisposed || !parent.Visible) return false;
         }
         parent.Enabled=false;
         try {
             Obj response;
-            using(var progress=new BusyLine(parent,"Applying and checking "+caption+"…",D(40)))
-                response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
+            try {
+                using(var progress=new BusyLine(parent,"Applying and checking "+caption+"…",D(40)))
+                    response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
+            } catch(ApiError) { throw; }
+            catch(Exception ex) {
+                if(!parent.IsDisposed) MessageBox.Show(parent,
+                    (ex is OperationCanceledException?"The request timed out.":"No change receipt was received.")+
+                    " The change may have taken effect. Check History and the current value before trying again.",
+                    caption+" · Outcome unknown",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                return false;
+            }
             if(response.ContainsKey("receipts")) {
                 var receipts=response.Rows("receipts").ToArray();
                 if(route=="latency" || route=="ram" || route=="watch") {
@@ -4527,7 +4558,9 @@ partial class Dashboard {
                     "Staging receipts",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)==DialogResult.Yes) {
                     var undo=approval.Map("plan").Rows("changes").Select(item=>new {target=item.Str("target"),source=item.Str("source"),
                         values=item.Map("before"),version=receipts.Single(r=>r.Str("target")==item.Str("target")).Get("id")}).ToArray();
-                    var reversal=await Api("compose/preview",new {changes=undo});
+                    Obj reversal;
+                    using(var progress=new BusyLine(parent,"Checking previous Compose overrides…",D(40)))
+                        reversal=await Api("compose/preview",new {changes=undo});
                     parent.Enabled=true;
                     await Confirm(parent,"Restore previous overrides","compose",reversal,"Review the restoration before saving.");
                 } else if(!caption.StartsWith("Stage ")) MessageBox.Show(parent,lines,"Restoration receipts");

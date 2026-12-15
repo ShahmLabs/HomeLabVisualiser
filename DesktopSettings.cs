@@ -2379,7 +2379,7 @@ partial class Dashboard {
                     int selected=((ComboBox)field.Value).SelectedIndex;
                     if(selected>0) pinned[field.Key]=options[field.Key][selected];
                 }
-                Profiles(form,r.id.Split('/')[1],pinned,n.Map("observed"),load);
+                using(var sheet=ProfileSheet(r.id.Split('/')[1],pinned,n.Map("observed"),load)) sheet.ShowDialog(form);
             };
             if(page=="Environment" && controls.ContainsKey(focus) && !n.Yes("sourceChanged")) {
                 var field=extra.Rows("rows").FirstOrDefault(v=>v.Str("target")==r.id && v.Str("uid")==n.Str("uid") &&
@@ -2723,30 +2723,38 @@ partial class Dashboard {
         profile.Click+=async delegate {
             profile.Enabled=false;
             try {
-                var data=await Api("profiles");
+                string text=editors[0].Text,inputs=editors[2].Text;
+                var data=await Api("deploy/profiles",new {text=text,inputs=inputs});
                 if(form.IsDisposed || !profile.Visible) return;
+                if(editors[0].Text!=text || editors[2].Text!=inputs) { status.Text="Draft changed. Reopen Profile."; return; }
+                Action<Obj> pick=row=>{
+                    chooseProfile(row);
+                    status.Text=row==null?"References use Inputs and explicit defaults.":
+                        "Use matching references such as ${TZ}. Inputs take priority. Available keys   ·   "+
+                        String.Join(", ",row.Map("effective").Keys);
+                };
                 var menu=new ContextMenuStrip {Font=TextFont};
                 menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
                 menu.Items.Add(new ToolStripMenuItem("No profile",null,delegate {
-                    chooseProfile(null);
-                    status.Text="References use Inputs and explicit defaults.";
+                    pick(null);
                 }) {Checked=selectedProfile==null});
-                foreach(var row in data.Rows("profiles").Where(p=>p.Str("project")=="" || p.Str("project").StartsWith("hv-"))) {
+                foreach(var row in data.Rows("profiles")) {
                     string scope=row.Str("project")==""?"Shared":row.Str("project");
                     menu.Items.Add(new ToolStripMenuItem(row.Str("name")+"   ·   "+scope,null,delegate {
-                        chooseProfile(row);
-                        status.Text="Use matching references such as ${TZ}. Inputs take priority. Available keys   ·   "+
-                            String.Join(", ",row.Map("effective").Keys);
+                        pick(row);
                     }) {Checked=selectedProfile!=null && selectedProfile.Str("id")==row.Str("id")});
                 }
-                if(menu.Items.Count==1 && selectedProfile==null) {
-                    menu.Dispose();
-                    status.Text="No shared or hv- profiles. Save one from Edit draft → Profiles or use MCP.";
-                    return;
-                }
+                Action manage=delegate {
+                    using(var sheet=ProfileSheet(data.Str("project"),data.Map("values"),null,pick,data.Str("errorInputs"),
+                        id=>{ if(selectedProfile.Str("id")==id) pick(null); }))
+                        sheet.ShowDialog(form);
+                };
+                if(menu.Items.Count==1 && selectedProfile==null) { menu.Dispose(); manage(); return; }
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(data.Map("values").Count>0?"Save inputs or manage…":"Manage profiles…",null,delegate { manage(); });
                 menu.Show(profile,new Point(0,profile.Height));
-            } catch(Exception) {
-                if(!form.IsDisposed) status.Text="Could not read profiles. Check the collector connection.";
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Could not read profiles. Check the collector connection.";
             } finally { if(!form.IsDisposed) profile.Enabled=true; }
         };
         var probes=new ContextMenuStrip {Font=TextFont};

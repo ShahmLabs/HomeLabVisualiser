@@ -248,6 +248,28 @@ def document(name,services):
     return result
 
 
+def project_profiles(db,request):
+    text,inputs = request.get("text"),request.get("inputs","")
+    if not all(isinstance(v,str) and len(v)<=16384 for v in (text,inputs)):
+        raise ValueError("Use documents up to 16 KiB each.")
+    try:
+        base = compose_document(text)
+        name = base.get("name") if isinstance(base,dict) else None
+    except (ValueError,TypeError,RecursionError,OverflowError):
+        name = None
+    if not isinstance(name,str) or not re.fullmatch(NAME,name):
+        raise ValueError("Set a valid hv- project name in Compose before choosing a profile.")
+    result = dict(project=name,profiles=[p for p in profiles(db) if p["project"] in ("",name)])
+    try:
+        values = declarations(inputs.splitlines())
+        if any(v not in PREFERENCES.get(k,()) for k,v in values.items()):
+            raise ValueError
+        result["values"] = values
+    except ValueError:
+        result["errorInputs"] = "Use unique, supported non-secret KEY=value lines to save a profile."
+    return result
+
+
 def deployment_profile(db,uid):
     if type(uid) is int:
         for profile in profiles(db):

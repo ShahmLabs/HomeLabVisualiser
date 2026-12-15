@@ -627,7 +627,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/assistant/preview", "/api/assistant/apply",
                              "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
-                             "/api/deploy/preview", "/api/deploy/apply",
+                             "/api/deploy/profiles", "/api/deploy/preview", "/api/deploy/apply",
                              "/api/power/preview", "/api/power/apply",
                              "/api/idle/preview", "/api/idle/apply",
                              "/api/restart/preview", "/api/restart/apply",
@@ -653,7 +653,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = (65536 if self.path in ("/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
+            limit = (65536 if self.path in ("/api/deploy/profiles","/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
                      16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
@@ -778,6 +778,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/restart/apply":
                     result = deployment.restart_apply(db,request)
                     docker_changed.set()
+                elif self.path == "/api/deploy/profiles":
+                    result = deployment.project_profiles(db,request)
                 elif self.path == "/api/deploy/preview":
                     result = deployment.preview(db,request)
                 elif self.path == "/api/deploy/apply":

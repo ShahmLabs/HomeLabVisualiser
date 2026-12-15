@@ -488,42 +488,66 @@ partial class Dashboard {
         }
     }
 
-    void Profiles(Form parent,string project,Obj pinned,Obj observed,Action<Obj> load) {
-        using(var f=Sheet("Compose profiles · "+project,474)) {
+    Form ProfileSheet(string project,Obj pinned,Obj observed,Action<Obj> load,string inputError="",Action<string> removed=null) {
+            bool deployment=observed==null;
+            var f=Sheet("Compose profiles · "+project,515);
             var list=new ListBox {AccessibleName="Base profile",BorderStyle=BorderStyle.FixedSingle,IntegralHeight=false};
-            list.SetBounds(D(20),D(20),D(550),D(117));
-            var effective=Caption("",TextFont,Ink); effective.SetBounds(D(20),D(143),D(550),D(66));
-            var apply=Command(f,"Load into draft",20,211,159);
-            var remove=Command(f,"Remove",455,211,115);
-            var values=Caption("New profile overrides    "+(pinned.Count==0?"Choose values in the editor first.":Val(pinned)),TextFont,Hint);
-            values.SetBounds(D(20),D(251),D(550),D(54));
+            list.SetBounds(D(20),D(18),D(550),D(96));
+            var apply=Command(f,deployment?"Select profile":"Load into draft",20,123,159);
+            var remove=Command(f,"Remove",455,123,115);
+            var table=ReviewTable("Profile and overrides");
+            table.SetBounds(D(20),D(171),D(550),D(158));
+            table.Columns.Add("Variable","Variable");
+            table.Columns.Add("Base","Profile");
+            table.Columns.Add("Value",deployment?"Inputs":"Overrides");
+            table.Columns[0].FillWeight=335;
+            table.Columns[0].DefaultCellStyle.Font=Small;
+            table.RowTemplate.Height=D(25);
+            table.DefaultCellStyle.Padding=new Padding(D(4),0,0,0);
+            var values=Caption("",Small,Hint);
+            values.SetBounds(D(20),D(330),D(550),D(34));
             var name=new TextBox {AccessibleName="New profile name",MaxLength=48};
-            name.SetBounds(D(20),D(311),D(265),D(30));
-            var shared=new CheckBox {Text="All projects",AutoSize=true};
-            shared.Location=new System.Drawing.Point(D(300),D(313));
-            var save=Command(f,"Save profile",438,306,132);
-            var error=Caption("",Small,Amber); error.SetBounds(D(20),D(348),D(550),D(54));
-            f.Controls.AddRange(new Control[]{list,effective,values,name,shared,error});
-            var cancel=Command(f,"Close",457,417,113); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
+            name.SetBounds(D(20),D(368),D(265),D(30));
+            var shared=new CheckBox {Text="All projects",AutoSize=true,FlatStyle=FlatStyle.Flat,ForeColor=Ink};
+            shared.FlatAppearance.CheckedBackColor=Selection;
+            shared.Location=new System.Drawing.Point(D(300),D(370));
+            var save=Command(f,"Save profile",438,363,132);
+            var error=Caption("",Small,Amber); error.SetBounds(D(20),D(406),D(550),D(40));
+            f.Controls.AddRange(new Control[]{list,table,values,name,shared,error});
+            var cancel=Command(f,"Close",457,455,113); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
             Obj[] profiles=new Obj[0];
             Func<Obj> selected=()=>list.SelectedIndex>0?profiles[list.SelectedIndex-1]:null;
-            Func<Obj> supported=()=>selected().Map("effective").Where(p=>observed.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
+            Func<Obj> supported=()=>selected().Map("effective").Where(p=>deployment || observed.ContainsKey(p.Key)).ToDictionary(p=>p.Key,p=>p.Value);
             Action state=delegate {
                 var row=selected();
                 var usable=supported();
-                effective.Text=row==null?"Select a profile to load it or use it as the base for a new profile.":
-                    (usable.Count==0?"No supported fields on this service.":Val(usable))+
-                    (row.Map("effective").Count>usable.Count?"   ·   Other keys skipped on load.":"");
+                var inherited=row.Map("effective");
+                table.Rows.Clear();
+                foreach(var key in inherited.Keys.Union(pinned.Keys).OrderBy(k=>k)) {
+                    int i=table.Rows.Add(key,inherited.Str(key,"—"),pinned.Str(key,"—"));
+                    if(!deployment && !observed.ContainsKey(key)) table.Rows[i].DefaultCellStyle.ForeColor=Hint;
+                    if(pinned.ContainsKey(key) && inherited.ContainsKey(key) && pinned.Str(key)!=inherited.Str(key))
+                        table.Rows[i].Cells[2].Style.ForeColor=Sea;
+                }
+                table.ClearSelection();
+                values.ForeColor=inputError==""?Hint:Amber;
+                values.Text=inputError!=""?inputError:inherited.Count>usable.Count?"Only supported fields load into this service.":
+                    pinned.Count==0?(deployment?"Enter settings in Inputs (.env) to save a profile.":"Choose overrides in the editor to save a profile."):
+                    deployment?"Inputs take priority. Profiles supply matching references only.":"Save the overrides as a new profile.";
                 apply.Enabled=usable.Count>0;
                 remove.Enabled=row!=null;
-                shared.Enabled=row.Str("project")=="";
-                if(!shared.Enabled) shared.Checked=false;
+                shared.Visible=row.Str("project")=="";
+                shared.Enabled=list.Enabled;
+                if(row.Str("project")!="") shared.Checked=false;
                 save.Enabled=list.Enabled && pinned.Count>0 && name.Text.Trim()!="";
                 save.Text=row==null?"Save profile":"Save derived";
             };
             list.SelectedIndexChanged+=delegate { state(); };
-            name.TextChanged+=delegate { state(); };
-            apply.Click+=delegate { load(supported()); f.Close(); };
+            name.TextChanged+=delegate {
+                error.Text="";
+                save.Enabled=list.Enabled && pinned.Count>0 && name.Text.Trim()!="";
+            };
+            apply.Click+=delegate { load(deployment?selected():supported()); f.Close(); };
             EventHandler request=async delegate(object sender,EventArgs e) {
                 object body=null;
                 if(sender==save) body=new {name=name.Text.Trim(),project=shared.Checked?"":project,parent=selected().Get("id"),values=pinned};
@@ -533,14 +557,16 @@ partial class Dashboard {
                     body=new {remove=selected().Get("id")};
                 }
                 list.Enabled=save.Enabled=apply.Enabled=remove.Enabled=name.Enabled=shared.Enabled=false;
-                error.Text="";
+                error.Text=""; error.ForeColor=Amber;
                 try {
                     var data=await Api("profiles",body);
                     if(!f.Visible) return;
+                    if(removed!=null && sender==remove) removed(selected().Str("id"));
                     profiles=data.Rows("profiles").Where(p=>p.Str("project")=="" || p.Str("project")==project).ToArray();
                     list.Items.Clear(); list.Items.Add("No base profile");
                     foreach(var p in profiles) list.Items.Add(p.Str("name")+"    ·    "+(p.Str("project")==""?"All projects":project));
                     name.Clear(); list.SelectedIndex=sender==save?profiles.Length:0;
+                    if(sender==save) { error.ForeColor=Hint; error.Text="Saved   ·   "+selected().Str("name"); }
                 } catch(Exception ex) {
                     if(f.Visible) error.Text=ex is ApiError?ex.Message:"Could not verify profiles. Reopen to check the result.";
                 } finally {
@@ -549,7 +575,6 @@ partial class Dashboard {
             };
             f.Shown+=delegate { SendMessage(name.Handle,0x1501,(IntPtr)1,"New profile name"); request(f,EventArgs.Empty); };
             save.Click+=request; remove.Click+=request;
-            f.ShowDialog(parent);
-        }
+            return f;
     }
 }

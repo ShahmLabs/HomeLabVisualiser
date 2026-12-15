@@ -477,6 +477,14 @@ class ComposeDeployment(unittest.TestCase):
             "web":dict(image="local/web:1",environment={"TZ":"${TZ:-UTC}","LANG":"${LANG}"}),
             "api":dict(image="local/web:1",environment={"TZ":"${TZ}"}),
             "other":dict(image="local/web:1",env_file=".env")})
+        environment.save_profile(db,dict(name="other",project="hv-other",values={"TZ":"UTC"}))
+        choices = deployment.project_profiles(db,dict(text=json.dumps(body),inputs='LANG="C.UTF-8" # local'))
+        self.assertEqual(choices["profiles"],[base,profile])
+        self.assertEqual(choices["values"],{"LANG":"C.UTF-8"})
+        for invalid in ("LANG=unknown","LANG=C\nSECRET=private","TZ=Asia/Amman\nTZ=UTC"):
+            result = deployment.project_profiles(db,dict(text="name: hv-test",inputs=invalid))
+            self.assertNotIn("values",result)
+            self.assertNotIn("private",str(result))
         request = dict(text=json.dumps(body),profileId=profile["id"],inputs="LANG=C.UTF-8",
                        override="services: {api: {environment: {TZ: UTC}}}")
         with (patch.object(deployment,"image_id",return_value="sha256:"+"b"*64),

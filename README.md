@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.201
+# Homelab Visualizer 0.202
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -23,6 +23,8 @@ Use **Bulk alerts** on either page to filter by display or service name. **Selec
 **Backups · Full** means the local count or storage limit was reached. **Backups · Blocked** indicates insufficient free space or an oversized database. Open Backups for a fresh check and the reason. MCP status includes `backupCapacity` on current scans. This estimate checks file metadata, database size and free space. Archive integrity still requires **Check archive**.
 
 **Monitors → Maintenance** shows monitors with direct Kuma rule assignments. **Inspect** lists each assigned rule and stored dates for one-time windows. An enabled rule may be outside its scheduled window. The State column reports the latest heartbeat. Select **Show all** to return. MCP exposes these assignments via `homelab_components(source="Kuma", kind="monitor", query="maintenanceRules")`. If the optional query fails or exceeds 5,000 links, assignments are unavailable and heartbeat collection continues.
+
+Overview groups fresh Kuma push reports with their configured task failure and groups a WUD report with its matching scheduler run. The count includes every open report. Search to see individual matches or open **Incidents** for separate records and acknowledgments. Acknowledged, muted and stale reports remain separate. Timing alone does not establish a shared cause.
 
 In Incidents, **Open only** hides closed entries. Select an open incident and press Enter to see earlier openings for the same check in the preceding 24 hours and configuration changes observed up to 15 minutes before onset. Counts use the retained journal. A changed setting close to an outage is a lead to investigate.
 

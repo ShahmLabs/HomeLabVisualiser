@@ -304,6 +304,22 @@ def environment(snapshot, index, managed=None):
                         row["stackOrigin"] = stack["origins"][key]
                 if choices and not draft and (key in saved or observed in choices):
                     row.update(adapter="deploy",target="deploy/"+stack["stack"],access="Edit")
+            if row["access"]=="Read only":
+                if status=="Stale":
+                    reason = "Refresh Docker before checking the owner and its editable settings."
+                elif gaps:
+                    reason = "Deployment sources are incomplete. Check the missing files with the stack owner."
+                elif status=="Candidate" or "inputs" in row:
+                    reason = "Confirm the deployment input and its consumers before changing a shared value."
+                elif reading:
+                    reason = "AWAC controls model placement. Check the active profile before changing runner settings."
+                elif not choices:
+                    reason = "No validated editor for this key. Use the stack's configuration or secret store."
+                elif observed=="Masked":
+                    reason = "The observed value is masked. Check the deployment source and supported choices."
+                else:
+                    reason = "No verified edit target. Check the service definition and current deployment owner."
+                row["editGuidance"] = reason
             rows.append(row)
 
     windows = sources.get("Windows",{})
@@ -353,6 +369,10 @@ def environment(snapshot, index, managed=None):
             row = dict(key=key,owner="Windows",source="Probe process" if scope=="process" else scope.title(),access="Read only",
                        observedAt=windows.get("observed"),status="Stale" if stale else "Name only",review=stale)
             row["observed" if scope=="process" else "declared"] = "Masked"
+            row["editGuidance"] = ("Refresh Windows before checking the variable scope." if stale else
+                                   "Review PATH to change your user search order. Machine entries are separate." if key.upper()=="PATH" else
+                                   "This is a process snapshot. Check the launching application and inherited scopes." if scope=="process" else
+                                   "No validated editor for this key. Use Windows Environment Variables in the "+scope+" scope.")
             rows.append(row)
     sources = [dict(item,owner=docker["nodes"][item["uid"]]["name"],observedAt=docker["observed"])
                for item in docker.get("environmentFiles",[]) if item["uid"] in docker.get("nodes",{})]

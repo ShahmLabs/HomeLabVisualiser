@@ -1096,6 +1096,7 @@ partial class Dashboard {
                 bool env=page=="Environment";
                 if(env) {
                     bool container=n.ContainsKey("uid");
+                    if(n.ContainsKey("editGuidance")) show("Editing",n.Str("editGuidance"));
                     if(container) {
                         var uses=extra.Rows("inputs").Where(link=>link.Str("uid")==n.Str("uid") && link.Str("rank")=="Highest observed").ToArray();
                         foreach(var link in uses.Where(link=>link.Str("key")==n.Str("key")))

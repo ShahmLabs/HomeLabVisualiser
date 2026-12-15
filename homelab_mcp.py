@@ -864,7 +864,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status comparison access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion stackOrigin"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status comparison access editGuidance inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion stackOrigin"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 

@@ -569,6 +569,15 @@ partial class Dashboard {
         var close=Command(f,"Close",464,164,102); close.DialogResult=DialogResult.Cancel; f.CancelButton=close;
         var start=Command(f,"Start 1-hour session",22,164,205); start.Enabled=false;
         var end=Command(f,"End session",237,164,147); end.Visible=false;
+        if(training) {
+            status.Name="SessionState"; status.Text="Sample admin session · 1 hour remaining";
+            note.Text="Only the broker runs as administrator. Each change still needs approval.";
+            start.Visible=close.Visible=false; f.CancelButton=null;
+            end.Visible=true;
+            end.Click+=delegate { f.Dispose(); TourAction(); };
+            f.Shown+=delegate { end.Focus(); };
+            return f;
+        }
         var timer=new System.Windows.Forms.Timer {Interval=1000};
         double expires=0;
         string sessionName="Admin access";
@@ -1812,6 +1821,15 @@ partial class Dashboard {
             if(relink) {
                 preview.Text="Review relink";
                 key.TextChanged+=delegate { preview.Text=key.TextLength==0?"Review relink":"Review connection"; };
+            }
+            if(training) {
+                key.Enabled=forget.Visible=cancel.Visible=false; form.CancelButton=null;
+                preview.Click+=delegate {
+                    if(days.Value!=0) { tourHint.Text="Set days to 0 before choosing Review relink."; days.Focus(); PositionCoach(); return; }
+                    form.Dispose(); TourAction();
+                };
+                form.Shown+=delegate { days.Focus(); };
+                return form;
             }
             EventHandler check=async delegate(object sender,EventArgs e) {
                 bool remove=sender==forget,extend=sender==renew;

@@ -1297,7 +1297,7 @@ partial class Dashboard {
                 }
                 var check=Command(f,"Check archive",22,463,143);
                 Accent(check); check.BringToFront();
-                check.Click+=delegate { f.Close(); CheckArchive(row.id); };
+                if(!training) check.Click+=delegate { f.Close(); CheckArchive(row.id); };
                 if(n.Map("preferences").Count>0) ArchiveRestorePage(f,n,extra.Map("limits").Get("revision"),check);
                 else if(n.ContainsKey("preferences")) show("Preferences","All stored visualizer preferences match.");
                 else if(startup.Str("status")=="Passed" && result.Num("revision")==0) show("Preferences","No saved visualizer settings in this archive.");

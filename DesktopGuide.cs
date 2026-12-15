@@ -16,7 +16,7 @@ Inventory|Find a host, listener or service. Inspect its owner and collection tim
 Topology map|Select a node to trace its connections. Use Expand to separate nodes. Links may be inferred, so check their evidence before troubleshooting.|Cedar proxy|Proxies to Cedar API|Cedar API|The proxy sends requests to the API. Choose Trace impact to check an API outage.|Trace impact|The proxy loses its upstream. The database can keep running.
 Scheduled tasks|Compare next run, last exit code and trigger. A successful task launch alone does not prove the job finished.|Nightly copy|Last result 0|Inspect|Select Evidence to check which task the schedule describes.|Evidence|Match the exact task name in Task verification to find completion events.
 Task verification|Match task definitions with scheduler events. Missing event history leaves a coverage gap.|Archive audit|No completion seen|Inspect|Select Evidence to identify the task behind this event.|Evidence|Only a start was recorded. A successful completion is still unconfirmed.
-Maintenance review|Review maintenance locks and upcoming work before changing services. Busy workloads can delay updates or cleanup.|Nightly cleanup|Overlapping backup|Check impact|The backup occupies the first 20 minutes of this window.|Review schedule|A later candidate clears the known overlap. No task moved.
+Maintenance review|Review maintenance locks and upcoming work before changing services. Busy workloads can delay updates or cleanup.|WUD policy|One unresolved attempt|Inspect|Open Evidence to compare the Windows scan with the runner state.|Evidence|The runner is ready. A readable lock alone cannot establish that maintenance is idle.
 Workloads|Check workload activity before restarting a shared dependency. A running process alone does not prove useful progress.|Cedar encoder|Worker active|Inspect|Select Evidence to check when the encoder was observed.|Evidence|A recent observation confirms visibility. Check job progress before disconnecting storage.
 WUD updates|Compare the last report with the next scheduled run. A timing change can avoid a conflict but cannot clear a failed report.|Cedar updater|Blocked|Inspect|Select Evidence to check the update record and observation time.|Evidence|A blocked report needs investigation. Changing the schedule alone cannot resolve it.
 Container resources|Use recent samples to set a RAM alert. An alert changes notification behavior without raising Docker limits.|Cedar API|246 MiB of 256 MiB|RAM alert|Enter 85 percent and choose Preview change.|Preview change|Three readings at or above 85% would trigger an alert. The 256 MiB limit stays in place.
@@ -27,19 +27,19 @@ Scripts|Review the script path, owner and file fingerprint. Static analysis cann
 Recent changes|Compare the change time with the reported symptom. Nearby events can suggest a cause without proving it.|Cedar API|Restarted|Inspect|Select Evidence to check which component changed.|Evidence|A nearby restart is a lead. Match the change to a receipt or scheduler event before assigning a cause.
 Docker activity|Inspect container events and stream coverage. A gap in the event stream can hide a restart.|Cedar worker|Exited|Inspect|Select Evidence to compare the event sequence and container ID.|Evidence|The exit belongs to the worker. Check for a later start and a healthy probe before declaring recovery.
 Collectors|Review freshness and scan cost. When a collector fails, its last known data may remain visible.|Network|Stale|Inspect|Select Evidence to inspect the network collector record.|Evidence|The listener scan timed out. Refresh the collector before relying on cached owners.
-Environment|Compare machine, user and Compose inputs. A saved value may only reach a new process or recreated container. Keep secrets out of drafts.|Cedar API|TZ differs|Compare scopes|The service override takes priority over the shared input.|Check impact|Changing only the shared value leaves this service unchanged.
+Environment|Compare machine, user and Compose inputs. A saved value may only reach a new process or recreated container. Keep secrets out of drafts.|Cedar API|TZ differs|Inspect|Open Declarations to compare the shared file with the service override.|Declarations|The service value takes priority. Changing only the shared file leaves this override in place.
 Compose|Choose Existing to review registered services, or Compose to manage a separate stack. Check ports, storage and rollback before replacing containers.|Cedar cache|Port already in use|Deploy…|Port 6380 is occupied. Change only the selected host port to 6381, then choose Review deployment.|Review deployment|Loopback port 6381 passes the sample review. No stack was created.
-Media apps|Connect to the intended application and review permissions. A changed identity or rotated key can invalidate a connection.|Cedar requests|Binding changed|Review connection|Compare the new instance and port before replacing the reference.|Review relink|The sample reference now matches. Preferences stayed unchanged.
+Media apps|Connect to the intended application and review permissions. A changed identity or rotated key can invalidate a connection.|Cedar requests|Binding changed|Review connection|Leave the key blank. Set days to 0 and choose Review relink for a reference without expiry.|Review relink|Review the instance and port before approval. No key was entered and no live reference changed.
 Windows|Compare stored and inherited preferences. User overrides take priority over machine values in new sessions. Machine changes need administrator approval.|Python UTF-8 mode|Machine on, user off|Edit|Select Unset to remove the user override, then choose Preview change.|Preview change|New sessions would inherit On from the machine. Existing processes keep their current environment.
 Startup|Review the effect of delaying a service before changing how it starts. Check the rollback before approval.|Jellyfin on Cedar|Boot delay off|Preview|Select On for delayed startup and choose Preview change.|Preview change|Jellyfin would still start automatically, but clients might wait longer after boot. No service restarted.
 Settings|Compare the saved scan interval with the observed value. Open the monitoring editor to preview a new interval.|Cedar scanner|Saved 60 s, observed 75 s|Edit|Enter 75 seconds and choose Preview change.|Preview change|The draft changes the scan interval from 60 to 75 seconds. In the live app, review the change before applying it.
 Verification|Compare independent checks and their observation times. A listening socket does not prove that the application responds correctly.|Cedar web|HTTP 503|Inspect|The sample endpoint returned HTTP 503. Close this result to see the next sample check.|Close|The next request returned HTTP 200. Verify sustained health.
-Backups|Choose a recovery destination and rehearse startup. Rotation permanently deletes the listed old copy only after verification.|Cedar archive|At copy limit|Review rotation|The oldest sample copy is marked for removal after verification.|Verify recovery|Offline startup failed. Rotation stopped and the old copy was kept.
+Backups|Choose a recovery destination and rehearse startup. Rotation permanently deletes the listed old copy only after verification.|Cedar archive|At copy limit|Inspect|Choose Check archive to rehearse recovery of this sample copy.|Check archive|Offline startup failed. Keep the old copy and investigate before rotating.
 History|Check the receipt, current values and rollback scope. Restoring configuration cannot reverse completed external jobs or recover deleted data.|Cedar scanner|Interval changed to 75 s|Preview restore|Check that the interval goes from 75 to 60 seconds. Choose Approve this plan to restore the sample value.|Approve this plan|The scanner returned to 60 seconds. Revision 2 records the restore and revision 1 keeps the original change.
 AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|Choose All evidence (3) to check whether the slow HTTPS response came from the database.|All evidence (3)|E3 confirms a dependency. It gives no query times, so the cause of the delay is still unknown.
 Alerts|Select Mute all for 1 hour. Incident tracking continues while notifications are muted.|Cedar HTTPS|Repeated notifications|Alerts on|Select End global mute to resume notifications early.|Muted|Alerts are on again. Enable Keep alerts in tray on close to receive notifications after closing the window.
 Saved views|Filter by owner or component and save the selection. A saved view keeps the filter and uses the latest inventory when reopened.|Cedar services|Docker containers|Views|Name this filter Cedar services and choose Save as new.|Save as new|This view finds five Cedar containers. Reopening a saved view runs its filter against the latest inventory.
-Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|The example grants only supported actions for one hour.|End session|The simulated session ended. No Windows prompt was opened.
+Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|Select End session to give up the sample broker’s remaining time.|End session|The simulated session ended. No Windows prompt was opened.
 Preferences|Choose how this app looks and behaves. Infrastructure values are under Configuration.|Cedar workstation|Charts collapsed|Expand Overview charts|This changes only the default view for this profile.|Save|Overview will start expanded in this example. No live preferences changed.".Split('\n').Select(l=>l.Trim().Split('|')).ToArray();
     string GuideFile { get { return Path.Combine(DataFolder,"tour-progress.txt"); } }
     string Topic {
@@ -201,14 +201,14 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
     Obj TourSection() {
         switch(page=="Operations"?Board:page) {
             case "Docker activity": return TourData("{'events':[{'uid':'container:worker','sequence':1,'action':'die','observed':@now,'received':@now,'delayMs':14}]}");
-            case "Maintenance review": return TourData("{'baseline':'Backup overlap','unresolved':1,'checked':@now}");
-            case "Environment": return TourData("{'rows':[{'uid':'container:api','owner':'Cedar API','key':'TZ','effective':'UTC','stored':'Asia/Amman','access':'Draft','review':true}]}");
+            case "Maintenance review": return TourData("{'baseline':'Review','tasks':{'windows':@now,'runner':'Ready'},'unresolved':1,'checked':@now}");
+            case "Environment": return TourData("{'rows':[{'uid':'container:api','owner':'Cedar API','key':'TZ','effective':'UTC','stored':'Asia/Amman','declarations':[{'path':'shared.env','scope':'env_file','rank':1,'value':'UTC'},{'path':'compose.yaml','scope':'environment','rank':2,'value':'Asia/Amman'}],'access':'Draft','review':true}]}");
             case "Settings": return TourData("{'rows':[{'adapter':'settings','scope':'User','owner':'Visualizer','key':'pollSeconds','target':'monitoring','access':'Edit','stored':60,'effective':75,'review':true,'status':'Drift'}]}");
             case "History": return TourData("{'receipts':[{'id':1,'target':'Monitoring','approved':@now,'actor':'Cedar operator','outcome':'Verified','before':{'pollSeconds':60},'after':{'pollSeconds':75}}]}");
             case "Compose": return TourData("{'compose/cedar/cache':{'observed':{'TZ':'UTC'},'fileValues':{'TZ':'UTC'},'policy':'ManualRegistry','uid':'container:cache'}}");
             case "Windows": return TourData("{'rows':[{'target':'user/PYTHONUTF8','key':'PYTHONUTF8','scope':'user','user':'0','machine':'1','effective':'0','effectiveSource':'User','choices':['0','1']}]}");
             case "Startup": return TourData("{'rows':[{'target':'startup/cedar','title':'Jellyfin on Cedar','setting':'delayed','enabled':false,'idle':true,'publisher':'Cedar','state':'Idle'}]}");
-            case "Media apps": return TourData("{'apps':[{'app':'seerr','version':'3.5','connection':{'state':'Binding changed'}}]}");
+            case "Media apps": return TourData("{'apps':[{'app':'seerr','version':'3.5','localAvailable':true,'connection':{'state':'Binding changed','containerKey':true,'deadline':"+(Now+86400*30).ToString(Inv)+"}}]}");
             case "Verification": return TourData("{'checked':@now,'checks':{'web':{'name':'Cedar web','review':true,'status':'Failed','source':'Docker','observed':@now,'detail':'HTTP 503'}}}");
             case "Backups": return TourData("{'count':1,'size':1048576,'limits':{'values':{'backupCount':1,'backupMiB':64}},'rows':[{'name':'homelab-cedar.dpapi','modified':@now,'size':1048576,'digestStatus':'Checked'}]}");
             default: return new Obj();
@@ -238,7 +238,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             var target=editor==null || lessonStep==2?tourTarget:reopen??editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
             if(target.IsDisposed) return;
             if(editor!=null && lessonStep!=2) editor.ScrollControlIntoView(target);
-            var editBox=editor==null || reopen!=null?null:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
+            var editBox=editor==null || reopen!=null?null:PracticeRoute=="admin"?editor.Controls["SessionState"]:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
                 (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown || c is ComboBox));
             var queue=new System.Collections.Generic.Queue<Control>();
             queue.Enqueue(this);
@@ -277,7 +277,8 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 var row=RectangleToClient(grid.RectangleToScreen(grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false)));
                 if(y<row.Bottom && y+h>row.Top && row.Bottom+D(12)+h<=Height) y=row.Bottom+D(12);
             }
-            if(inspection) y=Height-h-D(10);
+            if(inspection) y=Math.Min(Height-h-D(10),Math.Max(focus.Bottom,RectangleToClient(editBox.RectangleToScreen(editBox.ClientRectangle)).Bottom)+D(12));
+            else if(PracticeRoute=="admin" || PracticeRoute=="media") y=focus.Bottom+D(12);
             else if(editor!=null && page!="History" && PracticeRoute!="brief") { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
             coach.SetBounds(Math.Min(Width-w-D(10),x),Math.Max(D(8),Math.Min(Height-h-D(8),y)),w,h);
             tourHint.SetBounds(D(15),D(10),w-D(30),h-D(20));
@@ -440,7 +441,8 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         PositionCoach();
     }
     string PracticeRoute {
-        get { return Lesson[4]=="Inspect"?"inspect":Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":Lesson[0]=="Saved views"?"views":
+        get { return Lesson[4]=="Inspect"?"inspect":Lesson[0]=="Administrator session"?"admin":Lesson[0]=="Media apps"?"media":
+            Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":Lesson[0]=="Saved views"?"views":
             Lesson[0]=="Windows"?"windows":Lesson[0]=="Startup"?"startup":Lesson[0]=="History"?"history":Lesson[0]=="AI brief"?"brief":""; }
     }
     void TourAction() {
@@ -456,6 +458,8 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         if((page=="Compose" || PracticeRoute!="") && lessonStep==1) {
             TourPrompt();
             if(page=="Compose") practiceEditor=DeploymentSheet();
+            else if(PracticeRoute=="admin") practiceEditor=AdminSheet(false);
+            else if(PracticeRoute=="media") practiceEditor=ConnectionSheet(Selected.record);
             else if(PracticeRoute=="inspect") {
                 practiceEditor=InspectionSheet(Selected);
                 var target=practiceEditor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
@@ -466,7 +470,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 practiceEditor.CancelButton=null;
                 target.Click+=delegate {
                     target.Enabled=false;
-                    if(page=="Verification") { practiceEditor.Dispose(); TourAction(); }
+                    if(page=="Verification" || page=="Backups") { practiceEditor.Dispose(); TourAction(); }
                     else { lessonStep=2; TourPrompt(); }
                 };
                 practiceEditor.Shown+=delegate { target.Focus(); };
@@ -505,7 +509,6 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             switch(Lesson[0]) {
                 case "Container resources": Stats["pressure"]=TourData("{'container:api':{'after':{'threshold':85,'required':3,'limit':268435456}}}"); break;
                 case "Monitors": Sources.Map("Kuma")["latency"]=TourData("{'monitor:1':{'after':{'milliseconds':400,'required':3,'binding':'cedar'},'status':'Monitoring'}}"); break;
-                case "Media apps": extra.Rows("apps").First().Map("connection")["state"]="Configured"; break;
                 case "Verification": extra.Map("checks").Map("web")["review"]=false; extra.Map("checks").Map("web")["status"]="Passed"; extra.Map("checks").Map("web")["detail"]="HTTP 200"; reviewOnly=false; break;
                 case "Settings": var setting=extra.Rows("rows").First(); setting["stored"]=75; setting["status"]="Matches"; break;
                 case "History":

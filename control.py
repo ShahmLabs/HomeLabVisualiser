@@ -123,15 +123,18 @@ def path_identity(value):
     return dict(count=len(value.split(";")),digest=hashlib.sha256(value.encode("utf-16-le")).hexdigest())
 
 
+def plain_folder(p):
+    return (isinstance(p,str) and re.fullmatch(r"[A-Za-z]:\\[\w.() \\-]+",p) and not os.path.isreserved(p)
+            and all(part and not part.endswith((" ",".")) for part in p[3:].removesuffix("\\").split("\\")))
+
+
 def path_values():
     values = []
     for scope in ("machine","user"):
         with winreg.OpenKey(*SCOPES[scope]) as handle:
             value,kind = winreg.QueryValueEx(handle,"Path")
         if (kind!=winreg.REG_SZ or not value or len(value)>16384 or value.count(";")>=128 or
-                any(not re.fullmatch(r"[A-Za-z]:\\[\w.() \\-]+",p) or os.path.isreserved(p) or
-                    any(not part or part.endswith((" ",".")) for part in p[3:].removesuffix("\\").split("\\"))
-                    for p in value.split(";"))):
+                not all(plain_folder(p) for p in value.split(";"))):
             raise ValueError("PATH requires plain, absolute local folders in both registry scopes.")
         values.append(value)
     return tuple(values)
@@ -295,9 +298,9 @@ def move_path(raw,source,destination):
 
 def path_preview(db,draft,prior=None):
     required = {"target","version","machine","user","action"}
-    if (set(draft) not in (required,required|{"removeFolder"},required|{"moveFrom","moveTo"},required|{"removeMissing"},required|{"removeMissing","removeDuplicates"})
+    if (set(draft) not in (required,required|{"addFolder"},required|{"removeFolder"},required|{"moveFrom","moveTo"},required|{"removeMissing"},required|{"removeMissing","removeDuplicates"})
             or draft["target"]!="user/PATH" or draft.get("removeDuplicates",True) is not True):
-        raise ValueError("Choose one user PATH move or cleanup operation.")
+        raise ValueError("Choose one user PATH edit.")
     missing = "removeMissing" in draft or bool(prior and prior.get("missingEntry"))
     report = path_report(db,inspect=missing)
     if (not report.get("matches") or type(draft.get("version")) is not int or draft["version"]!=report["version"]
@@ -312,10 +315,14 @@ def path_preview(db,draft,prior=None):
     restore = prior is not None and not prior["restoreEntries"]
     existing = "removeFolder" in draft or bool(prior and prior.get("folderPosition"))
     moving = "moveFrom" in draft or bool(prior and "moveFrom" in prior)
-    if (moving or existing) and action!="set":
+    adding = "addFolder" in draft
+    if (moving or existing or adding) and action!="set":
         raise ValueError("Review the interrupted change before editing an entry.")
     positions = [] if adopting or moving else prior["positions"] if prior else report["duplicates"]
-    if existing:
+    if adding:
+        position = report["user"]["count"]+1
+        positions = [dict(position=position)]
+    elif existing:
         position = prior["folderPosition"] if prior else draft["removeFolder"]
         if type(position) is not int:
             raise ValueError("Select a user folder by position.")
@@ -334,7 +341,16 @@ def path_preview(db,draft,prior=None):
     machine,user = path_values()
     if path_identity(machine)!=report["machine"] or path_identity(user)!=report["user"]:
         raise ValueError("PATH changed. Refresh and review again.")
-    if moving:
+    if adding:
+        folder = draft["addFolder"]
+        if not plain_folder(folder) or position>128 or len(user)+1+len(folder)>16384:
+            raise ValueError("Choose a plain absolute folder within the user PATH limits.")
+        if any(p.rstrip("\\").casefold()==folder.rstrip("\\").casefold() for p in (machine+";"+user).split(";")):
+            raise ValueError("This folder is already on PATH.")
+        if path_folder(folder)!="Folder":
+            raise ValueError("Choose an existing local folder without links.")
+        revised = user+";"+folder
+    elif moving:
         source,destination = (prior["moveTo"],prior["moveFrom"]) if prior else (draft["moveFrom"],draft["moveTo"])
         revised,tools = move_path(user,source,destination)
     elif existing or missing:
@@ -348,7 +364,9 @@ def path_preview(db,draft,prior=None):
                 positions=positions,restoreEntries=restore,expires=int(time.time())+300,nonce=secrets.token_hex(12))
     if moving:
         plan.update(moveFrom=source,moveTo=destination,userTools=tools)
-    if existing:
+    if adding:
+        plan.update(appendEntry=protect_token(json.dumps(folder)),restoreEntries=True)
+    if existing or adding:
         plan.update(folderPosition=position,folderTools=folder_tools(folder))
     if missing:
         plan["missingEntry"] = True
@@ -970,6 +988,11 @@ def apply_user(db, plan, fingerprint):
             revised,tools = move_path(user,plan["moveFrom"],plan["moveTo"])
             if tools!=plan["userTools"]:
                 raise ValueError("Tool precedence changed. Review PATH again.")
+        elif "appendEntry" in plan:
+            folder = json.loads(protect_token(plan["appendEntry"],decrypt=True))
+            if not plain_folder(folder) or path_folder(folder)!="Folder" or folder_tools(folder)!=plan["folderTools"]:
+                raise ValueError("Folder or tools changed. Review PATH again.")
+            revised = user+";"+folder
         elif plan.get("missingEntry") or "folderPosition" in plan:
             position = plan["positions"][0]["position"]
             prior = None

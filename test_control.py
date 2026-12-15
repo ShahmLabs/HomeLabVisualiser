@@ -891,6 +891,26 @@ class SearchPath(unittest.TestCase):
         report = control.path_report(self.db,inspect=False)
         self.draft = dict(target="user/PATH",version=0,user=report["user"],machine=report["machine"],action="set")
 
+    def test_append_folder_and_restore_without_touching_duplicates(self):
+        state = self.enterContext(patch.object(control,"path_folder",return_value="Folder"))
+        self.enterContext(patch.object(control,"folder_tools",return_value=["git.exe"]))
+        for invalid in (r"C:\TOOLS", "d:\\private\\", r"C:\one;D:\two", r"C:\..\bad", r"\\host\share", None):
+            with self.assertRaises(ValueError):
+                control.preview(self.db,dict(self.draft,addFolder=invalid))
+        folder = r"D:\New Tools"
+        request = control.preview(self.db,dict(self.draft,addFolder=folder))
+        state.return_value = "Linked"
+        with self.assertRaisesRegex(ValueError,"changed"):
+            control.apply(self.db,request)
+        self.write.assert_not_called()
+        state.return_value = "Folder"
+        result = control.apply(self.db,request)
+        self.assertEqual(self.user,self.original+";"+folder)
+        self.assertNotIn("New Tools",str(request)+control.latest(self.db,"user/PATH")[1])
+        reverse = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+        self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
+        self.assertEqual(self.user,self.original)
+
     def test_move_rechecks_tool_order_and_restores_without_cleanup(self):
         self.enterContext(patch.object(control,"path_folder",return_value="Folder"))
         tools = self.enterContext(patch.object(control,"path_tools",return_value=[]))

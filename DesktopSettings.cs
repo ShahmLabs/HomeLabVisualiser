@@ -706,25 +706,26 @@ partial class Dashboard {
         var both=Command(f,"Review both…",448,463,132);
         both.Visible=combined; both.Enabled=missing.Length==1; both.BringToFront(); Accent(both);
         Table userList=null;
-        Action<int,bool,int,bool> reviewPath=async (position,duplicates,destination,existing)=>{
+        Action<int,bool,int,bool,string> reviewPath=async (position,duplicates,destination,existing,folder)=>{
             f.Enabled=false;
             try {
                 var draft=new Obj{{"target","user/PATH"},{"version",report.Get("version")},{"user",report.Get("user")},
                     {"machine",report.Get("machine")},{"action",recovery?"adopt":"set"}};
-                if(destination>0) { draft["moveFrom"]=position; draft["moveTo"]=destination; }
+                if(folder!=null) draft["addFolder"]=folder;
+                else if(destination>0) { draft["moveFrom"]=position; draft["moveTo"]=destination; }
                 else if(position>0) draft[existing?"removeFolder":"removeMissing"]=position;
                 if(duplicates) draft["removeDuplicates"]=true;
                 var approval=await Api("windows/preview",draft);
-                string caption=existing?"Remove folder from user PATH":destination>0?"Reorder user PATH":duplicates?"Clean up user PATH":position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
-                if(!f.IsDisposed && await Confirm(f,caption,"path",approval,PathImpact)) {
+                string caption=folder!=null?"Add folder to user PATH":existing?"Remove folder from user PATH":destination>0?"Reorder user PATH":duplicates?"Clean up user PATH":position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
+                if(!f.IsDisposed && await Confirm(f,caption,"path",approval,PathImpact,folder:folder)) {
                     f.Close(); Reload(true);
                 }
             } catch(Exception ex) {
                 if(!f.IsDisposed) MessageBox.Show(f,ex is ApiError?ex.Message:"Check History before retrying.","Windows PATH");
             } finally { if(!f.IsDisposed) f.Enabled=true; }
         };
-        remove.Click+=delegate { if(remove.Tag is int) reviewPath((int)remove.Tag,false,0,false); };
-        both.Click+=delegate { reviewPath(missing.Length==1?missing[0]:(int)remove.Tag,true,0,false); };
+        remove.Click+=delegate { if(remove.Tag is int) reviewPath((int)remove.Tag,false,0,false,null); };
+        both.Click+=delegate { reviewPath(missing.Length==1?missing[0]:(int)remove.Tag,true,0,false,null); };
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)+"\\";
         foreach(string scope in new[]{"Review","user","machine"}) {
             bool review=scope=="Review";
@@ -761,7 +762,7 @@ partial class Dashboard {
         if(report.Yes("matches") && (status=="Duplicates" || recovery)) {
             preview=Command(f,recovery?"Review recovery":"Deduplicate…",combined?310:408,463,combined?128:172);
             preview.BringToFront(); if(!combined) Accent(preview);
-            preview.Click+=delegate { reviewPath(0,false,0,false); };
+            preview.Click+=delegate { reviewPath(0,false,0,false,null); };
         }
         var tools=DetailPage(f,"Tools","Executable","Entry","Folder","Skipped");
         tools.Columns[2].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
@@ -791,10 +792,17 @@ partial class Dashboard {
         var move=Command(f,"Review move…",456,463,124);
         Accent(move);
         moveLabel.BringToFront(); destinationBox.BringToFront(); move.BringToFront();
+        var add=Command(f,"Add folder…",22,463,105);
+        add.BringToFront();
+        add.Click+=delegate {
+            using(var picker=new FolderBrowserDialog {Description="Choose a trusted local folder for your user PATH",ShowNewFolderButton=false}) {
+                if(picker.ShowDialog(f)==DialogResult.OK) reviewPath(0,false,0,false,picker.SelectedPath);
+            }
+        };
         var unlink=Command(f,"Remove folder…",137,463,163);
         unlink.BringToFront();
         int start=0;
-        unlink.Click+=delegate { reviewPath(start,false,0,true); };
+        unlink.Click+=delegate { reviewPath(start,false,0,true,null); };
         EventHandler refreshMove=delegate {
             bool show=userList.Visible && report.Yes("matches") && user.Length>1 && !recovery && status!="Pending";
             moveLabel.Visible=destinationBox.Visible=move.Visible=show;
@@ -803,7 +811,8 @@ partial class Dashboard {
             if(start>0) destinationBox.Value=start;
             move.Enabled=false;
             note.Visible=tools.Visible;
-            history.Visible=!tools.Visible;
+            add.Visible=userList.Visible && report.Yes("matches") && !recovery && status!="Pending";
+            history.Visible=!tools.Visible && !add.Visible;
             unlink.Visible=show && !missing.Contains(start);
             unlink.Enabled=destinationBox.Enabled;
             unlink.Text=unlink.Enabled?"Remove entry "+start+"…":"Remove folder…";
@@ -816,7 +825,7 @@ partial class Dashboard {
         tools.VisibleChanged+=refreshMove;
         refreshMove(null,EventArgs.Empty);
         destinationBox.ValueChanged+=delegate { move.Enabled=destinationBox.Enabled && start!=destinationBox.Value; };
-        move.Click+=delegate { reviewPath(start,false,(int)destinationBox.Value,false); };
+        move.Click+=delegate { reviewPath(start,false,(int)destinationBox.Value,false,null); };
         return f;
     }
     const string WatchImpact="Local outage alerts follow the selected service names. Windows services and startup settings stay unchanged.";
@@ -2858,7 +2867,7 @@ partial class Dashboard {
             default:return key;
         }
     }
-    Form ApprovalSheet(string caption,string route,Obj approval,string impact) {
+    Form ApprovalSheet(string caption,string route,Obj approval,string impact,string folder=null) {
         var plan=approval.Map("plan");
         if(route=="settings" && plan.Map("values").Num("networkMinutes")!=plan.Map("before").Num("networkMinutes"))
             impact="Network inventory runs on the first scan after the gap. Zero checks every scan. Cached listeners are not matched to new processes or Docker ports.";
@@ -3102,6 +3111,7 @@ partial class Dashboard {
                 impact=(plan.Rows("userTools").Any()?"Tool changes use original user entry numbers.":"First confirmed user matches for checked tools stay the same.")+
                     " Machine entries come first. Other commands may change in new sessions.";
             } else if(plan.ContainsKey("folderPosition")) {
+                if(folder!=null) Fact(exact,"Folder",folder);
                 bool restoring=plan.Yes("restoreEntries");
                 var entries=PathEntries(plan.Map("before"),EnvironmentVariableTarget.User);
                 int index=(int)plan.Num("folderPosition")-1;
@@ -3118,7 +3128,7 @@ partial class Dashboard {
                     Fact(exact,"Folder",entries[index]);
             }
             foreach(var p in plan.Rows("positions").OrderBy(p=>p.Num("position"))) {
-                string description=plan.ContainsKey("folderPosition")?"Local folder":p.ContainsKey("first")?"Copy of entry "+p.Str("first"):"Missing folder";
+                string description=folder??(plan.ContainsKey("folderPosition")?"Local folder":p.ContainsKey("first")?"Copy of entry "+p.Str("first"):"Missing folder");
                 changes.Rows.Add("User entry "+p.Str("position"),plan.Yes("restoreEntries")?"Absent":description,
                     plan.Yes("restoreEntries")?description:"Removed");
             }
@@ -3264,10 +3274,10 @@ partial class Dashboard {
         };
         return review;
     }
-    async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact,Func<Task<Obj>> recheck=null) {
+    async Task<bool> Confirm(Form parent,string caption,string route,Obj approval,string impact,Func<Task<Obj>> recheck=null,string folder=null) {
         while(true) {
             DialogResult choice;
-            using(var review=ApprovalSheet(caption,route,approval,impact)) choice=review.ShowDialog(parent);
+            using(var review=ApprovalSheet(caption,route,approval,impact,folder)) choice=review.ShowDialog(parent);
             if(!approval.Map("plan").Yes("previewOnly")) {
                 if(choice!=DialogResult.OK) return false;
                 break;

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.275
+# Homelab Visualizer 0.276
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -553,11 +553,13 @@ Seerr and FlareSolverr support **Log level** in their mapped Compose files. Choo
 
 For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains explicitly selected keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
 
+In **Environment → PhotoPrism**, choose **Edit file** on an existing preference. **Indexing** includes the WebDAV delay, from one minute to one hour or disabled. **Images** controls RAW conversion presets and generation of missing thumbnails on demand. Check the PhotoPrism configuration after recreation. On-demand generation can use extra memory and CPU. RAW presets can slow conversions. Saving the file leaves the current container running.
+
 **PhotoPrism** also supports indexing worker and log level drafts on the identified PhotoPrism service. Use whichever of `PHOTOPRISM_WORKERS` or `PHOTOPRISM_INDEX_WORKERS` Docker reports. Ambiguous names stay read-only. The visualizer offers `auto` and 1–16 workers, and `info`, `warning` or `error` for `PHOTOPRISM_LOG_LEVEL`. These are local editor limits. Higher indexing concurrency can increase CPU and memory use.
 
 **Check impact → Preferences** compares Docker, the mapped project, the proposal and the current [PhotoPrism configuration](https://docs.photoprism.app/getting-started/config-options/). The CLI can read settings from `options.yml` that override environment variables. Its report cannot establish what a running process loaded at startup. Check again after the owner recreates the service. Staging never restarts PhotoPrism.
 
-An individual review runs a fixed `photoprism config --tsv` command only for a healthy, nonprivileged container with the expected storage mount and a matching local image. Filtering inside the container allows only known log settings and explicit worker counts. Unrecognized counts, debug or trace logging and unavailable reports leave the corresponding comparison unknown. Automatic scans and fleet reviews skip the command. MCP returns `applicationConfig` separately from the Compose checks for **homelab_compose_review** and **homelab_preview** on that target.
+An individual review runs a fixed `photoprism config --tsv` command only for a healthy, nonprivileged container with the expected storage mount and a matching local image. Filtering inside the container allows only supported log, indexing, RAW and thumbnail settings and explicit worker counts. Unrecognized counts, debug or trace logging and unavailable reports leave the corresponding comparison unknown. Automatic scans and fleet reviews skip the command. MCP returns `applicationConfig` separately from the Compose checks for **homelab_compose_review** and **homelab_preview** on that target.
 
 ### Edit a managed service
 

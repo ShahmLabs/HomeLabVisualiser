@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.317
+# Homelab Visualizer 0.318
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.318 preview
+
+WUD distinguishes a healthy deployment receipt from an unchanged Open WebUI container. The report checks trial cleanup, image identity, coordinator exit and guard results. Incomplete success evidence needs review. The dashboard and MCP compare the latest report with a fresh Docker observation taken after completion. A later container replacement does not change the historical result. Schedule times now include seconds.
 
 ## 0.317 preview
 

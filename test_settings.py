@@ -374,7 +374,14 @@ class EnvironmentTests(unittest.TestCase):
             self.assertEqual(rows["ollama"]["imageComparison"],"Matches image")
             self.assertEqual(rows["ollama"]["mapStatus"],"Unverified")
             self.assertEqual(rows["other"]["imageDefault"],"Masked")
+            docker["gaps"] = {uid:{"Outside allowed roots":1} for uid in nodes}
+            rows = {r["uid"]:r for r in registry.environment(snapshot,index)["rows"]}
+            self.assertEqual((rows["ollama"]["status"],rows["ollama"]["comparison"]),("Partial","Matches image"))
+            self.assertEqual(rows["other"]["comparison"],"Not compared")
+            reading.update(status="Mismatch",mapped="none")
+            self.assertEqual(registry.environment(snapshot,index)["rows"][0]["comparison"],"Map differs")
             docker["pending"] = True
+            self.assertNotIn("comparison",registry.environment(snapshot,index)["rows"][0])
             self.assertTrue(all(r["imageDefault"]=="Masked" for r in registry.environment(snapshot,index)["rows"]))
 
     def test_image_defaults_are_scoped_masked_and_separate_from_file_comparisons(self):

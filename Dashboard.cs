@@ -467,7 +467,7 @@ partial class Dashboard : Form {
                 else FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
                 return;
             }
-            if(page=="Settings" && !showOwners && e.RowIndex>=0 && e.ColumnIndex==5 && grid.Columns[5].Name=="Access") {
+            if((page=="Settings" || page=="Environment") && !showOwners && e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name=="Access") {
                 OpenAccess(visible[e.RowIndex]);
                 return;
             }
@@ -503,7 +503,7 @@ partial class Dashboard : Form {
             e.SuppressKeyPress=true;
             if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Tracking" && Selected!=null)
                 ComposeTracking(Selected);
-            else if(page=="Settings" && !showOwners && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Access" && Selected!=null)
+            else if((page=="Settings" || page=="Environment") && !showOwners && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Access" && Selected!=null)
                 OpenAccess(Selected);
             else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==3 &&
                     Selected!=null && Selected.record.ContainsKey("managedService"))
@@ -1009,7 +1009,7 @@ partial class Dashboard : Form {
         if(grid.Columns.Cast<DataGridViewColumn>().Select(c=>c.Name).SequenceEqual(names)) return;
         grid.RowCount=0; grid.Columns.Clear();
         for(int i=0;i<names.Length;i++) {
-            int index=names[i]=="Address" || names[i]=="Tracking" || ((showOwners || page=="Settings") && names[i]=="Access") || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
+            int index=names[i]=="Address" || names[i]=="Tracking" || ((showOwners || page=="Settings" || page=="Environment") && names[i]=="Access") || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
                 Name=names[i],HeaderText=names[i],LinkColor=names[i]=="Tracking"?Sea:Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
                 LinkBehavior=names[i]=="Tracking"?LinkBehavior.AlwaysUnderline:LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
             var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;

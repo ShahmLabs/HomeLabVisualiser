@@ -759,9 +759,9 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 
 
 @mcp.tool(annotations=READ)
-def homelab_environment(query: str="", view: Literal["variables","managed","inputs","review","layers","files","deployment","windows","path","tools"]="variables",
+def homelab_environment(query: str="", view: Literal["variables","managed","inputs","review","layers","files","gaps","deployment","windows","path","tools"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
+    """Find masked variables, Compose inputs and declaration layers. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
     if view=="tools":
         if key or component_id:
             raise ToolError("Search Windows PATH tools by name using query.")
@@ -776,6 +776,31 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                     **fields(report,"target status observed matches version user machine duplicates missingPositions"))
     index = api("environment")
     rows = []
+    if view=="gaps":
+        if key:
+            raise ToolError("Use review for a specific variable or query for a container.")
+        projects = {p["uid"]:p for p in index["deployment"]}
+        groups = {}
+        for item in index["files"]:
+            if not item["review"]:
+                continue
+            uid = item["uid"]
+            owner = reference(uid)
+            if component_id and owner!=component_id:
+                continue
+            group = groups.setdefault(uid,dict(componentId=owner,owner=item["owner"],observedAt=item["observedAt"],
+                                                sources=[],variables=0,comparisons={}))
+            group["sources"].append(fields(item,"role name fileId status count"))
+            if "Docker" not in index["missing"] and uid in projects:
+                group.update(fields(projects[uid],"reviewTarget status"))
+        for item in index["rows"]:
+            group = groups.get(item.get("uid"))
+            if group:
+                group["variables"] += 1
+                result = item.get("comparison","Not compared")
+                counts = group["comparisons"]
+                counts[result] = counts.get(result,0)+1
+        return dict(page(groups.values(),query,offset,limit),missing=[s for s in index["missing"] if s=="Docker"])
     if view in ("files","deployment"):
         if key:
             raise ToolError("Use layers to look up a variable, or search by name or fileId.")
@@ -817,7 +842,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt stack stackService stackVersion"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status comparison access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt stack stackService stackVersion"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 

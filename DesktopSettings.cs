@@ -89,7 +89,8 @@ partial class Dashboard {
             grid.Columns[2].MinimumWidth=D(97); grid.Columns[3].MinimumWidth=D(154); grid.Columns[4].FillWeight=165;
             foreach(var group in entries.GroupBy(n=>n.Str("uid","windows")).OrderByDescending(g=>g.Any(n=>n.Yes("review"))).ThenBy(g=>EnvironmentOwner(g.First()))) {
                 var first=group.First();
-                int compared=group.Count(n=>n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty"
+                int compared=group.Count(n=>n.ContainsKey("comparison") && n.Str("comparison")!="Not compared"
+                    || n.Str("status")=="Matches" || n.Str("status")=="Differs" || n.Str("status")=="Both empty"
                     || n.Str("status")=="Matches image" || n.Str("status")=="Overrides image");
                 var issues=group.Where(n=>n.Yes("review")).Select(EnvironmentStatus).Distinct().ToArray();
                 string reason=String.Join(", ",issues);
@@ -135,7 +136,8 @@ partial class Dashboard {
             bool container=single && entries[0].ContainsKey("uid");
             bool image=container && entries[0].ContainsKey("imageDefault");
             bool mapped=container && entries.Any(n=>n.ContainsKey("mapStatus"));
-            Columns("All variables","Variable","Owner",image?"Image default":"Source",mapped?"Configured":"Declared",container?"At creation":"Observed","Status");
+            Columns("All variables","Variable","Owner",image?"Image":"Source",mapped?"Config":"Declared",container?"At creation":"Observed","Status","Access");
+            grid.Columns[6].MinimumWidth=D(108);
             grid.Columns[0].FillWeight=178; grid.Columns[1].FillWeight=122;
             grid.Columns[2].FillWeight=103; grid.Columns[5].FillWeight=112;
             if(variableOwner=="windows") grid.Columns[0].FillWeight=300;
@@ -143,23 +145,31 @@ partial class Dashboard {
             grid.Columns[3].Visible=mapped || !single || entries.Any(n=>n.ContainsKey("declared"));
             if(container) grid.Columns[5].MinimumWidth=D(mapped?126:143);
             if(mapped) {
-                grid.Columns[0].FillWeight=228;
-                grid.Columns[2].FillWeight=grid.Columns[3].FillWeight=grid.Columns[4].FillWeight=120;
+                grid.Columns[0].FillWeight=243;
+                grid.Columns[2].FillWeight=grid.Columns[4].FillWeight=98;
+                grid.Columns[3].FillWeight=92;
+                grid.Columns[5].MinimumWidth=D(117); grid.Columns[5].FillWeight=117;
+                grid.Columns[6].MinimumWidth=D(68); grid.Columns[6].FillWeight=68;
+                foreach(DataGridViewColumn column in grid.Columns) column.DefaultCellStyle.Padding=new Padding(D(3),0,0,0);
             }
             if(single && entries.All(n=>n.Str("status")=="Partial"))
                 ownerNote="Partial coverage    ·    "+String.Join(", ",entries[0].Map("gaps").Keys.Select(SourceStatus));
-            grid.Columns[5].Visible=ownerNote=="";
+            grid.Columns[5].Visible=true;
+            grid.Columns[5].HeaderText=ownerNote==""?"Status":"Comparison";
             foreach(var n in entries.OrderByDescending(p=>p.Yes("review")).ThenBy(p=>p.Str("access")=="Read only").ThenBy(p=>p.Str("key")).ThenBy(p=>p.Str("owner"))) {
                 string key=n.Str("key"),source=n.Str("source");
                 string id=n.Str("uid",source)+"/"+key;
                 string status=EnvironmentStatus(n);
+                if(ownerNote!="" && status=="Partial") status=n.Str("comparison","Not compared");
                 if(status=="Candidate") status="Project .env";
                 if(image && status=="Matches") status=source=="Saved stack"?"Matches stack":"Matches file";
                 if(image && status=="Differs") status=source=="Saved stack"?"Differs from stack":"Differs from file";
                 string declared=mapped && n.ContainsKey("mapStatus")?
                     (n.Str("mapped")=="No declaration"?"—":SettingValue(n,"mapped")):SettingValue(n,"declared");
                 Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,
-                    declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status);
+                    declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status,
+                    IsWindowsPath(n)?"Review PATH":n.ContainsKey("savedReceipt")?"Deploy saved":n.ContainsKey("fileValue")?"Edit file":
+                    n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":SettingAccess(n));
             }
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";

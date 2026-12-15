@@ -198,6 +198,11 @@ def environment(snapshot, index, managed=None):
                 status = "Matches" if top["value"]==observed else "Differs"
             else:
                 status = "Masked"
+            if status=="Partial":
+                row["comparison"] = {"Matches image":"Matches image","Overrides image":"Overrides image"}.get(
+                    row.get("imageComparison"),"Not compared")
+                if reading and reading["status"] in ("Matches","Mismatch"):
+                    row["comparison"] = "Map matches" if reading["status"]=="Matches" else "Map differs"
             row.update(status=status,review=status in ("Partial","Stale","Differs","File only","Unresolved"))
             if reading:
                 row.update(mapStatus=reading["status"],mapped=reading["mapped"],

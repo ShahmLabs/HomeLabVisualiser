@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.165
+# Homelab Visualizer 0.166
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -679,6 +679,8 @@ To reorder your PATH, open **User**, select a local folder, set **Move to** to i
 For MCP, use the digest and positions from `homelab_environment(view="path")` with `homelab_preview(target="user/PATH", values={"moveFrom":2,"moveTo":1,"userDigest":digest})`. Reordering preserves duplicates and never changes machine entries.
 
 **Deduplicate** or `homelab_preview(target="user/PATH", values={"removeDuplicates":true})` retains the first copy of each exact user entry. Machine entries, case variants and unique missing folders stay in place. Review requires plain absolute drive paths in both REG_SZ values, at most 128 entries each. Edits require the combined PATH to match a fresh Windows environment. Open a new sign-in session for the change to take effect. History can reconstruct the previous order from duplicate positions if both fingerprints still match. Restoration requires a separate approval.
+
+On **User**, select an existing local folder and choose **Remove entry** to take it out of your search path without deleting files. Check the folder in **Plan details**. The preview lists recognized tools in that folder, including tools also present elsewhere. Other commands can be affected. MCP accepts `homelab_preview(target="user/PATH", values={"removeFolder":position,"userDigest":digest})`. History uses the same Windows profile to recover the encrypted entry. The folder must still be local and available. The last user entry cannot be removed.
 
 To remove a single missing user folder, select its row and choose **Remove entry**. Check the position and local folder in Plan details. Machine entries, duplicates, links, unchecked folders and the last remaining user entry are ineligible. The collector verifies the folder is still missing before writing. No files change. The receipt protects the removed name with Windows DPAPI. Restoration from History requires the same Windows profile, unchanged PATH values and a still-missing folder.
 

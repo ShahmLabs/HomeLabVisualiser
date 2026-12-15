@@ -38,7 +38,7 @@ Backups|Choose a recovery destination and rehearse startup. Rotation permanently
 History|Check the receipt, current values and rollback scope. Restoring configuration cannot reverse completed external jobs or recover deleted data.|Cedar scanner|Interval changed to 75 s|Preview restore|The stored value still matches. The earlier interval was 60 seconds.|Restore|The simulated scanner returned to 60 seconds and recorded a new receipt.
 AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|The sample summary suggests database contention.|Inspect evidence|No database timing was collected. The cause remains unconfirmed.
 Alerts|Choose which incidents generate notifications. Muting affects alerts only. Enable tray alerts explicitly to keep them active after closing.|Cedar warning|Repeated notifications|Mute for one hour|Notifications are suppressed. Incident tracking continues.|Resume alerts|Future alerts can appear again.
-Saved views|Filter by owner or component and save the selection. A saved view keeps the filter and uses the latest inventory when reopened.|Cedar services|Four matching rows|Save view|The filter was saved as Cedar services.|Open view|Five services now match the same filter.
+Saved views|Filter by owner or component and save the selection. A saved view keeps the filter and uses the latest inventory when reopened.|Cedar services|Docker containers|Views|Name this filter Cedar services and choose Save as new.|Save as new|This view finds five Cedar containers. Reopening a saved view runs its filter against the latest inventory.
 Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|The example grants only supported actions for one hour.|End session|The simulated session ended. No Windows prompt was opened.
 Preferences|Choose how this app looks and behaves. Infrastructure values are under Configuration.|Cedar workstation|Charts collapsed|Expand Overview charts|This changes only the default view for this profile.|Save|Overview will start expanded in this example. No live preferences changed.".Split('\n').Select(l=>l.Trim().Split('|')).ToArray();
     string GuideFile { get { return Path.Combine(DataFolder,"tour-progress.txt"); } }
@@ -229,10 +229,13 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             tourLayoutPending=false;
             if(IsDisposed || shade.IsDisposed || tourTarget==null || Width<1 || Height<1) return;
             var editor=practiceEditor!=null && !practiceEditor.IsDisposed?practiceEditor:null;
-            var target=editor==null?tourTarget:editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
+            bool viewsLesson=editor!=null && PracticeRoute=="views";
+            var reopen=viewsLesson?editor.Controls.OfType<Button>().FirstOrDefault(b=>b.Text=="Open view" && b.Enabled):null;
+            var target=editor==null?tourTarget:reopen??editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
             if(target.IsDisposed) return;
             if(editor!=null) editor.ScrollControlIntoView(target);
-            var editBox=editor==null?null:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled && (c is TextBox || c is NumericUpDown));
+            var editBox=editor==null || reopen!=null?null:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
+                (viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown));
             var queue=new System.Collections.Generic.Queue<Control>();
             queue.Enqueue(this);
             while(queue.Count>0) {
@@ -267,7 +270,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             if(tourInput.Visible) h+=D(38);
             int x=Math.Max(D(12),Math.Min(Width-w-D(12),focus.Left+(focus.Width-w)/2));
             int y=focus.Bottom+D(12)+h<=Height?focus.Bottom+D(12):focus.Top-D(12)-h;
-            if(editor!=null) { x=page=="Compose"?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
+            if(editor!=null) { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
             coach.SetBounds(Math.Min(Width-w-D(10),x),Math.Max(D(8),Math.Min(Height-h-D(8),y)),w,h);
             tourHint.SetBounds(D(15),D(10),w-D(30),h-D(tourInput.Visible?56:20));
             tourInput.SetBounds(D(16),h-D(39),w-D(32),D(29));
@@ -411,7 +414,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         if(lessonStep<2) {
             string action=Lesson[lessonStep==0?4:6];
             if(lessonStep==1 && TourAnswer()!="") {
-                prompt=Lesson[0]=="History"?"Enter the earlier interval of 60 seconds.":"Enter the view name Cedar services.";
+                prompt="Enter the earlier interval of 60 seconds.";
                 tourInput.Visible=true; tourInput.Focus();
             }
             if((page=="Overview" || page=="Compose" || PracticeRoute!="") && lessonStep==1) prompt=Lesson[5];
@@ -434,12 +437,11 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         PositionCoach();
     }
     string PracticeRoute {
-        get { return Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":""; }
+        get { return Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":Lesson[0]=="Saved views"?"views":""; }
     }
     string TourAnswer() {
         switch(Lesson[0]) {
             case "History": return "60";
-            case "Saved views": return "Cedar services";
             default: return "";
         }
     }
@@ -455,6 +457,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         if((page=="Compose" || PracticeRoute!="") && lessonStep==1) {
             TourPrompt();
             if(page=="Compose") practiceEditor=DeploymentSheet();
+            else if(PracticeRoute=="views") practiceEditor=ViewSheet("");
             else {
                 string id=PracticeRoute=="ram"?"container:api":PracticeRoute=="latency"?"monitor:1":"monitoring";
                 var record=PracticeRoute=="settings"?TourData("{'values':{'pollSeconds':60},'schema':{'pollSeconds':{'label':'Seconds between scans','min':30,'max':600}}}"):nodes.Map(id);
@@ -488,7 +491,6 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 case "Task verification": nodes.Map("event:copy")["state"]="completed"; break;
                 case "Docker activity": extra["events"]=extra.Items("events").Concat(new object[]{TourData("{'sequence':2,'uid':'container:worker','action':'start','received':@now,'delayMs':8}")}).ToArray(); break;
                 case "Collectors": Sources.Map("Network").Remove("error"); Sources.Map("Network")["observed"]=Now; break;
-                case "Saved views": search.Text="Cedar"; break;
             }
         }
         if(page!="Overview" && page!="Topology map") Populate();

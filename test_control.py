@@ -797,12 +797,16 @@ class ComposeDeployment(unittest.TestCase):
 
     def test_compose_import_preserves_isolation_and_cannot_replace_a_saved_project(self):
         source = dict(version="3.8",services={"cache":dict(image="redis:8",
+            deploy={"resources":{"limits":{"memory":"1G","cpus":"0.75"}}},
             ports=[{"published":"16381","target":6379},"16382:6379/tcp"],
             volumes=[dict(type="volume",source="data",target="/data")])},volumes={"data":{}})
         text = json.dumps(source)
         with patch.object(deployment,"image_id",return_value="local"):
             name,specs = deployment.parse(text)
             self.assertEqual(name,"hv-cache")
+            self.assertEqual((specs["cache"]["mem_limit"],specs["cache"]["cpus"]),("1024m",0.75))
+            with self.assertRaisesRegex(ValueError,"Only deploy"):
+                deployment.parse(text,'{"services":{"cache":{"deploy":{"replicas":2}}}}')
             self.assertEqual(specs["cache"]["ports"],["127.0.0.1:16381:6379","127.0.0.1:16382:6379"])
             self.assertEqual(specs["cache"]["volumes"],["data:/data"])
             with patch.object(deployment,"state",return_value=(2,specs,{})):

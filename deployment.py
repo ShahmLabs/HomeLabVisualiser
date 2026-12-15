@@ -355,6 +355,25 @@ def stack_memory(spec):
         memory_limits(spec)
 
 
+def import_limits(layer):
+    if not isinstance(layer,dict):
+        return
+    if "deploy" in layer:
+        deploy = layer.pop("deploy")
+        resources = deploy.get("resources") if isinstance(deploy,dict) else None
+        limits = resources.get("limits") if isinstance(resources,dict) else None
+        if (not isinstance(limits,dict) or not limits or set(limits)-{"memory","cpus"}
+                or len(resources)!=1 or len(deploy)!=1):
+            raise ValueError("Only deploy.resources.limits.memory and cpus are supported.")
+        for key,value in limits.items():
+            field = "mem_limit" if key=="memory" else key
+            if field in layer:
+                raise ValueError("Specify each limit once per file.")
+            layer[field] = value
+    if isinstance(layer.get("cpus"),str) and re.fullmatch(r"[0-2](?:\.[0-9]{1,9})?",layer["cpus"]):
+        layer["cpus"] = float(layer["cpus"])
+
+
 def import_port(entry):
     if isinstance(entry,dict):
         if (set(entry)-{"host_ip","target","published","protocol"} or entry.get("protocol","tcp")!="tcp"
@@ -401,6 +420,8 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,
     used = set()
     for name,spec in services.items():
         patch = extra["services"].get(name,{})
+        import_limits(spec)
+        import_limits(patch)
         common = {"image","environment","env_file","restart","mem_limit","memswap_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
                 or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck","x-homelab-init"} or set(patch)-common):

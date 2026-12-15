@@ -30,7 +30,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, admission, container_logs, graph, kuma, task_events
+from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, admission, container_logs, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
 from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
@@ -261,7 +261,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
             if model["kind"] == "model" and model["state"] == "resident":
                 models["edges"].append(dict(a=uid, relation="managed by", b="controller:AWAC"))
     if "Events" in sources:
-        for key in ("records","hevcRecords","hevcRefresh","vhdxRecords","vhdxRefresh","guardRecords","guardRefresh","upgradeRecords","upgradeRefresh"):
+        for key in ("records","cleanupRecords","hevcRecords","hevcRefresh","vhdxRecords","vhdxRefresh","guardRecords","guardRefresh","upgradeRecords","upgradeRefresh"):
             sources["Events"].pop(key,None)
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
     events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
@@ -277,6 +277,9 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
             endpoint["samples"] = samples
     network.push_links(snapshot)
     snapshot["taskAges"] = registry.task_age_editors(db,snapshot)
+    scheduler = sources.get("Events",{})
+    cleanup_history(sources.get("Windows",{}).get("nodes",{}),
+                    scheduler if network.fresh(snapshot,scheduler) else None)
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

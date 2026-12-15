@@ -636,7 +636,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
 @mcp.tool(annotations=READ)
 def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
                       offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. Completion alone cannot verify application success. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome. mediaTime and speed are one FFmpeg pass position and playback multiple, not job completion."""
+    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. For Docker cleanup, cleanupWindow compares scheduled starts with up to seven days of retained runs. recentOverlap is past local clock overlap. projectedOverlap assumes the longest recorded durations repeat at every daily start. An alternative has incomplete evidence and never certifies availability. Completion alone cannot verify application success. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome. mediaTime and speed are one FFmpeg pass position and playback multiple, not job completion."""
     snap = api("topology")
     events = snap["sources"].get("Events",{})
     task = next((n["name"] for source in ("Events","Windows")

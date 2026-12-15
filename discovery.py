@@ -832,7 +832,8 @@ def cleanup_window(nodes):
         if margin>0:
             slots.append((margin,hour))
     if slots:
-        margin,hour = max(slots,key=lambda slot:slot[0])
+        review["slots"] = sorted(slots,key=lambda slot:-slot[0])
+        margin,hour = review["slots"][0]
         review.update(candidate=f"{hour:02}:00–{hour+2:02}:00",marginMinutes=margin)
         # A running job can already disprove today's apparent gap between triggers.
         start = now.replace(hour=hour,minute=0,second=0,microsecond=0)
@@ -847,6 +848,58 @@ def cleanup_window(nodes):
                 if since<=now and since.timestamp()<start.timestamp()+7200:
                     review.setdefault("observedOverlap",[]).append(job["task"])
     cleanup["cleanupWindow"] = review
+
+
+def cleanup_history(nodes,events):
+    window = nodes.get("task:"+VHDX_TASK,{}).get("cleanupWindow",{})
+    slots = window.pop("slots",[])
+    if not slots or not events:
+        return
+    observed = events["observed"]
+    spans = []
+    for name,label in CLEANUP_PEERS.items():
+        for run in events.get("runs",{}).get(name,[]):
+            if not run.get("durationMs") or not observed-7*86400<=run["start"]/1000<run["end"]/1000<=observed:
+                continue
+            start = datetime.fromtimestamp(run["start"]/1000)
+            end = datetime.fromtimestamp(run["end"]/1000)
+            midnight = start.replace(hour=0,minute=0,second=0,microsecond=0)
+            spans.append((label,(start-midnight).total_seconds(),(end-midnight).total_seconds(),start,end))
+    window.update(historyAt=observed,completedRuns=len(spans),jobsWithHistory=len({s[0] for s in spans}),
+                  peerCount=len(CLEANUP_PEERS))
+    if events.get("gap",0)>observed-7*86400:
+        window["historyGap"] = events["gap"]
+    if not spans:
+        return
+    # Project each task's longest observed duration onto its other daily starts.
+    estimates = []
+    for name,label in CLEANUP_PEERS.items():
+        duration = max((finish-begin for job,begin,finish,_,_ in spans if job==label),default=0)
+        if duration>0:
+            for trigger in nodes["task:"+name].get("schedule",[]):
+                start = datetime.fromisoformat(trigger["start"]).astimezone()
+                estimates.append((label,start.hour*3600+start.minute*60,duration))
+    for index,(margin,hour) in enumerate(slots):
+        point = hour*3600
+        projected = sorted({job for job,at,duration in estimates if (point-at)%86400<duration})
+        conflicts = {}
+        for label,begin,finish,start,end in spans:
+            # Compare the same local clock hours, including jobs crossing midnight.
+            if (begin<point+7200 and finish>point) or finish>point+86400:
+                if label not in conflicts or start.timestamp()>conflicts[label]["start"]:
+                    conflicts[label] = dict(task=label,start=start.timestamp(),end=end.timestamp())
+        if index==0:
+            if not conflicts and not projected:
+                return
+            if conflicts:
+                window["recentOverlap"] = list(conflicts.values())
+            if projected:
+                window["projectedOverlap"] = projected
+        elif not conflicts and not projected:
+            if all(nodes["task:"+name].get("state")=="Ready" for name in CLEANUP_PEERS):
+                window["alternative"] = dict(time=f"{hour:02}:00–{hour+2:02}:00",marginMinutes=margin)
+            return
+    window["noGapAtObservedDurations"] = True
 
 
 def task_trigger(text):

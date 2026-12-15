@@ -332,7 +332,19 @@ partial class Dashboard {
             Fact(table,"Start-time gap",window.Str("candidate")+" local time    ·    "+window.Str("marginMinutes")+" min from other starts");
             if(window.Items("observedOverlap").Length>0)
                 Fact(table,"Overlap today",String.Join(", ",window.Items("observedOverlap"))+" ran into this window. Choose a different time or coordinate a pause.");
-            else Fact(table,"Before rescheduling","Check for running HEVC, update and backup jobs. Start times alone cannot confirm availability.");
+            if(Fresh("Events") && window.ContainsKey("historyAt")) {
+                foreach(var run in window.Rows("recentOverlap"))
+                    Fact(table,"Past overlap",run.Str("task")+"    ·    "+When(run.Get("start"))+" – "+When(run.Get("end")));
+                if(window.Yes("noGapAtObservedDurations"))
+                    Fact(table,"Estimated risk","No tested slot fits if the longest recorded runs repeat at each daily start.");
+                else if(window.Items("projectedOverlap").Length>0 && window.Items("recentOverlap").Length==0)
+                    Fact(table,"Estimated overlap",String.Join(", ",window.Items("projectedOverlap"))+" could run into this slot.");
+                Fact(table,"History coverage",window.Str("jobsWithHistory")+" of "+window.Str("peerCount")+" jobs with recorded durations in the last 7 days"+
+                    (window.ContainsKey("historyGap")?"    ·    Event gap detected":""));
+                if(window.ContainsKey("alternative"))
+                    Fact(table,"Also check",window.Map("alternative").Str("time")+"    ·    No overlap in the available runs");
+            }
+            Fact(table,"Before rescheduling","Check active jobs and maintenance holds. No time is confirmed free.");
         }
     }
     void TaskSchedule(Form f,Obj task) {

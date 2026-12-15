@@ -858,6 +858,34 @@ class InventoryTests(unittest.TestCase):
             discovery.cleanup_window(nodes)
             self.assertEqual(cleanup["cleanupWindow"]["observedOverlap"],["HEVC"])
 
+    def test_cleanup_history_keeps_a_finished_overlap_after_log_rotation(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+        import discovery, monitoring
+        name = discovery.HEVC_TASK
+        nodes = {"task:"+k:dict(kind="task",name=k,state="Ready") for k in discovery.CLEANUP_PEERS}
+        cleanup = nodes["task:"+discovery.VHDX_TASK] = dict(kind="task",name=discovery.VHDX_TASK)
+        day = datetime.now().replace(hour=0,minute=0,second=0,microsecond=0)
+        def entry(number,code,at):
+            return dict(record=number,task=name,event=code,run="one",at=int(at.timestamp()*1000),result=None)
+        start = entry(1,100,day-timedelta(minutes=30))
+        stop = entry(2,102,day+timedelta(minutes=10))
+        def batch(events,hour):
+            return dict(nodes={},edges=[],observed=(day+timedelta(hours=hour)).timestamp(),events=events,syncRecords=None)
+        initial,refresh = batch([start,stop],1),batch([],3)
+        with patch("monitoring.scheduler_records",return_value=[]),patch("monitoring.hevc_evidence"),patch("monitoring.vhdx_evidence"):
+            monitoring.task_runs(initial,{},dict(nodes=nodes))
+            initial["records"] = []
+            monitoring.task_runs(refresh,initial,dict(nodes=nodes))
+        nodes["task:"+name]["schedule"] = [dict(start=day.replace(hour=9,minute=45).isoformat())]
+        window = cleanup["cleanupWindow"] = dict(slots=[(60,0),(30,10),(15,12)])
+        discovery.cleanup_history(nodes,refresh)
+        self.assertEqual(window["recentOverlap"][0]["task"],"HEVC")
+        self.assertEqual(window["alternative"]["time"],"12:00–14:00")
+        self.assertEqual(window["jobsWithHistory"],1)
+        self.assertNotIn("slots",window)
+        self.assertEqual(refresh["records"],[])
+
     def test_task_overlap_replay_and_gap(self):
         def event(record, run, code, result=None):
             return dict(task="Example", run=run, record=record, at=record * 1000, event=code, result=result)

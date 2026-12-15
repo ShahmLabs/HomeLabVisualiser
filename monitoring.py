@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
+from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -765,6 +765,17 @@ def task_runs(current, old, windows=None):
         current[prefix+"Records"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
         current[prefix+"Refresh"] = retry
         timeline = [e for e in timeline if e["task"]!=name]+current[prefix+"Records"]
+    # Keep infrequent maintenance runs across hourly log rotation and high-volume task bursts.
+    retained = {} if current.get("gap")==current["observed"] else old.get("cleanupRecords",{})
+    current["cleanupRecords"] = {}
+    cutoff = (current["observed"]-7*86400)*1000
+    for name in CLEANUP_PEERS.keys() & known:
+        saved = {e["record"]:e for e in retained.get(name,[]) if e["at"]>=cutoff}
+        saved.update((e["record"],e) for e in timeline if e["task"]==name and e["at"]>=cutoff)
+        if saved:
+            recent = sorted(saved.values(),key=lambda e:e["record"],reverse=True)[:40]
+            current["cleanupRecords"][name] = recent
+            timeline = [e for e in timeline if e["task"]!=name]+recent
     runs = {}
     for event in timeline:
         task = event["task"].casefold()

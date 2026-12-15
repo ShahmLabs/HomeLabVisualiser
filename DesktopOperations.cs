@@ -316,8 +316,10 @@ partial class Dashboard {
         Fact(table,"Cleanup start",DateLabel(window.Str("nextRun"),true)+"    ·    2 h limit");
         foreach(var job in window.Rows("overlaps")) Fact(table,"Also scheduled",job.Str("time")+"    "+job.Str("task"));
         if(window.ContainsKey("candidate")) {
-            Fact(table,"Possible window",window.Str("candidate")+" local time    ·    "+window.Str("marginMinutes")+" min minimum gap");
-            Fact(table,"Before rescheduling","Check for running HEVC, update and backup jobs. Start times alone cannot confirm availability.");
+            Fact(table,"Start-time gap",window.Str("candidate")+" local time    ·    "+window.Str("marginMinutes")+" min from other starts");
+            if(window.Items("observedOverlap").Length>0)
+                Fact(table,"Overlap today",String.Join(", ",window.Items("observedOverlap"))+" ran into this window. Choose a different time or coordinate a pause.");
+            else Fact(table,"Before rescheduling","Check for running HEVC, update and backup jobs. Start times alone cannot confirm availability.");
         }
     }
     void TaskSchedule(Form f,Obj task) {

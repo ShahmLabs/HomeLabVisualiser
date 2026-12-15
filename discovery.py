@@ -833,6 +833,18 @@ def cleanup_window(nodes):
     if slots:
         margin,hour = max(slots,key=lambda slot:slot[0])
         review.update(candidate=f"{hour:02}:00–{hour+2:02}:00",marginMinutes=margin)
+        # A running job can already disprove today's apparent gap between triggers.
+        start = now.replace(hour=hour,minute=0,second=0,microsecond=0)
+        if start<=now:
+            for job in cleanup["cleanupCheck"]["blockers"]:
+                if job["reason"]!="Running" or not job.get("lastRun"):
+                    continue
+                try:
+                    since = datetime.fromisoformat(job["lastRun"]).astimezone()
+                except (ValueError,TypeError,OverflowError,OSError):
+                    continue
+                if since<=now and since.timestamp()<start.timestamp()+7200:
+                    review.setdefault("observedOverlap",[]).append(job["task"])
     cleanup["cleanupWindow"] = review
 
 

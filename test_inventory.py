@@ -837,6 +837,12 @@ class InventoryTests(unittest.TestCase):
         discovery.cleanup_window(nodes)
         self.assertEqual(cleanup["cleanupWindow"]["overlaps"],[dict(task="HEVC",time="00:00")])
         self.assertIn("candidate",cleanup["cleanupWindow"])
+        from unittest.mock import patch
+        with patch("discovery.datetime",wraps=datetime) as clock:
+            clock.now.return_value=day
+            worker.update(state="Running",lastRun=day.replace(hour=0).isoformat())
+            discovery.cleanup_window(nodes)
+            self.assertEqual(cleanup["cleanupWindow"]["observedOverlap"],["HEVC"])
 
     def test_task_overlap_replay_and_gap(self):
         def event(record, run, code, result=None):

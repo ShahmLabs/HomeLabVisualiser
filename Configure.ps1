@@ -47,7 +47,7 @@ param(
     [Parameter(ParameterSetName='MediaDraft',Mandatory)][hashtable]$MediaDraft,
     [Parameter(ParameterSetName='Preference',Mandatory)][hashtable]$Preference,
     [Parameter(ParameterSetName='Preview',Mandatory)][hashtable]$Preview,
-    [Parameter(ParameterSetName='Preview')][ValidateSet('deploy','config','restart','memory','power','watch','dns','wsl','winget')][string]$Adapter,
+    [Parameter(ParameterSetName='Preview')][ValidateSet('deploy','config','restart','memory','power','watch','dns','wsl','taskage','winget')][string]$Adapter,
     [Parameter(ParameterSetName='Approve',Mandatory)][psobject]$Approve,
     [Parameter(ParameterSetName='Approve')][ValidateNotNullOrEmpty()][string]$ConfirmName
 )
@@ -146,7 +146,7 @@ if ($Approve -and $Approve.plan.scope -cin 'deploy','restart','memory','config',
     }
 }
 if ($ConfirmName) { throw 'Use -ConfirmName only for deployment, container action, restart policy or Compose file changes and WinGet repairs.' }
-if ($Approve -and $Approve.plan.scope -cin 'watch','dns','wsl') {
+if ($Approve -and $Approve.plan.scope -cin 'watch','dns','wsl','taskage') {
     return Invoke-VisualizerApi ($Approve.plan.scope+'/apply') $Approve
 }
 if ($Approve -and $Approve.plan.scope -eq 'connection') {

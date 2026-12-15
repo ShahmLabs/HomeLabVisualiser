@@ -28,6 +28,7 @@ partial class Dashboard {
         return adapter=="media" || adapter=="compose"?field.Str("target"):adapter;
     }
     string OwnerTitle(string id,Obj field) {
+        if(id=="taskage") return "Kuma task age";
         if(id=="wsl") return "WSL 2";
         if(id=="dns") return "CoreDNS";
         if(id=="latency") return "Latency alerts";
@@ -204,6 +205,7 @@ partial class Dashboard {
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
         if(target=="maintenance/winget") return "WinGet user upgrades";
+        if(target.StartsWith("taskage/monitor:")) return "Task age · Monitor "+target.Substring(16);
         if(target=="wsl/resources") return "WSL 2 resources";
         if(target=="assistant") return "Local assistant";
         if(target=="Monitoring") return "Visualizer settings";
@@ -223,6 +225,10 @@ partial class Dashboard {
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
         if((key=="mem_limit" || key=="memswap_limit") && Val(value).EndsWith("m")) return Val(value).TrimEnd('m')+" MiB";
+        if(key=="maxAgeMinutes" && value is int) {
+            int minutes=(int)value;
+            return minutes%1440==0?minutes/1440+" d":minutes%60==0?minutes/60+" h":minutes+" min";
+        }
         if(key=="autoMemoryReclaim") return Val(value)=="dropCache"?"Drop cache":Words(Val(value));
         if((key=="memory" || key=="swap") && Val(value).EndsWith("GB")) return Val(value).Replace("GB"," GB");
         if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds")) return JellyfinValue(key,value);
@@ -303,7 +309,7 @@ partial class Dashboard {
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
-        if(n.Str("adapter")=="config" || n.Str("adapter")=="media" || n.Str("adapter")=="assistant" || n.Str("adapter")=="wsl") return LimitValue(n.Str("key"),v);
+        if(n.Str("adapter")=="config" || n.Str("adapter")=="media" || n.Str("adapter")=="assistant" || n.Str("adapter")=="wsl" || n.Str("adapter")=="taskage") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
@@ -950,10 +956,10 @@ partial class Dashboard {
             string name=route=="memory"?ReceiptName(plan.Str("target")):route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="winget"?"WinGet worker":route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
+                route=="taskage"?DisplayName(plan.Str("name")):route=="winget"?"WinGet worker":route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
-                route=="wsl"?WslImpact:
+                route=="taskage"?TaskAgeImpact:route=="wsl"?WslImpact:
                 route=="assistant"?AssistantImpact:
                 route=="latency"?LatencyImpact:
                 route=="watch"?WatchImpact:
@@ -1651,6 +1657,7 @@ partial class Dashboard {
         switch(key) {
             case "memory":return "Memory limit";
             case "swap":return "Swap size";
+            case "maxAgeMinutes":return "Maximum task age";
             case "autoMemoryReclaim":return "Reclaim cached memory";
             case "ttl":return "A record TTL";
             case "OLLAMA_CONTEXT_LENGTH":return "Context length";
@@ -1789,6 +1796,7 @@ partial class Dashboard {
     static bool MediaDeployment(string target) {
         return new[]{"prowlarr","sonarr","radarr","lidarr"}.Any(app=>target=="compose/unowned-services/"+app);
     }
+    const string TaskAgeImpact="The Kuma collector uses this limit on its next run. A longer limit delays overdue alerts. The task schedule and result stay unchanged.";
     const string WslImpact="Applies to all WSL 2 distributions, including Docker, at the next cold start. Lower limits can interrupt workloads. No restart is requested.";
     Form EditorSheet(Entry r,string route,string focus,string access,int? suggested,Obj imported) {
         var n=r.record;
@@ -1815,9 +1823,10 @@ partial class Dashboard {
                 history?"Points are capped separately for resource samples and monitor heartbeats. Set 0 to use the time limit alone.":
                 restarts?"Applies to all containers, counted separately. Zero turns the alert off. Docker restart policies stay unchanged.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
-        } else if(route=="wsl") {
-            caption="WSL 2 resources";
-            impact=WslImpact;
+        } else if(route=="wsl" || route=="taskage") {
+            if(route=="taskage") draft["uid"]=n.Str("uid");
+            else caption="WSL 2 resources";
+            impact=route=="taskage"?TaskAgeImpact:WslImpact;
             draft["version"]=n.Get("version");
             draft["sha256"]=n.Str("sha256");
             values=n.Map("values");
@@ -2082,7 +2091,7 @@ partial class Dashboard {
                 string preference=userGroup?k:n.Str("key",focus);
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(route=="restart"?PolicyName((string)v):
-                    route=="media" || route=="assistant" || route=="wsl" || k=="mem_limit" || k=="memswap_limit"?LimitValue(k,v):
+                    route=="media" || route=="assistant" || route=="wsl" || route=="taskage" || k=="mem_limit" || k=="memswap_limit"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && PlainPreference(preference)?
                         (v==null?"Inherit":Val(v)):
@@ -3032,6 +3041,7 @@ partial class Dashboard {
             target="Currently using "+Capacity(plan.Map("usage").Get("ramBytes"))+" RAM    ·    "+Capacity(plan.Map("usage").Get("swapBytes"))+" swap";
         }
         if(route=="winget") target="SHAHM Maintenance    ·    Updates";
+        if(route=="taskage") target=DisplayName(plan.Str("name"))+"    ·    monitors.json";
         if(route=="wsl") target="WSL 2    ·    .wslconfig";
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
         if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
@@ -3321,6 +3331,12 @@ partial class Dashboard {
                 changes.Rows.Add("User entry "+p.Str("position"),plan.Yes("restoreEntries")?"Absent":description,
                     plan.Yes("restoreEntries")?description:"Removed");
             }
+        } else if(route=="taskage") {
+            changes.Rows.Add("Maximum task age",LimitValue("maxAgeMinutes",plan.Map("before").Get("maxAgeMinutes")),
+                LimitValue("maxAgeMinutes",plan.Map("after").Get("maxAgeMinutes")));
+            Fact(exact,"Kuma monitor",plan.Str("uid").Replace("monitor:",""));
+            Fact(exact,"Original SHA-256",plan.Str("sha256"));
+            Fact(exact,"New SHA-256",plan.Str("proposedSha256"));
         } else if(route=="dns") {
             changes.Rows.Add("A record TTL",plan.Str("before")+" s",plan.Str("after")+" s");
             Fact(exact,"Corefile line",plan.Str("line"));

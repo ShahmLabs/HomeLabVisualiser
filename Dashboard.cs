@@ -1344,7 +1344,7 @@ partial class Dashboard : Form {
             if(adapter=="ollama") status=n.Str("trackingStatus","Matches")!="Matches"?n.Str("trackingStatus"):
                 status=="Matches"?"Map matches":status=="Mismatch"?"Map differs":"Unverified";
             if(adapter=="compose" && n.Yes("review") && status!="Source changed") status=n.Str("trackingStatus",status);
-            Row(n.Str("target")+"/"+key,n,adapter=="watch"?n.Str("owner"):latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
+            Row(n.Str("target")+"/"+key,n,adapter=="watch"?n.Str("owner"):latency || adapter=="taskage"?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
                 SettingValue(n,field),basis,status,SettingAccess(n));
         }
         grid.Columns[5].Visible=!monitoring && !assistant && (!latency || entries.Any(n=>n.Str("access")!="Edit"));

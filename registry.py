@@ -404,6 +404,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "assistant": ("values","version","choices","digests"),
                 "latency": ("uid","version","after","binding","canEnable"),
                 "watch": ("uid","version"),
+                "taskage": ("uid","version","sha256","values","choices"),
                 "wsl": ("version","sha256","values","choices"),
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
@@ -512,6 +513,30 @@ def read(db, docker, snapshot, variables_only=False):
         kuma = snapshot.get("sources",{}).get("Kuma",{})
         current = fresh(snapshot,kuma)
         monitors = kuma.get("nodes",{})
+        if current and any(n.get("pushTarget","").startswith("task:") for n in monitors.values()):
+            try:
+                limits,_,stamp,_ = verification.taskage_layout()
+            except (ValueError,OSError,RecursionError):
+                limits = {}
+            for uid,(mid,minutes,_,_) in limits.items():
+                node = monitors.get(uid,{})
+                task,choices = verification.TASK_AGE_LIMITS[mid]
+                if node.get("pushTarget","").removeprefix("task:").lstrip("\\")!=task:
+                    continue
+                target = "taskage/"+uid
+                last = control.latest(db,target)
+                editor = dict(uid=uid,version=last[0] if last else 0,sha256=stamp,
+                              values=dict(maxAgeMinutes=minutes),choices=dict(maxAgeMinutes=choices))
+                tracked = control.tracked_plan(db,target)
+                if tracked:
+                    editor["desired"] = tracked["after"]
+                status = {} if tracked else dict(status="Configured")
+                if last and last[2] in ("Pending","Recovery required"):
+                    editor = None
+                    status["status"] = last[2]
+                field("taskage",target,"maxAgeMinutes",node["name"],"Kuma collector","monitors.json",
+                      "Next collector run. Higher limits delay overdue alerts. Task results stay unchanged.",editor,
+                      monitorUid=uid,stored=minutes,choices=choices,**status)
         rules = control.latency_rules(db)
         uids = {uid for uid,node in monitors.items() if node.get("latencyKey")}
         targets = uids | {k for k,p in rules.items() if p["after"]}
@@ -788,8 +813,8 @@ def read(db, docker, snapshot, variables_only=False):
             last = history[target]
             if last:
                 applied = last[0]["count"] if adapter=="path" else last[0]
-                if adapter not in ("media","assistant","wsl") or row["key"] in applied:
-                    row.update(lastApplied=applied[row["key"]] if adapter in ("media","assistant","wsl") else applied,appliedAt=last[1])
+                if adapter not in ("media","assistant","wsl","taskage") or row["key"] in applied:
+                    row.update(lastApplied=applied[row["key"]] if adapter in ("media","assistant","wsl","taskage") else applied,appliedAt=last[1])
         if adapter=="windows" and row["scope"]=="Machine":
             row["brokerReady"] = state["broker"]
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else

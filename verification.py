@@ -22,6 +22,7 @@ from pathlib import Path
 import control
 import compose
 import deployment
+import discovery
 from discovery import graph, PS, PROBES
 import media
 import maintenance
@@ -739,6 +740,88 @@ def winget_apply(db,request):
         control.LOCK.release()
 
 
+TASK_AGE_LIMITS = {
+    87: ("Custom - Nextcloud Originals - External Verified Backup",(1440,2160,2880,4320,5760)),
+    88: ("Custom - PhotoPrism Backup - External Verified Snapshot",(1440,2160,2880,4320,5760)),
+    89: ("Custom - Docker VHDX - Monthly Cleanup & Compaction",(44640,46080,50400,57600,66000)),
+    90: ("Custom - Docker Network - Recovery Watchdog",(15,30,60,120,180)),
+    93: ("Custom - Docker Network - Recovery Watchdog",(15,30,60,120,180)),
+    94: ("Custom - Docker VHDX - Monthly Cleanup & Compaction",(44640,46080,50400,57600,66000)),
+    97: ("Custom - Nextcloud Monitor - Lifecycle & Maintenance",(720,1440,2160,2880,4320)),
+}
+COLLECTOR_SHA256 = "7cc7db2d868f3ebe9958dc42eec84b880d6e4812b8497cb789e1cea31431a8f1"
+
+
+def taskage_layout():
+    path = discovery.PUSH_CONFIG
+    if network.read_config(path.with_name("Collect-KumaHealth.ps1"))[1]!=COLLECTOR_SHA256:
+        raise ValueError("Kuma collector changed.")
+    text,stamp = network.read_config(path)
+    data = json.loads(text)
+    items = data.get("monitors") if isinstance(data,dict) else None
+    spans = list(re.finditer(r'(?m)^      "max_age_hours": ([0-9]+(?:\.[0-9]+)?),\r?$',text))
+    if not isinstance(items,list) or len(items)!=len(spans):
+        raise ValueError("Unsupported collector layout.")
+    limits,seen = {},set()
+    for item,match in zip(items,spans):
+        mid = item.get("monitor_id") if isinstance(item,dict) else None
+        if type(mid) is not int or mid in seen:
+            raise ValueError("Ambiguous collector registration.")
+        seen.add(mid)
+        if mid not in TASK_AGE_LIMITS or item.get("kind")!="task":
+            continue
+        task,choices = TASK_AGE_LIMITS[mid]
+        for minutes in choices:
+            if (item.get("target")==task and match[1]==str(minutes/60).removesuffix(".0")
+                    and item.get("max_age_hours")==minutes/60):
+                limits["monitor:"+str(mid)] = (mid,minutes,match,item)
+    return limits,text,stamp,data
+
+
+def taskage_binding(mid):
+    batch = discovery.kuma(latest_only=True,bindings=True)
+    if batch["pushBindings"].get(mid)!=network.push_key("task",TASK_AGE_LIMITS[mid][0]):
+        raise ValueError("Kuma registration changed.")
+    for row in batch["rows"]:
+        if row["id"]==mid and row["type"]=="push":
+            return row["name"]
+    raise ValueError("Kuma push monitor unavailable.")
+
+
+def taskage_plan(db,request):
+    uid = request.get("uid")
+    limits,text,stamp,data = taskage_layout()
+    if not isinstance(uid,str) or uid not in limits:
+        raise ValueError("Unsupported collector task.")
+    mid,minutes,match,item = limits[uid]
+    target = "taskage/"+uid
+    last = control.latest(db,target)
+    control.check_recovery(last,"set")
+    version = last[0] if last else 0
+    after = request.get("values")
+    if request!=dict(uid=uid,version=version,sha256=stamp,values=after):
+        raise ValueError("Collector settings changed. Refresh and preview again.")
+    value = after.get("maxAgeMinutes") if isinstance(after,dict) else None
+    if type(value) is not int or value not in TASK_AGE_LIMITS[mid][1] or value==minutes or len(after)!=1:
+        raise ValueError("Choose a different supported task age.")
+    encoding = "utf-8" if hashlib.sha256(text.encode()).hexdigest()==stamp else "utf-8-sig"
+    original = text.encode(encoding)
+    hours = str(value/60).removesuffix(".0")
+    candidate = (text[:match.start(1)]+hours+text[match.end(1):]).encode(encoding)
+    item["max_age_hours"] = value/60
+    if hashlib.sha256(original).hexdigest()!=stamp or len(candidate)>262144 or json.loads(candidate)!=data:
+        raise ValueError("Cannot safely change this task age.")
+    plan = dict(target=target,scope="taskage",action="set",uid=uid,name=taskage_binding(mid),version=version,
+                before=dict(maxAgeMinutes=minutes),after=after,sha256=stamp,proposedSha256=hashlib.sha256(candidate).hexdigest())
+    return plan,original,candidate
+
+
+def taskage_preview(db,request):
+    plan = taskage_plan(db,request)[0]
+    plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=settings.sign({"taskage":plan}))
+
+
 WSL_CONFIG = Path.home()/".wslconfig"
 WSL_TARGET = "wsl/resources"
 WSL_CHOICES = {"memory":[f"{n}GB" for n in range(2,33)],
@@ -806,43 +889,68 @@ def wsl_preview(db,request):
 
 
 def wsl_apply(db,request):
+    return apply_config(db,request,"wsl",WSL_CONFIG)
+
+
+def taskage_apply(db,request):
+    return apply_config(db,request,"taskage",discovery.PUSH_CONFIG)
+
+
+def apply_config(db,request,scope,path):
     plan,fp = request.get("plan"),request.get("fingerprint")
-    if (not isinstance(plan,dict) or not isinstance(fp,str) or not secrets.compare_digest(fp,settings.sign({"wsl":plan}))
+    if (not isinstance(plan,dict) or not isinstance(fp,str) or not secrets.compare_digest(fp,settings.sign({scope:plan}))
             or plan["expires"]<=time.time()):
-        raise ValueError("Invalid or expired WSL approval")
+        raise ValueError("Invalid or expired configuration approval")
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Another change is being verified")
     try:
-        checked,original,candidate = wsl_plan(db,dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"]))
+        draft = dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"])
+        if scope=="wsl":
+            checked,original,candidate = wsl_plan(db,draft)
+        else:
+            checked,original,candidate = taskage_plan(db,dict(draft,uid=plan["uid"]))
         if dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan:
-            raise ValueError("WSL configuration changed. Preview again.")
-        sealed = control.protect_token(original.hex())
-        if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original or time.time()>=plan["expires"]:
-            raise ValueError("WSL backup verification failed or approval expired.")
+            raise ValueError("Configuration changed. Preview again.")
+        receipt = plan
+        if scope=="wsl":
+            sealed = control.protect_token(original.hex())
+            if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
+                raise ValueError("WSL backup verification failed.")
+            receipt = dict(plan,recovery=sealed)
+        # Collector receipts retain only the reversible scalar and hashes, never push tokens.
+        if time.time()>=plan["expires"]:
+            raise ValueError("Configuration approval expired.")
         with db:
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
-                VALUES(?,?,?,?,?,'Pending')""",(WSL_TARGET,time.time(),fp,json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
+                VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(receipt),os.getlogin())).lastrowid
         outcome = "Recovery required"
         try:
-            network.commit_config(WSL_CONFIG,plan["sha256"],candidate)
-            text,stamp = network.read_config(WSL_CONFIG)
-            if stamp==plan["proposedSha256"] and wsl_layout(text)[0]==plan["after"]:
-                outcome = "Verified"
-        except (OSError,ValueError):
+            network.commit_config(path,plan["sha256"],candidate)
+            text,stamp = network.read_config(path)
+            if stamp==plan["proposedSha256"]:
+                if scope=="wsl":
+                    if wsl_layout(text)[0]==plan["after"]:
+                        outcome = "Verified"
+                else:
+                    limits,_,stored,_ = taskage_layout()
+                    mid,minutes,_,_ = limits[plan["uid"]]
+                    if stored==stamp and minutes==plan["after"]["maxAgeMinutes"] and taskage_binding(mid)==plan["name"]:
+                        outcome = "Verified"
+        except (OSError,ValueError,KeyError,RuntimeError,subprocess.SubprocessError):
             pass
         if outcome!="Verified":
             try:
-                stamp = network.read_config(WSL_CONFIG)[1]
+                stamp = network.read_config(path)[1]
                 if stamp==plan["sha256"]:
                     outcome = "Unchanged"
                 elif stamp==plan["proposedSha256"]:
-                    network.commit_config(WSL_CONFIG,stamp,original)
-                    if network.read_config(WSL_CONFIG)[1]==plan["sha256"]:
+                    network.commit_config(path,stamp,original)
+                    if network.read_config(path)[1]==plan["sha256"]:
                         outcome = "Rolled back"
             except (OSError,ValueError):
                 pass
         control.finish(db,change,outcome)
-        return dict(id=change,target=WSL_TARGET,fingerprint=fp,outcome=outcome)
+        return dict(id=change,target=plan["target"],fingerprint=fp,outcome=outcome)
     finally:
         control.LOCK.release()
 

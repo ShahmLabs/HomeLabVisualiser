@@ -265,7 +265,7 @@ for (const item of process.argv[1]==='latest' ? [] : query.iterate(last)) {
 }
 const {createHash,createHmac,randomBytes} = require('node:crypto');
 const pushChecks = {};
-if (process.argv[1]!=='latest') {
+if (process.argv[1]!=='latest' || process.argv[2]==='bindings') {
     try {
         for (const {id,push_token} of db.prepare("SELECT id,push_token FROM monitor WHERE type='push' LIMIT 5000").iterate()) {
             if (typeof push_token!=='string' || push_token.length<16) continue;
@@ -327,8 +327,8 @@ def push_bindings(checks):
         return {}
 
 
-def kuma(cursor=None, *, latest_only=False):
-    args = ("latest",) if latest_only else tuple(map(str,cursor)) if cursor else ()
+def kuma(cursor=None, *, latest_only=False, bindings=False):
+    args = ("latest","bindings") if bindings else ("latest",) if latest_only else tuple(map(str,cursor)) if cursor else ()
     batch = json.loads(run(DOCKER, "--context", "desktop-linux", "exec", "local-uptime-kuma",
                            "node", "-e", KUMA_QUERY, *args))
     if len(batch["rows"]) > 5000:

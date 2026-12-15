@@ -976,6 +976,7 @@ IMPACT = {
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
     "winget":"Replaces MaintenanceWorker.ps1 for future Updates runs. Machine updates stay elevated. No schedule change or package installation.",
+    "taskage":"Changes the maximum task age in minutes on the next Kuma collector run. Higher limits delay overdue alerts. Task results stay unchanged.",
     "wsl":"Updates .wslconfig for all WSL 2 distributions at next cold start. No restart.",
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
@@ -1088,7 +1089,7 @@ def remember(adapter, approval):
     if adapter=="winget":
         view.update(fields(plan,"sha256 proposedSha256 workerFingerprint"))
         view["rollback"] = "Restoring the file cannot undo later package installations."
-    if adapter=="wsl":
+    if adapter in ("wsl","taskage"):
         view.update(fields(plan,"sha256 proposedSha256"))
     if adapter=="dns":
         view.update(fields(plan,"sha256 proposedSha256 line routeCount routesDigest binding"))
@@ -1554,6 +1555,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
                      values={**editor["fileProbe" if target.startswith("probes/") else "fileMemory"],**values})
     elif adapter=="restart":
         draft = dict(uid=editor["uid"],policy=values["restartPolicy"])
+    elif adapter=="taskage":
+        draft = dict(fields(editor,"uid version sha256"),values=values)
     elif adapter=="wsl":
         draft = dict(fields(editor,"version sha256"),values={**editor["values"],**values})
     elif adapter=="dns":

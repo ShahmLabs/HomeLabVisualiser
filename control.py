@@ -690,6 +690,7 @@ def receipts(db, target=None, receipt_id=None):
                                                     WHEN 'startup' THEN 'startup'
                                                     WHEN 'winget' THEN 'winget'
                                                     WHEN 'wsl' THEN 'wsl'
+                                                    WHEN 'taskage' THEN 'taskage'
                                                     WHEN 'dns' THEN 'dns'
                                                     WHEN 'media' THEN CASE WHEN json_extract(plan,'$.instance') IS NOT NULL THEN 'media' END
                                                 END
@@ -710,8 +711,8 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
-                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/"))) else old,
-                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else new)
             | ({"archive":json.loads(source)} if source else {})
             | ({"missingPosition":position} if position else {})
             | ({"moveFrom":start,"moveTo":end} if start else {})

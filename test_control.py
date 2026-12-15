@@ -1141,6 +1141,41 @@ class WindowsPreferences(unittest.TestCase):
         self.write = self.enterContext(patch.object(control, "write_user", side_effect=lambda k,v: self.values.update(user=v)))
         self.machine = self.enterContext(patch.object(control, "write_machine"))
 
+    def test_task_age_rechecks_registration_and_restores_only_minutes(self):
+        import tempfile
+        from pathlib import Path
+        import discovery
+        import verification
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = root/"monitors.json"
+        self.enterContext(patch.object(discovery,"PUSH_CONFIG",path))
+        script = root/"Collect-KumaHealth.ps1"
+        script.write_bytes(b"fixture")
+        self.enterContext(patch.object(verification,"COLLECTOR_SHA256",verification.network.read_config(script)[1]))
+        task = verification.TASK_AGE_LIMITS[93][0]
+        item = dict(kind="task",target=task,max_age_hours=0.25,monitor_id=93,push_token="private")
+        original = json.dumps(dict(monitors=[item]),indent=2).replace("\n","\r\n").encode("utf-8-sig")
+        path.write_bytes(original)
+        batch = dict(rows=[dict(id=93,type="push",name="Watchdog")],pushBindings={})
+        self.enterContext(patch.object(discovery,"kuma",return_value=batch))
+        settings.initialize_settings(self.db)
+        draft = dict(uid="monitor:93",version=0,sha256=verification.taskage_layout()[2],values=dict(maxAgeMinutes=30))
+        binding = verification.network.push_key("task",task)
+        batch["pushBindings"][93] = binding
+        approval = verification.taskage_preview(self.db,draft)
+        self.assertNotIn("private",str(approval))
+        batch["pushBindings"].clear()
+        with self.assertRaises(ValueError):
+            verification.taskage_apply(self.db,approval)
+        batch["pushBindings"][93] = binding
+        saved = verification.taskage_apply(self.db,approval)
+        self.assertEqual(saved["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original.replace(b"0.25",b"0.5"))
+        self.assertNotIn("private",str(control.receipts(self.db)))
+        restore = restore_preview(self.db,dict(id=saved["id"],fingerprint=saved["fingerprint"]),None)
+        self.assertEqual(verification.taskage_apply(self.db,restore)["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original)
+
     def test_wsl_resources_preserve_private_lines_and_restore_exact_bytes(self):
         import tempfile
         from pathlib import Path

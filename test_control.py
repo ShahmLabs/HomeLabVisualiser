@@ -573,6 +573,15 @@ class ComposeDeployment(unittest.TestCase):
             web = model["services"]["web"]
             self.assertEqual((web["environment"],web["mem_limit"],web["cap_drop"]),({"TZ":"UTC"},"128m",["ALL"]))
             self.assertTrue(web["read_only"] and model["networks"]["default"]["internal"])
+            _,limits = deployment.parse(body,"services: {web: {mem_limit: 640m, memswap_limit: 1g}}","TZ=UTC")
+            self.assertEqual(limits["web"]["memswap_limit"],"1024m")
+            update = dict(service="web",version=1,values={"mem_limit":"2g"})
+            with self.assertRaises(ValueError):
+                deployment.edit_service(limits,update,1)
+            update["values"]["memswap_limit"] = None
+            edited = deployment.edit_service(limits,update,1)["web"]
+            self.assertEqual(edited["mem_limit"],"2048m")
+            self.assertNotIn("memswap_limit",edited)
             listed = body.replace("{TZ: '${TZ}'}", "['TZ=${TZ}', LANG=C]")
             override = "services: {web: {environment: [LANG=C.UTF-8]}}"
             _,specs = deployment.parse(listed,override,"TZ=UTC")

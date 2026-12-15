@@ -325,6 +325,23 @@ def deployment_profile(db,uid):
     raise ValueError("Choose a current environment profile.")
 
 
+def stack_memory(spec):
+    spec.setdefault("mem_limit","256m")
+    for key in MEMORY_KEYS:
+        if key not in spec:
+            continue
+        try:
+            size = mapping.memory_bytes(spec[key])
+        except ValueError:
+            raise ValueError("Use a memory size such as 512m or 1g.") from None
+        value = f"{size//1048576}m"
+        if size%1048576 or value not in MEMORY_CHOICES:
+            raise ValueError("Choose a supported memory limit between 128 MiB and 8 GiB.")
+        spec[key] = value
+    if "memswap_limit" in spec:
+        memory_limits(spec)
+
+
 def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None):
     if consumers is None:
         consumers = {}
@@ -354,10 +371,10 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None)
     used = set()
     for name,spec in services.items():
         patch = extra["services"].get(name,{})
-        common = {"image","environment","env_file","restart","mem_limit","cpus"}
+        common = {"image","environment","env_file","restart","mem_limit","memswap_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
                 or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck","x-homelab-init"} or set(patch)-common):
-            raise ValueError("Use image, environment, env_file, restart, mem_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
+            raise ValueError("Use image, environment, env_file, restart, mem_limit, memswap_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
         if "user" in spec and (not isinstance(spec["user"],str) or not re.fullmatch(r"[1-9][0-9]{0,5}:[1-9][0-9]{0,5}",spec["user"])):
             raise ValueError('Use a quoted non-root UID:GID such as "999:999".')
         paths = set()
@@ -447,10 +464,10 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None)
             raise ValueError("Use local dependencies and loopback ports such as 127.0.0.1:8080:80.")
         if len({p.split(":")[1] for p in ports})!=len(ports):
             raise ValueError("Use a different host port for each binding.")
+        stack_memory(spec)
         if (spec.setdefault("restart","no") not in ("no","unless-stopped","on-failure")
-                or spec.setdefault("mem_limit","256m") not in ("128m","256m","512m","1024m")
                 or type(spec.setdefault("cpus",0.5)) not in (float,int) or not 0.1<=spec["cpus"]<=2):
-            raise ValueError("Use 128m, 256m, 512m or 1024m, 0.1–2 CPUs and a supported restart policy.")
+            raise ValueError("Use 0.1–2 CPUs and a supported restart policy.")
         spec["cpus"] = int(spec["cpus"]) if spec["cpus"] in (1,2) else spec["cpus"]
         test = service_probe(spec["healthcheck"]) if "healthcheck" in spec else ()
         spec["id"] = image_id(spec.get("image"),paths,test)
@@ -540,6 +557,8 @@ def verify_services(name,rows,specs,expected):
         spec = specs[row[7]]
         ports = [binding["HostIp"]+":"+binding["HostPort"]+":"+target.split("/")[0]
                  for target,bindings in (row[10] or {}).items() for binding in bindings or []]
+        if "memswap_limit" in spec and row[21]!=mapping.memory_bytes(spec["memswap_limit"]):
+            raise ValueError("Docker RAM and swap limit differs from the approved setting.")
         if spec.get("healthcheck",{}).keys() & STACK_TIMING.keys():
             timing = stack_health(spec["healthcheck"])
             live = row[33] if len(row)>33 else None
@@ -619,7 +638,7 @@ def projects(db):
         saved = json.loads(body)
         backups.append(dict(receipt=rid,saved=finished,**{k:saved[k] for k in
                             ("project","service","volumes","disk","destinationDisk","files","bytes","name")}))
-    return dict(projects=rows,preferences=PREFERENCES,healthChoices=STACK_TIMING,volumeBackups=backups)
+    return dict(projects=rows,preferences=PREFERENCES,healthChoices=STACK_TIMING,memoryChoices=MEMORY_CHOICES,volumeBackups=backups)
 
 
 def edit_service(before,request,version):
@@ -633,7 +652,9 @@ def edit_service(before,request,version):
     env = current["environment"].copy()
     updated = dict(current,environment=env)
     for key,value in changes.items():
-        if key in ("cpus","mem_limit","restart","depends_on","ports"):
+        if key=="memswap_limit" and value is None:
+            updated.pop(key,None)
+        elif key in ("cpus","mem_limit","memswap_limit","restart","depends_on","ports"):
             updated[key] = value
         elif key in STACK_TIMING:
             check = dict(updated.get("healthcheck",{}))
@@ -651,6 +672,8 @@ def edit_service(before,request,version):
             env[key] = value
         else:
             raise ValueError("Use supported service settings and environment choices.")
+    if changes.keys() & set(MEMORY_KEYS):
+        stack_memory(updated)
     if "healthcheck" in updated:
         service_probe(updated["healthcheck"])
     return {**before,service:updated}

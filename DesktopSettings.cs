@@ -2552,7 +2552,7 @@ partial class Dashboard {
     static string EarlierFields(Obj history) {
         return String.Join(", ",history.Items("fields").Cast<string>().Select(LabelFor));
     }
-    Form StackSettings(Obj project,string service,Obj choices,Obj timings) {
+    Form StackSettings(Obj project,string service,Obj choices,Obj timings,object[] memory) {
         string name=project.Str("name");
         var services=Json.Parse(project.Str("text")).Map("services");
         var spec=services.Map(service);
@@ -2585,8 +2585,8 @@ partial class Dashboard {
         Action<Control,string,int,int,int,object[],object> field=delegate(Control parent,string key,int x,int y,int w,object[] options,object current) {
             var combo=new ComboBox {AccessibleName=key,DropDownStyle=ComboBoxStyle.DropDownList};
             foreach(var v in options) combo.Items.Add(v==null?
-                (key=="interval"?"Default · 5s":key=="timeout"?"Default · 3s":key=="retries"?"Default · 3":key=="start_period"?"Automatic":"Use image default"):
-                key=="mem_limit"?v.ToString().TrimEnd('m')+" MiB":key=="restart" && v.ToString()=="no"?"Never":v.ToString());
+                (key=="interval"?"Default · 5s":key=="timeout"?"Default · 3s":key=="retries"?"Default · 3":key=="start_period"?"Automatic":key=="memswap_limit"?"Docker default":"Use image default"):
+                key=="mem_limit" || key=="memswap_limit"?v.ToString().TrimEnd('m')+" MiB":key=="restart" && v.ToString()=="no"?"Never":v.ToString());
             combo.SelectedIndex=Array.IndexOf(options,current);
             combo.SetBounds(D(x),D(y),D(w),D(29)); parent.Controls.Add(combo);
             combo.SelectedIndexChanged+=delegate {
@@ -2595,11 +2595,13 @@ partial class Dashboard {
                 review.Enabled=changes.Count>0;
             };
         };
-        label("CPU limit",20,79,170,TextFont); label("Memory",216,79,175,TextFont); label("Restart policy",416,79,220,TextFont);
+        label("CPU limit",20,79,105,TextFont); label("RAM",140,79,125,TextFont);
+        label("RAM + swap",280,79,162,TextFont); label("Restart policy",458,79,196,TextFont);
         double cpu=spec.Num("cpus");
-        field(form,"cpus",20,109,174,Enumerable.Range(1,20).Select(i=>i/10.0).Concat(new[]{cpu}).Distinct().OrderBy(v=>v).Cast<object>().ToArray(),cpu);
-        field(form,"mem_limit",216,109,178,new object[]{"128m","256m","512m","1024m"},spec.Get("mem_limit"));
-        field(form,"restart",416,109,238,new object[]{"no","on-failure","unless-stopped"},spec.Get("restart"));
+        field(form,"cpus",20,109,105,Enumerable.Range(1,20).Select(i=>i/10.0).Concat(new[]{cpu}).Distinct().OrderBy(v=>v).Cast<object>().ToArray(),cpu);
+        field(form,"mem_limit",140,109,125,memory,spec.Get("mem_limit"));
+        field(form,"memswap_limit",280,109,162,new object[]{null}.Concat(memory).ToArray(),spec.Get("memswap_limit"));
+        field(form,"restart",458,109,196,new object[]{"no","on-failure","unless-stopped"},spec.Get("restart"));
         if(services.Count>1) {
             var current=spec.Items("depends_on").Select(Convert.ToString).ToArray();
             var selected=new HashSet<string>(current);
@@ -2727,7 +2729,7 @@ partial class Dashboard {
             var project=list.Rows("projects").FirstOrDefault(p=>p.Str("name")==node.Str("stack") &&
                 "container:"+p.Map("containers").Str(service)==id);
             if(project==null) { footer.Text="No matching managed service. Refresh inventory and check stack ownership."; return; }
-            using(var editor=StackSettings(project,service,list.Map("preferences"),list.Map("healthChoices")))
+            using(var editor=StackSettings(project,service,list.Map("preferences"),list.Map("healthChoices"),list.Items("memoryChoices")))
                 if(editor.ShowDialog(this)==DialogResult.OK) Navigate("History");
         } catch(Exception) { if(!IsDisposed) footer.Text="Unable to load saved service settings."; }
     }
@@ -3828,10 +3830,10 @@ partial class Dashboard {
                         Fact(exact,service+" probe",probeText(b)+"    ·    Every "+right.Str("interval")+", "+right.Str("timeout")+" timeout, "+right.Str("retries")+" retries");
                         continue;
                     }
-                    string label=service+" · "+(key=="depends_on"?"Wait for":key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"Memory":Sentence(key.Replace('_',' ')));
-                    Func<Obj,string> display=row=>!row.ContainsKey(key)?"—":key=="id"?row.Str(key).Substring(7,12):
+                    string label=service+" · "+(key=="depends_on"?"Wait for":key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"RAM":key=="memswap_limit"?"RAM + swap":Sentence(key.Replace('_',' ')));
+                    Func<Obj,string> display=row=>!row.ContainsKey(key)?(key=="memswap_limit" && row.Count>0?"Docker default":"—"):key=="id"?row.Str(key).Substring(7,12):
                         key=="image" && row.Str(key)==row.Str("id")?"Pinned image":
-                        key=="mem_limit"?row.Str(key).TrimEnd('m')+" MiB":key=="restart" && row.Str(key)=="no"?"Never":
+                        key=="mem_limit" || key=="memswap_limit"?row.Str(key).TrimEnd('m')+" MiB":key=="restart" && row.Str(key)=="no"?"Never":
                         row.Get(key) is object[]?String.Join(", ",row.Items(key)):row.Str(key);
                     if(key=="ports") {
                         var left=a.Items(key); var right=b.Items(key);

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.183
+# Homelab Visualizer 0.184
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -475,6 +475,10 @@ In **Environment → Inputs**, select a reference to see whether the input name 
 
 Comparison requires UTF-8 and is limited to 256 KiB and 512 simple entries. It checks empty and unset declarations and standalone or simple braced references within that draft. External references, cycles and duplicate keys are rejected. Select supported literal values to import into a service draft. Unselected keys keep their staged setting if one exists. Empty, unsupported, unset and referenced values remain comparison-only. The original file stays in the local view. Only supported choices can be submitted for preview or saved in a profile. Try the included .env.example. Comparison never publishes a file or recreates a container.
 
+In Settings, **File + draft** means you can edit a saved Compose file or stage a local draft. **File + deploy** also offers a deployment preview with readiness checks before recreation. In MCP, use `fileTarget` from `homelab_settings` and check `canRecreate` before requesting deployment.
+
+Seerr and FlareSolverr support **Log level** in their mapped Compose files. Choose `info`, `warn` or `error`. Raising the threshold hides less severe messages after the next recreation. Changing this setting leaves running services alone.
+
 For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, use Draft changes. Only exact, unique matches from the allowlist are visible. Choose values and review observed sources, precedence and possible interruption. The download contains explicitly selected keys and a comment identifying the container. It is a partial draft. Replacing an existing file with it can lose unrelated settings. Validate application support and ownership separately. The visualizer never publishes this draft.
 
 **PhotoPrism** also supports indexing worker and log level drafts on the identified PhotoPrism service. Use whichever of `PHOTOPRISM_WORKERS` or `PHOTOPRISM_INDEX_WORKERS` Docker reports. Ambiguous names stay read-only. The visualizer offers `auto` and 1–16 workers, and `info`, `warning` or `error` for `PHOTOPRISM_LOG_LEVEL`. These are local editor limits. Higher indexing concurrency can increase CPU and memory use.
@@ -877,7 +881,7 @@ In **Settings**, choose a supported container and open **Restart policy**. **Fil
 
 Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
-FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker still references an older migration snapshot. The writer reconstructs the service creation hash before accepting edits to TZ, LANG or the restart policy. The Docker-only alias `local-flaresolverr` needs separate review before recreation.
+FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker still references an older migration snapshot. The writer reconstructs the service creation hash before accepting edits to TZ, LANG, LOG_LEVEL or the restart policy. The Docker-only alias `local-flaresolverr` needs separate review before recreation.
 
 **Manage → Compose file** also supports the saved restart policy for the eight deployment-map services listed above. A later layer that sets the same policy blocks editing, even if its value matches. The preview compares the complete merged model with interpolation and environment-file resolution disabled. Unresolved references leave the creation hash comparison unavailable. No service is restarted. Use History before making another file edit in the same project, because restoring a previous revision requires the exact file and layer fingerprints.
 

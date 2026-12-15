@@ -1837,6 +1837,7 @@ partial class Dashboard {
                 restarts?"Applies to all containers, counted separately. Zero turns the alert off. Docker restart policies stay unchanged.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
         } else if(route=="wsl" || route=="taskage") {
+            draft["action"]="set";
             if(route=="taskage") draft["uid"]=n.Str("uid");
             else caption="WSL 2 resources";
             impact=route=="taskage"?TaskAgeImpact:WslImpact;
@@ -3268,6 +3269,7 @@ partial class Dashboard {
             Fact(exact,"Runtime","Read-only root, 32 MiB temporary folder, 128 processes, no added privileges");
         } else if(tracking) {
             TrackingDiff(changes,plan);
+            if(route=="wsl" || route=="taskage") Fact(exact,"File SHA-256",plan.Str("sha256"));
             if(route=="compose") Fact(exact,"Container",plan.Str("uid").Replace("container:",""));
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";

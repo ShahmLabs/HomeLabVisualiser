@@ -1333,7 +1333,7 @@ def homelab_preview_compose(targets: list[str], values: dict[str,Any] | None=Non
 
 @mcp.tool(annotations=READ)
 def homelab_preview_tracking(target: str, action: Literal["adopt","external","stage_tracked"]) -> dict[str,Any]:
-    """Preview adopting or stopping local tracking for Windows, startup, media, ollama/service or compose/project/service. Ollama tracks Docker creation values only. For Compose only, stage_tracked previews a local override of changed keys using the saved baseline. Nothing deployed."""
+    """Preview adopting or stopping local tracking for WSL resources, Kuma task age, Windows, startup, media, ollama/service or compose/project/service. Ollama tracks Docker creation values only. For Compose only, stage_tracked previews a local override of changed keys using the saved baseline. Nothing deployed."""
     if target.startswith("ollama/"):
         editor = api("registry")["editors"].get(target)
         if (not editor or action=="stage_tracked" or action=="external" and not editor.get("tracked")
@@ -1362,8 +1362,8 @@ def homelab_preview_tracking(target: str, action: Literal["adopt","external","st
     index = api("registry")
     editor = index["editors"].get(target)
     row = next((r for r in index["rows"] if r["target"]==target and r["access"]!="Read only"),None)
-    if not row or not editor or row["adapter"] not in ("windows","startup","media"):
-        raise ToolError("Choose a trackable Windows, startup or media target.")
+    if not row or not editor or row["adapter"] not in ("windows","startup","media","wsl","taskage"):
+        raise ToolError("Choose a trackable Windows, startup, WSL, Kuma task age or media target.")
     if action=="external" and ("desired" not in editor or row["access"]=="Adopt only"):
         raise ToolError("Check current tracking and any recovery receipt before stopping tracking.")
     adapter = row["adapter"]
@@ -1372,6 +1372,8 @@ def homelab_preview_tracking(target: str, action: Literal["adopt","external","st
 
 
 def tracked_draft(adapter, editor, action):
+    if adapter in ("wsl","taskage"):
+        return dict(fields(editor,"uid version sha256 values"),action=action)
     if adapter=="media":
         return dict(fields(editor,"app section source revision"),action=action)
     if adapter=="windows":

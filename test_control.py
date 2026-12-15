@@ -1188,6 +1188,48 @@ class WindowsPreferences(unittest.TestCase):
         self.assertEqual(verification.taskage_apply(self.db,restore)["outcome"],"Verified")
         self.assertEqual(path.read_bytes(),original)
 
+        changed = original.replace(b"0.25",b"0.5")
+        path.write_bytes(changed)
+        version = control.latest(self.db,saved["target"])[0]
+        tracking = dict(draft,version=version,sha256=verification.taskage_layout()[2],action="adopt")
+        approval = verification.taskage_preview(self.db,tracking)
+        self.assertEqual(approval["plan"]["tracking"]["before"],dict(maxAgeMinutes=15))
+        with patch.object(verification.network,"commit_config",side_effect=AssertionError("unexpected file write")):
+            self.assertEqual(verification.taskage_apply(self.db,approval)["outcome"],"Adopted")
+        self.assertEqual(path.read_bytes(),changed)
+
+    def test_wsl_tracking_after_interruption_never_writes_the_file(self):
+        import tempfile
+        from pathlib import Path
+        import verification
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()))/".wslconfig"
+        self.enterContext(patch.object(verification,"WSL_CONFIG",path))
+        self.enterContext(patch.object(verification.network,"commit_config",side_effect=AssertionError("unexpected write")))
+        path.write_bytes(b"[wsl2]\nmemory=8GB\nkernel=private\n")
+        target = verification.WSL_TARGET
+        with self.db:
+            rid = self.db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,0,'prior','{"expires":0}','tester','Recovery required')""",(target,)).lastrowid
+        def editor():
+            items = []
+            registry.wsl_settings(self.db,lambda *args,**kw:items.append(args[7]))
+            return items[0]
+        def preview(action):
+            current = editor()
+            return verification.wsl_preview(self.db,dict(action=action,**{k:current[k] for k in ("version","sha256","values")}))
+        adopt = preview("adopt")
+        self.assertEqual(adopt["plan"]["tracking"]["recoveryReceipt"],rid)
+        self.assertNotIn("private",str(adopt))
+        self.assertEqual(verification.wsl_apply(self.db,adopt)["outcome"],"Adopted")
+        release = preview("external")
+        path.write_bytes(b"[wsl2]\nmemory=9GB\n")
+        with self.assertRaises(ValueError):
+            verification.wsl_apply(self.db,release)
+        self.assertTrue(editor()["drift"])
+        self.assertEqual(editor()["desired"],dict(memory="8GB"))
+        self.assertEqual(verification.wsl_apply(self.db,preview("external"))["outcome"],"External")
+        self.assertNotIn("desired",editor())
+
     def test_wsl_resources_preserve_private_lines_and_restore_exact_bytes(self):
         import tempfile
         from pathlib import Path

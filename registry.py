@@ -277,6 +277,19 @@ def ram_status(snapshot, uid, policy, limit, running):
                 effective=rule, sampledAt=stats["observed"], consecutive=state["count"], clearBelow=state["clear"])
 
 
+def file_tracking(db,target,last,editor):
+    tracked = control.tracked_plan(db,target)
+    if tracked:
+        desired = tracked["after"]
+        editor.update(desired=desired,drift=editor["values"]!=desired)
+        if desired.keys()!=editor["values"].keys():
+            editor["sourceChanged"] = True
+    if last and last[2] in ("Pending","Recovery required"):
+        editor["outcome"] = last[2]
+        return dict(status=last[2])
+    return {} if tracked else dict(status="Configured")
+
+
 def wsl_settings(db,field):
     target = verification.WSL_TARGET
     try:
@@ -290,15 +303,7 @@ def wsl_settings(db,field):
         return
     last = control.latest(db,target)
     editor = dict(version=last[0] if last else 0,sha256=stamp,values=values,choices=verification.WSL_CHOICES)
-    tracked = control.tracked_plan(db,target)
-    if tracked:
-        editor["desired"] = tracked["after"]
-    status = {}
-    if last and last[2] in ("Pending","Recovery required"):
-        editor = None
-        status["status"] = last[2]
-    elif not tracked:
-        status["status"] = "Configured"
+    status = file_tracking(db,target,last,editor)
     for key,value in values.items():
         field("wsl",target,key,"WSL 2","Resources",".wslconfig",
               "Applies to all WSL 2 distributions at the next cold start. No restart.",editor,
@@ -527,13 +532,7 @@ def read(db, docker, snapshot, variables_only=False):
                 last = control.latest(db,target)
                 editor = dict(uid=uid,version=last[0] if last else 0,sha256=stamp,
                               values=dict(maxAgeMinutes=minutes),choices=dict(maxAgeMinutes=choices))
-                tracked = control.tracked_plan(db,target)
-                if tracked:
-                    editor["desired"] = tracked["after"]
-                status = {} if tracked else dict(status="Configured")
-                if last and last[2] in ("Pending","Recovery required"):
-                    editor = None
-                    status["status"] = last[2]
+                status = file_tracking(db,target,last,editor)
                 field("taskage",target,"maxAgeMinutes",node["name"],"Kuma collector","monitors.json",
                       "Next collector run. Higher limits delay overdue alerts. Task results stay unchanged.",editor,
                       monitorUid=uid,stored=minutes,choices=choices,**status)

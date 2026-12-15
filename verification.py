@@ -788,6 +788,13 @@ def taskage_binding(mid):
     raise ValueError("Kuma push monitor unavailable.")
 
 
+def file_tracking(db,last,plan):
+    if plan["action"] not in ("adopt","external") or plan["before"]!=plan["after"]:
+        raise ValueError("Review the current file values before changing tracking.")
+    control.review_tracking(db,plan,last)
+    return plan,None,None
+
+
 def taskage_plan(db,request):
     uid = request.get("uid")
     limits,text,stamp,data = taskage_layout()
@@ -796,12 +803,17 @@ def taskage_plan(db,request):
     mid,minutes,match,item = limits[uid]
     target = "taskage/"+uid
     last = control.latest(db,target)
-    control.check_recovery(last,"set")
+    request = request.copy()
+    action = request.pop("action","set")
+    control.check_recovery(last,action)
     version = last[0] if last else 0
     after = request.get("values")
     if request!=dict(uid=uid,version=version,sha256=stamp,values=after):
         raise ValueError("Collector settings changed. Refresh and preview again.")
     value = after.get("maxAgeMinutes") if isinstance(after,dict) else None
+    if action!="set" and type(value) is int:
+        return file_tracking(db,last,dict(target=target,scope="taskage",action=action,uid=uid,name=taskage_binding(mid),
+                                          version=version,before=dict(maxAgeMinutes=minutes),after=after,sha256=stamp))
     if type(value) is not int or value not in TASK_AGE_LIMITS[mid][1] or value==minutes or len(after)!=1:
         raise ValueError("Choose a different supported task age.")
     encoding = "utf-8" if hashlib.sha256(text.encode()).hexdigest()==stamp else "utf-8-sig"
@@ -860,13 +872,21 @@ def wsl_layout(text):
 
 def wsl_plan(db,request):
     last = control.latest(db,WSL_TARGET)
-    control.check_recovery(last,"set")
+    request = request.copy()
+    action = request.pop("action","set")
+    control.check_recovery(last,action)
     text,stamp = network.read_config(WSL_CONFIG)
     version = last[0] if last else 0
     before,lines,positions = wsl_layout(text)
     after = request.get("values")
     if request!=dict(version=version,sha256=stamp,values=after):
         raise ValueError("WSL settings changed. Refresh and preview again.")
+    if action!="set":
+        return file_tracking(db,last,dict(target=WSL_TARGET,scope="wsl",action=action,version=version,
+                                          before=before,after=after,sha256=stamp,path=str(WSL_CONFIG)))
+    tracked = control.tracked_plan(db,WSL_TARGET)
+    if tracked and tracked["after"].keys()!=before.keys():
+        raise ValueError("WSL resource keys changed. Adopt the current settings or stop tracking before editing.")
     if (not isinstance(after,dict) or after.keys()!=before.keys() or after==before or
             any(v not in WSL_CHOICES[k] for k,v in after.items())):
         raise ValueError("Choose a different supported WSL resource setting.")
@@ -904,7 +924,7 @@ def apply_config(db,request,scope,path):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Another change is being verified")
     try:
-        draft = dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"])
+        draft = dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"],action=plan["action"])
         if scope=="wsl":
             checked,original,candidate = wsl_plan(db,draft)
         else:
@@ -912,7 +932,7 @@ def apply_config(db,request,scope,path):
         if dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan:
             raise ValueError("Configuration changed. Preview again.")
         receipt = plan
-        if scope=="wsl":
+        if scope=="wsl" and plan["action"]=="set":
             sealed = control.protect_token(original.hex())
             if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
                 raise ValueError("WSL backup verification failed.")
@@ -923,6 +943,9 @@ def apply_config(db,request,scope,path):
         with db:
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(receipt),os.getlogin())).lastrowid
+            if "tracking" in plan:
+                outcome = control.apply_tracking(db,plan,change)
+                return dict(id=change,target=plan["target"],fingerprint=fp,outcome=outcome)
         outcome = "Recovery required"
         try:
             network.commit_config(path,plan["sha256"],candidate)

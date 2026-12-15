@@ -398,7 +398,7 @@ def tracked_plan(db, target):
 def tracked_values(plan):
     if not plan or plan["action"] == "external":
         return {}
-    if plan["scope"] == "media":
+    if plan["scope"] in ("media","wsl","taskage"):
         return plan["after"]
     return {plan.get("setting","enabled") if plan["scope"] == "startup" else plan["key"]:plan["after"]}
 

@@ -132,10 +132,27 @@ partial class Dashboard {
         form.Controls.AddRange(new Control[]{heading,source,status,divider,foot});
         var close=Command(form,"Close",595,463,109); close.DialogResult=DialogResult.Cancel;
         form.CancelButton=close; close.BringToFront();
+        form.Load+=delegate {
+            var tabs=form.Controls.OfType<Button>().Where(b=>b.Tag is Table).OrderBy(b=>b.Left).ToArray();
+            if(tabs.Length==0 || tabs.Last().Right<=divider.Right) return;
+            int trim=Math.Min(D(16),(tabs.Last().Right-divider.Right+tabs.Length-1)/tabs.Length);
+            int x=divider.Left, shift=0;
+            foreach(var button in tabs) {
+                int width=button.Width-trim;
+                if(x+width>divider.Right) { x=divider.Left; shift+=button.Height; }
+                button.SetBounds(x,button.Top+shift,width,button.Height);
+                x=button.Right+D(4);
+            }
+            divider.Top+=shift;
+            foreach(var button in tabs) {
+                var table=(Table)button.Tag;
+                table.SetBounds(table.Left,table.Top+shift,table.Width,table.Height-shift);
+            }
+        };
         form.KeyPreview=true;
         form.KeyDown+=delegate(object s,KeyEventArgs e) {
             if(!e.Control || e.KeyCode!=Keys.Tab) return;
-            var tabs=form.Controls.OfType<Button>().Where(b=>b.Tag is Table).OrderBy(b=>b.Left).ToArray();
+            var tabs=form.Controls.OfType<Button>().Where(b=>b.Tag is Table).OrderBy(b=>b.Top).ThenBy(b=>b.Left).ToArray();
             if(tabs.Length==0) return;
             int current=Array.FindIndex(tabs,b=>((Table)b.Tag).Visible);
             tabs[(current+(e.Shift?-1:1)+tabs.Length)%tabs.Length].PerformClick();

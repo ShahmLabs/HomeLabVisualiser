@@ -58,6 +58,9 @@ partial class Dashboard : Form {
         public override Color MenuBorder { get { return Line; } }
         public override Color MenuItemBorder { get { return Selection; } }
         public override Color MenuItemSelected { get { return Selection; } }
+        public override Color CheckBackground { get { return Selection; } }
+        public override Color CheckSelectedBackground { get { return Selection; } }
+        public override Color CheckPressedBackground { get { return Selection; } }
         public override Color ImageMarginGradientBegin { get { return Surface; } }
         public override Color ImageMarginGradientMiddle { get { return Surface; } }
         public override Color ImageMarginGradientEnd { get { return Surface; } }
@@ -68,6 +71,9 @@ partial class Dashboard : Form {
             e.TextColor=e.Item.Enabled?Ink:Hint;
             base.OnRenderItemText(e);
         }
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) {
+            ControlPaint.DrawMenuGlyph(e.Graphics,e.ImageRectangle,MenuGlyph.Checkmark,Ink,Selection);
+        }
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) {
             e.ArrowColor=Ink;
             base.OnRenderArrow(e);
@@ -75,7 +81,34 @@ partial class Dashboard : Form {
     }
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr window,int key,ref int value,int size);
+    [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)]
+    static extern int SetWindowTheme(IntPtr window,string app,string classes);
+    [StructLayout(LayoutKind.Sequential)]
+    struct ComboInfo {
+        public int size;
+        public Rectangle item,button;
+        public int state;
+        public IntPtr combo,edit,list;
+    }
+    [DllImport("user32.dll")]
+    static extern bool GetComboBoxInfo(IntPtr window,ref ComboInfo info);
+    static void DarkChrome(Control control) {
+        if(SystemInformation.HighContrast) return;
+        var window=control.Handle;
+        if(control is ComboBox) {
+            SetWindowTheme(window,"DarkMode_CFD",null);
+            // The popup owns its scrollbar in a separate window.
+            var info=new ComboInfo {size=Marshal.SizeOf(typeof(ComboInfo))};
+            if(!GetComboBoxInfo(window,ref info) || info.list==IntPtr.Zero) return;
+            window=info.list;
+        }
+        SetWindowTheme(window,"DarkMode_Explorer",null);
+    }
     static void Theme(Control control) {
+        if(control is ScrollBar || control is TextBoxBase || control is ListControl || control is Panel || control.Parent is NumericUpDown) {
+            control.HandleCreated+=delegate { DarkChrome(control); };
+            if(control.IsHandleCreated) DarkChrome(control);
+        }
         if(control is Form) control.HandleCreated+=delegate {
             int enabled=1;
             DwmSetWindowAttribute(control.Handle,20,ref enabled,sizeof(int));
@@ -83,9 +116,12 @@ partial class Dashboard : Form {
         if(control is TextBoxBase || control is ListControl || control is NumericUpDown) {
             control.BackColor=Header;
             control.ForeColor=Ink;
+            var number=control as NumericUpDown;
+            if(number!=null) number.BorderStyle=BorderStyle.FixedSingle;
+            var edit=control as TextBoxBase;
+            if(edit!=null && edit.BorderStyle==BorderStyle.Fixed3D) edit.BorderStyle=BorderStyle.FixedSingle;
             var combo=control as ComboBox;
             if(combo!=null && combo.DropDownStyle==ComboBoxStyle.DropDownList) {
-                combo.FlatStyle=FlatStyle.Flat;
                 combo.DrawMode=DrawMode.OwnerDrawFixed;
                 combo.DrawItem+=delegate(object sender,DrawItemEventArgs e) {
                     bool selected=(e.State&DrawItemState.Selected)!=0;
@@ -97,7 +133,7 @@ partial class Dashboard : Form {
                 };
             }
         }
-        if(control is Form || control is Panel || control is TabControl || control is GroupBox) {
+        if(control is Form || control is Panel || control is TabControl || control is GroupBox || control is DataGridView || control is NumericUpDown) {
             control.ControlAdded+=delegate(object sender,ControlEventArgs e) { Theme(e.Control); };
             foreach(Control child in control.Controls) Theme(child);
         }

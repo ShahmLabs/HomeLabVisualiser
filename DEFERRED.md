@@ -20,6 +20,20 @@ These adjacent windows had different background workloads. Their difference cann
 
 After restart all 14 sources were current, the Docker stream was listening, all 81 monitors and 30 groups were up, and all 36 containers were running. The original WUD finding survived the restart. At 21:41:50 a live loopback health review of the AWAC controller returned three verified evidence references in 1.068 s on the resident Qwen 4B model. The repeat used the cache in 0.118 s. The gateway residency check passed before and after inference. The backend used 78 ms of CPU time during the first request. This single request excludes model server CPU and GPU cost. Controlled idle, gaming, sustained inference, standby transitions, GPU wakeups and end-to-end notification delivery still need separate measurements.
 
+### Installed 0.345 measurements
+
+On December 16 from 02:04:02 to 02:06:07 Amman time, the dashboard was closed and the standard collector was running. The process tree includes the backend, its Docker event listener and observed helper processes. CPU uses the change in user and kernel processor time across 24 logical processors. Each working set is sampled every 200 ms.
+
+| Measurement | Samples | Mean | Median | P95 | Peak |
+|---|---:|---:|---:|---:|---:|
+| Collector tree CPU, one-second intervals | 125 | 0.4526% | 0% | 3.1844% | 6.5660% |
+| Backend working set | 626 | 73.81 MiB | 73.90 MiB | 74.50 MiB | 75.09 MiB |
+| Sum of process tree working sets | 626 | 146.33 MiB | 128.83 MiB | 292.60 MiB | 359.62 MiB |
+
+The routine sample met the proposed 2% mean CPU and 500 MB backend RAM targets. PowerShell used 10.42 of the 13.58 measured CPU seconds. The dashboard recorded 0.3871% over the complete scan interval from 02:04:11 to 02:05:19. Its CPU calculation includes direct scan commands and its RAM reading covers only the backend. The process tree sample can miss helpers that start and exit between observations. Summed working sets can double-count shared pages. Work in external services and Docker’s Linux VM is outside this measurement. No controlled idle or game workload was assumed.
+
+Five fresh offscreen processes loaded the installed dashboard at 960 × 675 with a running collector and 1,899 nodes. From test entry through rendering Overview the median was 753 ms (733–787 ms). Opening grouped topology took a median 172 ms (168–214 ms) and expanding all nodes took 98 ms (89–110 ms). The measurement includes rendering to a bitmap and excludes initial collector startup, first-run training, shortcut launch and physical display latency.
+
 ## Remaining verification
 
 - On December 16 at 00:24 Amman, PocketRisu receipt 12 passed detached startup and the Docker HTTP check in 13.23 seconds. This measures decryption and rehearsal after the checksum check. Production recovery and cutover remain unmeasured.

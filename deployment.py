@@ -1120,7 +1120,7 @@ def proxy_files(item):
     base,security,health = (folder/name for name in ("compose.yaml","compose.security.yaml","compose.health.yaml"))
     rename = mapping.OVERRIDES[1]/"local-proxy.rename.json"
     if ([Path(p) for p in item["files"]]!=[base,security,health] or
-            [Path(p) for p in item["owner"]["files"]]!=[base,health,rename]):
+            [Path(p) for p in item["owner"]["files"]] not in ([base,health,rename],[base,security,health,rename])):
         raise ValueError
     return [base,security,health,rename]
 
@@ -1143,6 +1143,7 @@ def file_services(db,rows):
                     continue
                 tz,policy = proxy_settings(network.read_config(paths[0])[0])
                 item.update(fileValues={"TZ":tz},fileRestartPolicy=policy,
+                            portOverride="Included" if len(item["owner"]["files"])==4 else "Omitted",
                             fileDifferences=["TZ"] if tz!=item["observed"]["TZ"] else [])
             except maintenance.READ_ERRORS:
                 pass
@@ -1396,6 +1397,77 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
         return binding["uid"]
 
 
+def proxy_map_plan(db,draft,item,row,restore):
+    key = "config/local-proxy/map"
+    last = control.latest(db,key)
+    control.check_recovery(last,"set")
+    paths = proxy_files(item)
+    included = item["portOverride"]=="Included"
+    before = dict(portOverride=item["portOverride"])
+    after = dict(portOverride="Omitted" if included else "Included")
+    if included and not restore:
+        raise ValueError("Use History to preview a reversal of the proxy deployment map.")
+    if draft.get("recreate") or draft["values"]!=after:
+        raise ValueError("Choose the available proxy map correction without recreation.")
+    stamps = [network.read_config(p)[1] for p in paths]
+    if tuple(stamps[1:])!=PROXY_LAYERS:
+        raise ValueError("Proxy overrides changed.")
+    proxy_settings(network.read_config(paths[0])[0])
+    text,stamp = network.read_config(mapping.MAP)
+    original = text.encode()
+    if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamp or mapping.MAP.stat().st_nlink!=1:
+        raise ValueError("Cannot safely back up the deployment map.")
+    def unique(pairs):
+        if len(dict(pairs))!=len(pairs):
+            raise ValueError("Ambiguous deployment map.")
+        return dict(pairs)
+    entries = json.loads(text,object_pairs_hook=unique)
+    entry, = [e for e in entries if e["Project"]=="local-proxy"]
+    short = [paths[0],*paths[2:]]
+    current,proposed = (paths,short) if included else (short,paths)
+    if (entry.get("Services")!=[row[7]] or mapping.mapped_paths(entry,row[7])!=current
+            or mapping.deployment_map().get("local-proxy")!=entry):
+        raise ValueError("Proxy map ownership changed.")
+    # Change just one literal list entry. Keep every other project's bytes intact.
+    newline = "\r\n" if "\r\n" in text else "\n"
+    line = "      "+json.dumps(str(paths[1]))+","+newline
+    anchor = "      "+json.dumps(str(paths[2]))+","
+    old,new = (line+anchor,anchor) if included else (anchor,line+anchor)
+    candidate = text.replace(old,new).encode()
+    entry["Files"] = list(map(str,proposed))
+    if text.count(old)!=1 or json.loads(candidate)!=entries or len(candidate)>32000:
+        raise ValueError("Unexpected deployment map format.")
+    digest = hashlib.sha256(candidate).hexdigest()
+    layers = hashlib.sha256(json.dumps(stamps).encode()).hexdigest()
+    if included or restore:
+        prior = json.loads(last[1]) if last and last[2]=="Verified" else {}
+        if (prior.get("proposed")!=stamp or prior.get("sha256")!=digest or prior.get("layers")!=layers
+                or prior.get("uid")!=item["uid"] or prior.get("after")!=before or (restore and prior!=restore)):
+            raise ValueError("Only the exact, unchanged map receipt can be reversed.")
+    project = row[6]
+    fixed = mapping.project_config(project,paths)
+    hashes = mapping.project_config(project,paths,hashes=True)
+    checks,_,ports,networks = mapping.compare_model(row,fixed,item["observed"],hashes)
+    if (any(v is not True for k,v in checks.items() if k!="Compose hash") or ports or networks or
+            mapping.alias_changes(row,fixed)!=[]):
+        raise ValueError("The corrected proxy model does not match the running service.")
+    missing = mapping.project_config(project,short)
+    spec = missing["services"][row[7]]
+    bindings = fixed["services"][row[7]]["ports"]
+    if spec["ports"]==bindings:
+        raise ValueError("Proxy ports already match.")
+    model = missing if included else fixed
+    if dict(spec,ports=bindings)!=fixed["services"][row[7]] or dict(missing,services=fixed["services"])!=fixed:
+        raise ValueError("The override would change more than the published ports.")
+    if [network.read_config(p)[1] for p in paths]!=stamps or network.read_config(mapping.MAP)[1]!=stamp:
+        raise ValueError("Deployment files changed during comparison.")
+    plan = dict(target=key,serviceTarget=PROXY,scope="config",name=row[7],uid=item["uid"],path=str(mapping.MAP),
+                version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
+                sha256=stamp,proposed=digest,layers=layers,before=before,after=after,running=dict(portOverride="Included"),
+                fileChain="Deployment map",creationMatches=checks["Compose hash"],siblings=0)
+    return plan,original,candidate,[*paths,mapping.MAP],model,[*stamps,stamp]
+
+
 def file_plan(db,draft,restore=None):
     rows = docker()
     services = file_services(db,rows)
@@ -1406,7 +1478,13 @@ def file_plan(db,draft,restore=None):
     policy = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"restart"}
     memory = isinstance(draft.get("values"),dict) and draft["values"].keys()==set(MEMORY_KEYS)
     probe = isinstance(draft.get("values"),dict) and draft["values"].keys()==PROBE_CHOICES.keys()
-    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe else draft,services)
+    port_map = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"portOverride"}
+    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe or port_map else draft,services)
+    if port_map:
+        if target!=PROXY or not item.get("portOverride"):
+            raise ValueError("The reviewed proxy map is unavailable.")
+        row = next(r for r in rows if "container:"+r[0]==item["uid"])
+        return proxy_map_plan(db,draft,item,row,restore)
     if probe:
         values = draft["values"]
     if memory:
@@ -1452,8 +1530,8 @@ def file_plan(db,draft,restore=None):
             if tuple(stamps[1:])!=PROXY_LAYERS:
                 raise ValueError
             before,candidate = proxy_settings(original.decode(),values)
-            mapped = [paths[0],*paths[2:]]
-            resolved,_,unresolved = mapping.read_project(project,mapped)
+            mapped = [Path(p) for p in item["owner"]["files"]]
+            resolved,unresolved = mapping.project_config(project,mapped),0
             service_spec = resolved["services"][service]
             field = service_spec if policy else service_spec["environment"]
             if any(field.get(k)!=v for k,v in before.items()):
@@ -1523,6 +1601,7 @@ def file_plan(db,draft,restore=None):
     if proxy:
         if recreate:
             raise ValueError("Reconcile the proxy port override with the deployment map before recreation.")
+        plan["portOverride"] = item["portOverride"]
         plan["mappedModel"] = hashlib.sha256(json.dumps(resolved,sort_keys=True).encode()).hexdigest()
     if recreate:
         if restore and restore["recreate"]["proposed"]!=row[19]:
@@ -1555,7 +1634,13 @@ def file_apply(db,approval):
             draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
             if "recreate" in plan:
                 draft["recreate"] = True
-            checked,original,candidate,paths,model,stamps = file_plan(db,draft)
+            rollback = None
+            if plan["after"].get("portOverride")=="Omitted":
+                last = control.latest(db,plan["target"])
+                if not last or last[0]!=plan["version"]:
+                    raise ValueError("The proxy map receipt changed.")
+                rollback = json.loads(last[1])
+            checked,original,candidate,paths,model,stamps = file_plan(db,draft,rollback)
             if dict(checked,nonce=plan["nonce"],expires=plan["expires"])!=plan:
                 raise ValueError("The file or service changed. Preview again.")
             sealed = control.protect_token(original.hex())
@@ -1576,9 +1661,15 @@ def file_apply(db,approval):
                 network.commit_config(path,plan["sha256"],candidate)
                 runtime = paths[:3] if plan["serviceTarget"]==PROXY else paths
                 if "mappedModel" in plan:
-                    saved = mapping.project_config(model["name"],[paths[0],*paths[2:]])
+                    mapped = paths if plan["portOverride"]=="Included" else [paths[0],*paths[2:]]
+                    saved = mapping.project_config(model["name"],mapped)
                     if hashlib.sha256(json.dumps(saved,sort_keys=True).encode()).hexdigest()!=plan["mappedModel"]:
                         raise ValueError("Proxy deployment map changed.")
+                if "portOverride" in plan["after"]:
+                    runtime = mapping.mapped_paths(mapping.deployment_map()[model["name"]],plan["name"])
+                    expected = paths[:4] if plan["after"]["portOverride"]=="Included" else [paths[0],*paths[2:4]]
+                    if runtime!=expected:
+                        raise ValueError("Unexpected saved proxy file list.")
                 if (mapping.project_config(model["name"],runtime)==model and
                         [network.read_config(p)[1] for p in paths]==stamps):
                     if "recreate" in plan:

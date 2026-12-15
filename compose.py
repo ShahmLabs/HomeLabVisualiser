@@ -623,7 +623,12 @@ def read_project(project,paths):
             continue
         if project in YAML_STACKS:
             body = read_config(path)[0]
-            data = json.loads(body) if path.suffix.lower()==".json" else yaml_document(body)
+            if project=="local-proxy" and path==ROOTS[0]/"nginx-proxy-manager"/"compose.security.yaml":
+                data = compose_document(body)
+                if list(data["services"])!=["nginx-proxy-manager"] or set(data["services"]["nginx-proxy-manager"])!={"ports"}:
+                    raise ValueError
+            else:
+                data = json.loads(body) if path.suffix.lower()==".json" else yaml_document(body)
             unresolved += yaml_inputs(data)
             continue
         if path.suffix.lower() != ".json":

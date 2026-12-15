@@ -411,7 +411,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory","fileProbe","probeChoices","runningProbe"),
                 "restart": ("uid","policy","basePolicy"),
                 "ram": ("uid","limit","version","before","after","running"),
-                "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues"),
+                "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues","portOverride"),
                 "windows": ("version","target","scope","user","machine","choices"),
                 "path": ("version","target","user","machine","duplicates"),
                 "startup": ("version","target","binding","enabled","idle","sourceChanged","setting","brokerReady"),
@@ -648,7 +648,7 @@ def read(db, docker, snapshot, variables_only=False):
                         row["impact"] = "Edit the saved Compose file or stage a draft. Docker keeps its current value until recreation."
                         row["canRecreate"] = (key in ("TZ","S6_VERBOSITY") and target.startswith("compose/unowned-services/")
                                               and target.split("/")[-1] in deployment.MEDIA_MODELS)
-                        if target==deployment.PROXY:
+                        if target==deployment.PROXY and item.get("portOverride")=="Omitted":
                             row["impact"] = "Shared base file only. The deployment map omits Docker's port override. Recreation is disabled."
                         if row["canRecreate"]:
                             row["impact"] = "Save for later or preview deployment to replace this service now. Requests may fail during restart."

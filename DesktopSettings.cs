@@ -204,6 +204,7 @@ partial class Dashboard {
         if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
+        if(target=="config/local-proxy/map") return "NGINX Proxy Manager · Deployment map";
         if(target=="maintenance/winget") return "WinGet user upgrades";
         if(target.StartsWith("taskage/monitor:")) return "Task age · Monitor "+target.Substring(16);
         if(target=="wsl/resources") return "WSL 2 resources";
@@ -884,6 +885,17 @@ partial class Dashboard {
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit environment…",null,delegate {
                     if(details!=this) details.Close();
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
+                }));
+            if(editor.Str("portOverride")=="Omitted")
+                file.DropDownItems.Insert(1,new ToolStripMenuItem("Review port mismatch…",null,async delegate {
+                    if(details!=this) details.Close();
+                    try {
+                        var draft=new {target,source=editor.Str("source"),version=editor.Get("version")??0,values=new {portOverride="Included"}};
+                        var approval=await Api("config/preview",draft);
+                        if(!IsDisposed && await Confirm(this,"Proxy deployment map","config",approval,"")) Navigate("History");
+                    } catch(Exception ex) {
+                        if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Cannot verify the proxy deployment map.";
+                    }
                 }));
             if(editor.ContainsKey("fileProbe"))
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit health check…",null,delegate {
@@ -1684,6 +1696,7 @@ partial class Dashboard {
             case "endpoint":return "Gateway";
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";
+            case "portOverride":return "Port override";
             case "TZ":return "Time zone";
             case "LANG":return "Language and locale";
             case "S6_VERBOSITY":return "s6 log verbosity";
@@ -1941,7 +1954,7 @@ partial class Dashboard {
             caption=r.id=="compose/wud/wud"?"WUD · Saved registry limits":ComposeName(r.id)+" · Base file";
             impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
             if(MediaDeployment(r.id)) impact="Preview file saves settings for later. Preview deployment also replaces the service and briefly interrupts requests.";
-            if(r.id=="compose/local-proxy/nginx-proxy-manager") impact="Edits the shared base file. Docker and the deployment map use different port settings. Recreation stays disabled.";
+            if(n.Str("portOverride")=="Omitted") impact="Edits the shared base file. Docker and the deployment map use different port settings. Recreation stays disabled.";
             if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
@@ -3030,7 +3043,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
+                (plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
             var archive=plan.Map("archive");
@@ -3150,7 +3163,9 @@ partial class Dashboard {
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
-                plan.ContainsKey("mappedModel")?"Shared base file only. The deployment map omits Docker's port override. No proxy restart or port changes.":
+                plan.Map("after").Str("portOverride")=="Included"?"Future deployments will use Docker's restricted port bindings. The creation hash still differs. No restart or live port changes.":
+                plan.Map("after").Str("portOverride")=="Omitted"?"Future deployments could publish HTTP on all interfaces and limit HTTPS to loopback. No live ports change.":
+                plan.Str("portOverride")=="Omitted"?"Shared base file only. The deployment map omits Docker's port override. No proxy restart or port changes.":
                 plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+

@@ -40,6 +40,12 @@ static class Json {
 partial class Dashboard : Form {
     sealed class Table : DataGridView {
         public Table() { DoubleBuffered=true; }
+        static readonly Dictionary<string,string[]> states=new Dictionary<string,string[]> {
+            {"Task",new[]{"Disabled","Queued","Ready","Running"}},
+            {"Container",new[]{"Created","Restarting","Running","Removing","Paused","Exited","Dead"}},
+            {"Monitor",new[]{"Up","Down","Pending","Maintenance","Disabled"}},
+            {"Service",new[]{"Stopped","Start pending","Stop pending","Running","Continue pending","Pause pending","Paused"}}
+        };
         public Func<int,ContextMenuStrip> RowMenu;
         public Func<int,string> Address;
         public Func<int,string> BaseFile;
@@ -73,26 +79,45 @@ partial class Dashboard : Form {
             }
             if(column=="Value" && e.ColumnIndex==1 && Columns[0].Name=="Field")
                 column=Convert.ToString(Rows[e.RowIndex].Cells[0].Value);
+            string raw=(Convert.ToString(e.Value)??"").Trim();
+            string[] allowed;
+            if(VirtualMode && column=="State" && states.TryGetValue(Columns[0].HeaderText,out allowed) &&
+                raw!="—" && raw!="" && raw!="Stale" && raw!="Unavailable") {
+                string state=allowed.FirstOrDefault(item=>String.Equals(item,raw,StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(item.Replace(" ",""),raw,StringComparison.OrdinalIgnoreCase));
+                e.Value=state??"Unknown";
+            }
             string value=(Convert.ToString(e.Value)??"").Trim().ToLowerInvariant();
             Color color;
             switch(column.ToLowerInvariant()) {
-                case "scope": case "source":
+                case "scope": case "source": case "owner / scope":
                     switch(value) {
-                        case "user": case "session": case "windows": case "local": color=Blue; break;
-                        case "machine": case "system": case "docker": case "compose": color=Sea; break;
+                        case "user": case "session": case "windows": case "local": case "broker":
+                        case "kuma": case "dns": case "network": case "proxy": color=Blue; break;
+                        case "machine": case "system": case "docker": case "compose": case "awac": case "ollama":
+                        case "wud": case "media": case "wsl": case "stats": case "events": case "backups": color=Sea; break;
                         case "unknown": case "unset": case "absent": color=Hint; break;
                         default: return;
                     }
                     break;
+                case "result": case "last outcome": case "scheduler result": case "last task result":
+                case "enabled": case "active": case "readiness": case "definition": case "restore test":
+                case "comparison": case "staged": case "access": case "alert": case "tracking": case "outcome": case "evidence status":
                 case "state": case "status": case "last result": case "stored": case "desired":
                 case "new session": case "probe": case "docker now": case "wud update": case "health":
                     switch(value) {
                         case "ready": case "healthy": case "passed": case "up": case "enabled":
                         case "exit 0": case "ok": case "on": case "true": case "yes": color=Sea; break;
-                        case "running": case "active": case "available": color=Blue; break;
+                        case "matches": case "matches file": case "matches image": case "matched": case "current":
+                        case "action returned zero": case "restored": case "clear": case "resolved": color=Sea; break;
+                        case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "exit 1": case "other result": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
+                        case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
+                        case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
+                        case "no sample": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
-                        case "idle": case "stale": case "unlisted": case "none reported": case "absent": color=Hint; break;
-                        case "failed": case "down": case "unhealthy": case "error": case "refused": color=Color.FromArgb(255,132,132); break;
+                        case "never run": case "stopped": case "paused": case "idle": case "stale": case "unlisted": case "none reported": case "absent": color=Hint; break;
+                        case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
                         default: return;
                     }
                     break;
@@ -673,6 +698,12 @@ partial class Dashboard : Form {
                 e.ToolTipText=visible[e.RowIndex].cells[3]=="Read only"?"View all fields":"Show available controls";
                 return;
             }
+            if(e.RowIndex>=0 && e.RowIndex<visible.Count && e.ColumnIndex>=0) {
+                var item=visible[e.RowIndex];
+                string field=grid.Columns[e.ColumnIndex].HeaderText;
+                if(field=="State" && item.record.Get("state")!=null) e.ToolTipText=item.record.Str("state");
+                if(field=="Last result" && item.record.Get("lastResult")!=null) e.ToolTipText=SchedulerResult(item.record,true);
+            }
             if(page!="Compose" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;
             var row=visible[e.RowIndex];
             if(e.ColumnIndex==0) e.ToolTipText=ComposeName(row.id);
@@ -704,8 +735,7 @@ partial class Dashboard : Form {
                 e.Value="•••"; e.CellStyle.ForeColor=Hint;
             }
             if(CompareWindows && (value=="absent" || value=="both absent" || value=="unset" || value=="—")) e.CellStyle.ForeColor=Hint;
-            if(new[]{"healthy","up","running","passed","verified","current","matches","matches file","matches image"}.Contains(value)) e.CellStyle.ForeColor=Sea;
-            if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","differs from file","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved","cap changed","no sample","alert"}.Contains(value)) e.CellStyle.ForeColor=Amber;
+            if(value=="open" && (page=="Overview" || page=="Incidents") && e.ColumnIndex==2) e.CellStyle.ForeColor=Amber;
         };
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;

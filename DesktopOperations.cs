@@ -42,7 +42,15 @@ partial class Dashboard {
             case "0x00041303": label="Never run"; break;
             case "0x80070002": label="File missing"; break;
             case "0x800710E0": label="Refused"; break;
-            default: return raw;
+            default:
+                uint code;
+                if(!raw.StartsWith("0x") || !UInt32.TryParse(raw.Substring(2),System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture,out code)) return raw;
+                label=code<=255?"Exit "+code:"Other result";
+                if(!details && code>255) return raw;
+                if(details && (code & 0xffff0000)==0x80070000)
+                    label=new System.ComponentModel.Win32Exception((int)(code & 65535)).Message;
+                break;
         }
         return details?label+"    ·    "+raw:label;
     }

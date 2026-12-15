@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.197
+# Homelab Visualizer 0.198
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -405,7 +405,7 @@ In **Operations → WUD updates**, **Docker now** shows the current container wi
 
 Use `homelab_compose_review(target="compose/wud/wud",values={"WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY":"2"})` to check a proposed change without saving. The same target and values work with `homelab_preview`. Approval stages a local override only. A different WUD image requires another review before these controls become available.
 
-The WUD dashboard also reads up to eight automatic coordinator reports under V19-Automatic/Reports. It uses bounded filenames, timestamps, report hashes, selected outcome categories and two recognized wait targets. It does not return raw errors, approvals or commands. Open the coordinator to compare prior outcomes and inspect linked scheduler evidence. A reported timeout is historical. Confirm current ownership before any intervention.
+The WUD dashboard also reads up to eight automatic coordinator reports under V19-Automatic/Reports. It uses bounded filenames, timestamps, report hashes, selected outcome categories and three recognized wait targets (AWAC Mobile Web, WhisperSubs Kuma sync and the HEVC coordinator). It does not return raw errors, approvals or commands. Open the coordinator to compare prior outcomes and inspect linked scheduler evidence. A reported timeout is historical. Confirm current ownership before any intervention.
 
 ## Maintenance review
 

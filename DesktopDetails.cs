@@ -1111,6 +1111,9 @@ partial class Dashboard {
     }
 
     void Inspect(Entry row,string openTab=null) {
+        using(var f=InspectionSheet(row,openTab)) f.ShowDialog(this);
+    }
+    Form InspectionSheet(Entry row,string openTab=null) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
         string id=incident?n.Str("uid"):row.id;
@@ -1136,7 +1139,8 @@ partial class Dashboard {
             context=Sentence(kind)+"    ·    "+source+"    ·    "+When(Sources.Map(source).Get("observed"));
             state=kind=="drive" && Fresh(source)?node.Str("health",Sentence(State(id))):Sentence(State(id));
         }
-        using(var f=Details(incident?"Incident":component?"Component details":page,name,context,state=="—"?"":state,incident?"Incidents":null)) {
+        var f=Details(incident?"Incident":component?"Component details":page,name,context,state=="—"?"":state,incident?"Incidents":null);
+        try {
             var summary=DetailPage(f,"Summary");
             Action<string,string> show=(key,value)=>Fact(summary,key,value);
             int left=22;
@@ -1607,7 +1611,7 @@ partial class Dashboard {
                             (level=="correlated"?"\nMatched across records. Runtime use is unverified.":"");
                         connections.Rows[i].Tag=link.other;
                     }
-                    connections.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
+                    if(!training) connections.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
                         if(e.RowIndex<0) return;
                         string target=(string)connections.Rows[e.RowIndex].Tag;
                         f.Close(); FocusMap(target);
@@ -1683,7 +1687,8 @@ partial class Dashboard {
                 var evidence=DetailPage(f,"Evidence");
                 var data=component?node:n;
                 Action<string,string> add=(key,value)=>Fact(evidence,key,value);
-                add("Exact name",data.Str("name"));
+                if(Board=="Collectors") add("Collector",name);
+                else add("Exact name",data.Str("name"));
                 if(component) add("Observed",When(Sources.Map(source).Get("observed")));
                 foreach(string key in new[]{"image","address","port","protocol","mapping","restartPolicy","oomKilled","privileged","path","publisher","description"})
                     if(data.Get(key)!=null) add(LabelFor(key),Val(data.Get(key)));
@@ -1703,7 +1708,7 @@ partial class Dashboard {
                 var tab=f.Controls.OfType<Button>().FirstOrDefault(b=>b.Tag is Table && b.Text==openTab);
                 if(tab!=null) tab.PerformClick();
             };
-            f.ShowDialog(this);
-        }
+            return f;
+        } catch { f.Dispose(); throw; }
     }
 }

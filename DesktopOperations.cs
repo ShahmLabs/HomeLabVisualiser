@@ -423,6 +423,19 @@ partial class Dashboard {
         if(task.Yes("idleRequired")) Fact(schedule,"Idle computer","Required");
     }
     void OperationDetail(Form f,Action<string,string> add,Obj n) {
+        if(Board=="Collectors") {
+            add("Observed",When(n.Get("observed")));
+            add("Error",n.Str("error"));
+            add("Run time",CollectorTime(n,"durationMs"));
+            add("Wait",CollectorTime(n,"waitMs"));
+            return;
+        }
+        if(Board=="Recent changes") {
+            add("Source",n.Str("source"));
+            add("Observed",When(n.Get("observed")));
+            add("Change",Sentence(n.Str("change")));
+            return;
+        }
         if(Board=="Docker activity") {
             if(n.ContainsKey("reason")) {
                 add("First seen",When(n.Get("observed")));

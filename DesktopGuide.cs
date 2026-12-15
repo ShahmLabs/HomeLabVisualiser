@@ -9,31 +9,31 @@ partial class Dashboard {
     readonly Button guide=ActionButton("?"), tours=ActionButton("Tours");
     bool training;
     static readonly string[][] Lessons=@"Overview|Start with an open incident. Compare the last scan with current health before acting. Select a resource chart to inspect its time range.|Cedar host|CPU usage|15m|CPU stayed below 30% in the last 15 minutes. Select 1h to check for an earlier spike.|1h|CPU reached 92% half an hour ago. Choose Expand and hover over the spike to compare disk, network and GPU activity.
-Containers|Select a container to compare memory, restart history and health. Manage can interrupt clients. Check the dependencies first.|Cedar API|Memory near its limit|Inspect|The API reached 246 of 256 MiB. Its database is healthy.|Check impact|Two services rely on the API. Schedule a window before restarting.
+Containers|Select a container to compare memory, restart history and health. Manage can interrupt clients. Check the dependencies first.|Cedar API|Memory near its limit|Inspect|Cedar API uses 246 of 256 MiB. Select Connections to see which services rely on it.|Connections (4)|The proxy and worker point to the API. Check both before restarting it.
 Monitors|Choose a Kuma monitor to inspect heartbeats and latency. Local latency rules open Visualizer incidents. They leave Kuma configuration unchanged.|Cedar HTTPS|Three slow checks|Latency alert|Enter 400 ms, keep three readings and choose Preview change.|Preview change|The last three samples exceeded 400 ms. This rule would flag a slow response while HTTPS stays up.
 Incidents|Open a symptom and check the evidence time. Acknowledging changes local tracking. Only healthy evidence closes the incident automatically.|Cedar HTTPS|Open|Acknowledge|Acknowledged. The failed heartbeat still needs attention.|Refresh|A new healthy heartbeat closes the sample incident.
-Inventory|Find a host, listener or service. Inspect its owner and collection time. A stale listener cannot prove what owns a port today.|Cedar host|Port 8443|Inspect|The listener belongs to the Cedar proxy.|Topology map|The proxy forwards traffic to Cedar API.
+Inventory|Find a host, listener or service. Inspect its owner and collection time. A stale listener cannot prove what owns a port today.|Cedar API|Docker inventory|Inspect|Select Evidence to see when Docker observed this component.|Evidence|The observation time tells you how current the record is. Check Connections before planning downtime.
 Topology map|Select a node to trace its connections. Use Expand to separate nodes. Links may be inferred, so check their evidence before troubleshooting.|Cedar proxy|Proxies to Cedar API|Cedar API|The proxy sends requests to the API. Choose Trace impact to check an API outage.|Trace impact|The proxy loses its upstream. The database can keep running.
-Scheduled tasks|Compare next run, last exit code and trigger. A successful task launch alone does not prove the job finished.|Nightly copy|Last result 0|Inspect|The job ran at 02:00 and exited at 02:04.|Task verification|A matching completion event confirms that run.
-Task verification|Match task definitions with scheduler events. Missing event history leaves a coverage gap.|Archive audit|No completion seen|Inspect|The last retained event shows a start only.|Refresh|A completion now matches the same run ID.
+Scheduled tasks|Compare next run, last exit code and trigger. A successful task launch alone does not prove the job finished.|Nightly copy|Last result 0|Inspect|Select Evidence to check which task the schedule describes.|Evidence|Match the exact task name in Task verification to find completion events.
+Task verification|Match task definitions with scheduler events. Missing event history leaves a coverage gap.|Archive audit|No completion seen|Inspect|Select Evidence to identify the task behind this event.|Evidence|Only a start was recorded. A successful completion is still unconfirmed.
 Maintenance review|Review maintenance locks and upcoming work before changing services. Busy workloads can delay updates or cleanup.|Nightly cleanup|Overlapping backup|Check impact|The backup occupies the first 20 minutes of this window.|Review schedule|A later candidate clears the known overlap. No task moved.
-Workloads|Check workload activity before restarting a shared dependency. A running process alone does not prove useful progress.|Cedar encoder|Worker active|Inspect|A new segment finished 30 seconds ago.|Dependencies|The worker is using shared storage. Wait before disconnecting it.
-WUD updates|Compare the last report with the next scheduled run. A timing change can avoid a conflict but cannot clear a failed report.|Cedar updater|Preflight blocked|Inspect|A running backup blocked the last attempt.|Review timing|The next attempt follows the backup. Check a fresh report afterward.
+Workloads|Check workload activity before restarting a shared dependency. A running process alone does not prove useful progress.|Cedar encoder|Worker active|Inspect|Select Evidence to check when the encoder was observed.|Evidence|A recent observation confirms visibility. Check job progress before disconnecting storage.
+WUD updates|Compare the last report with the next scheduled run. A timing change can avoid a conflict but cannot clear a failed report.|Cedar updater|Blocked|Inspect|Select Evidence to check the update record and observation time.|Evidence|A blocked report needs investigation. Changing the schedule alone cannot resolve it.
 Container resources|Use recent samples to set a RAM alert. An alert changes notification behavior without raising Docker limits.|Cedar API|246 MiB of 256 MiB|RAM alert|Enter 85 percent and choose Preview change.|Preview change|Three readings at or above 85% would trigger an alert. The 256 MiB limit stays in place.
-Service reliability|Compare restart count, uptime and exits. Check for evidence of an out-of-memory exit before changing a memory limit.|Cedar queue|Two restarts|Inspect|A memory event preceded the latest exit.|History|The limit was lowered yesterday. Review that change first.
-Dependencies|Follow a service to its dependencies and dependents. Verify the source of each relationship before planning downtime.|Cedar API|Depends on storage|Check impact|Storage downtime affects both the API and its worker.|Inspect|A mounted volume confirms that relationship.
-Storage and backups|Check available space, disk identity and the latest verified backup. A second folder on the same disk shares its failure risk.|Archive disk|Low free space|Inspect|The current backup and source share a physical disk.|Backups|Choose a different disk and verify recovery before rotation.
-Scripts|Review the script path, owner and file fingerprint. Static analysis cannot prove execution or success.|Archive worker|Script changed|Inspect|The worker hash differs from its previous scan.|Recent changes|The task definition still points at the same file.
-Recent changes|Compare the change time with the reported symptom. Nearby events can suggest a cause without proving it.|Cedar API|Health changed|Inspect|An image replacement preceded the failure.|History|No Visualizer receipt matches. Check the external owner.
-Docker activity|Inspect container events and stream coverage. A gap in the event stream can hide a restart.|Cedar worker|Exited|Inspect|The worker exited with code 1.|Refresh|A new start event arrived. Check health separately.
-Collectors|Review freshness and scan cost. When a collector fails, its last known data may remain visible.|Cedar network|Stale|Inspect|The listener scan timed out. Old owners may have changed.|Refresh|A current scan confirms the new listener owner.
+Service reliability|Compare restart count, uptime and exits. Check for evidence of an out-of-memory exit before changing a memory limit.|Cedar worker|Two restarts|Inspect|Select Evidence to check whether Docker recorded an out-of-memory exit.|Evidence|The worker has no recorded out-of-memory exit. Review events before raising its limit.
+Dependencies|Follow a service to its dependencies and dependents. Verify the source of each relationship before planning downtime.|Cedar API|Two dependents|Inspect|Select Connections to check which way each dependency points.|Connections (4)|The API uses the database and cache. The proxy link is inferred, so confirm it before downtime.
+Storage and backups|Check available space, disk identity and the latest verified backup. A second folder on the same disk shares its failure risk.|Archive disk|100 GiB free|Inspect|Select Evidence to identify the source disk before choosing a recovery target.|Evidence|Verify the physical disk in Backups. A separate folder alone does not isolate a backup.
+Scripts|Review the script path, owner and file fingerprint. Static analysis cannot prove execution or success.|Archive worker|Parsed|Inspect|Select Evidence to check the path of the inspected script.|Evidence|The path identifies the file. Parsing its commands cannot establish whether it ran.
+Recent changes|Compare the change time with the reported symptom. Nearby events can suggest a cause without proving it.|Cedar API|Restarted|Inspect|Select Evidence to check which component changed.|Evidence|A nearby restart is a lead. Match the change to a receipt or scheduler event before assigning a cause.
+Docker activity|Inspect container events and stream coverage. A gap in the event stream can hide a restart.|Cedar worker|Exited|Inspect|Select Evidence to compare the event sequence and container ID.|Evidence|The exit belongs to the worker. Check for a later start and a healthy probe before declaring recovery.
+Collectors|Review freshness and scan cost. When a collector fails, its last known data may remain visible.|Network|Stale|Inspect|Select Evidence to inspect the network collector record.|Evidence|The listener scan timed out. Refresh the collector before relying on cached owners.
 Environment|Compare machine, user and Compose inputs. A saved value may only reach a new process or recreated container. Keep secrets out of drafts.|Cedar API|TZ differs|Compare scopes|The service override takes priority over the shared input.|Check impact|Changing only the shared value leaves this service unchanged.
 Compose|Choose Existing to review registered services, or Compose to manage a separate stack. Check ports, storage and rollback before replacing containers.|Cedar cache|Port already in use|Deploy…|Port 6380 is occupied. Change only the selected host port to 6381, then choose Review deployment.|Review deployment|Loopback port 6381 passes the sample review. No stack was created.
 Media apps|Connect to the intended application and review permissions. A changed identity or rotated key can invalidate a connection.|Cedar requests|Binding changed|Review connection|Compare the new instance and port before replacing the reference.|Review relink|The sample reference now matches. Preferences stayed unchanged.
 Windows|Compare stored and inherited preferences. User overrides take priority over machine values in new sessions. Machine changes need administrator approval.|Python UTF-8 mode|Machine on, user off|Edit|Select Unset to remove the user override, then choose Preview change.|Preview change|New sessions would inherit On from the machine. Existing processes keep their current environment.
 Startup|Review the effect of delaying a service before changing how it starts. Check the rollback before approval.|Jellyfin on Cedar|Boot delay off|Preview|Select On for delayed startup and choose Preview change.|Preview change|Jellyfin would still start automatically, but clients might wait longer after boot. No service restarted.
 Settings|Compare the saved scan interval with the observed value. Open the monitoring editor to preview a new interval.|Cedar scanner|Saved 60 s, observed 75 s|Edit|Enter 75 seconds and choose Preview change.|Preview change|The draft changes the scan interval from 60 to 75 seconds. In the live app, review the change before applying it.
-Verification|Compare independent checks and their observation times. A listening socket does not prove that the application responds correctly.|Cedar web|HTTP 503|Inspect|The port accepts connections but the service is unavailable.|Test probe|The next request returned HTTP 200. Verify sustained health.
+Verification|Compare independent checks and their observation times. A listening socket does not prove that the application responds correctly.|Cedar web|HTTP 503|Inspect|The sample endpoint returned HTTP 503. Close this result to see the next sample check.|Close|The next request returned HTTP 200. Verify sustained health.
 Backups|Choose a recovery destination and rehearse startup. Rotation permanently deletes the listed old copy only after verification.|Cedar archive|At copy limit|Review rotation|The oldest sample copy is marked for removal after verification.|Verify recovery|Offline startup failed. Rotation stopped and the old copy was kept.
 History|Check the receipt, current values and rollback scope. Restoring configuration cannot reverse completed external jobs or recover deleted data.|Cedar scanner|Interval changed to 75 s|Preview restore|Check that the interval goes from 75 to 60 seconds. Choose Approve this plan to restore the sample value.|Approve this plan|The scanner returned to 60 seconds. Revision 2 records the restore and revision 1 keeps the original change.
 AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|Choose All evidence (3) to check whether the slow HTTPS response came from the database.|All evidence (3)|E3 confirms a dependency. It gives no query times, so the cause of the delay is still unknown.
@@ -138,13 +138,13 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
               'host:cedar':{'name':'Cedar workstation','kind':'host','state':'online'},
               'task:copy':{'name':'Nightly copy','kind':'task','state':'ready','lastResult':0,'lastRun':'2026-01-02T02:00:00','nextRun':'2026-01-03T02:00:00'},
               'disk:archive':{'name':'Archive disk','kind':'drive','Size':536870912000,'FreeSpace':107374182400,'state':'online'},
-              'script:copy':{'name':'Archive worker','kind':'script','analysis':'Parsed','commandCount':14,'tryBlocks':1,'operations':['Copy']}},
+              'script:copy':{'name':'Archive worker','kind':'script','analysis':'Parsed','path':'C:/Cedar/Archive.ps1','commandCount':14,'tryBlocks':1,'operations':['Copy']}},
               'samples':{'host:cedar':{'cpu':18,'memory':46}},'updateWatch':{'mode':'Enabled','restartPending':true}},
             'Docker':{'nodes':{
               'container:api':{'name':'Cedar API','kind':'container','state':'running','health':'healthy','restarts':0},
               'container:proxy':{'name':'Cedar proxy','kind':'container','state':'running','health':'healthy','restarts':0},
               'container:cache':{'name':'Cedar cache','kind':'container','state':'running','health':'healthy','restarts':1},
-              'container:worker':{'name':'Cedar worker','kind':'container','state':'running','health':'healthy','restarts':2},
+              'container:worker':{'name':'Cedar worker','kind':'container','state':'running','health':'healthy','restarts':2,'oomKilled':false},
               'container:db':{'name':'Cedar database','kind':'container','state':'running','health':'healthy','restarts':0}},
               'edgeEvidence':{'proxies to':'correlated','depends on':'configured'},'method':'Training data',
               'edges':[{'a':'container:proxy','b':'container:api','relation':'proxies to'},
@@ -200,7 +200,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
     }
     Obj TourSection() {
         switch(page=="Operations"?Board:page) {
-            case "Docker activity": return TourData("{'events':[{'uid':'container:worker','sequence':1,'action':'die','received':@now,'delayMs':14}]}");
+            case "Docker activity": return TourData("{'events':[{'uid':'container:worker','sequence':1,'action':'die','observed':@now,'received':@now,'delayMs':14}]}");
             case "Maintenance review": return TourData("{'baseline':'Backup overlap','unresolved':1,'checked':@now}");
             case "Environment": return TourData("{'rows':[{'uid':'container:api','owner':'Cedar API','key':'TZ','effective':'UTC','stored':'Asia/Amman','access':'Draft','review':true}]}");
             case "Settings": return TourData("{'rows':[{'adapter':'settings','scope':'User','owner':'Visualizer','key':'pollSeconds','target':'monitoring','access':'Edit','stored':60,'effective':75,'review':true,'status':'Drift'}]}");
@@ -209,7 +209,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             case "Windows": return TourData("{'rows':[{'target':'user/PYTHONUTF8','key':'PYTHONUTF8','scope':'user','user':'0','machine':'1','effective':'0','effectiveSource':'User','choices':['0','1']}]}");
             case "Startup": return TourData("{'rows':[{'target':'startup/cedar','title':'Jellyfin on Cedar','setting':'delayed','enabled':false,'idle':true,'publisher':'Cedar','state':'Idle'}]}");
             case "Media apps": return TourData("{'apps':[{'app':'seerr','version':'3.5','connection':{'state':'Binding changed'}}]}");
-            case "Verification": return TourData("{'checked':@now,'checks':{'web':{'name':'Cedar web','review':true,'status':'Failed','source':'Docker','detail':'HTTP 503'}}}");
+            case "Verification": return TourData("{'checked':@now,'checks':{'web':{'name':'Cedar web','review':true,'status':'Failed','source':'Docker','observed':@now,'detail':'HTTP 503'}}}");
             case "Backups": return TourData("{'count':1,'size':1048576,'limits':{'values':{'backupCount':1,'backupMiB':64}},'rows':[{'name':'homelab-cedar.dpapi','modified':@now,'size':1048576,'digestStatus':'Checked'}]}");
             default: return new Obj();
         }
@@ -232,13 +232,14 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             tourLayoutPending=false;
             if(IsDisposed || shade.IsDisposed || tourTarget==null || Width<1 || Height<1) return;
             var editor=practiceEditor!=null && !practiceEditor.IsDisposed?practiceEditor:null;
+            bool inspection=editor!=null && PracticeRoute=="inspect";
             bool viewsLesson=editor!=null && PracticeRoute=="views";
             var reopen=viewsLesson?editor.Controls.OfType<Button>().FirstOrDefault(b=>b.Text=="Open view" && b.Enabled):null;
             var target=editor==null || lessonStep==2?tourTarget:reopen??editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
             if(target.IsDisposed) return;
             if(editor!=null && lessonStep!=2) editor.ScrollControlIntoView(target);
             var editBox=editor==null || reopen!=null?null:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
-                (page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown || c is ComboBox));
+                (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown || c is ComboBox));
             var queue=new System.Collections.Generic.Queue<Control>();
             queue.Enqueue(this);
             while(queue.Count>0) {
@@ -276,7 +277,8 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 var row=RectangleToClient(grid.RectangleToScreen(grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false)));
                 if(y<row.Bottom && y+h>row.Top && row.Bottom+D(12)+h<=Height) y=row.Bottom+D(12);
             }
-            if(editor!=null && page!="History" && PracticeRoute!="brief") { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
+            if(inspection) y=Height-h-D(10);
+            else if(editor!=null && page!="History" && PracticeRoute!="brief") { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
             coach.SetBounds(Math.Min(Width-w-D(10),x),Math.Max(D(8),Math.Min(Height-h-D(8),y)),w,h);
             tourHint.SetBounds(D(15),D(10),w-D(30),h-D(20));
             shade.BringToFront(); coach.BringToFront();
@@ -397,7 +399,8 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         status.ForeColor=Amber;
         rangeIndex=2; focusId="container:proxy"; trail.Clear();
         Navigate(key,ownerId:key=="Settings"?"settings":key=="Environment"?"container:api":"",
-                 selectId:key=="Inventory" || Lesson[0]=="AI brief"?"container:api":Lesson[0]=="Windows"?"user/PYTHONUTF8":"",direct:key=="Topology map");
+                 selectId:key=="Inventory" || key=="Containers"?"container:api":Lesson[0]=="Service reliability"?"container:worker":
+                 Lesson[0]=="Collectors"?"source/Network":Lesson[0]=="Windows"?"user/PYTHONUTF8":"",direct:key=="Topology map");
         if(Lesson[0]=="Alerts") AlertLabel();
         TourPrompt();
     }
@@ -437,7 +440,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         PositionCoach();
     }
     string PracticeRoute {
-        get { return Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":Lesson[0]=="Saved views"?"views":
+        get { return Lesson[4]=="Inspect"?"inspect":Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":Lesson[0]=="Saved views"?"views":
             Lesson[0]=="Windows"?"windows":Lesson[0]=="Startup"?"startup":Lesson[0]=="History"?"history":Lesson[0]=="AI brief"?"brief":""; }
     }
     void TourAction() {
@@ -453,6 +456,21 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         if((page=="Compose" || PracticeRoute!="") && lessonStep==1) {
             TourPrompt();
             if(page=="Compose") practiceEditor=DeploymentSheet();
+            else if(PracticeRoute=="inspect") {
+                practiceEditor=InspectionSheet(Selected);
+                var target=practiceEditor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
+                foreach(var b in practiceEditor.Controls.OfType<Button>()) {
+                    if(!(b.Tag is Table) && b!=target) b.Hide();
+                    b.Enabled=b==target;
+                }
+                practiceEditor.CancelButton=null;
+                target.Click+=delegate {
+                    target.Enabled=false;
+                    if(page=="Verification") { practiceEditor.Dispose(); TourAction(); }
+                    else { lessonStep=2; TourPrompt(); }
+                };
+                practiceEditor.Shown+=delegate { target.Focus(); };
+            }
             else if(PracticeRoute=="views") practiceEditor=ViewSheet("");
             else if(PracticeRoute=="brief") practiceEditor=BriefSheet("container:api");
             else if(PracticeRoute=="history") {
@@ -499,9 +517,6 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                     restoreSelection="2";
                     break;
                 case "Backups": extra.Rows("rows").First()["result"]=TourData("{'failed':true,'startup':{'status':'Failed'}}"); break;
-                case "Task verification": nodes.Map("event:copy")["state"]="completed"; break;
-                case "Docker activity": extra["events"]=extra.Items("events").Concat(new object[]{TourData("{'sequence':2,'uid':'container:worker','action':'start','received':@now,'delayMs':8}")}).ToArray(); break;
-                case "Collectors": Sources.Map("Network").Remove("error"); Sources.Map("Network")["observed"]=Now; break;
             }
         }
         if(page!="Overview" && page!="Topology map") Populate();

@@ -283,6 +283,9 @@ def brief(snapshot, uid):
     if kind == "backup":
         add("Backup directory observed. Contents and restore capability unverified.",
             "Review the backup receipt and the latest isolated restore test.")
+        if node.get("coverage")=="Subfolder only":
+            add("The originals job targets a subfolder of the PhotoPrism mount.",
+                "Verify independent coverage for files outside that subfolder.")
         if node.get("sharedDrive"):
             add("Possible source mount and backup share a reported drive.",
                 "Verify the backup source and an independent copy before maintenance.")

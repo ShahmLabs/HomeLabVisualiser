@@ -439,7 +439,7 @@ def inventory(snap):
             if n["kind"]=="wsl":
                 rows[uid].update(fields(n,"version diskStatus dataStatus"))
             if n["kind"]=="backup":
-                rows[uid].update(fields(n,"snapshotName location modified sections keep rank peerCopy copyDisks sqlBytes integrity verifiedFiles verifiedLocalTime restoreTest sharedDrive"))
+                rows[uid].update(fields(n,"snapshotName location modified originals namedAt coverage sections keep rank peerCopy copyDisks sqlBytes integrity verifiedFiles verifiedLocalTime restoreTest sharedDrive"))
             if n["kind"]=="volume":
                 rows[uid].update(fields(n,"driver scope consumers"))
                 rows[uid]["coverage"] = source.get("volumeCoverage","Mounts only")

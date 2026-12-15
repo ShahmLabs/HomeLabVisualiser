@@ -484,6 +484,17 @@ partial class Dashboard {
                 }
                 break;
             case "backup":
+                if(node.Yes("originals")) {
+                    show("Snapshot name date",When(node.Get("namedAt")));
+                    show("Current job folder",System.IO.Path.GetFileName(node.Str("sourceFolder").TrimEnd('\\')));
+                    if(Fresh("Docker") && Fresh("Backups")) {
+                        show("PhotoPrism mount",node.Str("coverage","Unverified"));
+                        if(node.Str("coverage")=="Subfolder only") show("Review","Files elsewhere in the originals mount need a separate backup.");
+                    } else show("PhotoPrism mount","Stale");
+                    show("Integrity",node.Str("integrity"));
+                    show("Restore test",node.Str("restoreTest"));
+                    break;
+                }
                 show("Directory modified",When(node.Get("modified")));
                 show("Folders found",String.Join(", ",node.Items("sections").Select(s=>Sentence(Convert.ToString(s)))));
                 if(node.Get("location")!=null) {

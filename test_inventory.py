@@ -6,6 +6,18 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_originals_backup_scope_respects_folder_boundaries(self):
+        import network
+        docker = dict(nodes={"app":dict(kind="container",name="photoprism"),
+                            "data":dict(kind="bind",name=r"D:\files")},
+                      edges=[dict(a="app",relation="mounts",b="data",destination="/photoprism/originals")])
+        copies = {key:dict(kind="backup",originals=True,sourceFolder="d:\\"+key,path="F:\\copy")
+                  for key in ("files","files\\Photos","files-old")}
+        network.correlate({"Backups":dict(nodes=copies,edges=[]),"Docker":docker})
+        self.assertEqual(copies["files"]["coverage"],"Root matches")
+        self.assertEqual(copies["files\\Photos"]["state"],"Partial")
+        self.assertNotIn("coverage",copies["files-old"])
+
     def test_photo_job_receipts_and_live_sql_comparison_are_separate(self):
         import discovery
         import verification

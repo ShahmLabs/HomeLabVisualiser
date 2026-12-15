@@ -854,6 +854,30 @@ def photo_copies(root,location,keep,receipts):
     return rows
 
 
+def originals_copies():
+    root = Path("F:/Backups/Nextcloud-Originals")
+    if root.resolve(strict=True)!=root:
+        raise ValueError("Unexpected originals root")
+    candidates = list(itertools.islice(root.iterdir(),101))
+    if len(candidates)>100:
+        raise ValueError("Originals enumeration limit")
+    script,_ = network.read_config(PHOTO_OWNER/"Backup-NextcloudOriginals.ps1")
+    source = re.search(r"(?m)^\$s='([A-Za-z]:\\[^'\r\n]+)';\$r='F:\\Backups\\Nextcloud-Originals';",script)
+    if not source or not re.search(r"(?m)^& robocopy\.exe \$s \$t /E ",script):
+        return []
+    rows = []
+    for path in sorted(candidates,reverse=True):
+        if not re.fullmatch(r"photos-\d{8}-\d{6}",path.name) or path.resolve(strict=True)!=path or not path.is_dir():
+            continue
+        try:
+            stamp = datetime.strptime(path.name,"photos-%Y%m%d-%H%M%S").timestamp()
+        except ValueError:
+            continue
+        rows.append(dict(name="Nextcloud originals / "+path.name,path=str(path),originals=True,
+                         sourceFolder=source[1],namedAt=stamp,state="Present",integrity="Unknown",restoreTest="Unknown"))
+    return rows
+
+
 def backups():
     keep,matched = photo_policy()
     try:
@@ -879,7 +903,13 @@ def backups():
                                "Present" if row["snapshotName"] in names else "Missing")
             if row["peerCopy"]!="Present" and row["state"]=="Present":
                 row["state"] = "Review"
-    return local+external
+    originals = []
+    if matched:
+        try:
+            originals = originals_copies()
+        except (OSError,ValueError):
+            pass
+    return local+external+originals
 
 
 def tailscale():

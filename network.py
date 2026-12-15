@@ -538,10 +538,29 @@ def correlate(sources):
     backups = sources.get("Backups", {})
     if not backups.get("error") and not windows.get("error"):
         pairs = {}
+        originals = {}
+        if not docker.get("error"):
+            for edge in docker.get("edges",[]):
+                if (edge["relation"]!="mounts" or edge.get("destination")!="/photoprism/originals"
+                        or docker["nodes"][edge["a"]]["name"]!="photoprism"):
+                    continue
+                mount = docker["nodes"][edge["b"]]
+                if mount["kind"]=="bind":
+                    originals[edge["a"]] = ntpath.normcase(ntpath.normpath(mount["name"]))
         for uid, backup in backups.get("nodes", {}).items():
+            if backup.get("originals"):
+                folder = ntpath.normcase(ntpath.normpath(backup["sourceFolder"]))
+                for cid,root in originals.items():
+                    if folder==root or folder.startswith(root.rstrip("\\")+"\\"):
+                        backups["edges"].append(dict(a=uid,relation="possible backup of",b=cid))
+                        backup["coverage"] = "Subfolder only" if folder!=root else "Root matches"
+                        if folder!=root:
+                            backup["state"] = "Partial"
             disk = "disk:" + ntpath.splitdrive(backup["path"])[0].upper()
             if disk in windows.get("nodes", {}):
                 backups["edges"].append(dict(a=uid, relation="path on", b=disk))
+                if backup.get("originals"):
+                    continue
                 origin = windows["nodes"][disk].get("driveId")
                 if origin and backup.get("snapshotName"):
                     peer = pairs.setdefault(backup["snapshotName"],(origin,backup))

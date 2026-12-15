@@ -110,7 +110,9 @@ partial class Dashboard {
             }
         } else if(CompareWindows) {
             Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source","Collector");
-            grid.Columns[0].FillWeight=220;
+            grid.Columns[0].FillWeight=195;
+            grid.Columns[2].MinimumWidth=D(80);
+            foreach(DataGridViewColumn column in grid.Columns) column.DefaultCellStyle.Padding=new Padding(D(4),0,0,0);
             grid.Columns[4].MinimumWidth=D(109);
             grid.Columns[6].MinimumWidth=D(96);
             grid.Columns[7].MinimumWidth=D(116);

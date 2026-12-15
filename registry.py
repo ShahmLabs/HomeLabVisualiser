@@ -38,7 +38,8 @@ def windows_scopes(windows, index, stale):
 
     for key in sorted(keys):
         row = dict(key=key, owner="Windows", probe=presence("process",key), probeAt=windows.get("observed"),
-                   observedAt=index.get("sessionAt"), access="Read only",collectorComparison=comparison.get(key,"Unknown"))
+                   observedAt=index.get("sessionAt"), access="Read only",collectorComparison=comparison.get(key,
+                       "Both absent" if "collectorComparison" in index and session is not None else "Unknown"))
         if key in typed:
             item = typed[key]
             row.update(machine=item["machine"],user=item["user"],session=item["effective"],

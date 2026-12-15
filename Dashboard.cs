@@ -595,7 +595,7 @@ partial class Dashboard : Form {
             if(page=="Environment" && value=="masked" && e.ColumnIndex>=2 && !showOwners) {
                 e.Value="•••"; e.CellStyle.ForeColor=Hint;
             }
-            if(CompareWindows && (value=="absent" || value=="unset" || value=="—")) e.CellStyle.ForeColor=Hint;
+            if(CompareWindows && (value=="absent" || value=="both absent" || value=="unset" || value=="—")) e.CellStyle.ForeColor=Hint;
             if(new[]{"healthy","up","running","passed","verified","current","matches","matches file","matches image"}.Contains(value)) e.CellStyle.ForeColor=Sea;
             if(new[]{"failed","unknown","unhealthy","down","stale","open","review","recovery required","differs","differs from file","drift","source changed","unverified","mismatch","pending","unavailable","partial","file only","unresolved","cap changed","no sample","alert"}.Contains(value)) e.CellStyle.ForeColor=Amber;
         };

@@ -201,6 +201,8 @@ partial class Dashboard {
             DisposeActivityPlots();
             var cursors=new System.Collections.Generic.List<Action<Obj>>();
             Action<string,string,string[]> add=(name,unit,keys)=>{
+                if(!io && (unit=="W" && display.Yes("hidePower") || keys.Any(k=>k.EndsWith("Temp")) && display.Yes("hideTemps") ||
+                    name.StartsWith("Disk ") && display.Yes("hideDisks") || name=="Network" && display.Yes("hideNetwork"))) return;
                 if(!io && !rows.Any(row=>keys.Any(k=>row.Get(k)!=null))) return;
                 var panel=HardwarePlot(name,unit,keys,rows,end,seconds,cursors);
                 activityPlots.Add(panel); chartStack.Controls.Add(panel);
@@ -407,7 +409,7 @@ partial class Dashboard {
         }
         halves[1].Visible=!Latency;
         plots[0].Visible=!Latency || !statusOnly;
-        heartbeats.Visible=Latency && chartRows.Length>0;
+        heartbeats.Visible=Latency && chartRows.Length>0 && (statusOnly || !display.Yes("hideChecks"));
         heartbeats.SetBounds(D(statusOnly?14:69),statusOnly?D(41):height-D(28),width-D(statusOnly?28:98),D(statusOnly?50:25));
         hardware.Visible=!CollectorCharts && !Latency;
         hardware.Text=expandedCharts?"Collapse":"Expand";
@@ -435,6 +437,7 @@ partial class Dashboard {
             halves[i].SetBounds(i*(width+D(12)),0,width,height);
             int label=Latency?D(227):CollectorCharts?D(158):D(170);
             plotNames[i].SetBounds(D(14),D(5),label-D(14),D(34));
+            plotStats[i].Visible=Latency || CollectorCharts || !display.Yes("hidePeaks");
             plotStats[i].SetBounds(label,D(7),width-label-D(Latency?195:i==1 && hardware.Visible && !expandedCharts?95:14),D(32));
             plots[i].SetBounds(D(7),D(42),width-D(14),height-D(Latency?72:46));
         }

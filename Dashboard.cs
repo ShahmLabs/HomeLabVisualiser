@@ -333,9 +333,78 @@ partial class Dashboard : Form {
         }
     }
 
+    readonly Button displayButton=ActionButton("Display");
+    Obj display=new Obj();
+    string DisplayFile { get { return Path.Combine(DataFolder,"display.json"); } }
+    void InitDisplay() {
+        if(training) return;
+        try { if(File.Exists(DisplayFile)) display=Json.Parse(File.ReadAllText(DisplayFile))??new Obj(); }
+        catch(Exception ex) {
+            if(!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)) throw;
+        }
+        displayButton.Click+=delegate { using(var sheet=DisplaySheet()) sheet.ShowDialog(this); };
+    }
+    Form DisplaySheet() {
+        var f=Sheet("Display preferences",432,true,"Settings",()=>"Changes apply to this Windows profile. Acceleration uses WPF when available. The software renderer remains available on remote sessions and unsupported devices.");
+        var options=new Dictionary<string,CheckBox>();
+        Action<string,string,int,int,bool> add=(key,text,x,y,invert)=>{
+            var c=new CheckBox {Text=text,ForeColor=Ink,Checked=display.Yes(key)!=invert,Tag=invert};
+            c.SetBounds(D(x),D(y),D(271),D(33)); options[key]=c; f.Controls.Add(c);
+        };
+        var mapTitle=Caption("Topology",Section,Ink);
+        var chartsTitle=Caption("Charts",Section,Ink);
+        mapTitle.SetBounds(D(22),D(12),D(545),D(33));
+        chartsTitle.SetBounds(D(22),D(197),D(545),D(33));
+        var note=Caption("",Small,Hint);
+        note.SetBounds(D(22),D(148),D(545),D(44));
+        f.Controls.AddRange(new Control[]{mapTitle,chartsTitle,note});
+        add("accelerate","Use hardware acceleration",22,48,false);
+        add("focusOnly","Hide unrelated links on focus",300,48,false);
+        add("hideArrows","Show arrowheads",22,81,true);
+        add("hideRatios","Show relationship ratios",300,81,true);
+        add("spread","Start with all nodes expanded",22,114,false);
+        add("hideCounts","Show group counts",300,114,true);
+        add("expandOverview","Expand Overview charts",22,236,false);
+        add("expandContainers","Expand Containers charts",300,236,false);
+        add("hidePower","Show power readings",22,269,true);
+        add("hideTemps","Show temperature readings",300,269,true);
+        add("hideDisks","Show disk activity",22,302,true);
+        add("hideNetwork","Show host network activity",300,302,true);
+        add("hideChecks","Show pills below latency",22,335,true);
+        add("hidePeaks","Show CPU and memory peaks",300,335,true);
+        Action explain=()=>note.Text=!options["accelerate"].Checked?"Software rendering. Uses no dedicated GPU surface.":
+            graphFallback || SystemInformation.TerminalServerSession || System.Windows.Media.RenderCapability.Tier==0?
+            "Hardware rendering unavailable. The map will use software.":
+            "WPF graphics tier "+(System.Windows.Media.RenderCapability.Tier>>16)+". Hardware acceleration is requested only while the map is open.";
+        options["accelerate"].CheckedChanged+=delegate { explain(); }; explain();
+        var defaults=Command(f,"Restore defaults",22,382,164);
+        defaults.Click+=delegate { foreach(var c in options.Values) c.Checked=(bool)c.Tag; };
+        var cancel=Command(f,"Cancel",346,382,104); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
+        var save=Command(f,"Save",462,382,104); Accent(save); f.AcceptButton=save;
+        save.Click+=delegate {
+            var next=options.ToDictionary(x=>x.Key,x=>(object)(x.Value.Checked!=(bool)x.Value.Tag));
+            try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
+            catch(Exception ex) {
+                if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                note.Text="Could not save these preferences. Check access to the local data folder."; return;
+            }
+            if(display.Yes("spread")!=next.Yes("spread")) {
+                individual=spread=next.Yes("spread");
+                detailMode.Text=individual?"Group by kind":"All nodes";
+                spreadMode.Text=spread?"Compact":"Expand";
+                shift=PointF.Empty; zoom=1;
+            }
+            display=next; graphFallback=false;
+            if(!display.Yes("accelerate")) ReleaseGraphLayer();
+            f.DialogResult=DialogResult.OK;
+        };
+        return f;
+    }
+
     public Dashboard() : this(false) { }
     Dashboard(bool sample) {
         training=sample;
+        InitDisplay();
         Theme(this);
         Font=TextFont; Text="Homelab Visualizer"; BackColor=Paper; ForeColor=Ink;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -373,7 +442,7 @@ partial class Dashboard : Form {
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
-        content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,metrics,toolbar,grid,footer,priorPage,nextPage});
+        content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,displayButton,metrics,toolbar,grid,footer,priorPage,nextPage});
         guide.AccessibleName="Help for this section (F1)";
         guide.Click+=delegate { if(training) tourHint.Text=Lessons[lessonIndex][1]; else ContextHelp(this,Topic); };
         tours.Click+=delegate { if(!training) TourPicker(); };
@@ -728,13 +797,14 @@ partial class Dashboard : Form {
     void Arrange() {
         int w=content.ClientSize.Width-D(48), h=content.ClientSize.Height;
         if(w<D(440)) return;
-        int guideWidth=D(tours.Visible?123:44);
-        int titleWidth=Math.Min(D(420),w-D(446)-guideWidth);
+        int guideWidth=D(tours.Visible?219:44);
+        int titleWidth=Math.Max(D(112),Math.Min(D(420),w-D(446)-guideWidth));
         title.SetBounds(D(24),D(12),titleWidth,D(43));
         refresh.SetBounds(D(24)+w-D(88),D(18),D(88),D(32));
         find.SetBounds(D(24)+w-D(205),D(18),D(109),D(32));
         guide.SetBounds(D(24)+w-D(247),D(18),D(34),D(32));
         tours.SetBounds(D(24)+w-D(326),D(18),D(71),D(32));
+        displayButton.SetBounds(D(24)+w-D(422),D(18),D(88),D(32));
         status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(217)-guideWidth,D(34)); status.TextAlign=ContentAlignment.MiddleRight;
         int top=D(66);
         if(metrics.Visible) {
@@ -830,7 +900,11 @@ partial class Dashboard : Form {
         search.Focus();
         if(expandedCharts) { ClearActivity(); expandedCharts=containerIO=false; chartScroll.AutoScrollPosition=Point.Empty; }
         if(key=="Topology map") wholeMap=!direct;
-        tours.Visible=!training && key=="Settings";
+        displayButton.Visible=tours.Visible=!training && key=="Settings";
+        expandedCharts=key=="Overview" && display.Yes("expandOverview") || key=="Containers" && display.Yes("expandContainers");
+        if(key=="Topology map" && wholeMap && display.Yes("spread") && !spread) {
+            individual=spread=true; shift=PointF.Empty; zoom=1; spreadMode.Text="Compact"; detailMode.Text="Group by kind";
+        }
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj(); mappedEditors.Clear();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";

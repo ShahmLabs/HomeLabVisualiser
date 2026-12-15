@@ -1,3 +1,5 @@
+using Media = System.Windows.Media;
+using WPoint = System.Windows.Point;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -218,6 +220,7 @@ partial class Dashboard {
                 hover=null; FilterKind(hit.id);
             }
         };
+        canvas.VisibleChanged+=delegate { if(!canvas.Visible) ReleaseGraphLayer(); };
         canvas.Paint+=PaintGraph;
     }
     void SetGraphMode(bool nodesVisible,bool expanded) {
@@ -354,8 +357,139 @@ partial class Dashboard {
         return best;
     }
 
+    // The WinForms canvas keeps keyboard and mouse input. Only its drawing area uses WPF.
+    System.Windows.Forms.Integration.ElementHost graphLayer;
+    bool graphFallback;
+    void ReleaseGraphLayer() {
+        if(graphLayer==null) return;
+        graphLayer.Dispose();
+        graphLayer=null;
+    }
+
     void PaintGraph(object sender,PaintEventArgs e) {
-        var g=e.Graphics;
+        if(display.Yes("accelerate") && !graphFallback && !training) {
+            try {
+                if(Media.RenderCapability.Tier>0 && !SystemInformation.TerminalServerSession) {
+                    if(graphLayer==null) {
+                        graphLayer=new System.Windows.Forms.Integration.ElementHost {
+                            TabStop=false,Enabled=false,BackColor=Surface,Child=new GraphVisual()
+                        };
+                        canvas.Controls.Add(graphLayer);
+                    }
+                    var area=new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(115)));
+                    graphLayer.Bounds=area;
+                    var visual=(GraphVisual)graphLayer.Child;
+                    using(var dc=visual.Scene.Open()) {
+                        dc.DrawRectangle(new Media.SolidColorBrush(Media.Color.FromRgb(Surface.R,Surface.G,Surface.B)),null,
+                            new System.Windows.Rect(0,0,area.Width/scale,area.Height/scale));
+                        dc.PushTransform(new Media.ScaleTransform(1/scale,1/scale));
+                        dc.PushTransform(new Media.TranslateTransform(0,-area.Top));
+                        DrawGraph(e.Graphics,new GraphInk(e.Graphics,dc));
+                        dc.Pop(); dc.Pop();
+                    }
+                    visual.InvalidateVisual();
+                    return;
+                }
+            } catch(Exception ex) {
+                if(!(ex is InvalidOperationException || ex is System.Runtime.InteropServices.COMException ||
+                    ex is System.ComponentModel.Win32Exception || ex is ArgumentException)) throw;
+            }
+            graphFallback=true;
+            ReleaseGraphLayer();
+        }
+        DrawGraph(e.Graphics,new GraphInk(e.Graphics,null));
+    }
+
+    sealed class GraphVisual : System.Windows.FrameworkElement {
+        public readonly Media.DrawingGroup Scene=new Media.DrawingGroup();
+        protected override void OnRender(Media.DrawingContext context) {
+            context.DrawDrawing(Scene);
+        }
+    }
+
+    sealed class GraphInk {
+        readonly Graphics cpu;
+        readonly Media.DrawingContext scene;
+        readonly Dictionary<Color,Media.SolidColorBrush> colors=new Dictionary<Color,Media.SolidColorBrush>();
+        readonly Dictionary<Tuple<Color,float,System.Drawing.Drawing2D.DashStyle>,Media.Pen> pens=
+            new Dictionary<Tuple<Color,float,System.Drawing.Drawing2D.DashStyle>,Media.Pen>();
+        public GraphInk(Graphics cpu,Media.DrawingContext scene) { this.cpu=cpu; this.scene=scene; }
+        Media.SolidColorBrush Brush(Color c) {
+            Media.SolidColorBrush value;
+            if(!colors.TryGetValue(c,out value)) {
+                value=new Media.SolidColorBrush(Media.Color.FromArgb(c.A,c.R,c.G,c.B));
+                value.Freeze(); colors[c]=value;
+            }
+            return value;
+        }
+        Media.Pen Stroke(Pen p) {
+            var key=Tuple.Create(p.Color,p.Width,p.DashStyle);
+            Media.Pen value;
+            if(!pens.TryGetValue(key,out value)) {
+                value=new Media.Pen(Brush(p.Color),p.Width);
+                if(p.DashStyle==System.Drawing.Drawing2D.DashStyle.Dash) value.DashStyle=Media.DashStyles.Dash;
+                if(p.DashStyle==System.Drawing.Drawing2D.DashStyle.Dot) value.DashStyle=Media.DashStyles.Dot;
+                value.Freeze(); pens[key]=value;
+            }
+            return value;
+        }
+        static WPoint PointOf(PointF p) { return new WPoint(p.X,p.Y); }
+        public void DrawLine(Pen p,PointF a,PointF b) {
+            if(scene==null) cpu.DrawLine(p,a,b);
+            else scene.DrawLine(Stroke(p),PointOf(a),PointOf(b));
+        }
+        public void Path(Pen p,PointF[] points,bool curve=false) {
+            if(scene==null) {
+                if(curve) cpu.DrawBeziers(p,points);
+                else cpu.DrawLines(p,points);
+                return;
+            }
+            var path=new Media.StreamGeometry();
+            using(var c=path.Open()) {
+                c.BeginFigure(PointOf(points[0]),false,false);
+                if(curve) c.BezierTo(PointOf(points[1]),PointOf(points[2]),PointOf(points[3]),true,false);
+                else for(int i=1;i<points.Length;i++) c.LineTo(PointOf(points[i]),true,false);
+            }
+            path.Freeze();
+            scene.DrawGeometry(null,Stroke(p),path);
+        }
+        public void Head(Color color,float x,float y,float ux,float uy,float size) {
+            if(scene==null) { Arrow(cpu,color,x,y,ux,uy,size); return; }
+            float bx=x-size*ux,by=y-size*uy,w=size*.48f;
+            var path=new Media.StreamGeometry();
+            using(var c=path.Open()) {
+                c.BeginFigure(new WPoint(x,y),true,true);
+                c.LineTo(new WPoint(bx-w*uy,by+w*ux),true,false);
+                c.LineTo(new WPoint(bx+w*uy,by-w*ux),true,false);
+            }
+            path.Freeze();
+            scene.DrawGeometry(Brush(color),null,path);
+        }
+        public void Dot(SolidBrush fill,Pen pen,float x,float y,float radius) {
+            if(scene!=null) scene.DrawEllipse(fill==null?null:Brush(fill.Color),pen==null?null:Stroke(pen),new WPoint(x,y),radius,radius);
+            else {
+                if(fill!=null) cpu.FillEllipse(fill,x-radius,y-radius,2*radius,2*radius);
+                if(pen!=null) cpu.DrawEllipse(pen,x-radius,y-radius,2*radius,2*radius);
+            }
+        }
+        public void Text(string text,Font font,Rectangle box,Color color,TextFormatFlags flags,SolidBrush background=null) {
+            if(box.Width<1 || box.Height<1) return;
+            if(scene==null) {
+                if(background!=null) cpu.FillRectangle(background,box);
+                TextRenderer.DrawText(cpu,text,font,box,color,flags);
+                return;
+            }
+            if(background!=null) scene.DrawRectangle(Brush(background.Color),null,new System.Windows.Rect(box.X,box.Y,box.Width,box.Height));
+            var line=new Media.FormattedText(text,System.Globalization.CultureInfo.CurrentCulture,System.Windows.FlowDirection.LeftToRight,
+                new Media.Typeface(font.Name),font.SizeInPoints*cpu.DpiY/72,Brush(color),1) {
+                MaxTextWidth=box.Width,MaxLineCount=1,Trimming=System.Windows.TextTrimming.CharacterEllipsis,
+                TextAlignment=System.Windows.TextAlignment.Center
+            };
+            scene.DrawText(line,new WPoint(box.X,box.Y+(box.Height-line.Height)/2));
+        }
+    }
+
+    void DrawGraph(Graphics g,GraphInk ink) {
         var center=GraphCenter();
         float unit=GraphUnit();
         bool filtered=search.Text.Trim().Length>0 || kindFilter!="";
@@ -393,7 +527,7 @@ partial class Dashboard {
         using(var pen=new Pen(Blue)) {
             for(int pass=0;pass<=(active==null?0:1);pass++) foreach(var edge in edges) {
                 bool marked=edge.from==active || edge.to==active;
-                if(marked!=(pass==1)) continue;
+                if(marked!=(pass==1) || active!=null && !marked && display.Yes("focusOnly")) continue;
                 if(marked) {
                     if(edge.from==active) outgoing.Add(edge.to);
                     if(edge.to==active) incoming.Add(edge.from);
@@ -414,9 +548,9 @@ partial class Dashboard {
                     var end=path[path.Length-2];
                     float tx=b.X-end.X,ty=b.Y-end.Y,norm=(float)Math.Sqrt(tx*tx+ty*ty);
                     ux=tx/norm; uy=ty/norm;
-                    g.DrawLines(pen,path);
-                    if(len-edge.from.radius-edge.to.radius>D(44)) {
-                        foreach(float t in new[]{.5f,.4f,.6f,.3f,.7f,.2f,.8f}) {
+                    ink.Path(pen,path);
+                    if(!display.Yes("hideRatios") && len-edge.from.radius-edge.to.radius>D(44)) {
+                        foreach(float t in new[]{.5f,.4f,.6f,.3f,.7f,.2f,.8f,.45f,.55f,.35f,.65f,.25f,.75f,.15f,.85f}) {
                             var point=path[(int)Math.Round(t*(path.Length-1))];
                             var bounds=new Rectangle((int)point.X-D(19),(int)point.Y-D(10),D(38),D(20));
                             if(!viewport.Contains(bounds) || reserved.Any(box=>box.IntersectsWith(bounds)) ||
@@ -426,19 +560,18 @@ partial class Dashboard {
                             break;
                         }
                     }
-                } else if(individual) g.DrawLine(pen,a,b);
-                else g.DrawBezier(pen,a.X,a.Y,a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f,
-                    b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f,b.X,b.Y);
+                } else if(individual) ink.DrawLine(pen,a,b);
+                else ink.Path(pen,new[]{a,new PointF(a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f),
+                    new PointF(b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f),b},true);
                 float tip=edge.to.radius+D(2);
-                if(size>1) Arrow(g,pen.Color,b.X-ux*tip,b.Y-uy*tip,ux,uy,size);
+                if(size>1 && !display.Yes("hideArrows")) ink.Head(pen.Color,b.X-ux*tip,b.Y-uy*tip,ux,uy,size);
             }
         }
         var flags=TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
             TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding;
         using(var fill=new SolidBrush(Surface)) using(var outline=new Pen(Sea,D(1))) {
             foreach(var tag in labels) {
-                g.FillRectangle(fill,tag.Item1);
-                TextRenderer.DrawText(g,tag.Item2,Small,tag.Item1,tag.Item3,flags);
+                ink.Text(tag.Item2,Small,tag.Item1,tag.Item3,flags,fill);
             }
             foreach(var d in points) {
                 float x=d.screen.X,y=d.screen.Y,r=d.radius;
@@ -450,30 +583,29 @@ partial class Dashboard {
                 fill.Color=Surface;
                 var caption=NodeCaption(d,unit,spacing);
                 if(!caption.IsEmpty) {
-                    g.FillRectangle(fill,caption);
-                    TextRenderer.DrawText(g,d.label,Small,caption,dim?Hint:Ink,flags);
+                    ink.Text(d.label,Small,caption,dim?Hint:Ink,flags,fill);
                 }
-                if(!individual || r>D(3)) g.FillEllipse(fill,x-r-1,y-r-1,2*r+2,2*r+2);
+                if(!individual || r>D(3)) ink.Dot(fill,null,x,y,r+1);
                 if(individual) {
                     fill.Color=color;
-                    g.FillEllipse(fill,x-r,y-r,2*r,2*r);
+                    ink.Dot(fill,null,x,y,r);
                     continue;
                 }
                 outline.Color=color;
-                g.DrawEllipse(outline,x-r,y-r,2*r,2*r);
-                TextRenderer.DrawText(g,d.count.ToString(),Strong,new Rectangle((int)x-D(24),(int)y-D(11),D(48),D(22)),color,flags);
+                ink.Dot(null,outline,x,y,r);
+                if(!display.Yes("hideCounts")) ink.Text(d.count.ToString(),Strong,new Rectangle((int)x-D(24),(int)y-D(11),D(48),D(22)),color,flags);
             }
             if(active!=null && individual) {
                 float radius=active.radius+D(3);
                 outline.Color=Amber;
-                g.DrawEllipse(outline,active.screen.X-radius,active.screen.Y-radius,2*radius,2*radius);
+                ink.Dot(null,outline,active.screen.X,active.screen.Y,radius);
             }
         }
         g.ResetClip();
         Legend(g,canvas.Width,canvas.Height-D(44),true,active!=null);
         string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":"Select a kind to filter   ·   Double-click to expand"):
             active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
-        if(dense) {
+        if(!display.Yes("hideRatios") && (dense || labels.Count<focused.Length)) {
             string counts=String.Join("    ",focused.GroupBy(edge=>edge.ratio)
                 .OrderByDescending(group=>group.Count()).Select(group=>group.Key.Replace(" ","")+" × "+group.Count()));
             hint=active.label+"    ·    "+counts;

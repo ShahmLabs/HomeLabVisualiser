@@ -396,6 +396,12 @@ partial class Dashboard {
         TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(29),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
     }
 
+    void DrawLink(Graphics g,Pen pen,Button from,Button to,string relation) {
+        pen.DashStyle=EvidenceStyle(relation);
+        int x=(from.Right+to.Left)/2, y=from.Top+from.Height/2, end=to.Top+to.Height/2;
+        g.DrawBezier(pen,from.Right,y,x,y,x,end,to.Left-D(4),end);
+    }
+
     void CreateMap() {
         InitOverview();
         content.Controls.Add(map);
@@ -434,15 +440,10 @@ partial class Dashboard {
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using(var pen=new Pen(Hint,D(2))) {
                 pen.EndCap=System.Drawing.Drawing2D.LineCap.ArrowAnchor;
-                int mid=mapCenter.Top+mapCenter.Height/2;
                 for(int i=0;i<2;i++) for(int j=0;j<3;j++) {
                     var b=links[i,j]; if(!b.Visible || b.Tag==null) continue;
                     string relation=((MapLink)b.Tag).relation;
-                    pen.DashStyle=EvidenceStyle(relation);
-                    int y=b.Top+b.Height/2;
-                    int a=i==0?b.Right:mapCenter.Right, z=i==0?mapCenter.Left:b.Left;
-                    int from=i==0?y:mid,to=i==0?mid:y;
-                    g.DrawBezier(pen,a,from,(a+z)/2,from,(a+z)/2,to,z-D(4),to);
+                    DrawLink(g,pen,i==0?b:mapCenter,i==0?mapCenter:b,relation);
                 }
             }
         };

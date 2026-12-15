@@ -32,6 +32,20 @@ partial class Dashboard {
     readonly Label chartSummary=Caption("",TextFont,Ink);
     readonly Button scanSettings=ActionButton("Scan settings");
 
+    static PlotView NewPlot() {
+        var controller=new PlotController();
+        controller.UnbindAll();
+        return new PlotView {BackColor=Surface,Controller=controller,TabStop=false};
+    }
+
+    static Button RangeButton(int i) {
+        var b=ActionButton(new[]{"15m","1h","6h","24h"}[i]);
+        b.Font=Small;
+        b.AccessibleName="Show last "+(i==0?"15 minutes":(windows[i]/3600)+(i==1?" hour":" hours"));
+        b.FlatAppearance.BorderSize=0;
+        return b;
+    }
+
     void CreateCharts() {
         metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings});
         scanSettings.Click+=async delegate {
@@ -51,19 +65,14 @@ partial class Dashboard {
             plotNames[i]=Caption("",Section,Ink);
             plotStats[i]=Caption("",Small,Hint);
             plotStats[i].TextAlign=ContentAlignment.MiddleRight;
-            var controller=new PlotController();
-            controller.UnbindAll();
-            var plot=plots[i]=new PlotView {BackColor=Surface,Controller=controller,TabStop=false};
+            var plot=plots[i]=NewPlot();
             plot.MouseMove+=delegate(object sender,MouseEventArgs e) { InspectChart((PlotView)sender,e); };
             plot.MouseLeave+=delegate { Highlight(-1); };
             half.Controls.AddRange(new Control[]{plot,plotNames[i],plotStats[i]});
         }
         for(int i=0;i<ranges.Length;i++) {
             int choice=i;
-            var b=ranges[i]=ActionButton(new[]{"15m","1h","6h","24h"}[i]);
-            b.Font=Small;
-            b.AccessibleName="Show last "+(i==0?"15 minutes":(windows[i]/3600)+(i==1?" hour":" hours"));
-            b.FlatAppearance.BorderSize=0;
+            var b=ranges[i]=RangeButton(i);
             b.Click+=delegate {
                 manualRangeUid=Latency?chartUid:null;
                 rangeIndex=choice;

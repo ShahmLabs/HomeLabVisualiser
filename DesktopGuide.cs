@@ -7,12 +7,12 @@ using System.Windows.Forms;
 partial class Dashboard {
     readonly Button guide=ActionButton("?"), tours=ActionButton("Tours");
     bool training;
-    static readonly string[][] Lessons=@"Overview|Start with an open incident. Compare the last scan with current health before acting. Select a resource chart to inspect its time range.|Cedar API|Two failed checks|Inspect|The proxy is healthy. Both failures came from the API probe.|Refresh|The next sample passed. Confirm recovery in Incidents.
+    static readonly string[][] Lessons=@"Overview|Start with an open incident. Compare the last scan with current health before acting. Select a resource chart to inspect its time range.|Cedar host|CPU usage|15m|CPU stayed below 30% in the last 15 minutes. Select 1h to check for an earlier spike.|1h|CPU reached 92% half an hour ago. A short time range hid the spike.
 Containers|Select a container to compare memory, restart history and health. Manage can interrupt clients. Check the dependencies first.|Cedar API|Memory near its limit|Inspect|The API reached 246 of 256 MiB. Its database is healthy.|Check impact|Two services rely on the API. Schedule a window before restarting.
-Monitors|Choose a Kuma monitor to inspect heartbeats and latency. Local latency rules open Visualizer incidents. They leave Kuma configuration unchanged.|Cedar HTTPS|Three slow checks|Latency alert|The proposed limit is 400 ms over three samples.|Review|A 520 ms sample alone would not raise an incident.
+Monitors|Choose a Kuma monitor to inspect heartbeats and latency. Local latency rules open Visualizer incidents. They leave Kuma configuration unchanged.|Cedar HTTPS|Three slow checks|Latency alert|The proposed limit is 400 ms over three samples.|Review|All three checks exceeded 400 ms. This would open a local incident even though HTTPS stayed up.
 Incidents|Open a symptom and check the evidence time. Acknowledging changes local tracking. Only healthy evidence closes the incident automatically.|Cedar HTTPS|Open|Acknowledge|Acknowledged. The failed heartbeat still needs attention.|Refresh|A new healthy heartbeat closes the sample incident.
 Inventory|Find a host, listener or service. Inspect its owner and collection time. A stale listener cannot prove what owns a port today.|Cedar host|Port 8443|Inspect|The listener belongs to the Cedar proxy.|Topology map|The proxy forwards traffic to Cedar API.
-Topology map|Select a node to trace its connections. Use Expanded to separate nodes. Links may be inferred, so check their evidence before troubleshooting.|Cedar proxy|Two nearby nodes|Expand|The API and its database appear separately.|Check impact|Stopping the proxy would interrupt clients. The database would keep running.
+Topology map|Select a node to trace its connections. Use Expand to separate nodes. Links may be inferred, so check their evidence before troubleshooting.|Cedar proxy|Proxies to Cedar API|Cedar API|The proxy sends requests to the API. Choose Trace impact to check an API outage.|Trace impact|The proxy loses its upstream. The database can keep running.
 Scheduled tasks|Compare next run, last exit code and trigger. A successful task launch alone does not prove the job finished.|Nightly copy|Last result 0|Inspect|The job ran at 02:00 and exited at 02:04.|Task verification|A matching completion event confirms that run.
 Task verification|Match task definitions with scheduler events. Missing event history leaves a coverage gap.|Archive audit|No completion seen|Inspect|The last retained event shows a start only.|Refresh|A completion now matches the same run ID.
 Maintenance review|Review maintenance locks and upcoming work before changing services. Busy workloads can delay updates or cleanup.|Nightly cleanup|Overlapping backup|Check impact|The backup occupies the first 20 minutes of this window.|Review schedule|A later candidate clears the known overlap. No task moved.
@@ -123,8 +123,21 @@ Administrator session|Request elevation for one supported change or up to one ho
             if(f.ShowDialog(owner)==DialogResult.OK) Practice(owner,index,false);
         }
     }
+    void SampleChart(OxyPlot.WindowsForms.PlotView plot,string topic,int range) {
+        bool latency=topic=="Monitors", cpu=topic=="Overview";
+        int seconds=windows[range];
+        const int end=1704110400;
+        var readings=Enumerable.Range(0,seconds/60+1).Select(i=>{
+            int ago=seconds/60-i;
+            double value=latency?(ago<3?520-ago*35:75+ago%7*4):
+                cpu?(ago==30?92:18+ago%11):Math.Min(246,195+i*4)*100.0/256;
+            return new object[]{end-ago*60,value,latency?(object)"up":value};
+        }).ToArray();
+        plot.Model=ChartModel(readings,end,seconds,90,cpu || latency?1:2,latency,scale,false);
+    }
+
     void Practice(Form owner,int index,bool full) {
-        // This modal owns its sample grid. No live rows, API handlers or dashboard commands are shared.
+        // This modal owns its sample controls. No live rows, API handlers or dashboard commands are shared.
         training=true;
         try {
             using(var f=Sheet("Training · Sample data",447,false)) {
@@ -141,6 +154,24 @@ Administrator session|Request elevation for one supported change or up to one ho
                 foreach(DataGridViewColumn c in sample.Columns) c.SortMode=DataGridViewColumnSortMode.NotSortable;
                 var hint=Caption("",Strong,Ink); hint.SetBounds(D(22),D(232),D(660),D(59));
                 f.Controls.AddRange(new Control[]{badge,count,name,body,sample,hint});
+                var plot=NewPlot();
+                plot.SetBounds(D(22),D(110),D(660),D(136));
+                f.Controls.Add(plot);
+                var choices=Enumerable.Range(0,windows.Length).Select(RangeButton).ToArray();
+                int range=2;
+                for(int i=0;i<choices.Length;i++) {
+                    choices[i].SetBounds(D(482+i*50),D(76),D(49),D(32));
+                    f.Controls.Add(choices[i]);
+                }
+                var path=new[]{Command(f,"Cedar proxy",22,162,175),Command(f,"Cedar API",264,162,175),Command(f,"Cedar database",507,162,175)};
+                f.Paint+=delegate(object sender,PaintEventArgs e) {
+                    if(!path[0].Visible) return;
+                    using(var pen=new Pen(Hint,D(2))) {
+                        pen.EndCap=System.Drawing.Drawing2D.LineCap.ArrowAnchor;
+                        DrawLink(e.Graphics,pen,path[0],path[1],"proxies to");
+                        DrawLink(e.Graphics,pen,path[1],path[2],"depends on");
+                    }
+                };
                 var exercise=Command(f,"",22,306,229); Accent(exercise);
                 var value=new TextBox {AccessibleName="Practice value",BorderStyle=BorderStyle.FixedSingle};
                 value.SetBounds(D(22),D(310),D(163),D(29));
@@ -161,7 +192,34 @@ Administrator session|Request elevation for one supported change or up to one ho
                     sample.Rows.Clear(); sample.Rows.Add(lesson[2],step==2?"Exercise complete":lesson[3]);
                     sample.ClearSelection();
                     hint.Text=step==0?"Choose “"+lesson[4]+"” to investigate "+lesson[2]+".":"Simulated result    ·    "+lesson[step==1?5:7];
-                    exercise.Visible=step<2;
+                    bool overview=lesson[0]=="Overview";
+                    bool chart=overview || lesson[0]=="Monitors" || lesson[0]=="Containers";
+                    bool topology=lesson[0]=="Topology map";
+                    sample.Visible=!chart && !topology;
+                    foreach(var node in path) {
+                        node.Visible=topology;
+                        node.BackColor=node==path[1]?Sea:Surface;
+                        node.ForeColor=node==path[1]?Rail:Ink;
+                    }
+                    if(topology && step==0) hint.Text="Select Cedar API to inspect the proxy’s upstream. Dotted links come from configuration.";
+                    f.Invalidate();
+                    plot.Visible=chart;
+                    body.SetBounds(D(22),D(79),D(overview?451:657),D(chart?28:66));
+                    hint.Top=D(chart?248:232);
+                    if(chart) {
+                        body.Text=lesson[2]+"    ·    "+(overview?"CPU usage":lesson[0]=="Monitors"?"Response time    ·    Three slow checks":"Memory usage    ·    Limit 256 MiB");
+                        plot.AccessibleName=body.Text;
+                        SampleChart(plot,lesson[0],overview?range:0);
+                        if(overview && step==0) hint.Text="Select 15m to check CPU usage over the last 15 minutes.";
+                    }
+                    for(int i=0;i<choices.Length;i++) {
+                        choices[i].Visible=overview;
+                        choices[i].BackColor=i==range?Sea:Surface;
+                        choices[i].ForeColor=i==range?Rail:Ink;
+                        choices[i].FlatAppearance.BorderSize=overview && i==step && step<2?2:0;
+                        choices[i].FlatAppearance.BorderColor=Ink;
+                    }
+                    exercise.Visible=!overview && step<2 && !(topology && step==0);
                     exercise.Left=D(22); value.Visible=false;
                     exercise.Text=lesson[step==0?4:6];
                     exercise.AccessibleName="Simulate "+exercise.Text;
@@ -184,12 +242,22 @@ Administrator session|Request elevation for one supported change or up to one ho
                     back.Enabled=step>0 || index>start;
                     next.Text=index+1==end?"Finish":"Next";
                     next.Enabled=step==2;
-                    f.AcceptButton=step<2?exercise:next;
-                    if(value.Visible) value.Select(); else (step<2?exercise:next).Select();
+                    var focus=step==2?next:overview?choices[step]:topology && step==0?path[1]:exercise;
+                    f.AcceptButton=focus;
+                    if(value.Visible) value.Select(); else focus.Select();
+                };
+                path[0].Click+=delegate { hint.Text="The proxy forwards HTTPS requests. Select Cedar API to inspect its upstream."; };
+                path[2].Click+=delegate { hint.Text="The database stores API records. Select Cedar API to see who uses it."; };
+                path[1].Click+=delegate { if(step==0) step++; render(); };
+                foreach(var choice in choices) choice.Click+=delegate(object sender,EventArgs e) {
+                    range=Array.IndexOf(choices,(Button)sender);
+                    if(step<2 && range==step) step++;
+                    else if(step==2 && range!=1) step=1;
+                    render();
                 };
                 Action advance=delegate {
                     if(index+1==end) { finished=true; f.Close(); return; }
-                    index++; step=0; render();
+                    index++; step=0; range=2; render();
                 };
                 exercise.Click+=delegate {
                     if(value.Visible) {
@@ -205,7 +273,7 @@ Administrator session|Request elevation for one supported change or up to one ho
                 };
                 next.Click+=delegate { if(step==2) advance(); };
                 skip.Click+=delegate { advance(); };
-                back.Click+=delegate { if(step>0) step--; else if(index>start) { index--; step=2; } render(); };
+                back.Click+=delegate { if(step>0) step--; else if(index>start) { index--; step=2; } range=step==0?2:step-1; render(); };
                 pause.Click+=delegate { f.Close(); };
                 exit.Click+=delegate { finished=true; f.Close(); };
                 render();

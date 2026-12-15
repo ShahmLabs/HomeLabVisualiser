@@ -200,6 +200,8 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):
         result.update(sessionExpires=state["sessionExpires"],sessionMode=state["sessionMode"])
+    result["canEnd"] = bool(result["installed"]=="Current" and state["broker"] and
+                            state.get("sessionMode") in ("single","session") and (state.get("sessionExpires") or 0)>time.time())
     if include_schedules and state["broker"] and state.get("sessionMode")!="single":
         data = api("schedules")
         if not -5<=time.time()-data["observed"]<90:
@@ -231,7 +233,8 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
                    permissions="One machine or startup change." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
                    jellyfinDelay=status["installed"]=="Current",
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
-                   stop="Close the broker console to end early.")
+                   stop="Use homelab_end_admin_session to end early." if status["installed"]=="Current"
+                        else "Close the broker console to end early.")
     if not await confirm(ctx,"Request Windows administrator permission for Homelab Visualizer?",details):
         return dict(requested=False,reason="Confirmation declined")
     if api("startup")["broker"]:
@@ -253,6 +256,37 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
     except ToolError:
         return dict(requested=True,online=None,reason="Check homelab_admin_status before continuing.")
     return dict(requested=True,online=live["broker"],jellyfinDelayOnline=live["serviceBroker"])
+
+
+@mcp.tool(annotations=WRITE)
+async def homelab_end_admin_session(ctx: Context) -> dict[str,Any]:
+    """On operator request, end the current Homelab Windows broker early. No UAC. Does not undo changes or close unrelated elevated sessions."""
+    status = homelab_admin_status()
+    if not status["canEnd"]:
+        return dict(ended=False,online=status["online"],reason="No current broker session available to end.")
+    details = fields(status,"sessionExpires sessionMode scriptSha256")
+    deadline = time.monotonic()+120
+    if not await confirm(ctx,"End Homelab administrator access now? Further admin work will require UAC.",details):
+        return dict(ended=False,reason="Confirmation declined")
+    current = homelab_admin_status()
+    if not current["canEnd"] or fields(current,"sessionExpires sessionMode scriptSha256")!=details or time.monotonic()>=deadline:
+        raise ToolError("Session changed or confirmation expired. Check homelab_admin_status.")
+    script = reviewed_broker()
+    if not script or script[1]!=details["scriptSha256"] or time.time()>=details["sessionExpires"]:
+        raise ToolError("Broker changed or expired. Check homelab_admin_status.")
+    try:
+        reply = subprocess.run([POWERSHELL,"-NoLogo","-NoProfile","-NonInteractive","-File",script[0],"-EndSession"],
+                               stdin=subprocess.DEVNULL,capture_output=True,timeout=5,check=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+        if reply.stdout.strip()!=b"Ended":
+            raise ValueError
+    except (OSError,subprocess.SubprocessError,ValueError):
+        raise ToolError("Broker shutdown unconfirmed. Check homelab_admin_status.") from None
+    try:
+        online = api("startup")["broker"]
+    except ToolError:
+        online = None
+    return dict(ended=True,online=online,sessionExpires=details["sessionExpires"])
 
 
 def scheduler_window(snap, report):

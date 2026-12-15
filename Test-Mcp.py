@@ -50,6 +50,12 @@ async def check(entry):
             local = await call("verify",run=True,local_only=True)
             assert any(row["name"]=="Collector privileges" and row["status"]=="Passed" for row in local["rows"])
             broker = await call("admin_status",include_schedules=True)
+            assert not tools["homelab_end_admin_session"].inputSchema["properties"]
+            count = len(prompts)
+            assert not (await call("end_admin_session"))["ended"]
+            if len(prompts)>count:
+                details = json.loads(prompts.pop().split("\n",1)[1])
+                assert details["sessionMode"] in ("single","session") and details["sessionExpires"]>0
             if broker["online"] and broker.get("sessionMode")!="single":
                 assert not broker["canRequest"] and broker["schedules"]["expected"]==7
                 assert all(set(row)<={"name","state","missed","lastResult","triggers","lastRun","nextRun","componentId"}

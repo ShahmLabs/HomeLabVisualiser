@@ -26,6 +26,7 @@ partial class Dashboard {
 
     static string MapKind(string kind,int count) {
         if(kind=="wsl") return "WSL";
+        if(kind=="gpuEngine") kind="GPU engine";
         if(kind=="vhdx") kind="virtual disk";
         if(kind=="udp") return "UDP";
         if(kind=="dns") return "DNS";
@@ -317,6 +318,7 @@ partial class Dashboard {
         if(dx!=0 || dy!=0) {
             if(e.Control) {
                 shift.X-=dx*D(64); shift.Y-=dy*D(64);
+                hover=null; canvas.Invalidate(); e.SuppressKeyPress=true; return;
             } else {
                 var points=individual?matchedIds.Where(dots.ContainsKey).Select(id=>dots[id]):hubs.AsEnumerable();
                 double best=Double.MaxValue;
@@ -380,7 +382,7 @@ partial class Dashboard {
             if(e.Button!=MouseButtons.Left) return;
             float factor=zoom/MiniScale();
             shift=new PointF((minimap.Width/2-e.X)*factor,(minimap.Height/2-e.Y)*factor);
-            hover=null; canvas.Focus(); canvas.Invalidate();
+            hover=null; canvas.Focus(); keyboardId=""; canvas.Invalidate();
         };
         canvas.GotFocus+=delegate { canvas.Invalidate(); };
         canvas.LostFocus+=delegate { keyboardId=""; canvas.Invalidate(); };
@@ -402,7 +404,8 @@ partial class Dashboard {
         canvas.MouseWheel+=delegate(object s,MouseEventArgs e) { ZoomGraph(e.Delta>0?1.25f:.8f,e.Location); };
         canvas.MouseDown+=delegate(object s,MouseEventArgs e) {
             if(e.Button!=MouseButtons.Left) return;
-            keyboardId=""; canvas.Focus(); dragStart=dragLast=e.Location; dragged=false;
+            canvas.Focus(); keyboardId=""; hover=HitGraph(e.Location);
+            dragStart=dragLast=e.Location; dragged=false; canvas.Invalidate();
         };
         canvas.MouseMove+=delegate(object s,MouseEventArgs e) {
             if(e.Button==MouseButtons.Left && (dragged || Math.Abs(e.X-dragStart.X)+Math.Abs(e.Y-dragStart.Y)>D(4))) {
@@ -411,7 +414,8 @@ partial class Dashboard {
                 dragLast=e.Location; hover=null; canvas.Invalidate(); return;
             }
             var hit=HitGraph(e.Location);
-            if(hit==hover) return;
+            if(hit==hover && keyboardId=="") return;
+            keyboardId="";
             hover=hit; canvas.Cursor=hit==null?Cursors.Default:Cursors.Hand;
             canvas.Invalidate();
         };
@@ -770,7 +774,7 @@ partial class Dashboard {
         bool filtered=search.Text.Trim().Length>0 || groupFilter!="";
         var matches=filtered?new HashSet<string>(matchedIds):null;
         var kinds=filtered?new HashSet<string>(dots.Values.Where(d=>matches.Contains(d.id)).Select(d=>d.group.id)):null;
-        MapDot active=hover??(canvas.Focused?KeyboardDot():null);
+        MapDot active=hover??(canvas.Focused && keyboardId!=""?KeyboardDot():null);
         if(canvas.Focused) canvas.Announce(active==null?"All infrastructure connections":
             active.label+", "+(individual?active.group.label:active.count+" components")+", "+active.degree+(active.degree==1?" link":" links"));
         if(active==null && individual && Selected!=null && (filtered || grid.Focused)) dots.TryGetValue(Selected.id,out active);
@@ -784,9 +788,12 @@ partial class Dashboard {
         var reserved=new List<RectangleF>();
         var points=individual?(IEnumerable<MapDot>)dots.Values:hubs;
         float spacing=spread?SpreadNodes(center):0;
+        bool clusters=individual && !spread;
+        float clusterSize=Math.Max(unit*.55f,unit-D(21));
         if(!spread) foreach(var d in points) {
             d.screen=new PointF(center.X+shift.X+(d.x-graphSide*.5f)*unit,center.Y+shift.Y+(d.y-graphSide*.5f)*unit);
-            d.radius=individual?Math.Max(1.5f,Math.Min(D(7),unit*.31f/(float)Math.Sqrt(Math.Max(10,d.group.count)))):
+            if(clusters) d.screen.Y+=(d.group.y-d.y)*(unit-clusterSize)-D(10);
+            d.radius=individual?Math.Max(1.3f,Math.Min(D(7),clusterSize*.31f/(float)Math.Sqrt(Math.Max(10,d.group.count)))):
                 Math.Min(unit*.265f,D(13)+(float)Math.Log(1+d.count)*D(2));
         }
         var viewport=new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(115)));
@@ -801,6 +808,16 @@ partial class Dashboard {
             d.caption=d.screen.X < -r || d.screen.X>canvas.Width+r || d.screen.Y < -r || d.screen.Y>canvas.Height+r?
                 Rectangle.Empty:NodeCaption(d,unit,spacing);
         }
+        if(clusters) foreach(var hub in hubs) {
+            int x=(int)(center.X+shift.X+(hub.x-graphSide*.5f)*unit);
+            int y=(int)(center.Y+shift.Y+(hub.y-graphSide*.5f)*unit);
+            int width=Math.Min((int)(unit*.94f),TextRenderer.MeasureText(hub.label,Small).Width+D(4));
+            var box=new Rectangle(x-width/2,y+(int)(clusterSize*.415f)-D(3),width,D(18));
+            if(!viewport.IntersectsWith(box)) continue;
+            reserved.Add(box);
+            labels.Add(Tuple.Create(box,hub.label,active!=null && active.group==hub?Amber:Ink));
+        }
+        int clusterLabels=labels.Count;
         var blockers=new Dictionary<MapDot,RectangleF>();
         if(focused.Length>0 && !dense) foreach(var d in points) {
             float r=d.radius+D(4);
@@ -920,7 +937,7 @@ partial class Dashboard {
         string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":MapLabels.Contains(groupBy)?"Set "+groupBy.ToLowerInvariant()+" in Inspect → Notes   ·   Double-click to expand":groupFilter!="" && groupFilter!="outside"?"Use By "+groupBy.ToLowerInvariant()+" to group inside this selection":"Select a group to filter   ·   Double-click to expand"):
             active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
         if(dots.Count==0 && mapLevels.Count>0) hint="No current members   ·   Alt+Left returns to the parent";
-        if(!display.Yes("hideRatios") && (dense || labels.Count<focused.Length)) {
+        if(!display.Yes("hideRatios") && (dense || labels.Count-clusterLabels<focused.Length)) {
             string counts=String.Join("    ",focused.GroupBy(edge=>edge.ratio)
                 .OrderByDescending(group=>group.Count()).Select(group=>group.Key.Replace(" ","")+" × "+group.Count()));
             hint=active.label+"    ·    "+counts;

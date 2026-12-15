@@ -524,7 +524,7 @@ def connection_alerts(db,now):
         if target not in labels:
             continue
         name = labels[target]
-        if target=='connection/seerr' and deadline==-1:
+        if deadline==-1:
             symptom = None
         elif now>=deadline:
             db.execute("""UPDATE incidents SET ended=?,outcome='Expired' WHERE source='Connections'

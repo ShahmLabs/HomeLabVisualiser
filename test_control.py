@@ -2515,6 +2515,20 @@ class SeerrSettings(unittest.TestCase):
         self.assertNotIn(self.key.encode(),self.db.serialize())
         self.assertFalse(self.writes)
 
+    def test_saved_key_can_drop_its_expiry_only_via_a_verified_renewal(self):
+        first = connections.preview(self.db,seerr,dict(action="connect",version=0,key=self.key,days=1),self.docker)
+        connections.apply(self.db,seerr,first,self.docker)
+        renewal = connections.preview(self.db,seerr,dict(action="renew",version=1,days=0),self.docker)
+        self.assertTrue(renewal["plan"]["noExpiry"])
+        self.assertFalse(connections.connection(self.db,seerr)["noExpiry"])
+        connections.apply(self.db,seerr,renewal,self.docker)
+        with patch("connections.time.time",return_value=first["plan"]["deadline"]+1):
+            self.assertTrue(media.seerr_row(self.db,self.docker())[0]["supported"])
+            self.assertTrue(connections.connection(self.db,seerr)["noExpiry"])
+            with self.assertRaises(ValueError):
+                connections.preview(self.db,seerr,dict(action="renew",version=2,days=90),self.docker)
+        self.assertNotIn(self.key.encode(),self.db.serialize())
+
     def test_seerr_reference_only_opens_after_approval_and_stays_bound(self):
         self.row[0],self.row[2] = "a"*64,seerr.LOCAL_IMAGE
         draft = dict(action="local",version=0,days=30)

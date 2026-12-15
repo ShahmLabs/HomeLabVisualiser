@@ -1339,9 +1339,9 @@ def remember(adapter, approval):
         if plan["action"]=="relink":
             view.update(previousDeadline=plan["previousDeadline"],
                         impact="Replace the stored Seerr reference only after verifying the current container key. No server key or preference changes.")
-        if plan.get("noExpiry"):
-            view.update(noExpiry=True,deadline=None)
-            view["impact"] += " No expiry. A changed binding or rotated key requires another review."
+    if plan.get("noExpiry"):
+        view.update(noExpiry=True,deadline=None)
+        view["impact"] = view.get("impact","Extend local access.") + " No expiry. A changed binding or rotated key requires another review."
     if adapter=="guard":
         view.update(fields(plan,"sha256 proposedSha256"))
         view["rollback"] = "History restores the original collector. Earlier notifications are unaffected."
@@ -1724,7 +1724,7 @@ def homelab_preview_disconnect(app: Literal["qbittorrent","seerr","jellyfin"], v
 
 @mcp.tool(annotations=READ)
 def homelab_preview_renewal(app: Literal["qbittorrent","seerr","jellyfin"], days: int) -> dict[str,Any]:
-    """Preview extending a valid local API connection to 1–365 days from now. No key input. Approval rechecks identity, expiry and authentication."""
+    """Preview extending a valid local API connection to 1–365 days from now or 0 for no expiry. No key input. Approval rechecks identity, expiry and authentication."""
     row = next((r for r in api("media")["apps"] if r["app"]==app),{})
     current = row.get("connection",{})
     if current.get("state")!="Configured" or row.get("unverified"):

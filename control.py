@@ -714,6 +714,7 @@ def receipts(db, target=None, receipt_id=None):
                  tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
                  before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else old,
                  after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else new)
+            | ({"recover":True} if t.startswith("config/") and o=="Recovery required" and latest(db,key)[0]==i else {})
             | ({"archive":json.loads(source)} if source else {})
             | ({"missingPosition":position} if position else {})
             | ({"moveFrom":start,"moveTo":end} if start else {})

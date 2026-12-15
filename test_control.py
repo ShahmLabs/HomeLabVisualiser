@@ -52,6 +52,40 @@ class ComposeDeployment(unittest.TestCase):
             read.return_value = (data.decode()+" ",digest(data+b" "))
             self.assertFalse(deployment.saved_media(db))
 
+    def test_compose_recovery_rechecks_approved_file_and_never_deploys(self):
+        import hashlib
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        path = str(compose.ROOTS[0]/"unowned-services"/"compose.canonical.json")
+        service = "compose/unowned-services/sonarr"
+        plan = dict(name="sonarr",serviceTarget=service,uid="container:abc",path=path,expires=0,
+                    layers=hashlib.sha256(json.dumps([[path],[]]).encode()).hexdigest(),fileChain="Same files",
+                    sha256="old",proposed="new",running={"TZ":"UTC"},before={"TZ":"UTC"},after={"TZ":"Asia/Amman"},siblings=0)
+        with db:
+            rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES('config/unowned-services',1,'original',?,'test','Recovery required')""",(json.dumps(plan),)).lastrowid
+        row = ["abc"]+[None]*33
+        row[4:8] = ["running","healthy","unowned-services","sonarr"]
+        row[17],row[19] = False,"a"*64
+        item = dict(uid=plan["uid"],owner=dict(files=[path]),observed=plan["running"])
+        with (patch.object(deployment,"docker",return_value=[row]),patch.object(deployment,"check_locks"),
+              patch.object(deployment,"file_services",return_value={service:item}),
+              patch("pathlib.Path.stat",return_value=SimpleNamespace(st_nlink=1)),
+              patch("network.read_config",return_value=("", "new")) as read,
+              patch("network.commit_config") as write,patch.object(deployment,"recreate_media") as replace):
+            approval = deployment.file_preview(db,dict(recoveryReceipt=rid,fingerprint="original"))
+            approval["confirm"] = "sonarr"
+            read.return_value = ("","old")
+            with self.assertRaisesRegex(ValueError,"evidence changed"):
+                deployment.file_apply(db,approval)
+            read.return_value = ("","new")
+            self.assertEqual(deployment.file_apply(db,approval)["outcome"],"Verified")
+            with self.assertRaisesRegex(ValueError,"Refresh History"):
+                deployment.file_apply(db,approval)
+            write.assert_not_called()
+            replace.assert_not_called()
+
     def test_recreation_requires_reviewed_service_matching_runtime_and_no_holds(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

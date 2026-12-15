@@ -1008,13 +1008,16 @@ partial class Dashboard {
         }
     }
     async void PreviewRestore(Obj receipt) {
-        string route=receipt.Str("restore");
+        bool recovering=receipt.Yes("recover");
+        string route=recovering?"config":receipt.Str("restore");
         if(route=="") return;
         int token=generation;
         secondary.Enabled=false;
         footer.Text="Checking the current revision and target…";
         try {
-            Func<Task<Obj>> preview=()=>Api("history/preview",new {id=receipt.Get("id"),fingerprint=receipt.Str("fingerprint")});
+            Func<Task<Obj>> preview=()=>recovering?
+                Api("config/preview",new {recoveryReceipt=receipt.Get("id"),fingerprint=receipt.Str("fingerprint")}):
+                Api("history/preview",new {id=receipt.Get("id"),fingerprint=receipt.Str("fingerprint")});
             var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
@@ -3095,11 +3098,12 @@ partial class Dashboard {
         bool latencyGroup=route=="latency" && plan.ContainsKey("changes");
         bool watchGroup=route=="watch" && plan.ContainsKey("changes");
         bool ramGroup=route=="ram" && plan.ContainsKey("changes");
+        bool reconcile=route=="config" && plan.Str("action")=="reconcile";
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
-            target=(plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
+            target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
@@ -3134,6 +3138,7 @@ partial class Dashboard {
             ramGroup?new[]{"Container","RAM cap","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
+            reconcile?new[]{"Setting","Original","Requested","Docker"}:
             route=="config" && plan.ContainsKey("savedReceipt")?new[]{"Setting","Rollback","Saved file","Docker"}:
             route=="config"?new[]{"Setting","File","Proposed","Docker"}:
             route=="compose" && !tracking?new[]{"Service / setting","Before","After","Docker"}:new[]{"Setting","Before","After"});
@@ -3245,6 +3250,12 @@ partial class Dashboard {
             }
             if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";
+            if(reconcile) {
+                Fact(exact,"Interrupted receipt",plan.Str("recoveryReceipt"));
+                Fact(exact,"Observed SHA-256",plan.Str("observed"));
+                impact=(plan.Yes("fileOnly")?"The file was saved. Deployment is still pending.":plan.Str("resolution")=="Verified"?"The file matches the requested change.":"The original file is in place.")+
+                    " Confirm to record the result and unlock the project. Files and Docker stay unchanged.";
+            }
         } else if(route=="idle") {
             changes.Rows.Add("Idle cleanup",plan.Str("before"),plan.Str("after"));
             Fact(exact,"Container",plan.Map("identity").Str("uid").Substring(10));
@@ -3546,10 +3557,10 @@ partial class Dashboard {
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
         if(route=="deploy" || route=="restart" || route=="power" || route=="config" || route=="memory" || route=="winget") {
-            rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power"?"":" Failed checks trigger rollback when safe.");
+            rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power" || reconcile?"":" Failed checks trigger rollback when safe.");
             var confirm=new TextBox {AccessibleName=route=="winget"?"Confirm task name":route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="winget"?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":route=="winget"?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

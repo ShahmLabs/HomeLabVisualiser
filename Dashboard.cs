@@ -1647,7 +1647,8 @@ partial class Dashboard : Form {
         if(page=="Containers") Arrange();
         if(page=="Backups") secondary.Visible=secondary.Enabled;
         if(page=="History") {
-            secondary.Enabled=r!=null && r.record.Str("restore")!="";
+            secondary.Enabled=r!=null && (r.record.Str("restore")!="" || r.record.Yes("recover"));
+            if(r!=null && r.record.Yes("recover")) secondary.Text="Review recovery";
             if(r!=null && r.record.Num("batchSize")>1) secondary.Text="Preview group restore";
             Arrange();
         }

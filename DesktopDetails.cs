@@ -1140,7 +1140,8 @@ partial class Dashboard {
                 }
                 if(page=="History") {
                     if(n.Num("batchSize")>1) show("Group",n.Str("batchSize")+" changes    ·    Restoration covers the whole group.");
-                    if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
+                    if(n.Yes("recover")) action("Review recovery",162,()=>PreviewRestore(n));
+                    else if(n.Str("restore")!="") action("Preview restore",162,()=>PreviewRestore(n));
                     if(variableOwner=="" && n.Str("targetKey")!="")
                         action("Target history",146,()=>Navigate("History",ownerId:n.Str("targetKey"),selectId:row.id));
                     bool tracking=n.Map("tracking").Count>0;

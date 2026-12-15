@@ -1524,14 +1524,20 @@ def proxy_map_plan(db,draft,item,row,restore):
 
 def saved_media(db):
     # Walk verified edits backwards in memory. Stop at any gap in the shared file's history.
-    pending,seen = {},set()
+    pending,seen,resolved = {},set(),set()
     path = mapping.ROOTS[0]/"unowned-services"/"compose.canonical.json"
     data = None
     for rid,body,outcome in db.execute("""SELECT id,plan,outcome FROM control_changes
-            WHERE target='config/unowned-services' AND outcome!='Unchanged' ORDER BY id DESC LIMIT 50"""):
+            WHERE target='config/unowned-services' ORDER BY id DESC LIMIT 50"""):
+        if rid in resolved:
+            continue
+        plan = json.loads(body)
+        if plan.get("action")=="reconcile":
+            resolved.add(plan["recoveryReceipt"])
+        if outcome=="Unchanged":
+            continue
         if outcome!="Verified":
             break
-        plan = json.loads(body)
         try:
             if data is None:
                 text,current = network.read_config(path)
@@ -1718,9 +1724,96 @@ def file_plan(db,draft,restore=None):
     return plan,original,candidate,paths,model,stamps
 
 
+def file_recovery(db,request):
+    rid = request.get("recoveryReceipt")
+    if type(rid) is not int or not 0<rid<2**63 or set(request)!={"recoveryReceipt","fingerprint"}:
+        raise ValueError("Select an interrupted Compose receipt.")
+    record = db.execute("""SELECT target,plan,outcome FROM control_changes
+        WHERE id=? AND fingerprint=? AND target LIKE 'config/%'""",(rid,request["fingerprint"])).fetchone()
+    if not record or record[2]!="Recovery required" or control.latest(db,record[0])[0]!=rid:
+        raise ValueError("Refresh History and select the current interrupted change.")
+    control.check_recovery((rid,*record[1:]),"adopt")
+    prior = json.loads(record[1])
+    rows = docker()
+    item = file_services(db,rows).get(prior["serviceTarget"],{})
+    row = next((r for r in rows if "container:"+r[0]==item.get("uid")),None)
+    if not single_service(row,rows) or row[4:6]!=["running","healthy"] or row[7]!=prior["name"]:
+        raise ValueError("Check the original Compose service and its health.")
+    proxy = prior["serviceTarget"]==PROXY
+    paths = proxy_files(item) if proxy else list(map(Path,item["owner"]["files"]))
+    if "portOverride" in prior["after"]:
+        paths.append(mapping.MAP)
+    path = Path(prior["path"])
+    if path not in paths or path.stat().st_nlink!=1:
+        raise ValueError("The saved Compose file location changed.")
+    stamps = [network.read_config(p)[1] for p in paths]
+    index = paths.index(path)
+    stamp = stamps[index]
+    others = stamps[:index]+stamps[index+1:]
+    identity = others if path==mapping.MAP else [list(map(str,paths)),others]
+    if hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()!=prior["layers"]:
+        raise ValueError("Compose overrides changed. Review the files before recovery.")
+    if stamp not in (prior["sha256"],prior["proposed"]):
+        raise ValueError("The file matches neither reviewed version. Check the file and backup.")
+    saved = stamp==prior["proposed"]
+    proof = prior.get("recreate")
+    waiting = bool(proof and saved and item["uid"]==prior["uid"] and row[19]==proof["creation"])
+    if proof:
+        model,hashes,unresolved = mapping.read_project(row[6],paths)
+        expected = proof["proposed" if saved else "previous"]
+        if (unresolved or hashes[row[7]]!=expected or row[2]!=proof["image"]
+                or project_peers(rows,row[7])!=proof["peers"]
+                or (row[19]!=expected and not waiting and not (not saved and item["uid"]==prior["uid"] and row[19]==proof["creation"]))):
+            raise ValueError("Deployment and file disagree. Verify the container, image and neighboring services.")
+        if waiting:
+            # The save completed but Compose never replaced the original container.
+            _,original = patch_preferences(network.read_config(path)[0].encode(),row[7],prior["before"])
+            if hashlib.sha256(original).hexdigest()!=prior["sha256"]:
+                raise ValueError("The original service file could not be reconstructed.")
+            model = mapping.project_config(row[6],paths,replacement=original.decode())
+        media_sources(model["services"][row[7]],row[2])
+        media_check(row[7],rows,model,row[19])
+    elif item["uid"]!=prior["uid"]:
+        raise ValueError("The original container was replaced. Check Docker before recovery.")
+    keys = prior["after"].keys()
+    running = (probe_schedule(row) if keys==PROBE_CHOICES.keys() else
+               {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
+               {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
+               {k:item["observed"].get(k) for k in keys})
+    if running!=(prior["after"] if saved and proof and not waiting else prior["running"]):
+        raise ValueError("Running settings changed. Review Docker before recovery.")
+    result = dict(target=record[0],scope="config",action="reconcile",name=row[7],serviceTarget=prior["serviceTarget"],
+                  recoveryReceipt=rid,receiptFingerprint=request["fingerprint"],uid=item["uid"],path=str(path),
+                  sha256=prior["sha256"],proposed=prior["proposed"],layers=prior["layers"],fileChain=prior["fileChain"],
+                  before=prior["before"],after=prior["after"],observed=stamp,fileOnly=waiting,
+                  resolution="Verified" if saved and not (waiting and "savedReceipt" in prior) else "Unchanged",
+                  running=running,siblings=prior["siblings"],deployment=bool(proof))
+    return result,prior,paths,stamps
+
+
+def reconcile_file(db,plan,fp):
+    checked,prior,paths,stamps = file_recovery(db,dict(recoveryReceipt=plan["recoveryReceipt"],fingerprint=plan["receiptFingerprint"]))
+    if dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan:
+        raise ValueError("Recovery evidence changed. Review again.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if (time.time()>=plan["expires"] or control.latest(db,plan["target"])[0]!=plan["recoveryReceipt"]
+                or [network.read_config(p)[1] for p in paths]!=stamps):
+            raise ValueError("Recovery expired or the Compose files changed.")
+        receipt = dict(plan)
+        if "recreate" in prior and not plan["fileOnly"]:
+            receipt.update(recreate=prior["recreate"],appliedUid=plan["uid"])
+        if "savedReceipt" in prior:
+            receipt["savedReceipt"] = prior["savedReceipt"]
+        now = time.time()
+        rid = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+            VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fp,json.dumps(receipt),os.getlogin(),plan["resolution"])).lastrowid
+    return dict(id=rid,target=plan["target"],fingerprint=fp,outcome=plan["resolution"])
+
+
 def file_preview(db,draft,restore=None):
     check_locks()
-    plan = file_plan(db,draft,restore)[0]
+    plan = file_recovery(db,draft)[0] if draft and "recoveryReceipt" in draft else file_plan(db,draft,restore)[0]
     plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
     return dict(plan=plan,fingerprint=sign({"config":plan}))
 
@@ -1734,6 +1827,8 @@ def file_apply(db,approval):
     try:
         with ExitStack() as locks:
             check_locks(locks)
+            if plan.get("action")=="reconcile":
+                return reconcile_file(db,plan,fp)
             draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
             if "recreate" in plan:
                 draft["recreate"] = True

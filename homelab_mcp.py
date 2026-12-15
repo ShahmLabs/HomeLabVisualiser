@@ -888,7 +888,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive missingPosition folderPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore recover before after tracking monitorName batchSize archive missingPosition folderPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
 
 def archive_summary(row, *, details=False):
     result = row.get("result",{})
@@ -1031,6 +1031,12 @@ def remember(adapter, approval):
             view["impact"] += " Only health timing and retries change on recreation. Longer intervals can delay detection."
         if "mem_limit" in plan["after"]:
             view["impact"] += " Combined memory and swap includes RAM. Lower caps may stop the service after recreation."
+        if plan.get("action")=="reconcile":
+            view.update(fields(plan,"resolution recoveryReceipt receiptFingerprint deployment fileOnly"))
+            view["impact"] = "Record the checked outcome in History and clear this project lock. Files and Docker stay unchanged."
+            if plan["fileOnly"]:
+                view["impact"] += " Only the file was saved. Deployment is still pending."
+            view["rollback"] = "This review does not reverse the original change."
     if adapter=="memory":
         view["usage"] = plan["usage"]
     if adapter in ("restart","power","idle","memory"):
@@ -1631,6 +1637,12 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]:
+    """Recheck an interrupted Compose receipt with recover=true in homelab_history. Approval records the verified file and Docker outcome in History only."""
+    return remember("config",api("config/preview",dict(recoveryReceipt=id,fingerprint=fingerprint)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
     """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
     editor = api("compose").get(target)
@@ -1722,7 +1734,7 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
     if route in ("deploy","restart","power","config","memory","winget"):
-        subject = "Updates worker change" if route=="winget" else "live Docker change"
+        subject = "Compose recovery record" if view.get("action")=="reconcile" else "Updates worker change" if route=="winget" else "live Docker change"
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the "+subject+".",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}

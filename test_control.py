@@ -17,6 +17,15 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_draft_locations_never_echo_editor_contents(self):
+        for kind,text,line in (("compose","services:\n  secret: {}\n  secret: {}",3),
+                               ("compose",'{"services":\n secret}',2),
+                               ("inputs","KEY=secret\nKEY=secret",2)):
+            issue = deployment.draft_syntax(dict(kind=kind,text=text))
+            self.assertEqual(issue["line"],line)
+            self.assertNotIn("secret",str(issue))
+        self.assertEqual(deployment.draft_syntax(dict(kind="compose",text="services:\n  redis:\n    image: redis:8")), {})
+
     def test_preview_waits_for_managed_update_then_rechecks_all_locks_once(self):
         with patch.object(deployment.maintenance,"LOCKS",{"Coordinator":"first","Managed update":"second"}), \
                 patch.object(deployment.maintenance,"lock_status") as status, patch.object(deployment.time,"sleep") as sleep:

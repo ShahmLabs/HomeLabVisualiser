@@ -694,7 +694,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/assistant/preview", "/api/assistant/apply",
                              "/api/acknowledge", "/api/stop", "/api/notes", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
-                             "/api/deploy/profiles", "/api/deploy/preview", "/api/deploy/apply",
+                             "/api/deploy/syntax", "/api/deploy/profiles", "/api/deploy/preview", "/api/deploy/apply",
                              "/api/power/preview", "/api/power/apply",
                              "/api/idle/preview", "/api/idle/apply",
                              "/api/restart/preview", "/api/restart/apply",
@@ -721,7 +721,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = (65536 if self.path in ("/api/config/preview","/api/config/apply","/api/deploy/profiles","/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
+            limit = (65536 if self.path in ("/api/config/preview","/api/config/apply","/api/deploy/syntax","/api/deploy/profiles","/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
                      16384 if self.path in ("/api/notes","/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
@@ -740,6 +740,8 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     self.server.shutdown()
                 return
+            if self.path == "/api/deploy/syntax":
+                return self.respond(json.dumps(deployment.draft_syntax(request)).encode())
             if self.path == "/api/container-logs":
                 return self.respond(json.dumps(container_logs(request,json.loads(latest))).encode())
             if self.path in ("/api/brief", "/api/explain"):

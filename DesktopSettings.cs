@@ -2134,15 +2134,96 @@ partial class Dashboard {
     }
     const string TaskAgeImpact="The Kuma collector uses this limit on its next run. A longer limit delays overdue alerts. The task schedule and result stay unchanged.";
     const string WslImpact="Applies to all WSL 2 distributions, including Docker, at the next cold start. Lower limits can interrupt workloads. No restart is requested.";
+    sealed class DraftBox : RichTextBox {
+        readonly Timer delay=new Timer {Interval=280};
+        bool painting;
+        public Action<string> Check;
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,out IntPtr result);
+
+        public DraftBox() {
+            DetectUrls=false; WordWrap=false; AcceptsTab=false;
+            ScrollBars=RichTextBoxScrollBars.Both;
+            BackColor=Rail; ForeColor=Ink; BorderStyle=BorderStyle.FixedSingle;
+            Font=new Font("Consolas",10.5f);
+            delay.Tick+=delegate {
+                delay.Stop();
+                if(!Visible || IsDisposed) return;
+                PaintSyntax();
+                if(Check!=null) Check(Text);
+            };
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys key) {
+            if(key==(Keys.Control|Keys.V) || key==(Keys.Shift|Keys.Insert)) {
+                Paste(DataFormats.GetFormat(DataFormats.UnicodeText));
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg,key);
+        }
+        protected override void OnTextChanged(EventArgs e) {
+            if(painting) return;
+            base.OnTextChanged(e);
+            delay.Stop(); delay.Start();
+        }
+        protected override void OnVisibleChanged(EventArgs e) {
+            base.OnVisibleChanged(e);
+            if(Visible && !Disposing && TextLength>0) delay.Start();
+        }
+        protected override void Dispose(bool disposing) {
+            base.Dispose(disposing);
+            if(disposing) delay.Dispose();
+        }
+
+        // Keep syntax formatting out of RichEdit's undo stack.
+        void PaintSyntax() {
+            if(TextLength==0) return;
+            IntPtr ole;
+            if(SendMessage(Handle,0x043C,IntPtr.Zero,out ole)==IntPtr.Zero || ole==IntPtr.Zero) return;
+            var doc=System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(ole);
+            System.Runtime.InteropServices.Marshal.Release(ole);
+            Action<int> undo=mode=>doc.GetType().InvokeMember("Undo",System.Reflection.BindingFlags.InvokeMethod,
+                null,doc,new object[]{mode});
+            int start=SelectionStart,length=SelectionLength;
+            var scroll=Point.Empty;
+            ScrollPosition(Handle,0x4DD,IntPtr.Zero,ref scroll);
+            string text=Text;
+            try {
+                undo(-9999995);
+                painting=true;
+                Dashboard.SendMessage(Handle,11,IntPtr.Zero,null);
+                SelectAll(); SelectionColor=Ink;
+                foreach(System.Text.RegularExpressions.Match match in tokens.Matches(text)) {
+                    Color color;
+                    if(match.Groups["comment"].Success) color=Hint;
+                    else if(match.Groups["key"].Success) color=Blue;
+                    else if(match.Groups["number"].Success) color=Amber;
+                    else color=Sea;
+                    Select(match.Index,match.Length); SelectionColor=color;
+                }
+            } finally {
+                if(painting) {
+                    Select(start,length);
+                    ScrollPosition(Handle,0x4DE,IntPtr.Zero,ref scroll);
+                    Dashboard.SendMessage(Handle,11,(IntPtr)1,null);
+                    painting=false; Invalidate();
+                    undo(-9999994);
+                }
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(doc);
+            }
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+        static extern IntPtr ScrollPosition(IntPtr window,int message,IntPtr wParam,ref Point position);
+        static readonly System.Text.RegularExpressions.Regex tokens=new System.Text.RegularExpressions.Regex(
+            @"(?m)(?<comment>(?<!\S)#[^\r\n]*)|(?<key>(?<![\w.-])(?:[\w.-]+|""[^""\r\n]*"")(?=[ \t]*(?:=(?!=)|:(?:\s|$))))|""(?:\\.|[^""\\\r\n])*""|'[^'\r\n]*'|\$\{[^}\r\n]*\}|(?<number>\b(?:true|false|null|\d+(?:\.\d+)?)\b)");
+    }
+
     Form TextDraft(string caption,Obj current,Dictionary<string,object[]> options,
                    Dictionary<string,int[]> bounds,Action<Obj> load) {
         var form=Sheet(caption+" · Text editor",480,explain:()=>
             "Edit the listed keys, one per line. Blank lines and # comments are ignored. Apply draft returns to the form for preview. Other file contents stay unchanged.");
         var description=Caption("One KEY=value per line. Only listed settings can be changed.",TextFont,Hint);
         description.SetBounds(D(20),D(10),D(550),D(34));
-        var box=new TextBox {Multiline=true,AcceptsReturn=true,WordWrap=false,ScrollBars=ScrollBars.Both,
-            MaxLength=65536,AccessibleName="Settings draft",BackColor=Rail,ForeColor=Ink,
-            BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",11),
+        var box=new DraftBox {MaxLength=65536,AccessibleName="Settings draft",
             Text=String.Join("\r\n",current.Select(p=>p.Key+"="+Convert.ToString(p.Value)))};
         box.SetBounds(D(20),D(49),D(550),D(315));
         var status=Caption("Draft only. Review changes before saving.",Small,Hint);
@@ -2988,7 +3069,7 @@ partial class Dashboard {
             "Paste or open a Compose file. An external project name creates a separate hv- stack. Use Existing to update registered services. Keep credentials out of all tabs.");
         form.ClientSize=new Size(D(720),D(514));
         var tabs=new List<Button>();
-        var editors=new List<TextBox>();
+        var editors=new List<DraftBox>();
         var useInputs=Command(form,"Use .env",233,458,169);
         var remove=Command(form,"Review removal…",233,458,169);
         remove.Visible=false;
@@ -3012,6 +3093,8 @@ partial class Dashboard {
         fromService.Click+=delegate { services.Show(fromService,new Point(0,fromService.Height)); };
         Action<int> select=delegate(int index) {
             if(index==3 || selected==3) status.Text=index==3?existingHint:newHint;
+            if(status.ForeColor==Amber) status.Text=index==3?existingHint:newHint;
+            status.ForeColor=Hint;
             selected=index;
             insert.Visible=index==0;
             profile.Visible=index==1 || index==2;
@@ -3033,9 +3116,22 @@ partial class Dashboard {
             var tab=Command(form,label,20+index*96+(index==3?12:0),16,index==2?103:91);
             tab.Click+=delegate { select(index); };
             tabs.Add(tab);
-            var box=new TextBox {AccessibleName=label,Multiline=true,AcceptsReturn=true,WordWrap=false,
-                ScrollBars=ScrollBars.Both,MaxLength=16384,BackColor=Paper,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,
-                Font=new Font("Consolas",10.5f)};
+            var box=new DraftBox {AccessibleName=label,MaxLength=16384};
+            if(!training) box.Check=async text=>{
+                if(!form.Enabled || selected!=index) return;
+                var old=status.Text;
+                try {
+                    var issue=await Api("deploy/syntax",new {text,kind=index==2?"inputs":"compose"});
+                    if(form.IsDisposed || !form.Enabled || selected!=index || box.Text!=text || status.Text!=old) return;
+                    if(issue.ContainsKey("error")) {
+                        status.ForeColor=Amber;
+                        status.Text=(issue.Num("line")>0?"Line "+issue.Str("line")+" · ":"")+issue.Str("error");
+                    } else if(status.ForeColor==Amber) {
+                        status.ForeColor=Hint;
+                        status.Text=index==3?existingHint:newHint;
+                    }
+                } catch(Exception) { /* Review still validates the complete draft. */ }
+            };
             box.SetBounds(D(20),D(63),D(680),D(315));
             editors.Add(box); form.Controls.Add(box);
         }
@@ -3058,7 +3154,7 @@ partial class Dashboard {
             }
             services.Items.Add(ComposeName(pair.Key)).Click+=delegate {
                 var box=editors[3];
-                if(box.Text.StartsWith(header,StringComparison.Ordinal) && (service.Yes("mappedPolicy") || id[1]=="unowned-services" || id[1]=="standalone-migration")) {
+                if(box.Text.StartsWith(header.Replace("\r",""),StringComparison.Ordinal) && (service.Yes("mappedPolicy") || id[1]=="unowned-services" || id[1]=="standalone-migration")) {
                     if(box.Lines.Contains("  "+Json.Encode(id[2])+":")) { status.Text="Already included. Edit the existing service entry."; return; }
                     if(box.TextLength+template.Length+2>box.MaxLength) { status.Text="The shared document would exceed 16,384 characters."; return; }
                     box.AppendText((box.Text.EndsWith("\n")?"":"\r\n")+template);
@@ -3081,9 +3177,9 @@ partial class Dashboard {
             foreach(var b in new[]{open,managed,insert,profile,fromService,replace,useInputs}) b.Enabled=false;
             foreach(var tab in tabs.Skip(1)) tab.Enabled=false;
             status.Text="Sample data    ·    Port 6380 is already in use. Change the host port to 6381.";
-            editors[0].Select(seed.IndexOf("6380",StringComparison.Ordinal),4);
+            editors[0].Select(editors[0].Text.IndexOf("6380",StringComparison.Ordinal),4);
             preview.Click+=delegate {
-                if(editors[0].Text.Trim()!=seed.Replace("6380","6381")) {
+                if(editors[0].Text.Trim()!=seed.Replace("\r","").Replace("6380","6381")) {
                     tourHint.Text=status.Text="Change only the host port between 127.0.0.1 and 6379 to 6381. Then choose Review deployment.";
                     editors[0].Focus(); return;
                 }

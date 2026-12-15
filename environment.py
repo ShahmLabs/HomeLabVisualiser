@@ -145,6 +145,12 @@ def yaml_document(text, *, inventory=False):
                     value.tag="tag:yaml.org,2002:seq"
             result = super().construct_mapping(node,deep)
             if len(result) != len(node.value) or not all(isinstance(k,str) for k in result):
+                seen = set()
+                for key,_ in node.value:
+                    name = self.construct_object(key)
+                    if not isinstance(name,str) or name in seen:
+                        raise yaml.constructor.ConstructorError(None,None,"Duplicate or non-text key",key.start_mark)
+                    seen.add(name)
                 raise ValueError
             return result
 

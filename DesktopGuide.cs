@@ -239,7 +239,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             if(target.IsDisposed) return;
             if(editor!=null && lessonStep!=2) editor.ScrollControlIntoView(target);
             var editBox=editor==null || reopen!=null?null:PracticeRoute=="admin"?editor.Controls["SessionState"]:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
-                (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown || c is ComboBox));
+                (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBoxBase || c is NumericUpDown || c is ComboBox));
             var queue=new System.Collections.Generic.Queue<Control>();
             queue.Enqueue(this);
             while(queue.Count>0) {

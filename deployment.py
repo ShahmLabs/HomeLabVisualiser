@@ -411,6 +411,33 @@ def environment_entries(fields):
     return fields
 
 
+def draft_syntax(request):
+    """Report locations only. Parser messages may contain credentials or file content."""
+    text,kind = request.get("text"),request.get("kind")
+    if not isinstance(text,str) or len(text)>16384 or kind not in ("compose","inputs"):
+        raise ValueError("Use one Compose or input document up to 16 KiB.")
+    if kind=="inputs":
+        seen = set()
+        for number,line in enumerate(text.splitlines(),1):
+            try:
+                keys = declarations([line])
+            except ValueError:
+                return dict(line=number,error="Check the input name and quotes.")
+            if seen.intersection(keys):
+                return dict(line=number,error="Duplicate input name.")
+            seen.update(keys)
+    elif text.strip():
+        try:
+            document = compose_document(text)
+        except (ValueError,TypeError,RecursionError,OverflowError) as exc:
+            mark = getattr(exc.__cause__,"problem_mark",None)
+            line = mark.line+1 if mark else getattr(exc,"lineno",0)
+            return dict(line=line,error="Check indentation, quotes and duplicate keys.")
+        if not isinstance(document,dict) or not isinstance(document.get("services"),dict):
+            return dict(line=0,error="Expected a services mapping.")
+    return {}
+
+
 def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,imported=None):
     if consumers is None:
         consumers = {}

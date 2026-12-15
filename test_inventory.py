@@ -126,11 +126,13 @@ class InventoryTests(unittest.TestCase):
         note["sealed"] = "AQAAANCMnd8BFdERjHoAwE/Cl+sAAAAA"
         saved = server.save_note(self.db,note)
         self.assertNotIn(note["sealed"],cached_snapshot(self.db).decode())
-        self.assertTrue(settings.recovery_marks(self.db)["Component notes"])
+        saved_mark = settings.recovery_marks(self.db)["Component notes"]
+        self.assertTrue(saved_mark)
         with self.assertRaisesRegex(ValueError,"changed elsewhere"):
             server.save_note(self.db,dict(note,sealed=""))
         server.save_note(self.db,dict(note,sealed="",**saved))
         self.assertIsNone(self.db.execute("SELECT uid FROM component_notes").fetchone())
+        self.assertNotEqual(saved_mark,settings.recovery_marks(self.db)["Component notes"])
 
     def test_verification_expires_and_never_transfers_to_a_new_container(self):
         from pathlib import Path

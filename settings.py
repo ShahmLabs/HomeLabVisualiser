@@ -97,14 +97,13 @@ def recovery_marks(db):
         "Change receipts": ("control_changes","SELECT id,fingerprint,outcome FROM control_changes ORDER BY id"),
         "Compose profiles": ("profiles","SELECT id,name,project,parent,settings FROM profiles ORDER BY id"),
         "Saved views": ("views","SELECT name,body FROM views ORDER BY name"),
+        "Component notes": ("component_notes","SELECT uid,version,sealed FROM component_notes ORDER BY uid"),
         "Connection versions": ("connections","SELECT target,version,deadline FROM connections ORDER BY target"),
     }
     marks = dict.fromkeys(queries)
     db.execute("SAVEPOINT recovery_marks")
     try:
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if "component_notes" in tables and db.execute("SELECT 1 FROM component_notes LIMIT 1").fetchone():
-            queries["Component notes"] = ("component_notes","SELECT uid,version,sealed FROM component_notes ORDER BY uid")
         if "backup_settings" in tables and db.execute("SELECT 1 FROM backup_settings LIMIT 1").fetchone():
             queries["Backup limits"] = ("backup_settings","SELECT desired FROM backup_settings ORDER BY revision DESC LIMIT 1")
         if "retention_settings" in tables and db.execute("SELECT 1 FROM retention_settings LIMIT 1").fetchone():

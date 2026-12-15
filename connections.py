@@ -35,12 +35,17 @@ def open_key(adapter,sealed,version,deadline,binding):
     return key
 
 
-def authorize(db,adapter,binding,values,docker):
+def verified_key(db,adapter,binding,docker):
     revision,deadline,sealed = db.execute(
         "SELECT version,deadline,sealed FROM connections WHERE target=?",(adapter.TARGET,)).fetchone()
     key = open_key(adapter,sealed,revision,deadline,binding)
     if adapter.endpoint(docker()) != binding:
         raise ValueError
+    return key
+
+
+def authorize(db,adapter,binding,values,docker):
+    key = verified_key(db,adapter,binding,docker)
     return key,adapter.authenticate(binding,values,key)
 
 

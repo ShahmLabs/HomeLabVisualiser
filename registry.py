@@ -606,6 +606,15 @@ def read(db, docker, snapshot, variables_only=False):
                     continue
                 if app.get("trackingOnly"):
                     for key,value in app["stored"].items():
+                        if key in media.RESUME_FIELDS and "resume" in app:
+                            resume = app["resume"]
+                            target = "media/jellyfin/resume"
+                            media_sources[target] = resume
+                            bounds = media.RESUME_FIELDS[key]
+                            field("media",target,key,"jellyfin","Resume","/System/Configuration",
+                                  "Changes playback progress rules for all users. Requires no active playback.",
+                                  resume,stored=value,effective=resume["values"][key],min=bounds[0],max=bounds[-1])
+                            continue
                         row = field("media","media/jellyfin",key,"jellyfin","Application",str(media.JELLYFIN_CONFIG),
                                     "Tracks the stored value. Review playback and live values in Jellyfin preferences.",app,stored=value,trackingOnly=True)
                         if key in app.get("runtime",{}):

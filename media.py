@@ -1,4 +1,4 @@
-"""Native media preferences and read-only Jellyfin configuration tracking."""
+"""Native media preferences and verified application configuration."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -49,6 +49,7 @@ RADARR_OPTIONS = {"availabilityDelay":range(-365,366), "preferIndexerFlags":(Tru
                   "allowHardcodedSubs":(True,False)}
 LIDARR_EXPAND = {f"expand{kind}ByDefault":(True,False) for kind in ("Album","Single","EP","Broadcast","Other")}
 JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
+RESUME_FIELDS = {"MinResumePct":range(101),"MaxResumePct":range(101),"MinResumeDurationSeconds":range(86401)}
 JELLYFIN_FIELDS = ("MinResumePct","MaxResumePct","MinResumeDurationSeconds","LibraryMonitorDelay",
                    "LogFileRetentionDays","ActivityLogRetentionDays")
 
@@ -444,8 +445,8 @@ class Jellyfin:
         return Jellyfin.public(rows)[0]
 
     @staticmethod
-    def authenticate(binding,values,key):
-        # Bind both requests to the same verified loopback socket. Never follow redirects or reconnect.
+    def authenticate(binding,values,key,*,internal=False,change=None):
+        # Bind all requests to the same verified loopback socket. Never follow redirects or reconnect.
         conn = http.client.HTTPConnection("127.0.0.1",8096,timeout=3)
         try:
             conn.connect()
@@ -476,11 +477,38 @@ class Jellyfin:
             sessions = fetch("/Sessions")
             if not isinstance(sessions,list) or any(not isinstance(s,dict) or not s.get("Id") for s in sessions):
                 raise ValueError
-            return dict(runtime={k:config[k] for k in JELLYFIN_FIELDS},
+            live = dict(runtime={k:config[k] for k in JELLYFIN_FIELDS},
                         playback=sum(s.get("NowPlayingItem") is not None for s in sessions),
                         sessions=len(sessions),checked=time.time())
+            if change is not None:
+                before,after,expires = change
+                if (live["playback"] or live["runtime"]!=values or digest(config)!=digest(before)
+                        or digest(fetch("/System/Configuration"))!=digest(before)
+                        or {**config,**{k:after[k] for k in RESUME_FIELDS}}!=after
+                        or expires and time.time()>=expires):
+                    raise ValueError
+                conn.request("POST","/System/Configuration",json.dumps(after,allow_nan=False).encode(),
+                             {"X-Emby-Token":key,"Content-Type":"application/json"})
+                if conn.getresponse().status!=204:
+                    raise ValueError
+            return (live,config) if internal else live
         finally:
             conn.close()
+
+
+def jellyfin_live(db,item):
+    binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
+    key = connections.verified_key(db,Jellyfin,binding,lambda:None)
+    live,config = Jellyfin.authenticate(binding,item["stored"],key,internal=True)
+    item.update(live)
+    values = {k:config[k] for k in RESUME_FIELDS}
+    if (not live["playback"] and live["runtime"]==item["stored"] and
+            values["MinResumePct"]<values["MaxResumePct"] and all(v in RESUME_FIELDS[k] for k,v in values.items())):
+        item["resume"] = dict(app="jellyfin",section="resume",supported=True,values=values,
+                              binding=binding,version=item["version"],connection=item["connection"],
+                              source=digest([binding,item["version"],item["connection"]["version"],config]),
+                              observed=live["checked"])
+    return config
 
 
 def registry(db, rows, docker=None):
@@ -506,14 +534,13 @@ def registry(db, rows, docker=None):
         item["connection"] = connections.connection(db,Jellyfin,binding)
         if item["connection"]["state"]=="Configured":
             try:
-                _,live = connections.authorize(db,Jellyfin,binding,item["stored"],lambda:None)
-                item.update(live)
+                jellyfin_live(db,item)
             except Exception:
                 item["unverified"] = True
         results.append(item)
     except Exception:
         results.append(dict(app="jellyfin",unavailable=True,connection=connections.connection(db,Jellyfin)))
-    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS) if k in r]:
+    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS,"resume") if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue
         section = row.get("section")
@@ -542,7 +569,15 @@ def registry(db, rows, docker=None):
 def verified_read(db, app, docker, section=None):
     try:
         if app == "jellyfin":
-            return jellyfin_row(),None
+            item = jellyfin_row()
+            if section=="resume":
+                binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
+                item["connection"] = connections.connection(db,Jellyfin,binding)
+                if item["connection"]["state"]!="Configured":
+                    raise ValueError
+                config = jellyfin_live(db,item)
+                return item["resume"],config
+            return item,None
         if app == "qbittorrent":
             row,config = transfer_row(db,docker(),docker)
         elif section in CONFIG_SECTIONS:
@@ -611,10 +646,11 @@ def preview(db, draft, docker, *, group_member=False):
     app, action = draft.get("app"), draft.get("action")
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
-    if app=="jellyfin" and (action=="set" or "values" in draft):
-        raise ValueError("Jellyfin supports tracking stored values only")
     section = draft.get("section")
-    if section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
+    resume = app=="jellyfin" and section=="resume"
+    if app=="jellyfin" and not resume and (action=="set" or "values" in draft):
+        raise ValueError("Choose the connected Jellyfin resume settings.")
+    if not resume and section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
     target = "media/"+app+("/"+section if section else "")
     current, config = verified_read(db,app,docker,section)
@@ -626,6 +662,8 @@ def preview(db, draft, docker, *, group_member=False):
     before = current["values"]
     fields = {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app)
     values = draft.get("values")
+    if resume:
+        fields = RESUME_FIELDS
     if action=="set" and app in APPS:
         fields = setting_rules(current)
         # Older group restores can omit app-specific preferences.
@@ -641,7 +679,11 @@ def preview(db, draft, docker, *, group_member=False):
                 before=before, after=after, source=current["source"], version=current["version"],instance=instance(current),
                 ownerFingerprint=owner_fingerprint(current),expires=int(time.time())+300, nonce=secrets.token_hex(12))
     saved = control.tracked_plan(db,target)
-    if app=="jellyfin":
+    if resume:
+        if action=="set" and after["MinResumePct"]>=after["MaxResumePct"]:
+            raise ValueError("Choose a start percentage below the watched percentage.")
+        plan.update(section=section,path="/System/Configuration")
+    elif app=="jellyfin":
         baseline = saved["after"] if saved else {}
         plan.update(path=str(JELLYFIN_CONFIG),before=baseline,after=before if action=="adopt" else {},trackingOnly=True)
     elif app == "qbittorrent":
@@ -676,7 +718,11 @@ def preview(db, draft, docker, *, group_member=False):
 
 
 def write(db,app,binding,before,after,docker,expires=None,section=None):
-    if app == "qbittorrent":
+    if app=="jellyfin" and section=="resume":
+        key = connections.verified_key(db,Jellyfin,binding,lambda:None)
+        item = jellyfin_row()
+        Jellyfin.authenticate(binding,item["stored"],key,change=(before,after,expires))
+    elif app == "qbittorrent":
         key,live = connections.authorize(db,qbittorrent,binding,None,docker)
         disk = qbittorrent.stored()
         if live["values"] != before or any(disk.get(k,v) != v for k,v in before.items()):

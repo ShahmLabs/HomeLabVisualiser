@@ -1019,6 +1019,8 @@ def remember(adapter, approval):
                 view["impact"] += " Stop the service and verify a copy before upgrading. Switching back leaves new writes on the copy."
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
+    if adapter=="media" and plan.get("section")=="resume" and plan.get("action")=="set":
+        view["impact"] = "Change Jellyfin playback progress rules for all users. Restoring settings cannot reverse playback history."
     if adapter=="media" and plan.get("section")=="imports":
         view["impact"] = "Import reserve in MB. Raising it can block imports. Lowering it leaves less free space. Restoring cannot undo imports."
     if adapter=="media" and plan.get("section")=="retries":

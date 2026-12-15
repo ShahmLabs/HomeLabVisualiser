@@ -187,9 +187,14 @@ try {
     if (!$jellyfin -or $jellyfin.unavailable) { Write-Warning 'Jellyfin settings unavailable.' }
     else {
         $stored = @($index.rows | Where-Object target -eq 'media/jellyfin')
-        if ($jellyfin.supported -or !$jellyfin.trackingOnly -or $stored.Count -ne 6 -or
+        $resume = @($index.rows | Where-Object target -eq 'media/jellyfin/resume')
+        if ($jellyfin.supported -or !$jellyfin.trackingOnly -or $stored.Count+$resume.Count -ne 6 -or
+            ($resume.Count -and ($resume.Count -ne 3 -or !$jellyfin.resume -or $jellyfin.playback -ne 0)) -or
+            @($resume | Where-Object { $_.key -notin 'MinResumePct','MaxResumePct','MinResumeDurationSeconds' -or
+                $_.effective -ne $jellyfin.runtime.($_.key) -or $_.stored -ne $_.effective }).Count -or
             @($stored | Where-Object { $_.access -notin 'Tracking only','Read only','Adopt only' -or
-                $_.PSObject.Properties.Name -contains 'effective' -or $_.stored -ne $jellyfin.stored.($_.key) }).Count) {
+                ($_.PSObject.Properties.Name -contains 'effective' -and $_.effective -ne $jellyfin.runtime.($_.key)) -or
+                $_.stored -ne $jellyfin.stored.($_.key) }).Count) {
             throw 'Jellyfin stored values or tracking permissions disagree with the registry'
         }
     }

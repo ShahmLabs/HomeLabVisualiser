@@ -214,6 +214,7 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds")) return JellyfinValue(key,value);
         if(key=="CUDA_VISIBLE_DEVICES" || key=="HIP_VISIBLE_DEVICES")
             return Val(value)=="-1"?"Hidden (−1)":Val(value)=="0"?"Device 0":Val(value);
         if(key=="NVIDIA_VISIBLE_DEVICES") return Sentence(Val(value));
@@ -969,7 +970,7 @@ partial class Dashboard {
         }
         var track=Command(f,changed || drift?"Update baseline":"Track changes",22,463,156);
         var stop=Command(f,"Stop tracking",188,463,141);
-        track.BringToFront(); stop.BringToFront(); Accent(track);
+        track.BringToFront(); stop.BringToFront();
         track.Enabled=prior.Count==0 || changed || drift || item.Str("outcome")=="Recovery required";
         stop.Visible=prior.Count>0 && item.Str("outcome")!="Recovery required";
         if(!track.Enabled && stop.Visible) stop.Left=track.Left;
@@ -991,6 +992,20 @@ partial class Dashboard {
                 if(!f.IsDisposed) { note.ForeColor=Amber; note.Text=ex is ApiError?ex.Message:"Refresh the application and try again."; }
             } finally { if(!f.IsDisposed) track.Enabled=stop.Enabled=true; }
         };
+        bool resume=item.Map("resume").Yes("supported");
+        if(resume || (live.Count==0 && item.ContainsKey("connection"))) {
+            var edit=Command(f,resume?"Edit resume…":ConnectionAction(item),431,463,149);
+            edit.BringToFront(); Accent(edit);
+            note.Width=edit.Left-note.Left-D(6);
+            note.Text="";
+            edit.Click+=delegate {
+                f.Close();
+                if(resume) Edit(new Entry{id="media/jellyfin/resume",record=item.Map("resume"),cells=new[]{"Jellyfin"}},"media");
+                else Connection(item);
+            };
+        } else if(live.Count>0) {
+            note.Text=item.Num("playback")>0?"Playback active.":"Resume editing unavailable.";
+        }
         track.Click+=plan; stop.Click+=plan;
         return f;
     }
@@ -1438,6 +1453,7 @@ partial class Dashboard {
         if(state=="Disconnected") return item.Yes("localAvailable")?"Not connected":"Key needed";
         if(state=="Expired") return "Key expired";
         if(state!="Configured") return state;
+        if(item.Map("resume").Yes("supported")) return "Resume settings";
         return item.Yes("supported")?"Editable":"Read only";
     }
     static string ConnectionAction(Obj item) {
@@ -1857,6 +1873,7 @@ partial class Dashboard {
         } else {
             if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";
+            if(n.Str("section")=="resume") caption="Jellyfin · Playback progress";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
             if(n.Str("section")=="imports") caption=AppName(n.Str("app"))+" · Import reserve";
             if(n.Str("section")=="retries") caption=AppName(n.Str("app"))+" · Failed downloads";
@@ -1867,6 +1884,8 @@ partial class Dashboard {
                 else if(n.Map("formats").ContainsKey(p.Key)) options[p.Key]=n.Map("formats").Items(p.Key);
                 else if(p.Key=="theme") options[p.Key]=new object[]{"auto","dark","light"};
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
+                else if(p.Key=="MinResumePct" || p.Key=="MaxResumePct") { labels[p.Key]+=" (%)"; bounds[p.Key]=new[]{0,100}; }
+                else if(p.Key=="MinResumeDurationSeconds") { labels[p.Key]+=" (seconds)"; bounds[p.Key]=new[]{0,86400}; }
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
                 else if(p.Key=="minimumFreeSpaceWhenImporting") bounds[p.Key]=new[]{1,Int32.MaxValue};
                 else if(p.Key=="availabilityDelay") bounds[p.Key]=new[]{-365,365};
@@ -1876,7 +1895,8 @@ partial class Dashboard {
             }
             draft["app"]=n.Str("app"); draft["revision"]=n.Get("revision"); draft["source"]=n.Str("source"); draft["action"]="set";
             if(n.ContainsKey("section")) draft["section"]=n.Str("section");
-            impact=n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
+            impact=n.Str("section")=="resume"?"Applies to all users. The start percentage must be below the watched percentage. Active playback blocks changes.":
+                n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 values.ContainsKey("availabilityDelay")?"A negative offset starts searches earlier, a positive one later. Set an age or size limit to zero to disable it.":
                 n.Str("section")=="limits"?LimitsImpact:
                 n.Str("section")=="imports"?ImportImpact:
@@ -2847,7 +2867,7 @@ partial class Dashboard {
         Func<Obj,string,string> value=(fields,key)=>{
             if(!fields.ContainsKey(key)) return "Not tracked";
             object v=fields[key];
-            if(target=="media/jellyfin") return JellyfinValue(key,v);
+            if(target=="media/jellyfin" || target=="media/jellyfin/resume") return JellyfinValue(key,v);
             if(target=="user/PATH") return fields.Map(key).Str("count")+" entries";
             if(target.StartsWith("user/") || target.StartsWith("machine/")) return WindowsValue(v,target.Split('/')[1]);
             return LimitValue(key,v);
@@ -3216,6 +3236,8 @@ partial class Dashboard {
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);
+        if(route=="media" && plan.Str("section")=="resume" && !tracking)
+            impact="Changes playback progress rules for all users. History can restore the settings, but cannot undo playback history.";
         if(route=="media" && plan.Str("section")=="rss" && !tracking)
             impact="Shorter intervals can start a sync immediately. Longer intervals may delay detection. Restoring the schedule cannot undo downloads or indexer requests.";
         if(route=="media" && plan.Str("section")=="limits" && !tracking)

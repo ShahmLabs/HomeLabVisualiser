@@ -1620,6 +1620,57 @@ class NativeMediaRequest(unittest.TestCase):
             self.assertEqual((result["sessions"],result["playback"]),(1,1))
             self.assertNotIn("private",str(result))
 
+    def test_jellyfin_resume_rechecks_playback_preserves_other_settings_and_restores(self):
+        import time
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        settings.initialize_settings(db)
+        config = dict.fromkeys(media.JELLYFIN_FIELDS,5)
+        config.update(MaxResumePct=95,Other="private")
+        sessions = []
+        def public():
+            stored = {k:config[k] for k in media.JELLYFIN_FIELDS}
+            return dict(app="jellyfin",version="12.4.0",stored=stored,binding={"service":"test"})
+        self.enterContext(patch.object(media,"jellyfin_row",side_effect=public))
+        self.enterContext(patch.object(connections,"connection",return_value=dict(state="Configured",version=1,deadline=time.time()+3600)))
+        self.enterContext(patch.object(connections,"verified_key",return_value="private"))
+        self.enterContext(patch("media.run",return_value="Verified"))
+        conn = self.enterContext(patch("media.http.client.HTTPConnection")).return_value
+        conn.sock.getsockname.return_value = ("127.0.0.1",12345)
+        reply = conn.getresponse.return_value
+        reply.headers.get_content_type.return_value = "application/json"
+        def request(method,path,body=None,headers=None):
+            reply.status = 200
+            if method=="POST":
+                self.assertEqual(path,"/System/Configuration")
+                config.clear()
+                config.update(json.loads(body))
+                reply.status = 204
+            reply.read.return_value = json.dumps(sessions if path=="/Sessions" else config).encode()
+        conn.request.side_effect = request
+        item,_ = media.verified_read(db,"jellyfin",None,"resume")
+        draft = dict(action="set",app="jellyfin",section="resume",source=item["source"],revision=0,
+                     values=dict(item["values"],MinResumePct=8))
+        with self.assertRaises(ValueError):
+            media.preview(db,dict(draft,values=dict(draft["values"],MaxResumePct=7)),None)
+        approval = media.preview(db,draft,None)
+        sessions.append({"Id":"private","NowPlayingItem":{}})
+        with self.assertRaises(ValueError):
+            media.apply(db,approval,None)
+        sessions.clear()
+        config["Other"]="changed"
+        with self.assertRaises(ValueError):
+            media.apply(db,approval,None)
+        self.assertFalse(any(c.args[0]=="POST" for c in conn.request.call_args_list))
+        config["Other"]="private"
+        result = media.apply(db,approval,None)
+        self.assertEqual((result["outcome"],config["MinResumePct"],config["Other"]),("Verified",8,"private"))
+        reverse = restore_preview(db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+        self.assertEqual(media.apply(db,reverse,None)["outcome"],"Verified")
+        self.assertEqual(config["MinResumePct"],5)
+        self.assertNotIn("private",json.dumps([item,approval,reverse,control.receipts(db)]))
+
     def test_jellyfin_tracks_only_reviewed_numeric_values_and_rechecks_the_file(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

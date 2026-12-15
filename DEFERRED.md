@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.176 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.177 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -33,7 +33,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 - Exercise Windows environment, startup task, Jellyfin and media writes with separate approvals. Verify restore after interrupted writes and across applications. The successful polling interval rollback only covers the visualizer.
 - Verify workload restoration independently from encrypted settings recovery. Test notification delivery, sustained event ingestion, dropped inputs and failure recovery under load.
 - Extend service and application control only where a supported API or configuration owner is established. Gaps include Nginx Proxy Manager edits, Kuma monitor edits, WUD API authorization, Windows service restarts, secret rotation and protected audit coverage. Keep firewall and Tailscale changes read-only until isolated connectivity tests pass.
-- Complete environment precedence and desired-state coverage, in-guest WSL discovery, additional configuration formats and evidence for each inferred relationship.
+- Complete environment precedence and desired-state coverage, in-guest WSL discovery and verification of active resource limits after the next cold start, additional configuration formats and evidence for each inferred relationship.
 
 ## Optional work
 

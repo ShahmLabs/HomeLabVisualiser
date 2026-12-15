@@ -1218,6 +1218,18 @@ partial class Dashboard : Form {
         }
         return await run;
     }
+    static bool AwaitingCheck(Obj check) {
+        return check.ContainsKey("invalid") || check.Str("detail")=="Not checked in this run";
+    }
+    static bool NeedsVerification(Obj result) {
+        if(result.Get("id")==null) return true;
+        foreach(Obj check in result.Map("checks").Values) {
+            string reason=check.Str("invalid");
+            if(reason=="Collector unavailable" || reason=="Docker observation stale") continue;
+            if(AwaitingCheck(check)) return true;
+        }
+        return false;
+    }
     async void LoadSection(bool verify=false,bool reuse=false) {
         if(verify && verificationRun!=null && !verificationRun.IsCompleted) return;
         int id=++generation;
@@ -1252,10 +1264,12 @@ partial class Dashboard : Form {
             if(payload!=null && scan==snapshot && !disconnected && payload.Length<=2097152)
                 sectionCache[route]=Tuple.Create(Now,payload);
             ShowSection(result);
-            if(page=="Verification" && !checking && !training && WindowState!=FormWindowState.Minimized &&
-                Now-lastVerificationAttempt>=300 && result.Map("checks").Values.Cast<Obj>().Any(n=>
-                    n.Str("invalid")=="Expired" || n.Str("invalid")=="Collector session changed" || n.Str("invalid")=="Check definition changed"))
-                BeginInvoke(new Action(()=>{ if(!IsDisposed && id==generation && !training) LoadSection(true); }));
+            if(page=="Verification" && !checking && !training && !disconnected &&
+                Now-lastVerificationAttempt>=300 && NeedsVerification(result))
+                BeginInvoke(new Action(()=>{
+                    if(!IsDisposed && id==generation && !training && WindowState!=FormWindowState.Minimized)
+                        LoadSection(true);
+                }));
         } catch(Exception ex) {
             if(id!=generation || IsDisposed) return;
             if(page=="Environment") { extra=new Obj(); Populate(); }
@@ -1621,13 +1635,12 @@ partial class Dashboard : Form {
             || (Board=="Scheduled tasks" && (r.record.Str("lastResult")+" "+r.record.Str("principal")+" "+r.record.Str("runLevel")+" "+Val(r.record.Get("triggers"))).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0));
         if(page=="Incidents" && reviewOnly) query=query.Where(r=>r.record.Get("ended")==null);
         if(page=="Verification") {
-            int stale=rows.Count(r=>r.record.Str("invalid")=="Expired");
-            int count=rows.Count(r=>r.record.ContainsKey("invalid") || r.record.Str("status")!="Passed")-stale;
-            review.Visible=term=="" && count>0 && rows.Any(r=>!r.record.Yes("review"));
+            int stale=rows.Count(r=>AwaitingCheck(r.record));
+            int count=rows.Count(r=>!AwaitingCheck(r.record) && r.record.Str("status")!="Passed");
+            review.Visible=term=="" && count>0 && count<rows.Count;
             review.Text=reviewOnly?"Show all":"Needs review";
-            if(review.Visible && reviewOnly && term=="") query=query.Where(r=>r.record.Yes("review") &&
-                !(r.id.StartsWith("endpoint:") && extra.Map("checks").Map(r.record.Str("container")).Map("endpoint").Str("status")=="Passed"));
-            subtitle.Text=term!=""?"Search results":rows.Count==0?"No saved checks":stale>0?stale+" stale"+(count>0?" · "+count+" to review":""):count==0?"All passed":count+" to review";
+            if(review.Visible && reviewOnly && term=="") query=query.Where(r=>!AwaitingCheck(r.record) && r.record.Str("status")!="Passed");
+            subtitle.Text=term!=""?"Search results":rows.Count==0?"No saved checks":stale>0?stale+" to recheck"+(count>0?" · "+count+" to review":""):count==0?"All passed":count+" to review";
         }
         if(page=="Settings" || page=="Environment") {
             if(page=="Environment") {
@@ -2150,7 +2163,7 @@ partial class Dashboard : Form {
                     DisplayName(n.Str("name")).Replace(" | "," · ");
                 string evidence=n.Str("invalid",n.Str("detail"));
                 if(n.Map("endpoint").Str("status")=="Passed") evidence="No probe   ·   "+n.Map("endpoint").Str("source")+" endpoint passed";
-                Row(p.Key,n,label,n.Str("source"),evidence=="Expired"?"Stale":n.ContainsKey("invalid")?"Recheck":n.Str("status"),evidence);
+                Row(p.Key,n,label,n.Str("source"),evidence=="Expired"?"Stale":AwaitingCheck(n)?"Recheck":n.Str("status"),evidence);
             }
         } else if(page=="Backups") {
             var disk=extra.Map("disk");

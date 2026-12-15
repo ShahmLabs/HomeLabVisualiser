@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.211
+# Homelab Visualizer 0.212
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -908,6 +908,8 @@ Select a supported variable in **Environment** or **Settings** and choose **Edit
 In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fileDiffers` where comparison is available. Use `review_only=true` in settings to include differences alongside other findings.
 
 ## Container restart policies
+
+For Open WebUI, the WhisperSubs GPU worker and its chunk proxy, use **Containers → Manage → Restart policy**. A verified deployment map and healthy container are required. The change takes effect in Docker without a restart. Recreation can reset it. The workload owner retains start, stop and Compose file controls.
 
 In **Settings**, choose a supported container and open **Restart policy**. **File differs** flags a difference between Docker and the base file. Overrides can change the final Compose value. **Docker only** means the base policy could not be verified. MCP exposes `effective` and `basePolicy` in `homelab_settings(query="restartPolicy")`. To preview a runtime change, use `homelab_preview(target="restart/unowned-services/kavita", values={"restartPolicy":"on-failure"})`.
 

@@ -309,6 +309,7 @@ partial class Dashboard : Form {
             DateTimeOffset.FromUnixTimeSeconds((long)value).LocalDateTime.ToString("dd MMM  HH:mm:ss") : "—";
     }
     bool Fresh(string key) {
+        if(disconnected && !training) return false;
         var source = Sources.Map(key);
         var settings=snapshot.Map("effective");
         double age=Now-source.Num("observed");
@@ -1468,11 +1469,13 @@ partial class Dashboard : Form {
         if(force && endpoints.ContainsKey(page)) { LoadSection(page=="Verification"); return; }
         if(reading) return;
         reading=true;
+        bool fetching=true;
         var progress=force || snapshot.Count==0?BeginRead(snapshot.Count==0?"Loading local inventory…":"Refreshing "+PageName(page)+"…"):null;
         try {
             bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
             var timer=System.Diagnostics.Stopwatch.StartNew();
             var data=await Api(compact?"alerts":"topology",null,force);
+            fetching=false;
             if(IsDisposed || training || tourHost!=null) return;
             if(compact) {
                 if(data!=null) Notify(tray,notifications,data);
@@ -1522,7 +1525,9 @@ partial class Dashboard : Form {
         } catch(Exception) {
             if(IsDisposed) return;
             sectionCache.Clear();
+            bool lost=fetching && !disconnected && Sources.Count>0;
             disconnected=true; connection.Reset(); status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
+            if(lost && !endpoints.ContainsKey(page)) Populate();
         } finally { if(progress!=null) progress.Dispose(); reading=false; if(!IsDisposed) BackupWarning(); }
     }
 

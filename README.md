@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.184
+# Homelab Visualizer 0.185
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -795,9 +795,11 @@ The approved write posts the configuration through Jellyfin's local API. The col
 
 ### Media jobs and backups
 
-**Media apps → Bulk edit → Import reserve** compares Sonarr, Radarr and Lidarr. Select one or more apps and enter the minimum MB to keep free for imports. A higher reserve can prevent imports. The free-space column shows the lowest reading across accessible library folders, or Unknown if any reading is unavailable. Folders may share storage. The editor requires disk checks to be enabled and a positive reserve. Settings also lists each app separately. The app checks the entire media management configuration for drift and changes only the reserve. History restores the setting and cannot reverse imports.
+**Media apps → Bulk edit → Imports** compares Sonarr, Radarr and Lidarr. Select one or more apps and choose **Prefer links** or **Use copies** for eligible imports. Hard links require the same filesystem and share file contents, so editing one in place affects the other. Copies can use more disk space. The preference does not prove which method a particular import used. Custom import scripts block changes to the copy method.
 
-MCP exposes the same readings through `homelab_media()`. For example, `homelab_preview_media(targets=["media/sonarr/imports","media/radarr/imports"], values={"minimumFreeSpaceWhenImporting":2048})` previews a shared reserve. Use `homelab_preview` for a single target.
+Enter the minimum MB to keep free or leave it blank to preserve each app’s reserve. A higher reserve can prevent imports. The free-space column shows the lowest reading across accessible library folders, or Unknown if any reading is unavailable. Folders may share storage. The editor requires disk checks to be enabled and a positive reserve. Settings also lists each app separately. The app checks the entire media management configuration for drift and changes only the selected preferences. History restores the settings and cannot reverse imports.
+
+MCP exposes the same readings through `homelab_media()`. For example, `homelab_preview_media(targets=["media/sonarr/imports","media/radarr/imports"], values={"minimumFreeSpaceWhenImporting":2048})` previews a shared reserve. Pass `values={"copyUsingHardlinks":false}` to request copies while keeping each reserve. Use `homelab_preview` for a single target.
 
 In Media apps, select Sonarr, Radarr, Lidarr or Prowlarr and open Health & jobs. When an application reports a problem, Health opens first. It lists the category and severity, along with the last and next scheduled health check when available. Clear means the API returned an empty list. Unknown means the list could not be verified. A dash means there is no reading. The Jobs tab shows the last and next scheduled run and interval. A listed run alone cannot establish success. On Backups, choose a scheduled copy and click Check backup. Results apply to the selected archive at the time shown. The app never extracts files to disk or opens the live application database.
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.339
+# Homelab Visualizer 0.340
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.340 preview
+
+Grouped topology supports saved positions. Ctrl-drag between groups or use Shift with an arrow key to swap them. The grouping menu restores automatic placement. The saved order survives temporary groups. Settings can color nodes by fresh health checks and open incidents. Missing checks stay explicit.
+
+Pointer selection follows the visible circle. When two compact nodes share a center pixel, click to zoom before selecting. The map skips offscreen nodes during pointer movement and drawing. On a 1,772-node Windows snapshot, expanded layout took 4.7–7.3 ms across five widths, previously 12.6–14.3 ms. Position checksums matched at each width. These timings cover layout only. Separate offscreen checks exercised 36 groups, 1,777 compact and expanded nodes, swapping, saving, reloading, reset and changes to group membership.
 
 ## 0.339 preview
 

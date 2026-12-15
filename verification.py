@@ -262,6 +262,14 @@ def archives(db,root,disk=None,*,additional=1,check_latest=True):
                 for key in ("result","preferences","coverage"):
                     row.pop(key,None)
     space = archive_capacity(db,folder,config,[r["size"] for r in rows],disk,additional=additional)
+    replace = rotation_candidates(space,rows,disk)
+    if replace:
+        space["replace"] = replace
+    space["limits"] = dict(revision=config["revision"],schema=settings.BACKUPS,values=space["limits"])
+    return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],**space)
+
+
+def rotation_candidates(space,rows,disk=None):
     replace = []
     if (disk or space["blocked"]) and space["blocked"] in (None,"Backup count limit reached.","Next backup exceeds the storage limit."):
         # Keep named release snapshots and files without an integrity receipt.
@@ -273,17 +281,17 @@ def archives(db,root,disk=None,*,additional=1,check_latest=True):
             replace.append(dict(name=row["name"],size=row["size"],sha256=checksum))
             size -= row["size"]
             if len(rows)-len(replace)<space["limits"]["backupCount"] and size<=space["limits"]["backupMiB"]*1024**2:
-                space["replace"] = replace
-                break
-    space["limits"] = dict(revision=config["revision"],schema=settings.BACKUPS,values=space["limits"])
-    return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],**space)
+                return replace
+    return []
 
 
 def archive_capacity(db,folder,config,sizes=None,disk=None,*,additional=1):
     if type(additional) is not int or not 1<=additional<=ARCHIVE_MAX:
         raise ValueError("Choose 1–200 additional backups.")
+    files = None
     if sizes is None:
-        sizes = [info.st_size for _,info in archive_files(folder)]
+        files = list(archive_files(folder))
+        sizes = [info.st_size for _,info in files]
     total = sum(sizes)
     capacity = db.execute("PRAGMA page_count").fetchone()[0]*db.execute("PRAGMA page_size").fetchone()[0]
     limits = {key:config["values"][key] for key in settings.BACKUPS}
@@ -306,8 +314,19 @@ def archive_capacity(db,folder,config,sizes=None,disk=None,*,additional=1):
     if not disk and available<additional<=maximum:
         suggested = dict(backupCount=max(count,len(sizes)+additional),
                          backupMiB=max(limits["backupMiB"],(total+additional*estimate+1048575)//1048576))
-    return dict(count=len(sizes),size=total,blocked=reason,estimatedBytes=estimate,suggestedLimits=suggested,
-                availableCopies=available,maximumCopies=maximum,limits=limits)
+    space = dict(count=len(sizes),size=total,blocked=reason,estimatedBytes=estimate,suggestedLimits=suggested,
+                 availableCopies=available,maximumCopies=maximum,limits=limits)
+    if files is not None and not disk:
+        space["replaceCount"] = 0
+        if reason and free>=estimate and capacity<=128*1024**2:
+            # Estimate from metadata only. Planning and rotation both recheck file contents.
+            receipts = {(name,modified,size):checksum for name,modified,size,checksum in db.execute(
+                """SELECT name,modified,size,json_extract(result,'$.sha256') FROM archive_checks
+                   WHERE name LIKE 'homelab-%' AND NOT coalesce(json_extract(result,'$.failed'),0)""")}
+            rows = [dict(name=p.name,size=s.st_size,result=dict(sha256=receipts.get((p.name,s.st_mtime_ns,s.st_size))))
+                    for p,s in sorted(files,key=lambda f:f[1].st_mtime,reverse=True)]
+            space["replaceCount"] = len(rotation_candidates(space,rows))
+    return space
 
 
 def check_archive_digest(path, expected):

@@ -931,8 +931,9 @@ partial class Dashboard : Form {
         var button=nav["Backups"];
         string reason=snapshot.Map("backupCapacity").Str("blocked");
         bool full=reason=="Backup count limit reached." || reason=="Next backup exceeds the storage limit.";
-        button.Text=!blocked?"Backups":full?"Backups · Full":"Backups · Blocked";
-        button.ForeColor=page=="Backups"?Color.White:blocked?Amber:Color.FromArgb(202,216,230);
+        bool rotate=blocked && full && snapshot.Map("backupCapacity").Num("replaceCount")>0;
+        button.Text=!blocked?"Backups":rotate?"Backups · Rotate":full?"Backups · Full":"Backups · Blocked";
+        button.ForeColor=page=="Backups"?Color.White:blocked && !rotate?Amber:Color.FromArgb(202,216,230);
     }
     async void Reload(bool force) {
         if(force && Board=="Docker activity") ReadOperation("activity");

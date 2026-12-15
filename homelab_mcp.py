@@ -940,7 +940,8 @@ async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
     """Request operator confirmation to create and verify one encrypted local visualizer archive. Never overwrites files."""
     listing = api("backups")
     if listing["blocked"]:
-        return dict(created=False,blocked=listing["blocked"])
+        return dict(created=False,blocked=listing["blocked"],replaceCount=len(listing.get("replace",[])),
+                    nextTool="homelab_preview_recovery_copy" if listing.get("replace") else "homelab_backups")
     details = dict(destination="Homelab Visualizer data folder",encryption="Windows DPAPI for this user",
                    archives=listing["count"],usedBytes=listing["size"],limits=listing["limits"]["values"])
     if not await confirm(ctx,"Create and check one local inventory backup?",details):

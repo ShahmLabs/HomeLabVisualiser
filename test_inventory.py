@@ -1071,6 +1071,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(len(listing()["rows"]),51)
             space = verification.archive_capacity(self.db,root.parent,settings.read(self.db))
             self.assertEqual(space["blocked"],listing()["blocked"])
+            self.assertEqual(space["replaceCount"],0)
             self.assertNotIn("rows",space)
             self.assertNotIn("folder",space)
             self.assertEqual(listing()["suggestedLimits"],dict(backupCount=52,backupMiB=256))
@@ -1168,6 +1169,9 @@ class InventoryTests(unittest.TestCase):
                     sha256=hashlib.sha256(path.read_bytes()).hexdigest().upper(),marks=marks,startup=dict(status=status))))
             with patch("verification.subprocess.run",side_effect=snapshot):
                 verification.backup(self.db,root,dict(action="verify",name=old.name))
+                space = verification.archive_capacity(self.db,root.parent,settings.read(self.db))
+                self.assertEqual(space["replaceCount"],1)
+                self.assertNotIn(old.name,str(space))
                 approval = verification.backup(self.db,root,dict(action="plan",disk=""))
                 self.assertEqual([r["name"] for r in approval["plan"]["replace"]],[old.name])
                 request = dict(action="store",disk="",**approval)

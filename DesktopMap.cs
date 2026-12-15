@@ -73,7 +73,7 @@ partial class Dashboard {
     sealed class MapDot {
         public string id,label;
         public MapDot group;
-        public int count,degree,slot,rank;
+        public int count,degree,slot,rank,healthy,issues;
         public double weight,targetX,targetY;
         public float x,y;
         public PointF screen;
@@ -218,6 +218,7 @@ partial class Dashboard {
         return groupBy=="Stack"?ServiceName(raw):raw;
     }
     void BuildOverview(Func<Obj,string> ratio,Obj[] edges) {
+        healthAt=0;
         visibleDots.Clear(); dots.Clear(); hover=moveGroup=null;
         var kinds=new Dictionary<string,MapDot>();
         var groups=GroupMembership(groupBy,mapLabels);
@@ -838,7 +839,44 @@ partial class Dashboard {
         return true;
     }
 
+    double healthAt;
+    static readonly Color MapIssue=Color.FromArgb(255,132,132);
+    void ReadMapHealth() {
+        double now=Now;
+        if(healthAt==now) return;
+        healthAt=now;
+        var current=new HashSet<string>(Sources.Keys.Where(LinkCurrent));
+        var incidents=new HashSet<string>(snapshot.Rows("incidents").Where(i=>i.Get("ended")==null).Select(i=>i.Str("uid")));
+        foreach(var hub in hubs) hub.issues=hub.healthy=0;
+        foreach(var d in dots.Values) {
+            d.issues=d.healthy=0;
+            if(!current.Contains(owners.Str(d.id))) continue;
+            var n=nodes.Map(d.id);
+            bool problem=incidents.Contains(d.id),healthy=false;
+            switch(n.Str("kind")) {
+                case "monitor":
+                    double age=now-n.Num("heartbeat");
+                    if(age>=0 && age<=2*n.Num("intervalSeconds")) {
+                        healthy=n.Str("state")=="up";
+                        problem|=n.Str("state")=="down";
+                    }
+                    break;
+                case "container":
+                    healthy=n.Str("state")=="running" && n.Str("health")=="healthy";
+                    problem|=n.Str("health")=="unhealthy";
+                    break;
+                case "drive":
+                    healthy=n.Str("health")=="Healthy";
+                    problem|=n.Str("health")=="Unhealthy" || n.Str("health")=="Warning";
+                    break;
+            }
+            if(problem) { d.issues=1; d.group.issues++; }
+            else if(healthy) { d.healthy=1; d.group.healthy++; }
+        }
+    }
     void DrawGraph(Graphics g,GraphInk ink) {
+        bool health=display.Yes("mapHealth") && !training;
+        if(health) ReadMapHealth();
         var center=GraphCenter();
         float unit=GraphUnit();
         bool filtered=search.Text.Trim().Length>0 || groupFilter!="";
@@ -983,6 +1021,8 @@ partial class Dashboard {
                 bool from=incoming.Contains(d),to=outgoing.Contains(d);
                 bool dim=active!=null?d!=active && !from && !to:filtered && !match;
                 var color=d==active?Amber:dim?Color.FromArgb(104,104,104):from && to?Ink:from?Blue:to || match?Sea:d.color;
+                if(health && active==null && !dim)
+                    color=d.issues>0?MapIssue:d.healthy==0?Hint:individual || d.healthy==d.count?Sea:Blue;
                 fill.Color=Surface;
                 var caption=d.caption;
                 if(!caption.IsEmpty) {
@@ -1014,6 +1054,9 @@ partial class Dashboard {
                 .OrderByDescending(group=>group.Count()).Select(group=>group.Key.Replace(" ","")+" × "+group.Count()));
             hint=active.label+"    ·    "+counts;
         }
+        if(health && active!=null) hint+="    ·    "+(individual?
+            (active.issues>0?"Needs review":active.healthy>0?"Healthy":"No current check"):
+            active.issues+" to review    ·    "+active.healthy+" healthy    ·    "+(active.count-active.issues-active.healthy)+" unchecked");
         if(moveGroup!=null && dragged) hint=hover==null || hover==moveGroup?"Drop on another group to swap positions":
             "Swap "+moveGroup.label+" with "+hover.label;
         TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(70),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
@@ -1037,6 +1080,10 @@ partial class Dashboard {
         string[] names=focused?
             new[]{"Focus","→ Outgoing","→ Incoming","Both"}:new[]{"Focus","20+ / Match","Linked","Isolated"};
         Color[] colors={Amber,Sea,Blue,focused?Ink:Hint};
+        if(!focused && !training && display.Yes("mapHealth")) {
+            names=new[]{"Review","Healthy","Partial","Unchecked"};
+            colors[0]=MapIssue;
+        }
         for(int i=0;i<4;i++) TextRenderer.DrawText(g,"● "+names[i],Small,
             new Rectangle(width*i/4,top+D(21),width/4,D(20)),colors[i],flags);
     }

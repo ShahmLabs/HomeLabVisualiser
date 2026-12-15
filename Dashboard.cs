@@ -507,6 +507,7 @@ partial class Dashboard : Form {
         add("spread","Start with all nodes expanded",22,114,false);
         add("hideCounts","Show group counts",300,114,true);
         add("hideMinimap","Show minimap when zoomed",22,147,true);
+        add("mapHealth","Color nodes by health",300,147,false);
         add("expandOverview","Expand Overview charts",22,269,false);
         add("expandContainers","Expand Containers charts",300,269,false);
         add("hidePower","Show power readings",22,302,true);

@@ -565,9 +565,11 @@ class InventoryTests(unittest.TestCase):
             binding = discovery.push_bindings({"7":check})[7]
         now = time.time()
         windows = dict(observed=now,nodes={"task:a":dict(kind="task",name=r"\Backup")})
+        events = dict(observed=now,nodes={"execution:a":dict(kind="execution",name=r"\Backup")})
         def links():
             kuma = dict(nodes={"monitor:7":dict(kind="monitor",pushKey=binding)},edges=[],observed=now)
-            network.push_links(dict(sources=dict(Kuma=kuma,Windows=windows)))
+            network.push_links(dict(sources=dict(Kuma=kuma,Windows=windows,Events=events)))
+            self.assertNotIn("pushExecution",kuma["nodes"]["monitor:7"])
             self.assertNotIn("pushKey",json.dumps(kuma))
             self.assertNotIn(token,json.dumps(kuma))
             return kuma["edges"]
@@ -576,6 +578,18 @@ class InventoryTests(unittest.TestCase):
         self.assertFalse(links())
         del windows["nodes"]["task:b"]
         windows["pending"] = True
+        self.assertFalse(links())
+        windows.update(pending=False,nodes={})
+        monitor = dict(kind="monitor",pushKey=binding)
+        kuma = dict(nodes={"monitor:7":monitor},edges=[],observed=now)
+        network.push_links(dict(sources=dict(Kuma=kuma,Windows=windows,Events=events)))
+        self.assertEqual(monitor["pushExecution"],"execution:a")
+        self.assertNotIn("pushTarget",monitor)
+        self.assertFalse(kuma["edges"])
+        events["nodes"]["execution:b"] = dict(kind="execution",name=r"\other\Backup")
+        self.assertFalse(links())
+        events["nodes"].pop("execution:b")
+        events["pending"] = True
         self.assertFalse(links())
 
     def test_incident_links_require_current_evidence_and_preserve_disagreement(self):

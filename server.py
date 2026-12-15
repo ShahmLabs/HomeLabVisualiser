@@ -261,7 +261,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
             if model["kind"] == "model" and model["state"] == "resident":
                 models["edges"].append(dict(a=uid, relation="managed by", b="controller:AWAC"))
     if "Events" in sources:
-        for key in ("records","hevcRecords","hevcRefresh","vhdxRecords","vhdxRefresh","upgradeRecords","upgradeRefresh"):
+        for key in ("records","hevcRecords","hevcRefresh","vhdxRecords","vhdxRefresh","guardRecords","guardRefresh","upgradeRecords","upgradeRefresh"):
             sources["Events"].pop(key,None)
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
     events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
@@ -276,6 +276,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         if samples:
             endpoint["samples"] = samples
     network.push_links(snapshot)
+    snapshot["taskAges"] = registry.task_age_editors(db,snapshot)
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

@@ -817,6 +817,7 @@ TASK_AGE_LIMITS = {
     90: ("Custom - Docker Network - Recovery Watchdog",(15,30,60,120,180)),
     93: ("Custom - Docker Network - Recovery Watchdog",(15,30,60,120,180)),
     94: ("Custom - Docker VHDX - Monthly Cleanup & Compaction",(44640,46080,50400,57600,66000)),
+    96: ("Custom - WUD - Scheduled Scan Staleness",(20,30,60,120,180,360,720,1440)),
     97: ("Custom - Nextcloud Monitor - Lifecycle & Maintenance",(720,1440,2160,2880,4320)),
 }
 COLLECTOR_SHA256 = "7cc7db2d868f3ebe9958dc42eec84b880d6e4812b8497cb789e1cea31431a8f1"

@@ -810,7 +810,7 @@ partial class Dashboard {
             state=n.Map("result").Map("startup").Str("status")=="Failed"?"Startup failed":row.cells[3];
         }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
-        else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+SettingAccess(n); state=row.cells.Last(); }
+        else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+SettingAccess(n); state=row.cells.Length==7?row.cells[5]:row.cells.Last(); }
         else if(page=="Settings") {
             context=(variableOwner!="" && nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner))+"    ·    ":"")+
                 (n.Str("adapter")=="awac"?"AWAC    ·    "+n.Str("scope"):row.cells[1])+"    ·    "+SettingAccess(n);
@@ -1250,6 +1250,17 @@ partial class Dashboard {
                                 board.SelectedItem=type=="task"?"Scheduled tasks":"Storage and backups";
                                 Navigate("Operations",selectId:linked);
                             } else Navigate(type=="container"?"Containers":"Inventory",selectId:linked);
+                        });
+                        if(type=="task" && snapshot.Map("taskAges").ContainsKey(id))
+                            show("Maximum age",LimitValue("maxAgeMinutes",snapshot.Map("taskAges").Map(id).Map("values").Get("maxAgeMinutes")));
+                    } else if(node.ContainsKey("pushExecution") && nodes.ContainsKey(node.Str("pushExecution")) && Fresh("Events")) {
+                        string execution=node.Str("pushExecution");
+                        var history=nodes.Map(execution);
+                        show("Collector","Task definition unavailable. A matching name appears in scheduler history.");
+                        show("Last event",When(history.Get("lastEvent"))+"    ·    "+history.Str("state"));
+                        action("Task history",122,()=>{
+                            board.SelectedItem="Task verification";
+                            Navigate("Operations",selectId:execution);
                         });
                     } else if(node.ContainsKey("mapping")) show("Collector",node.Str("mapping"));
                 }

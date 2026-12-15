@@ -650,6 +650,7 @@ def wsl():
 
 WUD_REPORT = Path("D:/Docker/Maintenance/WUD-Custom-Updates/registry-status.json")
 WUD_AUTOMATIC = WUD_REPORT.parent/"V19-Automatic"/"Reports"
+WUD_GUARD = r"\Custom - WUD - Scan Staleness Monitor"
 WUD_TASK = r"\Custom - WUD - Automatic Update Coordinator V19"
 WUD_WAITS = ("AWAC-Mobile-Web",SYNC_TASK[1:],HEVC_TASK[1:])
 WUD_STATES = {
@@ -1271,7 +1272,7 @@ def scheduler_records(anchor,*,task=None):
     api.EvtQuery.restype = wintypes.HANDLE
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
-    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK):
+    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD):
         query += f"[EventData[Data[@Name='TaskName']='{task}']]"
     handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
     if not handle:

@@ -373,6 +373,12 @@ def push_links(snapshot):
             for uid,node in source.get("nodes",{}).items():
                 if node["kind"] in ("container","task","service","disk"):
                     matches[push_key(node["kind"],node["name"])].append(uid)
+    evidence = defaultdict(list)
+    events = sources.get("Events",{})
+    if current and fresh(snapshot,events) and fresh(snapshot,sources.get("Windows",{})):
+        for uid,node in events.get("nodes",{}).items():
+            if node["kind"]=="execution":
+                evidence[push_key("task",node["name"])].append(uid)
     for uid,node in kuma.get("nodes",{}).items():
         key = node.pop("pushKey",None)
         if not key or not current:
@@ -383,6 +389,10 @@ def push_links(snapshot):
             kuma["edges"].append(dict(a=uid,b=targets[0],relation="collector checks"))
         else:
             node["mapping"] = "Ambiguous collector target" if targets else "Collector target unavailable"
+            if not targets and len(evidence[key])==1:
+                # Scheduler history can outlive a registration. Never create a resource edge from it.
+                node["pushExecution"] = evidence[key][0]
+                node["mapping"] = "Task history only"
 
 
 def monitor_targets(snapshot):

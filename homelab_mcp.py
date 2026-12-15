@@ -434,6 +434,10 @@ def inventory(snap):
                 rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping"))
                 if n.get("pushTarget"):
                     rows[uid]["pushTargetId"] = reference(n["pushTarget"])
+                if n.get("pushExecution"):
+                    rows[uid]["pushExecutionId"] = reference(n["pushExecution"])
+                if uid in snap.get("taskAges",{}) and status in ("Current","Cached") and freshness(snap,"Windows") in ("Current","Cached"):
+                    rows[uid].update(taskAgeTarget="taskage/"+uid,maxAgeMinutes=snap["taskAges"][uid]["values"]["maxAgeMinutes"])
                 rows[uid]["assignmentsAvailable"] = source.get("assignmentsAvailable",False)
             if n["kind"]=="dns":
                 rows[uid].update(fields(n,"ttl"))
@@ -491,7 +495,7 @@ def homelab_container_logs(component_id: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. A pushExecutionId links only to same-name history via homelab_task_runs. It does not verify a current task. Use taskAgeTarget with homelab_settings and homelab_preview. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)

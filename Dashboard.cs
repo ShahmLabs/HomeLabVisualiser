@@ -354,6 +354,12 @@ partial class Dashboard : Form {
         editFile.Click+=delegate {
             if(page=="Operations" && Board=="WUD updates") { EditRegistryLimits(true); return; }
             if(Selected==null) return;
+            if(page=="Monitors") {
+                var age=snapshot.Map("taskAges").Map(Selected.id);
+                if(age.Count>0 && Fresh("Kuma") && Fresh("Windows") && !disconnected)
+                    Edit(new Entry{id=Selected.id,record=age,cells=Selected.cells},"taskage","maxAgeMinutes");
+                return;
+            }
             if(page=="Compose") Edit(Selected,"config");
             else if(Selected.record.ContainsKey("savedReceipt")) DeploySaved(Selected.record.Str("target"),Selected.record);
             else EditSavedVariable(Selected.record);
@@ -1710,6 +1716,11 @@ partial class Dashboard : Form {
         if(page=="Monitors") {
             environment.Visible=true;
             environment.Text=reviewOnly?"Show all":"Maintenance";
+            if(r!=null && snapshot.Map("taskAges").ContainsKey(r.id)) {
+                editFile.Text="Task age";
+                editFile.Visible=true;
+                editFile.Enabled=Fresh("Windows") && Fresh("Kuma") && !disconnected;
+            }
             environment.Enabled=Fresh("Kuma") && Sources.Map("Kuma").Yes("assignmentsAvailable");
             bool saved=r!=null && Sources.Map("Kuma").Map("latency").Map(r.id).Get("after")!=null;
             secondary.Enabled=r!=null && !disconnected && (saved || r.record.Get("latencyKey")!=null &&

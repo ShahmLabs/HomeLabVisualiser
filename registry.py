@@ -331,6 +331,31 @@ def file_tracking(db,target,last,editor):
     return {} if tracked else dict(status="Configured")
 
 
+def task_age_editors(db,snapshot):
+    sources = snapshot.get("sources",{})
+    kuma = sources.get("Kuma",{})
+    monitors = kuma.get("nodes",{})
+    if (not fresh(snapshot,kuma) or not fresh(snapshot,sources.get("Windows",{})) or
+            not any(n.get("pushTarget","").startswith("task:") for n in monitors.values())):
+        return {}
+    try:
+        limits,_,stamp,_ = verification.taskage_layout()
+    except (ValueError,OSError,RecursionError):
+        return {}
+    editors = {}
+    for uid,(mid,minutes,_,_) in limits.items():
+        task,choices = verification.TASK_AGE_LIMITS[mid]
+        if monitors.get(uid,{}).get("pushTarget","").removeprefix("task:").lstrip("\\")!=task:
+            continue
+        target = "taskage/"+uid
+        last = control.latest(db,target)
+        editor = dict(uid=uid,version=last[0] if last else 0,sha256=stamp,
+                      values=dict(maxAgeMinutes=minutes),choices=dict(maxAgeMinutes=choices))
+        editor.update(file_tracking(db,target,last,editor))
+        editors[uid] = editor
+    return editors
+
+
 def wsl_settings(db,field):
     target = verification.WSL_TARGET
     try:
@@ -571,24 +596,11 @@ def read(db, docker, snapshot, variables_only=False):
         kuma = snapshot.get("sources",{}).get("Kuma",{})
         current = fresh(snapshot,kuma)
         monitors = kuma.get("nodes",{})
-        if current and any(n.get("pushTarget","").startswith("task:") for n in monitors.values()):
-            try:
-                limits,_,stamp,_ = verification.taskage_layout()
-            except (ValueError,OSError,RecursionError):
-                limits = {}
-            for uid,(mid,minutes,_,_) in limits.items():
-                node = monitors.get(uid,{})
-                task,choices = verification.TASK_AGE_LIMITS[mid]
-                if node.get("pushTarget","").removeprefix("task:").lstrip("\\")!=task:
-                    continue
-                target = "taskage/"+uid
-                last = control.latest(db,target)
-                editor = dict(uid=uid,version=last[0] if last else 0,sha256=stamp,
-                              values=dict(maxAgeMinutes=minutes),choices=dict(maxAgeMinutes=choices))
-                status = file_tracking(db,target,last,editor)
-                field("taskage",target,"maxAgeMinutes",node["name"],"Kuma collector","monitors.json",
-                      "Next collector run. Higher limits delay overdue alerts. Task results stay unchanged.",editor,
-                      monitorUid=uid,stored=minutes,choices=choices,**status)
+        for uid,editor in task_age_editors(db,snapshot).items():
+            status = {"status":editor["status"]} if "status" in editor else {}
+            field("taskage","taskage/"+uid,"maxAgeMinutes",monitors[uid]["name"],"Kuma collector","monitors.json",
+                  "Next collector run. Higher limits delay overdue alerts. Task results stay unchanged.",editor,
+                  monitorUid=uid,stored=editor["values"]["maxAgeMinutes"],choices=editor["choices"]["maxAgeMinutes"],**status)
         rules = control.latency_rules(db)
         uids = {uid for uid,node in monitors.items() if node.get("latencyKey")}
         targets = uids | {k for k,p in rules.items() if p["after"]}

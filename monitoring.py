@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, vhdx_evidence, scheduler_records, update_failures
+from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -746,8 +746,9 @@ def task_runs(current, old, windows=None):
     current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
     timeline = current["records"]
     known = {n["name"] for n in (windows or {}).get("nodes",{}).values() if n.get("kind")=="task"}
-    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx")):
-        if name not in known:
+    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx"),(WUD_GUARD,"guard")):
+        # The WUD guard can be hidden from the standard account while its events remain readable.
+        if name not in known and not (name==WUD_GUARD and WUD_TASK in known):
             continue
         # Keep nightly evidence separate so frequent tasks cannot evict it or move the event cursor.
         backfill = old.get(prefix+"Records",[])

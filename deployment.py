@@ -770,8 +770,9 @@ def runtime_owner(row,projects):
     return owner.get("digest") if owner["state"]=="Same files" else None
 
 
-def service_state(uid,db=None,action=None):
-    rows = docker()
+def service_state(uid,db=None,action=None,rows=None):
+    if rows is None:
+        rows = docker()
     row = next((r for r in rows if "container:"+r[0]==uid),None)
     if not single_service(row,rows):
         raise ValueError("Select a supported, single-instance Compose service.")
@@ -997,9 +998,14 @@ def verify_flare_migration(db,row,paths,original,model):
         return saved["running"]
 
     if [mapping.memory_bytes(spec[k]) for k in MEMORY_KEYS]!=row[20:22]:
-        running = verified_edit("mem_limit",memory_limits(spec))
-        if [mapping.memory_bytes(running[k]) for k in MEMORY_KEYS]!=row[20:22]:
-            raise ValueError
+        receipt = db.execute("""SELECT plan FROM control_changes WHERE target='memory/standalone-migration/flaresolverr'
+            AND outcome='Verified' ORDER BY id DESC LIMIT 1""").fetchone()
+        live = json.loads(receipt[0]) if receipt else {}
+        if not (live and live["identity"]["uid"]=="container:"+row[0] and live["identity"]["saved"]==memory_limits(spec)
+                and [mapping.memory_bytes(live["after"][k]) for k in MEMORY_KEYS]==row[20:22]):
+            running = verified_edit("mem_limit",memory_limits(spec))
+            if [mapping.memory_bytes(running[k]) for k in MEMORY_KEYS]!=row[20:22]:
+                raise ValueError
     if (spec["container_name"]!=row[1].lstrip("/") or spec["image"]!=row[3] or
             spec["restart"] not in POLICIES or not isinstance(spec["environment"],list)):
         raise ValueError
@@ -1372,9 +1378,80 @@ def restart_preview(db,request,restore=None):
     return dict(plan=plan,fingerprint=sign({"restart":plan}))
 
 
+def memory_state(uid):
+    rows = docker()
+    identity,policy,state,health = service_state(uid,rows=rows)
+    row = next(r for r in rows if "container:"+r[0]==uid)
+    target = "compose/"+identity["target"].split("/",1)[1]
+    item = mapping.bindings(rows).get(target,{})
+    if (item.get("uid")!=uid or not canonical_service(target,item.get("policy"),item["owner"]["state"])
+            or row[23] or row[28] or state!="running" or not re.fullmatch("[0-9a-f]{64}",row[0])
+            or any(type(v)!=int or v<=0 or v%1048576 for v in row[20:22])):
+        raise ValueError("Select a running canonical service with explicit limits and no reservation or OOM event.")
+    path = mapping.ROOTS[0]/row[6]/"compose.canonical.json"
+    if Path(item["owner"]["files"][0])!=path:
+        raise ValueError("The canonical Compose file is unavailable.")
+    try:
+        saved = memory_limits(json.loads(network.read_config(path)[0])["services"][row[7]])
+    except maintenance.READ_ERRORS:
+        raise ValueError("Cannot verify the saved memory limits.") from None
+    identity.update(target="memory/"+target[8:],source=item["source"],policy=policy,saved=saved)
+    values = memory_limits({k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])})
+    return identity,values,health=="healthy"
+
+
+def memory_usage(uid,current,desired=None):
+    # cgroup v2 exposes swap separately. Docker accepts the combined limit.
+    cid = uid.removeprefix("container:")
+    if not re.fullmatch("[0-9a-f]{64}",cid):
+        raise ValueError("Invalid container ID.")
+    paths = [f"/sys/fs/cgroup/docker/{cid}/memory.{k}" for k in ("max","swap.max","current","swap.current")]
+    try:
+        result = subprocess.run([r"C:\Windows\System32\wsl.exe","-d","docker-desktop","--exec","/bin/cat",*paths],
+                                capture_output=True,check=True,timeout=5,creationflags=subprocess.CREATE_NO_WINDOW)
+        ram,swap,used,swapped = map(int,result.stdout.split())
+    except (OSError,ValueError,subprocess.SubprocessError):
+        raise ValueError("Cannot verify Docker Desktop cgroup limits and current usage.") from None
+    if ram!=mapping.memory_bytes(current["mem_limit"]) or ram+swap!=mapping.memory_bytes(current["memswap_limit"]):
+        raise ValueError("Docker and kernel limits disagree. Refresh before editing.")
+    if desired:
+        new_ram = mapping.memory_bytes(desired["mem_limit"])
+        new_swap = mapping.memory_bytes(desired["memswap_limit"])-new_ram
+        if (new_ram<ram and used+max(64*1048576,new_ram//5)>new_ram or
+                new_swap<swap and swapped and swapped+32*1048576>new_swap):
+            raise ValueError("Not enough headroom. Keep at least 64 MiB or 20% RAM free and 32 MiB above active swap.")
+    return dict(ramBytes=used,swapBytes=swapped)
+
+
+def memory_preview(db,request,restore=None):
+    if set(request)!={"uid","values"} or not isinstance(request["values"],dict) or set(request["values"])!=set(MEMORY_KEYS):
+        raise ValueError("Choose both Docker memory limits.")
+    check_locks()
+    after = memory_limits(request["values"])
+    identity,before,healthy = memory_state(request["uid"])
+    if not healthy or after==before:
+        raise ValueError("Choose different limits on a healthy container.")
+    if restore and (identity!=restore["identity"] or before!=restore["after"]):
+        raise ValueError("The container, source or limits changed since the receipt.")
+    target = identity["target"]
+    for peer in ("power","restart","memory"):
+        control.check_recovery(control.latest(db,peer+"/"+target.split("/",1)[1]),"set")
+    last = control.latest(db,target)
+    usage = memory_usage(identity["uid"],before,after)
+    plan = dict(target=target,scope="memory",name=identity["name"],identity=identity,usage=usage,
+                version=last[0] if last else 0,before=before,after=after,
+                expires=int(time.time())+120,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=sign({"memory":plan}))
+
+
 def restart_apply(db,approval):
+    return runtime_apply(db,approval,"restart")
+
+
+def runtime_apply(db,approval,scope):
+    read = memory_state if scope=="memory" else restart_state
     plan,fp = approval.get("plan"),approval.get("fingerprint")
-    if not isinstance(plan,dict) or sign({"restart":plan})!=fp or approval.get("confirm")!=plan["name"]:
+    if not isinstance(plan,dict) or sign({scope:plan})!=fp or approval.get("confirm")!=plan["name"]:
         raise ValueError("Confirm the exact container and fingerprint.")
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Change in progress.")
@@ -1382,12 +1459,19 @@ def restart_apply(db,approval):
         with ExitStack() as locks:
             check_locks(locks)
             uid = plan["identity"]["uid"]
-            control.check_recovery(control.latest(db,plan["target"].replace("restart/","power/",1)),"set")
+            service = plan["target"].split("/",1)[1]
+            control.check_recovery(control.latest(db,"power/"+service),"set")
+            if scope=="memory":
+                control.check_recovery(control.latest(db,"restart/"+service),"set")
             last = control.latest(db,plan["target"])
             control.check_recovery(last,"set")
             if ((last[0] if last else 0)!=plan["version"] or
-                    restart_state(uid)!=(plan["identity"],plan["before"],True) or time.time()>=plan["expires"]):
-                raise ValueError("Stale or expired policy. Preview again.")
+                    read(uid)!=(plan["identity"],plan["before"],True) or time.time()>=plan["expires"]):
+                raise ValueError("Stale or expired Docker change. Preview again.")
+            if scope=="memory":
+                memory_usage(uid,plan["before"],plan["after"])
+                if time.time()>=plan["expires"]:
+                    raise ValueError("Docker approval expired. Preview again.")
             record = json.dumps(plan)
             with db:
                 rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
@@ -1396,22 +1480,31 @@ def restart_apply(db,approval):
             try:
                 if control.latest(db,plan["target"])!=(rid,record,"Pending"):
                     raise ValueError("Cannot verify rollback record.")
-                def update(policy):
-                    cli("container","update","--restart",policy,uid[10:])
+                def update(value):
+                    if scope=="memory":
+                        cli("container","update","--memory",value["mem_limit"],"--memory-swap",value["memswap_limit"],uid[10:])
+                    else:
+                        cli("container","update","--restart",value,uid[10:])
                 try:
                     update(plan["after"])
                     success = True
                 except subprocess.CalledProcessError:
                     success = False
-                identity,current,healthy = restart_state(uid)
+                identity,current,healthy = read(uid)
                 if identity==plan["identity"]:
+                    if scope=="memory":
+                        memory_usage(uid,current)
                     if current==plan["after"] and success and healthy:
                         outcome = "Verified"
                     elif current==plan["before"] and healthy:
                         outcome = "Unchanged"
                     elif current==plan["after"]:
+                        if scope=="memory":
+                            memory_usage(uid,current,plan["before"])
                         update(plan["before"])
-                        if restart_state(uid)==(identity,plan["before"],True):
+                        if read(uid)==(identity,plan["before"],True):
+                            if scope=="memory":
+                                memory_usage(uid,plan["before"])
                             outcome = "Rolled back"
             except (OSError,ValueError,subprocess.SubprocessError):
                 pass

@@ -51,7 +51,7 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
-        if route in ("deploy/preview","restart/preview","power/preview","config/preview") and response.status==400:
+        if route in ("deploy/preview","restart/preview","memory/preview","power/preview","config/preview") and response.status==400:
             raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
@@ -965,6 +965,7 @@ IMPACT = {
     "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
     "config":"Save selected preferences to the mapped Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
     "power":"Changes the live container. Sessions and jobs can be interrupted or resumed. No Compose file or restart policy change.",
+    "memory":"Updates live Docker limits immediately. Lower caps can stop workloads. RAM alerts tied to the old cap pause. Compose files stay unchanged.",
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
@@ -1005,7 +1006,9 @@ def remember(adapter, approval):
             view["impact"] += " Only health timing and retries change on recreation. Longer intervals can delay detection."
         if "mem_limit" in plan["after"]:
             view["impact"] += " Combined memory and swap includes RAM. Lower caps may stop the service after recreation."
-    if adapter in ("restart","power","idle"):
+    if adapter=="memory":
+        view["usage"] = plan["usage"]
+    if adapter in ("restart","power","idle","memory"):
         view["identity"] = plan["identity"]
     if adapter=="power":
         if plan["action"] in ("stop","restart") and "interruption" in plan["identity"]:
@@ -1603,6 +1606,16 @@ def homelab_preview_container_action(component_id: str, action: Literal["start",
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_memory(component_id: str, mem_limit: str, memswap_limit: str) -> dict[str,Any]:
+    """Preview live RAM and combined RAM plus swap limits, e.g. 512m and 1024m. Use a container ID and limits listed by homelab_settings under limits/project/service. Compose files stay unchanged."""
+    for uid,item in inventory(api("topology")).items():
+        if item["id"]==component_id and item.get("restartTarget") and item["freshness"]=="Current":
+            values = dict(mem_limit=mem_limit,memswap_limit=memswap_limit)
+            return remember("memory",api("memory/preview",dict(uid=uid,values=values)))
+    raise ToolError("Choose a current healthy service with saved memory limits.")
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_restart_policy(component_id: str, policy: Literal["no","on-failure","always","unless-stopped"]) -> dict[str,Any]:
     """Preview Docker restart behavior for a current healthy container with restartTarget in homelab_components. This does not restart the service or edit Compose files."""
     for uid,item in inventory(api("topology")).items():
@@ -1661,7 +1674,7 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     route,approval,view = entry
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
-    if route in ("deploy","restart","power","config"):
+    if route in ("deploy","restart","power","config","memory"):
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the live Docker change.",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}

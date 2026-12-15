@@ -204,6 +204,7 @@ partial class Dashboard {
         if(target=="Monitoring") return "Visualizer settings";
         if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
         var parts=target.Split('/');
+        if(parts.Length==3 && parts[0]=="memory") return ServiceName(parts[2])+" · Live memory limits";
         if(parts.Length==3 && parts[0]=="power") return ServiceName(parts[2])+" · Container";
         if(parts.Length==3 && parts[0]=="ram") return ServiceName(parts[1])+" · RAM alert";
         if(parts.Length==3 && parts[0]=="compose") return ComposeName(target);
@@ -932,7 +933,7 @@ partial class Dashboard {
             var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
-            string name=route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
+            string name=route=="memory"?ReceiptName(plan.Str("target")):route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
@@ -1888,7 +1889,7 @@ partial class Dashboard {
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
         } else if(route=="config" && (focus=="mem_limit" || focus=="memswap_limit")) {
             caption=ComposeName(r.id)+" · Memory limits";
-            impact="The second limit includes RAM. Both apply when the service is recreated. Lower caps can stop the service. Docker keeps its current limits.";
+            impact="Starts with the saved limits. Preview Docker to apply now, or preview the file for the next recreation. RAM + swap includes both.";
             foreach(var p in n.Map("fileMemory")) {
                 labels[p.Key]=(p.Key=="mem_limit"?"RAM":"RAM + swap")+"   ·   Docker "+LimitValue(p.Key,n.Map("runningMemory").Get(p.Key));
                 options[p.Key]=n.Items("memoryChoices");
@@ -2151,7 +2152,9 @@ partial class Dashboard {
             form.Close(); Edit(new Entry{id=r.id,record=n.Map("rss"),cells=r.cells},"media");
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
-        var preview=Command(form,"Preview change",420,y+33,147); Accent(preview);
+        bool memoryEditor=route=="config" && values.ContainsKey("mem_limit");
+        var live=memoryEditor?Command(form,"Preview Docker",22,y+33,158):null;
+        var preview=Command(form,memoryEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
         Button trial=route=="windows" && !userGroup && n.Str("scope")=="user" && canSet?
             Command(form,"Test and restore",159,y+33,153):null;
         Action refreshDraft=null;
@@ -2213,7 +2216,8 @@ partial class Dashboard {
                 }
             }
             if(route=="config" && result.ContainsKey("mem_limit")) {
-                if(result.All(p=>Object.Equals(p.Value,values[p.Key]))) { error.Text="Change a memory limit to preview it."; return; }
+                var original=sender==live?n.Map("runningMemory"):values;
+                if(result.All(p=>Object.Equals(p.Value,original[p.Key]))) { error.Text=sender==live?"Docker already uses these limits.":"The file already contains these limits."; return; }
                 if(int.Parse(result.Str("mem_limit").TrimEnd('m'))>int.Parse(result.Str("memswap_limit").TrimEnd('m'))) {
                     error.Text="RAM + swap must be at least as large as RAM."; return;
                 }
@@ -2237,6 +2241,11 @@ partial class Dashboard {
             preview.Enabled=false; error.Text="Checking the current values…";
             foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
             try {
+                if(live!=null && sender==live) {
+                    var limits=await Api("memory/preview",new {uid=n.Str("uid"),values=result});
+                    if(!form.IsDisposed && form.Visible && await Confirm(form,caption,"memory",limits,"")) { form.Close(); Reload(true); }
+                    return;
+                }
                 var approval=await Api(route+"/preview",draft);
                 if(form.IsDisposed || !form.Visible) return;
                 if(sender==trial && !approval.Map("plan").Yes("testAndRestore")) {
@@ -2260,6 +2269,7 @@ partial class Dashboard {
             }
         };
         preview.Click+=submit;
+        if(live!=null) live.Click+=submit;
         if(trial!=null) trial.Click+=submit;
         if(impactCheck!=null) impactCheck.Click+=submit;
         return form;
@@ -2983,6 +2993,10 @@ partial class Dashboard {
             target=(archive.ContainsKey("folder")?Path.GetPathRoot(archive.Str("folder")).TrimEnd('\\')+"    ·    ":"")+
                 archive.Str("name")+"    ·    Saved revision "+archive.Str("revision");
         }
+        if(route=="memory") {
+            heading=ServiceName(plan.Str("name"))+" · Live memory limits";
+            target="Currently using "+Capacity(plan.Map("usage").Get("ramBytes"))+" RAM    ·    "+Capacity(plan.Map("usage").Get("swapBytes"))+" swap";
+        }
         if(route=="wsl") target="WSL 2    ·    .wslconfig";
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
         if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
@@ -3094,6 +3108,13 @@ partial class Dashboard {
             Fact(exact,"Image",plan.Map("identity").Str("image"));
             Fact(exact,"Cleanup script",plan.Map("identity").Str("script"));
             impact=plan.Str("after")=="On"?"After 90 quiet seconds, release unused file cache through Docker Desktop WSL. FlareSolverr stays online. Browser sessions block cleanup.":"Stop future cache cleanup. FlareSolverr stays online.";
+        } else if(route=="memory") {
+            foreach(string key in new[]{"mem_limit","memswap_limit"})
+                changes.Rows.Add(LabelFor(key),LimitValue(key,plan.Map("before").Get(key)),LimitValue(key,plan.Map("after").Get(key)));
+            Fact(exact,"Container",plan.Map("identity").Str("uid").Substring(10));
+            Fact(exact,"Started",plan.Map("identity").Str("started"));
+            Fact(exact,"Image",plan.Map("identity").Str("image"));
+            impact="Applies immediately. Lower caps may stop workloads. Alerts tied to the old cap pause. Recreating the service can restore limits from Compose.";
         } else if(route=="restart" || route=="power") {
             if(route=="power") changes.Rows.Add("Container",plan.Str("before"),plan.Str("after"));
             else changes.Rows.Add("Restart policy",PolicyName(plan.Str("before")),PolicyName(plan.Str("after")));
@@ -3374,11 +3395,11 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
-        if(route=="deploy" || route=="restart" || route=="power" || route=="config") {
+        if(route=="deploy" || route=="restart" || route=="power" || route=="config" || route=="memory") {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power"?"":" Failed checks trigger rollback when safe.");
-            var confirm=new TextBox {AccessibleName=route=="config"?"Confirm service name":(route=="restart" || route=="power")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
+            var confirm=new TextBox {AccessibleName=route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

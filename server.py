@@ -480,6 +480,8 @@ def restore_preview(db,request,docker):
     plan = json.loads(body[0])
     if route=="config":
         return deployment.file_preview(db,None,plan)
+    if route=="memory":
+        return deployment.memory_preview(db,dict(uid=plan["identity"]["uid"],values=plan["before"]),plan)
     if route=="restart":
         return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
@@ -600,6 +602,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/power/preview", "/api/power/apply",
                              "/api/idle/preview", "/api/idle/apply",
                              "/api/restart/preview", "/api/restart/apply",
+                             "/api/memory/preview", "/api/memory/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup",
                              "/api/wsl/preview", "/api/wsl/apply",
@@ -722,6 +725,10 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/idle/apply":
                     result = deployment.idle_apply(db,request)
                     reload_settings.set()
+                elif self.path == "/api/memory/preview":
+                    result = deployment.memory_preview(db,request)
+                elif self.path == "/api/memory/apply":
+                    result = deployment.runtime_apply(db,request,"memory")
                 elif self.path == "/api/restart/preview":
                     result = deployment.restart_preview(db,request)
                 elif self.path == "/api/restart/apply":

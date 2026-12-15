@@ -184,6 +184,20 @@ class ComposeDeployment(unittest.TestCase):
             deployment.power_preview(db,request)
         command.assert_not_called()
 
+    def test_live_memory_rechecks_usage_and_keeps_swap_distinct(self):
+        uid = "container:"+"a"*64
+        current = dict(mem_limit="512m",memswap_limit="1024m")
+        smaller = dict(mem_limit="384m",memswap_limit="640m")
+        def sample(*mib):
+            return SimpleNamespace(stdout=" ".join(str(v*1048576) for v in mib).encode())
+        with patch.object(deployment.subprocess,"run",side_effect=[
+                sample(512,512,150,20),sample(512,512,350,20),sample(512,512,150,240),sample(512,1024,150,20)]):
+            usage = deployment.memory_usage(uid,current,smaller)
+            self.assertEqual(usage["swapBytes"],20*1048576)
+            for reason in ("headroom","headroom","disagree"):
+                with self.assertRaisesRegex(ValueError,reason):
+                    deployment.memory_usage(uid,current,smaller)
+
     def test_restart_policy_rolls_back_health_failure_and_blocks_uncertain_writes(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

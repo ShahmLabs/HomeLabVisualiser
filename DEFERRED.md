@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.346 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.347 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -35,6 +35,8 @@ The routine sample met the proposed 2% mean CPU and 500 MB backend RAM targets. 
 Five fresh offscreen processes loaded the installed dashboard at 960 × 675 with a running collector and 1,899 nodes. From test entry through rendering Overview the median was 753 ms (733–787 ms). Opening grouped topology took a median 172 ms (168–214 ms) and expanding all nodes took 98 ms (89–110 ms). The measurement includes rendering to a bitmap and excludes initial collector startup, first-run training, shortcut launch and physical display latency.
 
 ## Remaining verification
+
+- Verify **Inventory → Inspect → Read wear** after accepting UAC. Two physical SSDs matched the Windows inventory. The USB device and virtual disk had no wear action. The unprivileged reader reached the Windows storage method and was denied. Neither a successful elevated query nor a reported percentage is confirmed.
 
 - On December 16 at 00:24 Amman, PocketRisu receipt 12 passed detached startup and the Docker HTTP check in 13.23 seconds. This measures decryption and rehearsal after the checksum check. Production recovery and cutover remain unmeasured.
 - The new link menu recognizes absolute drive paths, network shares, owner-relative paths and HTTP(S) URLs. Verify real Explorer selection, browser handoff and the container menu with the operator. Default-app file opening remains deferred. The automated desktop menu exercise was blocked. The copy entry, path matcher and state colors passed separate checks.

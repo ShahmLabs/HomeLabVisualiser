@@ -1809,7 +1809,9 @@ partial class Dashboard {
             "Leave the API key blank and set days to 0 to link Seerr without expiry. Relink if the key rotates or the container identity changes. Removing the link ends local access.":
             "Set days to 0 for no expiry. Windows protects your saved key. Disconnecting removes local access and leaves the application key valid.");
         {
-            var state=Caption(ConnectionAccess(item)+(current.Yes("noExpiry")?"    ·    No expiry":exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+ArchiveTime(current.Get("deadline")):""),Section,Ink);
+            bool connected=current.Str("state")=="Configured" && !item.Yes("unverified") && !item.Yes("unavailable");
+            string access=connected?"Connected":ConnectionAccess(item);
+            var state=Caption(access+(current.Yes("noExpiry")?"    ·    No expiry":exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+ArchiveTime(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
             var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
                 relink?"Leave the key blank to relink Seerr after rotation. Review the current container before replacing the saved reference.":
@@ -1827,11 +1829,12 @@ partial class Dashboard {
             key.SetBounds(D(188),D(112),D(376),D(28));
             var expiry=Caption("Days (0 = no expiry)",TextFont,Ink);
             expiry.SetBounds(D(22),D(154),D(160),D(27));
-            var days=new NumericUpDown{Minimum=0,Maximum=365,Value=current.Yes("noExpiry")?0:90,AccessibleName="Lifetime in days",Enabled=key.Enabled};
+            bool canExtend=connected && !current.Yes("noExpiry");
+            int initialDays=current.Yes("noExpiry")?0:canExtend && current.Num("deadline")>=Now+90*86400?365:90;
+            var days=new NumericUpDown{Minimum=0,Maximum=365,Value=initialDays,AccessibleName="Lifetime in days",Enabled=key.Enabled};
             days.SetBounds(D(188),D(155),D(120),D(27));
             var renew=Command(form,"Extend local access",334,151,230);
-            renew.Visible=!current.Yes("noExpiry") && current.Str("state")=="Configured" && !item.Yes("unverified") && key.Enabled;
-            key.TextChanged+=delegate { renew.Enabled=key.TextLength==0; };
+            renew.Visible=canExtend;
             var error=Caption("",Small,Amber); error.SetBounds(D(22),D(190),D(545),D(44));
             form.Controls.AddRange(new Control[]{state,note,label,key,expiry,days,error});
             var forget=Command(form,"Review removal",22,242,148); forget.Visible=exists;
@@ -1851,6 +1854,19 @@ partial class Dashboard {
                 form.Shown+=delegate { days.Focus(); };
                 return form;
             }
+            Action updateAccess=delegate {
+                bool extend=canExtend && key.TextLength==0;
+                double until=Now+(int)days.Value*86400;
+                bool later=days.Value==0 || until>current.Num("deadline");
+                renew.Enabled=extend && later;
+                preview.Enabled=key.Enabled && (local || key.TextLength>0);
+                error.ForeColor=extend && !later?Amber:Hint;
+                error.Text=!extend?"":!later?"Choose a later expiry or enter 0 for no expiry.":
+                    days.Value==0?"Access continues until disconnected or invalidated.":"New expiry    "+ArchiveTime(until);
+            };
+            key.TextChanged+=delegate { updateAccess(); };
+            days.ValueChanged+=delegate { updateAccess(); };
+            updateAccess();
             EventHandler check=async delegate(object sender,EventArgs e) {
                 bool remove=sender==forget,extend=sender==renew;
                 bool inside=local && !remove && !extend && key.TextLength==0;
@@ -1859,7 +1875,8 @@ partial class Dashboard {
                 if(!remove) draft["days"]=(int)days.Value;
                 if(!inside && !remove && !extend) draft["key"]=key.Text;
                 key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=renew.Enabled=false;
-                error.Text="Checking the local binding…";
+                error.ForeColor=Hint; error.Text="Checking the local binding…";
+                string failure=null;
                 try {
                     var pending=Api(app+"/preview",draft);
                     draft.Remove("key");
@@ -1874,10 +1891,14 @@ partial class Dashboard {
                         form.Close(); Reload(true);
                     }
                 } catch(Exception ex) {
-                    if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
+                    failure=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
                 } finally {
                     draft.Remove("key");
-                    if(!form.IsDisposed) { days.Enabled=key.Enabled=preview.Enabled=!item.Yes("unavailable"); forget.Enabled=true; renew.Enabled=key.TextLength==0; }
+                    if(!form.IsDisposed) {
+                        days.Enabled=key.Enabled=!item.Yes("unavailable"); forget.Enabled=true;
+                        updateAccess();
+                        if(failure!=null) { error.ForeColor=Amber; error.Text=failure; }
+                    }
                 }
             };
             forget.Click+=check; preview.Click+=check; renew.Click+=check;

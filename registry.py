@@ -326,6 +326,32 @@ def dns_settings(db,snapshot,field):
             row["status"] = "Matches" if "effective" in row else "Configured"
 
 
+def restart_settings(db,containers,services,field):
+    for row in containers:
+        service = f"{row[6]}/{row[7]}"
+        if service not in deployment.RESTART_SERVICES or not deployment.single_service(row,containers):
+            continue
+        uid = "container:"+row[0]
+        policy = row[22]
+        if not deployment.standard_policy(row):
+            continue
+        target = "restart/"+service
+        item = services.get("compose/"+service,{})
+        base = item.get("fileRestartPolicy") if item.get("uid")==uid else None
+        status = "Docker only" if base is None else "Matches" if base==policy else "File differs"
+        impact = "Changes Docker restart behavior immediately. The service keeps running. Recreation can reset the policy."
+        editor = dict(uid=uid,policy=policy,basePolicy=base)
+        if row[4:6]!=["running","healthy"]:
+            status,editor,impact = "Blocked",None,"Wait for the container to be running and healthy."
+        for key in (target,"power/"+service):
+            last = control.latest(db,key)
+            if last and last[2] in ("Pending","Recovery required"):
+                status,editor,impact = last[2],None,"Check the unfinished container change in History."
+                break
+        field("restart",target,"restartPolicy",row[1].lstrip("/"),"Docker","Docker inspect",impact,editor,
+              containerUid=uid,effective=policy,basePolicy=base,status=status,choices=deployment.POLICIES)
+
+
 def read(db, docker, snapshot, variables_only=False):
     rows, editors, missing = [], {}, []
     media_sources = {}
@@ -344,6 +370,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "watch": ("uid","version"),
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
+                "restart": ("uid","policy","basePolicy"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues"),
                 "windows": ("version","target","scope","user","machine","choices"),
@@ -514,7 +541,10 @@ def read(db, docker, snapshot, variables_only=False):
                                 fileChain=service["fileChain"])
                     if tracked:
                         row.update(tracked=tracked.get(key),trackingStatus=service["trackingStatus"],replaced=service["replaced"])
-            for target,item in sorted(deployment.compose_settings(db,containers).items()):
+            services = deployment.compose_settings(db,containers)
+            if not variables_only:
+                restart_settings(db,containers,services,field)
+            for target,item in sorted(services.items()):
                 staged = item.get("desired",{})
                 observed = item.get("observed",{})
                 tracked = item.get("tracked",{})
@@ -682,6 +712,8 @@ def read(db, docker, snapshot, variables_only=False):
                         same = target in media_sources and not media.owner_changed(verified,media_sources[target])
                     elif adapter=="startup":
                         same = verified.get("binding") == editor.get("binding")
+                    elif adapter=="restart":
+                        same = verified["identity"]["uid"]==row["containerUid"]
                     else:
                         same = True
                     if same:

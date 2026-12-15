@@ -617,19 +617,26 @@ def managed_service(db,name,key,uid,action):
     return services[key],version
 
 
+def single_service(row,rows):
+    return (row and len(row)>=33 and row[17] is False and re.fullmatch(r"[a-f0-9]{64}",row[19] or "")
+            and sum(r[6:8]==row[6:8] for r in rows)==1)
+
+
+def standard_policy(row):
+    return row[22] in POLICIES and row[31]==0 and row[32] is False
+
+
 def service_state(uid,db=None,action=None):
     rows = docker()
     row = next((r for r in rows if "container:"+r[0]==uid),None)
-    if (not row or len(row)<23 or row[17] or not re.fullmatch(r"[a-f0-9]{64}",row[19] or "")
-            or sum(r[6:8]==row[6:8] for r in rows)!=1):
+    if not single_service(row,rows):
         raise ValueError("Select a supported, single-instance Compose service.")
     version = None
     if f"{row[6]}/{row[7]}" not in RESTART_SERVICES:
         if db is None or not re.fullmatch(NAME,row[6] or ""):
             raise ValueError("Choose a supported service or a verified visualizer deployment.")
         row,version = managed_service(db,row[6],row[7],uid,action)
-    if row[22] not in POLICIES or cli("container","inspect","--format",
-            "{{.HostConfig.RestartPolicy.MaximumRetryCount}} {{.HostConfig.AutoRemove}}",row[0])!="0 false":
+    if not standard_policy(row):
         raise ValueError("Custom retry limits and auto-removal require the Compose owner.")
     identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
                     restarts=row[13],target=f"restart/{row[6]}/{row[7]}")

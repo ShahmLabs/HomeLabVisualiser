@@ -667,7 +667,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]) or (managed_only and r["access"]=="Read only"):
             continue
-        row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
+        row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if "fileValue" in r:
             row.update(fields(r,"fileValue fileDiffers"))
         if r["adapter"]=="awac":
@@ -1454,6 +1454,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             raise ToolError("Use an exact choice from homelab_settings.")
     if adapter=="settings":
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
+    elif adapter=="restart":
+        draft = dict(uid=editor["uid"],policy=values["restartPolicy"])
     elif adapter=="dns":
         draft = dict(fields(editor,"uid sha256"),ttl=values["ttl"])
     elif adapter=="assistant":

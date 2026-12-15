@@ -160,6 +160,18 @@ try {
                 $_.Value.kind -eq 'container' -and $_.Value.name -ceq $field.owner -and $_.Value.state -eq 'running' -and
                 $_.Value.tag -cmatch '^ollama/ollama(?:[:@]|$)'
             }).Name
+        } elseif ($field.adapter -eq 'restart') {
+            $service = $field.target.Substring(8)
+            $edges = @($inventory.sources.Docker.edges | Where-Object {
+                $_.relation -eq 'instantiated by' -and $_.a -ceq "compose:$service"
+            })
+            if ($edges.Count -ne 1) { throw 'Restart policy requires one Compose instance' }
+            $expected = $edges[0].b
+            $node = $inventory.sources.Docker.nodes.$expected
+            if ($node.kind -ne 'container' -or $node.restartPolicy -cne $field.effective -or
+                ($field.access -eq 'Edit' -and $node.restartTarget -cne $service)) {
+                throw 'Restart policy or edit access disagrees with Docker'
+            }
         } elseif ($field.adapter -eq 'ram') {
             $expected = $field.target.Substring(4)
             $node = $inventory.sources.Docker.nodes.$expected

@@ -37,7 +37,7 @@ FORMAT += """,{{json (index .Config.Labels "com.docker.compose.config-hash")}},{
 FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus}},{{json .HostConfig.CpuQuota}},{{json .HostConfig.CpuPeriod}},{{json .HostConfig.CpusetCpus}},{{json .State.OOMKilled}},{{json .HostConfig.PidsLimit}}"""
 # Keep device IDs, driver options and host paths out of the collector.
 FORMAT += """,[{{range .HostConfig.DeviceRequests}}[{{eq (json .Capabilities) `[["gpu"]]`}},{{.Count}},{{if .DeviceIDs}}true{{else}}false{{end}}],{{end}}null]"""
-
+FORMAT += """,{{json .HostConfig.RestartPolicy.MaximumRetryCount}},{{json .HostConfig.AutoRemove}}"""
 
 _script_analysis = {}
 _task_definitions = []

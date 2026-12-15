@@ -52,6 +52,29 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.patch_preferences(raw+b"\n","web",{"TZ":"Asia/Amman"})
 
+    def test_restart_settings_require_matching_container_and_standard_policy(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        row = [None]*33
+        row[:2] = ["a"*64,"/kavita"]
+        row[4:8] = ["running","healthy","unowned-services","kavita"]
+        row[17],row[19],row[22],row[31],row[32] = False,"b"*64,"always",0,False
+        item = dict(uid="container:"+row[0],fileRestartPolicy="unless-stopped")
+        def settings():
+            result = []
+            registry.restart_settings(db,[row],{"compose/unowned-services/kavita":item},
+                                      lambda *args,**kw:result.append((args[-1],kw["status"])))
+            return result
+        self.assertEqual(settings()[0][1],"File differs")
+        item["uid"] = "container:old"
+        self.assertEqual(settings()[0][1],"Docker only")
+        row[5] = "unhealthy"
+        self.assertEqual(settings(),[(None,"Blocked")])
+        row[5] = "healthy"
+        for row[31],row[32] in ((5,False),(0,True)):
+            self.assertEqual(settings(),[])
+
     def test_restart_policy_rolls_back_health_failure_and_blocks_uncertain_writes(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

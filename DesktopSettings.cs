@@ -271,6 +271,7 @@ partial class Dashboard {
     }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
+        if(n.Str("adapter")=="restart") return PolicyName(n.Str(field));
         if(n.Str("adapter")=="dns") return n.Str(field)+" s";
         object v=n[field];
         if(n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
@@ -1769,6 +1770,13 @@ partial class Dashboard {
                 n.Str("scope")=="user" && n.Get("machine")!=null?
                 "Removing your override restores the machine value ("+WindowsValue(n.Get("machine"),variable)+") for new sessions.":
                 "Existing processes keep their environment. User overrides take priority over machine settings.";
+        } else if(route=="restart") {
+            caption=ServiceName(r.cells[0])+" · Restart policy";
+            labels["policy"]="Docker"+(n.Get("basePolicy")==null?"":"   ·   Base file "+PolicyName(n.Str("basePolicy")));
+            options["policy"]=new object[]{"no","on-failure","unless-stopped","always"};
+            values["policy"]=n.Str("policy");
+            draft["uid"]=n.Str("uid");
+            impact="Applies immediately without restarting the container. Recreating it can restore the Compose policy.";
         } else if(route=="config") {
             if(n.Map("fileValues").Count==0) return null;
             caption=ComposeName(r.id)+" · Base file";
@@ -1917,7 +1925,8 @@ partial class Dashboard {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
                 string preference=userGroup?k:n.Str("key",focus);
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
-                foreach(var v in options[k]) combo.Items.Add(route=="media" || route=="assistant"?LimitValue(k,v):
+                foreach(var v in options[k]) combo.Items.Add(route=="restart"?PolicyName((string)v):
+                    route=="media" || route=="assistant"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && PlainPreference(preference)?
                         (v==null?"Inherit":Val(v)):
@@ -2082,6 +2091,9 @@ partial class Dashboard {
                     }).ToArray();
                 if(changes.Length==0) { error.Text="Change a preference to preview it."; return; }
                 draft["changes"]=changes;
+            } else if(route=="restart") {
+                if(Equals(result["policy"],values["policy"])) { error.Text="Choose a different restart policy."; return; }
+                draft["policy"]=result["policy"];
             } else if(route=="latency" || route=="ram" || route=="startup" || route=="windows") foreach(var p in result) draft[p.Key]=p.Value;
             else draft["values"]=result;
             if(route=="assistant") draft["modelDigest"]=result["model"]==null?null:n.Map("digests").Get((string)result["model"]);

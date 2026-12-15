@@ -874,6 +874,7 @@ partial class Dashboard {
                         show(n.Str("status")=="Default"?"Default":"Stored",SettingValue(n,"stored"));
                     if(n.ContainsKey("desired") && SettingValue(n,"effective")!=SettingValue(n,"desired") &&
                         SettingValue(n,"stored")!=SettingValue(n,"desired")) show(n.Str("adapter")=="compose"?"Staged":"Desired",SettingValue(n,"desired"));
+                    if(n.Get("basePolicy")!=null) show("Base file",PolicyName(n.Str("basePolicy")));
                     if(n.Str("adapter")=="watch") show("Windows service",n.Str("owner")+"    ·    "+n.Str("serviceState"));
                     if(n.Str("adapter")=="dns" && n.ContainsKey("checkedAt")) show("UDP and TCP",When(n.Get("checkedAt")));
                     if(n.Str("adapter")=="ram") {
@@ -891,7 +892,8 @@ partial class Dashboard {
                     if(n.Str("adapter")=="assistant") {
                         show("Choices",String.Join(", ",n.Items("choices").Select(v=>LimitValue(n.Str("key"),v))));
                         show("Model digest",n.Str("modelDigest"));
-                    } else if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
+                    } else if(n.Str("adapter")=="restart") show("Choices",String.Join(", ",n.Items("choices").Cast<string>().Select(PolicyName)));
+                    else if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
                 if(n.ContainsKey("fileValue")) {

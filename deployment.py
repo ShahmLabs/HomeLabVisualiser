@@ -2163,7 +2163,7 @@ def proxy_map_plan(db,draft,item,row,restore):
 
 def saved_media(db):
     # Walk verified edits backwards in memory. Stop at any gap in the shared file's history.
-    pending,seen,resolved = {},set(),set()
+    saves,closed,resolved = {},set(),set()
     path = mapping.ROOTS[0]/"unowned-services"/"compose.canonical.json"
     data = None
     for rid,body,outcome in db.execute("""SELECT id,plan,outcome FROM control_changes
@@ -2188,15 +2188,35 @@ def saved_media(db):
                 actual,data = patch_preferences(data,name,plan["before"])
                 if actual!=plan["after"] or hashlib.sha256(data).hexdigest()!=plan["sha256"]:
                     break
-            keys = plan["after"].keys()
-            if (name not in seen and "recreate" not in plan and name in MEDIA_MODELS and plan["before"]==plan["running"]
-                    and media_fields(keys)):
-                pending[plan["serviceTarget"]] = rid,plan,current
-            seen.add(name)
-            if seen.issuperset(MEDIA_MODELS):
+            if name in MEDIA_MODELS and name not in closed:
+                latest = saves.get(name)
+                if ("recreate" in plan or not media_fields(plan["after"].keys()) or
+                        latest and any(plan[k]!=latest[k] for k in ("uid","layers","serviceTarget"))):
+                    closed.add(name)
+                elif latest is None:
+                    saves[name] = dict(plan,savedReceipts=[rid])
+                else:
+                    # Walk back to Docker's original values, keeping the newest edit to each field.
+                    latest["before"].update(plan["before"])
+                    latest["after"] = {**plan["after"],**latest["after"]}
+                    latest["running"] = {**plan["running"],**latest["running"]}
+                    latest["savedReceipts"].append(rid)
+            if closed.issuperset(MEDIA_MODELS):
                 break
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
             break
+    pending = {}
+    for plan in saves.values():
+        before,after = plan["before"],plan["after"]
+        if before!=plan["running"] or before==after:
+            continue
+        # A reverted timing edit drops the whole group. A real change needs all four timings.
+        keys = {k for k in MEDIA_ENV & before.keys() if before[k]!=after[k]}
+        if probe_part(before)!=probe_part(after):
+            keys.update(PROBE_CHOICES)
+        for field in ("before","after","running"):
+            plan[field] = {k:v for k,v in plan[field].items() if k in keys}
+        pending[plan["serviceTarget"]] = plan["savedReceipts"][0],plan,current
     return pending
 
 
@@ -2598,7 +2618,7 @@ def file_plan(db,draft,restore=None):
         prior_file = original.decode()
         model = mapping.project_config(project,paths)
         hashes = mapping.project_config(project,paths,hashes=True,replacement=prior_file)
-        plan.update(savedReceipt=saved,before=values,after=before,sha256=proposed,proposed=stamps[index],
+        plan.update(savedReceipt=saved,savedReceipts=prior["savedReceipts"],before=values,after=before,sha256=proposed,proposed=stamps[index],
                     creationMatches=hashes.get(service)==row[19])
         recreate = True
     if recreate:

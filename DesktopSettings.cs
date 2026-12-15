@@ -3662,7 +3662,7 @@ partial class Dashboard {
             Fact(exact,"File",Path.GetFileName(plan.Str("path")));
             Fact(exact,"File order",plan.Str("fileChain"));
             bool saved=plan.ContainsKey("savedReceipt");
-            if(saved) Fact(exact,"Save receipt",plan.Str("savedReceipt"));
+            if(saved) Fact(exact,"Save receipts",String.Join(", ",plan.Items("savedReceipts")));
             Fact(exact,saved?"Rollback SHA-256":"Before SHA-256",plan.Str("sha256"));
             Fact(exact,saved?"Saved SHA-256":"After SHA-256",plan.Str("proposed"));
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");

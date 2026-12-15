@@ -1106,7 +1106,7 @@ def remember(adapter, approval):
     view = fields(plan,"target scope action key name path app section health version revision before after values effectiveBefore effective originBefore originAfter pythonStartup limit policy baseline fileChain observed tracking")
     view["impact"] = IMPACT[adapter]
     if adapter=="config":
-        view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings savedReceipt"))
+        view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings savedReceipt savedReceipts"))
         if "recreate" in plan:
             view["recreate"] = fields(plan["recreate"],"previous creation historical proposed image started backup backupId")
             view["impact"] = f"Save the file and replace {plan['name']} now. Requests may fail during restart. No image pull or dependency changes."

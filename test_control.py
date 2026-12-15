@@ -59,21 +59,32 @@ class ComposeDeployment(unittest.TestCase):
         data = json.dumps(dict(services=services),indent=2).replace("\n","\r\n").encode()
         def digest(content):
             return hashlib.sha256(content).hexdigest()
-        for app in services:
-            after = dict(TZ="Asia/Amman")
-            if app=="sonarr":
+        for app,after in [("sonarr",dict(TZ="Asia/Amman")),("radarr",dict(TZ="Asia/Amman")),
+                          ("sonarr",dict(TZ="Etc/UTC")),("sonarr",{})]:
+            if not after:
                 after.update(interval="45s",timeout="10s",start_period="90s",retries="3")
                 with self.assertRaises(ValueError):
                     deployment.patch_preferences(data,app,dict(after,restart="no"))
             before,changed = deployment.patch_preferences(data,app,after)
             self.assertEqual(deployment.patch_preferences(changed,app,before)[1],data)
+            running = dict(before)
+            if "TZ" in running:
+                running["TZ"] = "UTC"
             plan = dict(name=app,path=str(path),serviceTarget="compose/unowned-services/"+app,
-                        sha256=digest(data),proposed=digest(changed),after=after,before=before,running=before)
+                        uid=app,layers="same",sha256=digest(data),proposed=digest(changed),after=after,before=before,running=running)
             db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES('config/unowned-services',1,?,?,'test','Verified')""",(digest(data),json.dumps(plan)))
             data = changed
         with patch("network.read_config",return_value=(data.decode(),digest(data))) as read:
-            self.assertEqual(set(deployment.saved_media(db)),{"compose/unowned-services/"+app for app in services})
+            pending = deployment.saved_media(db)
+            self.assertEqual(set(pending),{"compose/unowned-services/"+app for app in services})
+            rid,merged,_ = pending["compose/unowned-services/sonarr"]
+            self.assertEqual((rid,merged["savedReceipts"]),(4,[4,3,1]))
+            self.assertEqual(merged["after"],dict(after,TZ="Etc/UTC"))
+            self.assertEqual(merged["before"],dict(before,TZ="UTC"))
+            _,restored = deployment.patch_preferences(data,"sonarr",merged["before"])
+            self.assertEqual(json.loads(restored)["services"]["radarr"]["environment"]["TZ"],"Asia/Amman")
+            self.assertEqual(deployment.patch_preferences(restored,"sonarr",merged["after"])[1],data)
             read.return_value = (data.decode()+" ",digest(data+b" "))
             self.assertFalse(deployment.saved_media(db))
 

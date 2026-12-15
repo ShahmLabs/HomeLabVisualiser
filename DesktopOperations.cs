@@ -434,6 +434,13 @@ partial class Dashboard {
             add("Source",n.Str("source"));
             add("Observed",When(n.Get("observed")));
             add("Change",Sentence(n.Str("change")));
+            foreach(string side in new[]{"before","after"}) {
+                var link=n.Map(side);
+                if(link.Count==0) continue;
+                add(Sentence(side),LinkMatch(link));
+                add("Peer ID",link.Str("peer"));
+            }
+            if(n.ContainsKey("before")) add("Evidence","Inferred from collector matches at scan time.");
             return;
         }
         if(Board=="Docker activity") {

@@ -656,9 +656,23 @@ partial class Dashboard {
         }
     }
 
+    static string LinkMatch(Obj link) {
+        return Sentence(link.Str("relation"))+" · "+DisplayName(link.Str("peerName"))+
+            (link.Str("endpoint")==""?"":" · "+link.Str("endpoint"));
+    }
+    static string ActivityChange(Obj e,string id) {
+        if(!e.ContainsKey("before")) return Sentence(e.Str("change"));
+        if(e.Str("uid")!=id && e.Map("before").Str("peer")==id && e.Map("after").Str("peer")==id)
+            return "Port or protocol changed for "+DisplayName(e.Str("name"))+" (inferred)";
+        if(e.Str("uid")!=id)
+            return (e.Map("after").Str("peer")==id?"Matched by ":"Lost match from ")+DisplayName(e.Str("name"))+" (inferred)";
+        return Sentence(e.Str("change"))+" (inferred) · "+String.Join(" → ",new[]{e.Map("before"),e.Map("after")}
+            .Where(link=>link.Count>0).Select(LinkMatch));
+    }
     void ComponentActivity(Form f,string id) {
-        var changes=snapshot.Rows("events").Where(e=>e.Str("uid")==id)
-            .Select(e=>new {at=e.Num("observed"),text=Sentence(e.Str("change")),source=e.Str("source")});
+        var changes=snapshot.Rows("events").Where(e=>e.Str("uid")==id ||
+                e.ContainsKey("before") && (e.Map("before").Str("peer")==id || e.Map("after").Str("peer")==id))
+            .Select(e=>new {at=e.Num("observed"),text=ActivityChange(e,id),source=e.Str("source")});
         var incidents=snapshot.Rows("incidents").Where(e=>e.Str("uid")==id).ToArray();
         var activity=changes.Concat(incidents.Select(e=>new {at=e.Num("opened"),text=e.Str("symptom"),source=e.Str("source")}))
             .Concat(incidents.Where(e=>e.Get("acknowledged")!=null)

@@ -34,7 +34,7 @@ import verification
 from discovery import docker, volume_inventory, DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, wud_hevc_overlap, admission, container_logs, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
-from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_batch, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
+from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_batch, docker_notice, docker_resume, history, incident_context, initialize, record, record_links, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -286,8 +286,13 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         for key in ("records","cleanupRecords","hevcRecords","hevcRefresh","vhdxRecords","vhdxRefresh","guardRecords","guardRefresh","notificationRecords","notificationRefresh","upgradeRecords","upgradeRefresh"):
             sources["Events"].pop(key,None)
     changes = db.execute("SELECT * FROM changes ORDER BY rowid DESC LIMIT 200").fetchall()
-    events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
-              for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
+    if scanned_at is not None:
+        with db:
+            record_links(db,sources,config["values"],time.time())
+    events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change,
+                   **(json.loads(body) if body else {}))
+              for seq, at, source, uid, name, change, body in db.execute(
+                  "SELECT e.*,l.body FROM events e LEFT JOIN link_event l USING(sequence) ORDER BY e.sequence DESC LIMIT 200")]
     snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events)
     snapshot.update(history(db,snapshot))

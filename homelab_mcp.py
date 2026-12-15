@@ -505,7 +505,7 @@ def inventory(snap):
 @mcp.tool(annotations=READ)
 def homelab_activity(view: Literal["events","notices","changes"]="events", component_id: str="",
                      query: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Docker lifecycle receipts, stream interruptions or observed inventory changes. Delivery summarizes up to 500 retained events across all containers before filtering. Delays include replay and clock differences. Clock-ahead events are counted separately. Notices count attempts, not distinct lost events."""
+    """Docker lifecycle receipts, stream interruptions or observed inventory changes. Match changes include inferred before/after peers and ports, not verified traffic. Delivery summarizes up to 500 retained events across all containers before filtering. Delays include replay and clock differences. Clock-ahead events are counted separately. Notices count attempts, not distinct lost events."""
     data = api("activity")
     result = fields(data,"status ai busy checkpoint delivery")
     if view=="notices":
@@ -520,11 +520,14 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
     for event in (data["events"] if view=="events" else snap.get("events",[])):
         uid = event["uid"]
         identity = reference(uid)
-        if component_id and component_id!=identity:
+        matches = {side:dict(componentId=reference(event[side]["peer"]),evidence="correlated",
+                             **fields(event[side],"relation endpoint"))
+                   for side in ("before","after") if event.get(side)}
+        if component_id and component_id!=identity and not any(p["componentId"]==component_id for p in matches.values()):
             continue
         node = components.get(uid)
         row = fields(event,"sequence observed source change action received delayMs")
-        row.update(componentId=identity,currentName=node["name"] if node else None,
+        row.update(matches,componentId=identity,currentName=node["name"] if node else None,
                    freshness=node["freshness"] if node else "No current observation")
         rows.append(row)
     return dict(result,**page(rows,query,offset,limit))

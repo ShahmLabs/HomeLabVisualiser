@@ -284,6 +284,8 @@ The watcher requests up to five minutes of replay, deduplicates by timestamp, co
 
 Use `homelab_container_logs(component_id=...)` or authenticated `POST /api/container-logs` with a discovered container `uid`. Times are Unix seconds. The dashboard uses local time.
 
+**Operations → Recent changes** records inferred target changes for proxy routes, Kuma monitors and resident models managed by AWAC. Inspect a change for peer identities before and after, including the port where known. Component Activity and `homelab_activity(view="changes", component_id=...)` include both sides. The first complete scan establishes a baseline. Missing, stale or failed inputs and incomplete proxy scans preserve the last comparison. Times indicate when a difference was detected. A lost match can mean ambiguity and does not establish an outage.
+
 Use **homelab_activity** to read events, stream notices or observed inventory changes over MCP. Filter by component ID to avoid matching another container that reused a name. The inventory and stream have separate sequences. Listening describes the running watcher, with no guarantee that the engine retained every event.
 
 For a scheduler incident, pass its `componentId` to **homelab_task_runs**. You can also use a task or execution ID from inventory. Set `review_only` to find failures and sync holds. Pass a returned `runId` as `run_id` for the ordered timeline with record numbers, action results and redacted hold categories. Times are Unix seconds. The `selectedForCheck` flag identifies the run used for the current check, which can precede a run still in progress. A scheduler completion event alone does not establish application success.

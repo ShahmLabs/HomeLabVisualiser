@@ -118,6 +118,37 @@ class InventoryTests(unittest.TestCase):
     def collect(self, probe):
         return json.loads(scan(self.db, {"Docker": probe}))
 
+    def test_link_journal_survives_failed_reads_and_expires_with_events(self):
+        import monitoring,time
+        now = time.time()
+        docker = dict(nodes={"old":dict(name="api"),"new":dict(name="api")},observed=now)
+        edge = dict(a="route",b="old",relation="proxies to",internal="http port 80")
+        proxy = dict(nodes={"route":dict(name="web")},edges=[edge],observed=now)
+        def collect():
+            monitoring.record_links(self.db,dict(Proxy=proxy,Docker=docker),{},now)
+        collect()
+        proxy["edges"] = []
+        docker["error"] = "Timeout"
+        collect()
+        docker.pop("error")
+        proxy["skipped"] = 1
+        collect()
+        proxy["skipped"] = 0
+        edge["b"] = "new"
+        proxy["edges"] = [edge]
+        collect()
+        collect()
+        edge["internal"] = "http port 8080"
+        collect()
+        proxy["edges"] = []
+        collect()
+        self.assertEqual([r[0] for r in self.db.execute("SELECT change FROM events ORDER BY sequence")],
+                         ["match changed","match changed","match lost"])
+        first = json.loads(self.db.execute("SELECT body FROM link_event ORDER BY sequence").fetchone()[0])
+        self.assertEqual((first["before"]["peer"],first["after"]["peer"]),("old","new"))
+        self.db.execute("DELETE FROM events")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM link_event").fetchone()[0],0)
+
     def test_component_notes_reject_stale_writes_and_stay_out_of_topology(self):
         import server,settings
         note = dict(uid="service:sample",version="",sealed="private note")

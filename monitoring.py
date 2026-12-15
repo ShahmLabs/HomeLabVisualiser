@@ -59,6 +59,10 @@ def initialize(db):
             sequence INTEGER PRIMARY KEY AUTOINCREMENT, observed REAL, source TEXT, uid TEXT,
             name TEXT, change TEXT
         );
+        CREATE TABLE IF NOT EXISTS link_baseline(source TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS link_event(sequence INTEGER PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS prune_link_event AFTER DELETE ON events
+            BEGIN DELETE FROM link_event WHERE sequence=OLD.sequence; END;
         CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS component_notes(uid TEXT PRIMARY KEY, version TEXT NOT NULL, sealed TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS verification(
@@ -84,6 +88,45 @@ def initialize(db):
         );
         CREATE TABLE IF NOT EXISTS docker_checkpoint(id INTEGER PRIMARY KEY, observed INTEGER);
     """)
+
+
+def record_links(db, sources, config, at):
+    snapshot = dict(sources=sources,effective=config)
+    for source,relation,inputs in (
+        ("Proxy","proxies to",("Proxy","Docker")),
+        ("Kuma","possible monitor target",("Kuma","Docker","Proxy")),
+        ("Ollama","managed by",("Ollama","AWAC")),
+    ):
+        if not all(key in sources and fresh(snapshot,sources[key]) for key in inputs):
+            continue
+        if "Proxy" in inputs and sources["Proxy"].get("skipped"):
+            continue
+        current = sources[source]
+        links = {}
+        for edge in current.get("edges",[]):
+            if edge["relation"]!=relation:
+                continue
+            uid,target = edge["a"],edge["b"]
+            peer = next(sources[k]["nodes"][target] for k in inputs if target in sources[k]["nodes"])
+            port = edge.get("internal","")
+            if source=="Kuma":
+                port = str(current["nodes"][uid]["port"])
+            links[uid] = dict(name=current["nodes"][uid]["name"],peer=target,
+                              peerName=peer["name"],relation=relation,endpoint=port)
+        prior = db.execute("SELECT body FROM link_baseline WHERE source=?",(source,)).fetchone()
+        if prior:
+            old = json.loads(prior[0])
+            if old==links:
+                continue
+            for uid in sorted(old.keys() | links.keys()):
+                before,after = old.get(uid),links.get(uid)
+                if before and after and (before["peer"],before["endpoint"])==(after["peer"],after["endpoint"]):
+                    continue
+                change = "match changed" if before and after else "match found" if after else "match lost"
+                seq = db.execute("INSERT INTO events(observed,source,uid,name,change) VALUES(?,?,?,?,?)",
+                                 (at,source,uid,(after or before)["name"],change)).lastrowid
+                db.execute("INSERT INTO link_event VALUES(?,?)",(seq,json.dumps(dict(before=before,after=after))))
+        db.execute("REPLACE INTO link_baseline VALUES(?,?)",(source,json.dumps(links)))
 
 
 def docker_event(db, line):

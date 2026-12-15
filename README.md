@@ -1,4 +1,6 @@
-# Homelab Visualizer 0.182
+# Homelab Visualizer 0.183
+
+For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 

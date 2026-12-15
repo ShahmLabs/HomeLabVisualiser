@@ -218,7 +218,7 @@ partial class Dashboard {
         return groupBy=="Stack"?ServiceName(raw):raw;
     }
     void BuildOverview(Func<Obj,string> ratio,Obj[] edges) {
-        dots.Clear(); hover=null;
+        visibleDots.Clear(); dots.Clear(); hover=null;
         var kinds=new Dictionary<string,MapDot>();
         var groups=GroupMembership(groupBy,mapLabels);
         if(mapLevels.Count>0) {
@@ -453,7 +453,7 @@ partial class Dashboard {
     }
     void SetGraphMode(bool nodesVisible,bool expanded) {
         if(spread!=expanded || !nodesVisible) { zoom=1; shift=PointF.Empty; }
-        individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
+        visibleDots.Clear(); individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
         detailMode.Text=individual?"Group nodes":"All nodes";
         spreadMode.Text=spread?"Compact":"Expand";
         Arrange(); canvas.Invalidate();
@@ -473,12 +473,14 @@ partial class Dashboard {
         if(next==1) shift=PointF.Empty;
         zoom=next; hover=null; canvas.Invalidate();
     }
+    readonly List<MapDot> visibleDots=new List<MapDot>();
     MapDot HitGraph(Point p) {
-        if(p.Y<D(44) || p.Y>canvas.Height-D(71)) return null;
+        if(!canvas.ClientRectangle.Contains(p) || p.Y<D(43) || p.Y>=canvas.Height-D(72) ||
+            (minimap.Visible && minimap.Bounds.Contains(p))) return null;
         MapDot best=null;
         float distance=float.MaxValue;
-        foreach(var dot in individual?(IEnumerable<MapDot>)dots.Values:hubs) {
-            float dx=p.X-dot.screen.X,dy=p.Y-dot.screen.Y,r=Math.Max(D(5),dot.radius);
+        foreach(var dot in visibleDots) {
+            float dx=p.X-dot.screen.X,dy=p.Y-dot.screen.Y,r=dot.radius;
             float d=dx*dx+dy*dy;
             if(d<distance && d<=r*r) { best=dot; distance=d; }
         }
@@ -803,10 +805,13 @@ partial class Dashboard {
             minimap.Invalidate();
         }
         minimap.Visible=showMini;
+        visibleDots.Clear();
         foreach(var d in points) {
-            float r=d.radius;
-            d.caption=d.screen.X < -r || d.screen.X>canvas.Width+r || d.screen.Y < -r || d.screen.Y>canvas.Height+r?
-                Rectangle.Empty:NodeCaption(d,unit,spacing);
+            float r=d.radius+1;
+            d.caption=Rectangle.Empty;
+            if(d.screen.X < -r || d.screen.X>viewport.Right+r || d.screen.Y<viewport.Top-r || d.screen.Y>viewport.Bottom+r) continue;
+            visibleDots.Add(d);
+            d.caption=NodeCaption(d,unit,spacing);
         }
         if(clusters) foreach(var hub in hubs) {
             int x=(int)(center.X+shift.X+(hub.x-graphSide*.5f)*unit);
@@ -819,7 +824,7 @@ partial class Dashboard {
         }
         int clusterLabels=labels.Count;
         var blockers=new Dictionary<MapDot,RectangleF>();
-        if(focused.Length>0 && !dense) foreach(var d in points) {
+        if(focused.Length>0 && !dense) foreach(var d in visibleDots) {
             float r=d.radius+D(4);
             var box=new RectangleF(d.screen.X-r,d.screen.Y-r,2*r,2*r);
             if(!box.IntersectsWith(viewport)) continue;
@@ -904,9 +909,8 @@ partial class Dashboard {
             foreach(var tag in labels) {
                 ink.Text(tag.Item2,Small,tag.Item1,tag.Item3,flags,fill);
             }
-            foreach(var d in points) {
+            foreach(var d in visibleDots) {
                 float x=d.screen.X,y=d.screen.Y,r=d.radius;
-                if(x<-r || x>canvas.Width+r || y<-r || y>canvas.Height+r) continue;
                 bool match=filtered && (individual?matches:kinds).Contains(d.id);
                 bool from=incoming.Contains(d),to=outgoing.Contains(d);
                 bool dim=active!=null?d!=active && !from && !to:filtered && !match;

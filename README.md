@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.244
+# Homelab Visualizer 0.245
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -9,6 +9,10 @@ In **Inventory**, search `port:5353` for exact local TCP and UDP port matches. S
 The Network collector uses [GetExtendedUdpTable](https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedudptable) for IPv4 and IPv6 and falls back to CIM if the read fails. The standalone PowerShell inventory still includes CIM UDP readings.
 
 Under **Verification → Run checks**, show all results and inspect **Windows shortcuts**. The collector compares the link targets, arguments and working folders with the current release. A missing optional registration is expected when startup was never configured. Windows may identify the link used to launch the collector. Invoking a Startup link manually can give the same result as signing in. This check cannot establish whether Task Manager or policy allows automatic launch. Use `homelab_verify(run=True, local_only=True)` to refresh verification and return the local checks. Diagnostics record the last result under `verificationAtRun.shortcuts`. The separate `startupConfigured` flag reflects the installation manifest.
+
+In **Operations → WUD updates**, select the coordinator and choose **Edit times**. The two Amman schedules are 07:12 and 19:12 (original) or 10:32:30 and 22:32:30 (later). Both run daily. The later pair allows more time for HEVC to finish. It cannot guarantee an idle window. Neither option starts a job or relaxes WUD checks. A future update may restart Open WebUI. MCP accepts `homelab_preview(target="startup/wudLater", values={"laterSchedule":true})` for the later pair or false for the original.
+
+Changes require the schedule-capable broker installed with `Install.ps1 -BrokerOnly` from this release in elevated PowerShell. Older brokers keep their previous capabilities. The task must be idle, more than 20 minutes from either schedule, and match the reviewed task, runner, account and next start. The broker backs up the XML in its protected folder, updates only the two triggers, verifies permissions and the next run, and attempts reversal on a mismatch when the task identity still matches. Use History to preview a reversal. Reverting cannot undo work from a completed update.
 
 In **Operations → WUD updates**, open the coordinator. A possible overlap appears when a completed HEVC run from the last seven days lasted long enough to reach the next WUD start if repeated at the next HEVC start. Only retained complete runs count. A missing warning does not establish availability. **Attempts** measures the time each named task ran inside the report window, counting simultaneous instances once. Older reports may retain counts only. Scheduler overlap alone cannot establish why a check failed.
 

@@ -991,7 +991,8 @@ partial class Dashboard {
     }
     async void DeploySaved(string target,Obj editor) {
         try {
-            if(target.StartsWith("probes/")) target="compose/"+target.Substring(7);
+            if(target.StartsWith("probes/") || target.StartsWith("limits/") || target.StartsWith("restart/"))
+                target="compose/"+target.Substring(target.IndexOf('/')+1);
             var draft=new {target,savedReceipt=editor.Get("savedReceipt"),values=editor.Map("savedValues"),recreate=true};
             var approval=await Api("config/preview",draft);
             if(!IsDisposed && await Confirm(this,"Deploy saved change","config",approval,"")) Navigate("History");
@@ -3722,7 +3723,7 @@ partial class Dashboard {
                 Fact(exact,"Previous service hash",proof.Str("previous"));
                 Fact(exact,"Proposed service hash",proof.Str("proposed"));
                 impact=saved?"Replaces this service using the saved file. Requests may fail. Rollback restores the file and service from before the save.":
-                    "Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash. Current limits stay in place.":"The image and config folder stay in place.");
+                    "Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash.":"The image and config folder stay in place.");
             }
             if(plan.Str("target")=="config/photoprism/options")
                 impact="Saves options.yml and checks PhotoPrism configuration. No restart or rebuild. The running process may still use earlier settings.";

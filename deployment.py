@@ -1482,7 +1482,8 @@ def probe_part(values):
 
 
 def media_fields(keys):
-    return bool(keys) and (keys<=MEDIA_ENV or PROBE_CHOICES.keys()<=keys<=PROBE_CHOICES.keys()|MEDIA_ENV)
+    return (keys=={"restart"} or keys==set(MEMORY_KEYS) or
+            bool(keys) and (keys<=MEDIA_ENV or PROBE_CHOICES.keys()<=keys<=PROBE_CHOICES.keys()|MEDIA_ENV))
 
 
 def current_probe(row,item,keys):
@@ -1924,7 +1925,10 @@ def compose_settings(db,rows):
                 item["flareAlias"] = "Omitted"
             if target in pending:
                 receipt,plan,current = pending[target]
-                running = current_probe(row,item,plan["after"].keys()) if "interval" in plan["after"] else item["observed"]
+                running = (current_probe(row,item,plan["after"].keys()) if "interval" in plan["after"] else
+                           {"restart":row[22]} if "restart" in plan["after"] else
+                           {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if "mem_limit" in plan["after"] else
+                           item["observed"])
                 if (plan["uid"]==item["uid"] and current==network.read_config(path)[1]
                         and all(running.get(k)==v for k,v in plan["before"].items())):
                     item.update(savedReceipt=receipt,savedValues=plan["after"])
@@ -1959,7 +1963,8 @@ def matching_probe(row,service):
             and all(service.get("healthcheck",{}).get(k)==v for k,v in compose_probe(schedule).items()))
 
 
-# Reviewed fingerprints with TZ, S6_VERBOSITY and probe timings reset. The command stays pinned.
+# Reset editable fields to their reviewed values before checking the rest of the model.
+MEDIA_RAM_MIB = {"prowlarr":(512,1024),"sonarr":(640,896),"radarr":(384,896),"lidarr":(384,896)}
 MEDIA_MODELS = {
     "prowlarr":"6bca5db5389c9765b656504b96087d2c4d191589408aae549e792a90472bab88",
     "sonarr":"2ed00091a8b0eb83355307b4e187447166fb5e6bf1f2113d57a4fe1ee1936645",
@@ -2012,18 +2017,31 @@ def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
     app = plan["name"]
     if (app not in MEDIA_MODELS or plan["serviceTarget"]!="compose/unowned-services/"+app
             or plan["fileChain"] not in ("Same files","Map has additional layers")
-            or not media_fields(plan["after"].keys()) or plan["before"]!=plan["running"]):
+            or not media_fields(plan["after"].keys()) or plan["before"].keys()!=plan["after"].keys()
+            or plan["before"]!=plan["running"]):
         raise ValueError("Recreation requires matching media service files and current Docker settings.")
     for prefix in ("power","memory","restart"):
         control.check_recovery(control.latest(db,prefix+"/unowned-services/"+app),"set")
     if any(m["state"]!="Absent" for m in maintenance.markers().values()):
         raise ValueError("Wait for maintenance requests to clear.")
     service = model["services"][app]
-    normalized = dict(service,environment=dict(service["environment"],TZ="Asia/Amman",S6_VERBOSITY="1"))
+    normalized = dict(service,environment=dict(service["environment"],TZ="Asia/Amman",S6_VERBOSITY="1"),
+                      restart="unless-stopped")
+    normalized.update({k:str(n*1048576) for k,n in zip(MEMORY_KEYS,MEDIA_RAM_MIB[app])})
     normalized["healthcheck"] = dict(service.get("healthcheck",{}),interval="1m0s",timeout="10s",start_period="1m30s",retries=3)
     if media.digest(dict(service=normalized,networks=model["networks"]))!=MEDIA_MODELS[app]:
         raise ValueError("The reviewed application model changed. Use file preview only.")
     original = dict(service)
+    if service.get("restart") not in POLICIES:
+        raise ValueError("Check the Compose restart policy.")
+    limits = {k:f"{mapping.memory_bytes(service[k])//1048576}m" for k in MEMORY_KEYS}
+    if any(str(mapping.memory_bytes(v))!=service[k] for k,v in memory_limits(limits).items()):
+        raise ValueError("Check the Compose memory limits.")
+    if "restart" in plan["before"]:
+        original["restart"] = plan["before"]["restart"]
+    if "mem_limit" in plan["before"]:
+        original.update({k:str(mapping.memory_bytes(v)) for k,v in memory_limits(plan["before"]).items()})
+        memory_usage(plan["uid"],plan["before"],plan["after"])
     if "interval" in plan["before"]:
         original["healthcheck"] = {**service["healthcheck"],**compose_probe(probe_part(plan["before"]))}
     original["environment"] = {**service["environment"],**{k:v for k,v in plan["before"].items() if k in MEDIA_ENV}}
@@ -2095,10 +2113,12 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
             binding = media.endpoint(app,rows)
             service = model["services"][app]
             if (binding["uid"]!=plan["uid"] or targets[0][19]!=proof["creation"]
-                    or targets[0][20:22]!=[mapping.memory_bytes(service[k]) for k in MEMORY_KEYS]
-                    or targets[0][22]!=service.get("restart","no")
+                    or targets[0][20:22]!=[mapping.memory_bytes(plan["before"].get(k,service[k])) for k in MEMORY_KEYS]
+                    or targets[0][22]!=plan["before"].get("restart",service.get("restart","no"))
                     or ("interval" in plan["before"] and probe_schedule(targets[0])!=probe_part(plan["before"]))):
                 raise ValueError("Service changed before recreation.")
+            if "mem_limit" in plan["before"]:
+                memory_usage(plan["uid"],plan["before"],plan["after"])
             media_idle(app,binding)
             if time.time()>=plan["expires"]:
                 raise ValueError("Approval expired before recreation.")
@@ -2106,6 +2126,8 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
         compose_up_one("unowned-services",paths,app)
         rows = docker()
         binding = media_check(app,rows,model,expected)
+        if "mem_limit" in plan["before"]:
+            memory_usage(binding["uid"],plan["before" if reverse else "after"])
         if (project_peers(rows,app)!=proof["peers"] or binding["image"]!=proof["image"]
                 or not reverse and binding["uid"]==plan["uid"]):
             raise ValueError("Could not verify the replacement and siblings.")
@@ -2214,7 +2236,8 @@ def saved_media(db):
             if name in MEDIA_MODELS and name not in closed:
                 latest = saves.get(name)
                 if ("recreate" in plan or not media_fields(plan["after"].keys()) or
-                        latest and any(plan[k]!=latest[k] for k in ("uid","layers","serviceTarget"))):
+                        latest and (not media_fields(plan["after"].keys()|latest["after"].keys()) or
+                                    any(plan[k]!=latest[k] for k in ("uid","layers","serviceTarget")))):
                     closed.add(name)
                 elif latest is None:
                     saves[name] = dict(plan,savedReceipts=[rid])
@@ -2234,7 +2257,9 @@ def saved_media(db):
         if before!=plan["running"] or before==after:
             continue
         # A reverted timing edit drops the whole group. A real change needs all four timings.
-        keys = {k for k in MEDIA_ENV & before.keys() if before[k]!=after[k]}
+        keys = {k for k in (MEDIA_ENV|{"restart"}) & before.keys() if before[k]!=after[k]}
+        if "mem_limit" in before:
+            keys.update(MEMORY_KEYS)
         if probe_part(before)!=probe_part(after):
             keys.update(PROBE_CHOICES)
         for field in ("before","after","running"):

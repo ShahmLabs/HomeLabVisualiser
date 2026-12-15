@@ -489,8 +489,11 @@ def restart_settings(db,containers,services,field):
             if last and last[2] in ("Pending","Recovery required"):
                 status,editor,impact = last[2],None,"Check the unfinished container change in History."
                 break
+        saved = {}
+        if editor and base and base!=policy and item.get("savedValues")=={"restart":base}:
+            saved = dict(savedReceipt=item["savedReceipt"],savedValues=item["savedValues"])
         field("restart",target,"restartPolicy",row[1].lstrip("/"),"Docker","Docker inspect",impact,editor,
-              containerUid=uid,effective=policy,basePolicy=base,status=status,choices=deployment.POLICIES)
+              containerUid=uid,effective=policy,basePolicy=base,status=status,choices=deployment.POLICIES,**saved)
 
 
 def read(db, docker, snapshot, variables_only=False):

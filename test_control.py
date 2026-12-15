@@ -55,11 +55,14 @@ class ComposeDeployment(unittest.TestCase):
         control.initialize(db)
         path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
         services = {app:dict(environment=dict(TZ="UTC")) for app in ("sonarr","radarr")}
+        services["lidarr"] = dict(restart="unless-stopped")
+        services["prowlarr"] = dict(mem_limit="512m",memswap_limit="1024m")
         services["sonarr"]["healthcheck"] = dict(test=["CMD","check"],interval="60s",timeout="10s",start_period="90s",retries=3)
         data = json.dumps(dict(services=services),indent=2).replace("\n","\r\n").encode()
         def digest(content):
             return hashlib.sha256(content).hexdigest()
-        for app,after in [("sonarr",dict(TZ="Asia/Amman")),("radarr",dict(TZ="Asia/Amman")),
+        for app,after in [("lidarr",dict(restart="always")),("prowlarr",dict(mem_limit="768m",memswap_limit="1024m")),
+                          ("sonarr",dict(TZ="Asia/Amman")),("radarr",dict(TZ="Asia/Amman")),
                           ("sonarr",dict(TZ="Etc/UTC")),("sonarr",{})]:
             if not after:
                 after.update(interval="45s",timeout="10s",start_period="90s",retries="3")
@@ -79,7 +82,9 @@ class ComposeDeployment(unittest.TestCase):
             pending = deployment.saved_media(db)
             self.assertEqual(set(pending),{"compose/unowned-services/"+app for app in services})
             rid,merged,_ = pending["compose/unowned-services/sonarr"]
-            self.assertEqual((rid,merged["savedReceipts"]),(4,[4,3,1]))
+            self.assertEqual(pending["compose/unowned-services/prowlarr"][1]["after"],dict(mem_limit="768m",memswap_limit="1024m"))
+            self.assertEqual(pending["compose/unowned-services/lidarr"][1]["before"],dict(restart="unless-stopped"))
+            self.assertEqual((rid,merged["savedReceipts"]),(6,[6,5,3]))
             self.assertEqual(merged["after"],dict(after,TZ="Etc/UTC"))
             self.assertEqual(merged["before"],dict(before,TZ="UTC"))
             _,restored = deployment.patch_preferences(data,"sonarr",merged["before"])

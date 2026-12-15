@@ -381,7 +381,7 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
-                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions runtimeOnly runtimeBlocker stack stackService"))
+                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions mappedRuntime runtimeBlocker stack stackService"))
                 if blocker:=n.get("powerBlocker"):
                     rows[uid]["powerBlocker"] = dict(fields(blocker,"service reason"),componentId=reference(blocker["uid"]))
                 if status=="Current" and uid in samples:
@@ -989,6 +989,8 @@ def remember(adapter, approval):
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
         if plan["fileChain"]=="Reviewed migration":
             view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
+        elif plan.get("creationMatches") is None:
+            view["impact"] = "Only the saved restart policy changes. Unresolved references prevent a creation hash comparison. Docker keeps its current policy until recreation."
         elif plan["fileChain"]=="Runtime file only":
             view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
     if adapter in ("restart","power","idle"):

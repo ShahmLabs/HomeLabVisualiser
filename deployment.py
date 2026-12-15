@@ -962,13 +962,74 @@ def dashboarr_policy(raw):
     return matches[0].decode().strip('"')
 
 
+def mapped_restart(text,service,policy=None):
+    import yaml
+    doc = compose_document(text)
+    old = doc["services"][service]["restart"]
+    if old not in POLICIES:
+        raise ValueError
+    try:
+        node = yaml.compose(text,Loader=yaml.SafeLoader)
+        for key in ("services",service,"restart"):
+            node = {k.value:v for k,v in node.value}[key]
+    except yaml.YAMLError:
+        raise ValueError("Cannot locate a literal restart policy.") from None
+    start,end = node.start_mark.index,node.end_mark.index
+    is_json = text.lstrip().startswith("{")
+    if text[start:end]!=(json.dumps(old) if is_json or old=="no" else old):
+        raise ValueError
+    if policy is None:
+        return old
+    if policy not in POLICIES or policy==old:
+        raise ValueError
+    changed = text[:start]+(json.dumps(policy) if is_json or policy=="no" else policy)+text[end:]
+    doc["services"][service]["restart"] = policy
+    if compose_document(changed)!=doc:
+        raise ValueError
+    return {"restart":old},changed.encode()
+
+
 def file_services(db,rows):
     services = mapping.registry(db,rows)
+    projects = mapping.deployment_map()
+    for row in rows:
+        project,service = row[6:8]
+        name = f"{project}/{service}"
+        if (name not in MAPPED_RUNTIME or project not in mapping.REVIEW_PROJECTS or
+                not single_service(row,rows) or not standard_policy(row) or row[4:6]!=["running","healthy"]):
+            continue
+        digest = runtime_owner(row,projects)
+        if not digest:
+            continue
+        try:
+            paths = mapping.mapped_paths(projects[project],service)
+            if paths[0]!=mapping.REVIEW_PROJECTS[project] or paths[0].stat().st_nlink!=1:
+                continue
+            for i,path in enumerate(paths):
+                text,stamp = network.read_config(path)
+                doc = compose_document(text)
+                mapping.yaml_inputs(doc,project)
+                if i==0:
+                    if len(text.encode())>32000 or hashlib.sha256(text.encode()).hexdigest()!=stamp:
+                        raise ValueError
+                    policy = mapped_restart(text,service)
+                elif "restart" in doc["services"].get(service,{}):
+                    raise ValueError
+        except maintenance.READ_ERRORS:
+            continue
+        target = "compose/"+name
+        uid = "container:"+row[0]
+        if target not in services:
+            source = hashlib.sha256(json.dumps([uid,row[2],row[19],digest]).encode()).hexdigest()
+            services[target] = dict(uid=uid,source=source,observed={},policyOnly=True,
+                                    owner=dict(state="Same files",files=[str(p) for p in paths]))
+        item = services[target]
+        if item.get("uid")==uid and item["owner"].get("files")==[str(p) for p in paths]:
+            item.update(mappedPolicy=True,fileRestartPolicy=policy)
     path = mapping.REVIEW_PROJECTS["dashboarr"]
     row = next((r for r in rows if r[6:8]==["dashboarr","dashboarr-backend"]),None)
     if not single_service(row,rows) or row[1]!="/dashboarr-backend" or row[4]!="running" or row[15]!=str(path):
         return services
-    projects = mapping.deployment_map()
     if not projects or "dashboarr" in projects:
         return services
     try:
@@ -1025,7 +1086,8 @@ def file_plan(db,draft,restore=None):
     target,values,item = mapping.checked_service(dict(draft,values={}) if policy else draft,services)
     _,project,service = target.split("/")
     yaml_policy = target==DASHBOARR and item.get("policyOnly") and policy
-    if not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
+    mapped_policy = policy and item.get("mappedPolicy")
+    if not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if row[5]!="healthy" or row[17]:
@@ -1039,7 +1101,7 @@ def file_plan(db,draft,restore=None):
     control.check_recovery(last,"set")
     paths = [Path(p) for p in item["owner"]["files"]]
     path = paths[0]
-    expected = mapping.REVIEW_PROJECTS["dashboarr"] if yaml_policy else mapping.ROOTS[0]/project/"compose.canonical.json"
+    expected = mapping.REVIEW_PROJECTS[project] if yaml_policy or mapped_policy else mapping.ROOTS[0]/project/"compose.canonical.json"
     if path!=expected or path.stat().st_nlink!=1:
         raise ValueError("Choose the original canonical Compose file.")
     try:
@@ -1047,7 +1109,10 @@ def file_plan(db,draft,restore=None):
         original = network.read_config(path)[0].encode()
         if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[0]:
             raise ValueError
-        if yaml_policy:
+        if mapped_policy:
+            before,candidate = mapped_restart(original.decode(),service,values["restart"])
+            model,hashes,unresolved = mapping.read_project(project,paths)
+        elif yaml_policy:
             before = {"restart":dashboarr_policy(original)}
             if before==values:
                 raise ValueError
@@ -1063,7 +1128,7 @@ def file_plan(db,draft,restore=None):
             verify_flare_migration(row,paths,original,model)
         spec = model["services"][service]
         settings = spec if policy else spec["environment"]
-        if unresolved or any(settings.get(k)!=v for k,v in before.items()):
+        if (unresolved and not mapped_policy) or any(settings.get(k)!=v for k,v in before.items()):
             raise ValueError
         settings.update(values)
         if mapping.project_config(project,paths,replacement=candidate.decode())!=model:
@@ -1081,7 +1146,7 @@ def file_plan(db,draft,restore=None):
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[0],proposed=proposed,layers=layers,before=before,after=values,
                 running={"restart":row[22]} if policy else {k:item["observed"][k] for k in values},fileChain=item["owner"]["state"],
-                creationMatches=hashes.get(service)==row[19],siblings=len(model["services"])-1)
+                creationMatches=None if mapped_policy and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
     return plan,original,candidate,paths,model,stamps
 
 

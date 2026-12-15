@@ -59,7 +59,7 @@ def inventory_graph(source,rows):
                 node = result["nodes"]["container:"+row[0]]
                 if (deployment.single_service(row,rows) and deployment.standard_policy(row)
                         and deployment.runtime_owner(row,projects)):
-                    node["runtimeOnly"] = True
+                    node["mappedRuntime"] = True
                 else:
                     node["runtimeBlocker"] = "Check deployment files, container identity and restart settings."
     return result
@@ -204,7 +204,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         for edge in sources["Docker"].get("edges",[]):
             if edge["relation"]=="instantiated by":
                 node = containers[edge["b"]]
-                if edge["a"].removeprefix("compose:") not in deployment.RESTART_SERVICES and not node.get("runtimeOnly"):
+                if edge["a"].removeprefix("compose:") not in deployment.RESTART_SERVICES and not node.get("mappedRuntime"):
                     continue
                 if not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
                     if node.get("health")=="healthy" and node.get("state")=="running":

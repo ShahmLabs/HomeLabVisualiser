@@ -864,7 +864,7 @@ partial class Dashboard {
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
                 }));
             if(current=="") { status.Text="Saved policy unavailable"; return; }
-            status.Text=editor.Yes("policyOnly")?"Restart policy · Runtime YAML":"Saved restart policy";
+            status.Text=editor.Yes("mappedPolicy")?"Saved restart policy · Compose":editor.Yes("policyOnly")?"Restart policy · Runtime YAML":"Saved restart policy";
             foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
                 var item=new ToolStripMenuItem(PolicyName(policy)) {Checked=policy==current,Enabled=policy!=current};
                 file.DropDownItems.Add(item);
@@ -2989,7 +2989,7 @@ partial class Dashboard {
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             impact=plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
-                (plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
+                (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
         } else if(route=="idle") {
             changes.Rows.Add("Idle cleanup",plan.Str("before"),plan.Str("after"));

@@ -49,7 +49,7 @@ partial class Dashboard {
                     item.Click+=delegate { leave(); PreviewRestartPolicy(id,policy); };
                 }
             }
-            if(node.ContainsKey("restartTarget") && !node.Yes("runtimeOnly")) {
+            if(node.ContainsKey("restartTarget")) {
                 var file=new ToolStripMenuItem("Compose file");
                 menu.Items.Add(file);
                 file.DropDownItems.Add("Reading saved policy…").Enabled=false;

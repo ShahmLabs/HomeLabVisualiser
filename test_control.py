@@ -29,6 +29,18 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_saved_restart_preserves_siblings_comments_and_unresolved_inputs(self):
+        text = ("services:\r\n  postgres:\r\n    restart: always\r\n    environment:\r\n"
+                "      PASSWORD: ${PASSWORD}\r\n  redis:\r\n    restart: always  # keep\r\n")
+        old,changed = deployment.mapped_restart(text,"redis","no")
+        self.assertEqual(changed,text.replace("always  #",'"no"  #').encode())
+        self.assertEqual(deployment.mapped_restart(changed.decode(),"redis",old["restart"])[1],text.encode())
+        raw = '{"services":{"watcher":{"restart":"always","labels":{"restart":"always"}}}}'
+        self.assertEqual(deployment.mapped_restart(raw,"watcher","unless-stopped")[1],raw.replace("always","unless-stopped",1).encode())
+        for invalid in (text+"    restart: always\r\n",text.replace("always  #","on-failure:5  #")):
+            with self.assertRaises(ValueError):
+                deployment.mapped_restart(invalid,"redis","no")
+
     def test_compose_restart_policy_is_separate_from_environment_and_reversible(self):
         spec = dict(restart="unless-stopped",environment={"restart":"unchanged","TZ":"UTC"})
         raw = json.dumps(dict(services=dict(web=spec,other=spec)),indent=2).replace("\n","\r\n").encode()

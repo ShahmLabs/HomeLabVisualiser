@@ -36,6 +36,7 @@ REVIEW_PROJECTS = {
     "local-ai": ROOTS[0]/"ollama"/"compose.yaml",
     "ollama-dynamic-router": ROOTS[0]/"ollama-dynamic-router"/"compose.yaml",
     "wud": ROOTS[0]/"wud"/"compose.yaml",
+    "wud-events": ROOTS[0]/"wud"/"event-watcher"/"compose.json",
     "pocketrisu": ROOTS[0]/"pocketrisu"/"compose.yaml",
     "private-dns": ROOTS[1]/"compose.yaml",
     "rustdesk": ROOTS[2]/"compose.yaml",
@@ -585,6 +586,13 @@ def yaml_inputs(data,project=None):
         if (project=="local-monitoring" and service=="uptime-kuma" and
                 spec.get("build")=={"context":"./Year-Badges","dockerfile":"Dockerfile"}):
             keys = keys-{"build"}
+        if project=="wud-events" and service=="watcher" and ("env_file" in keys or "build" in keys):
+            folder = REVIEW_PROJECTS[project].parent
+            if (spec.get("build")!={"context":folder.as_posix()} or
+                    spec.get("env_file")!=[(folder/"webhook.env").as_posix(),(folder.parent/"kuma-heartbeats.env").as_posix()]):
+                raise ValueError
+            keys = keys-{"build","env_file"}
+            unresolved += 2
         if project=="ollama-dynamic-router" and service=="ollama-router" and spec.get("build")==".":
             keys = keys-{"build"}
         if "$" in service or not keys <= supported:

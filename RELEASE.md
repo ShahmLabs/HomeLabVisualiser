@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.302
+# Homelab Visualizer 0.303
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.303 preview
+
+Open the Windows Update notification incident to check restart status, policy drift and the latest package together. Windows Update links directly to the policy row. The collector matches the local installation by update ID, revision and event time. It checks up to 32 history entries while the update service is running and reuses the result for up to 15 minutes unless the event or restart status changes. No update search, installation or restart is requested.
 
 ## 0.302 preview
 

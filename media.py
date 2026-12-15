@@ -526,22 +526,26 @@ def jellyfin_live(db,item):
 
 
 def service_preview(db,request):
-    if request not in ({"action":"start"},{"action":"restart"}):
-        raise ValueError("Choose Start or Restart for Jellyfin.")
-    state = control.startup_state()
-    service = next((r for r in state["rows"] if r["key"]=="jellyfinDelay"),{})
+    if not isinstance(request,dict):
+        raise ValueError("Choose a Windows service and action.")
+    everything = request.get("service")=="Everything"
+    name = "Everything" if everything else "JellyfinServer"
+    if request.get("service",name)!=name or request.get("action") not in ("start","restart") or set(request)-{"action","service"}:
+        raise ValueError("Choose Start or Restart for a supported Windows service.")
+    state = control.startup_state(True) if everything else control.startup_state()
+    service = next((r for r in state["rows"] if r.get("name")==name),{})
     restart = request["action"]=="restart"
     if (service.get("state")!=("Running" if restart else "Stopped") or
             type(service.get("pid")) is not int or bool(service["pid"])!=restart):
-        raise ValueError("Jellyfin service state or installation changed. Refresh Windows services.")
-    target = "service/JellyfinServer"
+        raise ValueError(f"{name} service state or installation changed. Refresh Windows services.")
+    target = "service/"+name
     last = control.latest(db,target)
     if last and (last[2]=="Pending" or last[2]=="Recovery required" and time.time()<=json.loads(last[1])["expires"]):
         raise ValueError("Check the previous service request and wait for its expiry.")
-    plan = dict(scope="service",target=target,name=service["name"],key="jellyfinService",
+    plan = dict(scope="service",target=target,name=name,key="everythingService" if everything else "jellyfinService",
                 version=last[0] if last else 0,binding=service["binding"],action=request["action"],
                 before=service["pid"],after="Running",expires=int(time.time())+300,nonce=secrets.token_hex(12))
-    if restart:
+    if restart and not everything:
         try:
             item = jellyfin_row()
             binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
@@ -554,8 +558,8 @@ def service_preview(db,request):
         if item["playback"] or item["runtime"]!=item["stored"]:
             raise ValueError("Playback is active or stored preferences differ from Jellyfin. Review Media apps.")
         plan.update(source=item["source"],connectionVersion=item["connection"]["version"],playback=0)
-    if not state.get("jellyfinBroker"):
-        return dict(plan=dict(plan,previewOnly=True,requires="Start the Jellyfin service broker and review again."))
+    if not state.get("everythingBroker" if everything else "jellyfinBroker"):
+        return dict(plan=dict(plan,previewOnly=True,requires=f"Start the {name} service broker and review again."))
     return dict(plan=plan,fingerprint=settings.sign({"service":plan}))
 
 
@@ -566,7 +570,7 @@ def service_apply(db,approval):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Another change is in progress.")
     try:
-        fresh = service_preview(db,dict(action=plan["action"]))["plan"]
+        fresh = service_preview(db,dict(action=plan["action"],service=plan["name"]))["plan"]
         if dict(fresh,nonce=plan["nonce"],expires=plan["expires"])!=plan or time.time()>=plan["expires"]:
             raise ValueError("Service approval expired or state changed. Review again.")
         with db:
@@ -580,9 +584,11 @@ def service_apply(db,approval):
             deadline = time.monotonic()+25
             while True:
                 try:
-                    item = jellyfin_row()
-                    if item["source"]==plan.get("source",item["source"]):
-                        service = next(r for r in control.startup_state()["rows"] if r["key"]=="jellyfinDelay")
+                    everything = plan["name"]=="Everything"
+                    item = {} if everything else jellyfin_row()
+                    if everything or item["source"]==plan.get("source",item["source"]):
+                        state = control.startup_state(True) if everything else control.startup_state()
+                        service = next(r for r in state["rows"] if r.get("name")==plan["name"])
                         if (service["state"]=="Running" and service["pid"] and service["pid"]!=plan["before"]
                                 and service["binding"]==plan["binding"]):
                             outcome = "Verified"

@@ -2642,6 +2642,27 @@ class SeerrSettings(unittest.TestCase):
 
 
 class NativeMediaRequest(unittest.TestCase):
+    def test_everything_requires_current_broker_and_same_binary_and_pid(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        service = dict(name="Everything",state="Running",pid=12,binding="original")
+        state = dict(rows=[service],jellyfinBroker=True)
+        request = dict(service="Everything",action="restart")
+        with patch.object(control,"startup_state",return_value=state), patch.object(control,"write_machine") as write:
+            with self.assertRaises(ValueError):
+                media.service_preview(db,dict(request,service="Other"))
+            self.assertNotIn("fingerprint",media.service_preview(db,request))
+            state["everythingBroker"] = True
+            approval = media.service_preview(db,request)
+            for change in [dict(binding="replacement"),dict(pid=13)]:
+                with patch.dict(service,change), self.assertRaises(ValueError):
+                    media.service_apply(db,approval)
+            write.assert_not_called()
+            write.side_effect = lambda plan,fp: service.update(pid=14)
+            self.assertEqual(media.service_apply(db,approval)["outcome"],"Verified")
+            self.assertEqual(write.call_args.args[0]["key"],"everythingService")
+
     def test_jellyfin_service_rechecks_playback_and_pid_and_does_not_retry_failed_start(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

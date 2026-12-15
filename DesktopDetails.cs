@@ -1716,10 +1716,10 @@ partial class Dashboard {
                         });
                     } else if(node.ContainsKey("mapping")) show("Collector",node.Str("mapping"));
                 }
-                if(kind=="service" && node.Str("name")=="JellyfinServer" && Fresh("Windows") && left<=440 &&
+                if(kind=="service" && (node.Str("name")=="JellyfinServer" || node.Str("name")=="Everything") && Fresh("Windows") && left<=440 &&
                     (node.Str("state")=="Running" || node.Str("state")=="Stopped")) {
                     bool running=node.Str("state")=="Running";
-                    action(running?"Restart…":"Start…",108,()=>JellyfinService(running));
+                    action(running?"Restart…":"Start…",108,()=>ManageService(node.Str("name"),running));
                 }
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));
                 if(kind=="service" && !incident && Fresh("Windows")) action(Watched(id)?"Unwatch":"Watch",106,()=>PreviewServiceWatch(id));

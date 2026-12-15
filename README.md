@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.226
+# Homelab Visualizer 0.227
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -267,6 +267,8 @@ PocketRisu requires the reviewed image, single runtime file and Compose hash. In
 Individual PocketRisu review also checks the expected save volume and server backup folder. A fixed Node command checks the path marker and counts archive and temporary filenames in `/app/backups` only. Custom paths and unreadable folders remain unknown. **Container only** means recreating the container removes that folder even if the save volume persists. The Deployment tab lists recovery steps. MCP returns `backupStorage` with the same evidence. Counts cannot establish integrity or restore success.
 
 Choose **Save data > Check live copy** in the PocketRisu review or call `homelab_check_pocketrisu` with the container component ID. A disposable checker mounts the reviewed volumes read-only. It checks hashes against two reads, rebuilds SQLite shared memory from the copied files and runs quick checks on the four databases.
+
+**Backup coverage** compares the live save snapshot with the most recent verified PocketRisu backup. The encrypted file checksum, save contents and mounted script versions are checked separately. New receipts bind both reviewed script hashes to the approved image. Earlier backups use that image’s original pair. Changes to SQLite working files can also produce a difference. If the save or image differs, **Backups → Update copy** opens the replacement review for that disk. Use **Verify saved backup** separately to test offline startup.
 
 **Offline startup** uses the pinned PocketRisu image with networking disabled. A second memory copy must match the checked file names and hashes. The checker runs the two reviewed UI patches and verifies that the server opens a copied SQLite database and serves the patched page on loopback. MCP reports this as `startup`, separately from the file and database `status`. A change during the check can leave startup unverified. Neither check creates a backup, confirms sign-in or guarantees a consistent point in time across databases.
 

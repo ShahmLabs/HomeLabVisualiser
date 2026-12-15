@@ -1432,6 +1432,8 @@ partial class Dashboard : Form {
                 string detail=i.Str("symptom");
                 if(node.Str("kind")=="coordinator" && CurrentIncident(i) && node.Items("waitingFor").Length>0)
                     detail="Waiting on "+node.Items("waitingFor").Length+(node.Items("waitingFor").Length==1?" task":" tasks")+" at timeout";
+                if(i.ContainsKey("pushTarget") && nodes.ContainsKey(i.Str("pushTarget")) && CurrentIncident(i))
+                    detail="Checks "+ComponentName(nodes.Map(i.Str("pushTarget")));
                 if(run!=null) {
                     string error=RunError(run);
                     if(run.Items("holds").Length>0) detail="Sync hold · "+run.Rows("holds").Last().Str("category");

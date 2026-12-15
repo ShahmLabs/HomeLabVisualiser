@@ -1193,6 +1193,21 @@ partial class Dashboard {
                 if(page=="Containers" || page=="Monitors" || kind=="dns" || kind=="proxy" && node.Yes("tls"))
                     action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
+                if(kind=="monitor" && node.Str("check")=="push" && Fresh("Kuma") && (!incident || CurrentIncident(n))) {
+                    string linked=node.Str("pushTarget");
+                    if(nodes.ContainsKey(linked) && Fresh(owners.Str(linked))) {
+                        var resource=nodes.Map(linked);
+                        string type=resource.Str("kind");
+                        show("Collector checks",ComponentName(resource));
+                        if(type=="task") show("Last task result",SchedulerResult(resource,true));
+                        action(Sentence(type),102,()=>{
+                            if(type=="task" || type=="disk") {
+                                board.SelectedItem=type=="task"?"Scheduled tasks":"Storage and backups";
+                                Navigate("Operations",selectId:linked);
+                            } else Navigate(type=="container"?"Containers":"Inventory",selectId:linked);
+                        });
+                    } else if(node.ContainsKey("mapping")) show("Collector",node.Str("mapping"));
+                }
                 if(kind=="service" && !incident) action("Trace impact",136,()=>Impact(id));
                 if(kind=="service" && !incident && Fresh("Windows")) action(Watched(id)?"Unwatch":"Watch",106,()=>PreviewServiceWatch(id));
                 if(!incident && (kind=="model" || id=="controller:AWAC"))

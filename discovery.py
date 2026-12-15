@@ -3,6 +3,7 @@ from ctypes import wintypes
 import json
 from datetime import datetime
 import itertools
+import hmac
 from functools import lru_cache
 import ntpath
 import os
@@ -262,8 +263,18 @@ for (const item of process.argv[1]==='latest' ? [] : query.iterate(last)) {
     if (item.stamp < since || !monitors.has(item.monitor_id) || ![0,1,2,3].includes(item.status)) continue;
     history.push([item.monitor_id,item.stamp,item.status,Number.isFinite(item.ping) && item.ping>=0 ? item.ping : null]);
 }
+const {createHash,createHmac,randomBytes} = require('node:crypto');
+const pushChecks = {};
+if (process.argv[1]!=='latest') {
+    try {
+        for (const {id,push_token} of db.prepare("SELECT id,push_token FROM monitor WHERE type='push' LIMIT 5000").iterate()) {
+            if (typeof push_token!=='string' || push_token.length<16) continue;
+            const nonce = randomBytes(16).toString('hex');
+            pushChecks[id] = {nonce,proof:createHmac('sha256',push_token).update(nonce).digest('hex')};
+        }
+    } catch { /* Optional binding evidence. */ }
+}
 db.close();
-const {createHash} = require('node:crypto');
 for (const row of rows) {
     const {target, port} = row;
     delete row.target;
@@ -281,8 +292,39 @@ for (const row of rows) {
         row.protocol = url ? url.protocol.slice(0,-1) : 'tcp';
     } catch {}
 }
-console.log(JSON.stringify({rows,history,cursor,limited,assignments}));
+console.log(JSON.stringify({rows,history,cursor,limited,assignments,pushChecks}));
 """
+
+
+PUSH_CONFIG = Path("D:/Docker/Maintenance/Kuma-Collectors/monitors.json")
+
+
+def push_bindings(checks):
+    if not checks:
+        return {}
+    try:
+        config = json.loads(network.read_config(PUSH_CONFIG)[0])["monitors"]
+        if not isinstance(config,list) or len(config)>5000:
+            return {}
+        seen,bindings = set(),{}
+        for item in config:
+            mid = item["monitor_id"]
+            if type(mid) is not int or mid in seen:
+                return {}
+            seen.add(mid)
+            kind,target = item.get("kind"),item.get("target")
+            if kind not in ("container","task","service","disk") or not isinstance(target,str) or not target:
+                continue
+            check = checks.get(str(mid))
+            token = item.get("push_token")
+            if not check or not isinstance(token,str) or len(token)<16:
+                continue
+            proof = hmac.digest(token.encode(),check["nonce"].encode(),"sha256").hex()
+            if hmac.compare_digest(check["proof"],proof):
+                bindings[mid] = network.push_key(kind,target)
+        return bindings
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,RecursionError):
+        return {}
 
 
 def kuma(cursor=None, *, latest_only=False):
@@ -291,6 +333,7 @@ def kuma(cursor=None, *, latest_only=False):
                            "node", "-e", KUMA_QUERY, *args))
     if len(batch["rows"]) > 5000:
         raise ValueError("Kuma inventory exceeds collection limit")
+    batch["pushBindings"] = push_bindings(batch.pop("pushChecks",{}))
     return batch
 
 
@@ -750,6 +793,8 @@ def graph(source, rows):
             ids[row["id"]] = node(kind, row["name"], str(row["id"]), state=monitor_state(row, now),
                                   check=row["type"], heartbeat=row["heartbeat"],
                                   intervalSeconds=row["interval"], pingMs=row["ping"])
+            if row["type"]=="push" and row["id"] in batch.get("pushBindings",{}):
+                nodes[ids[row["id"]]]["pushKey"] = batch["pushBindings"][row["id"]]
             if assignments and str(row["id"]) in assignments:
                 nodes[ids[row["id"]]]["maintenanceRules"] = assignments[str(row["id"])]
             if row.get("hostHash"):

@@ -342,6 +342,8 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                         runId=reference(incident["uid"]+"\0"+node["correlation"])))
                     if "taskFailure" in incident:
                         row["taskFailure"] = incident["taskFailure"]
+        if incident.get("pushTarget"):
+            row["pushTargetId"] = reference(incident["pushTarget"])
         if incident.get("possibleTarget"):
             row["possibleTargetId"] = reference(incident["possibleTarget"]["uid"])
             row["possibleTarget"] = fields(incident["possibleTarget"],"via probe")
@@ -395,7 +397,9 @@ def inventory(snap):
                         memoryPercent=sample.get("memory"),usedBytes=sample.get("usedBytes"),pids=sample.get("pids"),
                         capBytes=n.get("limits",{}).get("memory"),reservedBytes=n.get("limits",{}).get("reservation"))
             if n["kind"] in ("monitor","group"):
-                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules"))
+                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping"))
+                if n.get("pushTarget"):
+                    rows[uid]["pushTargetId"] = reference(n["pushTarget"])
                 rows[uid]["assignmentsAvailable"] = source.get("assignmentsAvailable",False)
             if n["kind"]=="dns":
                 rows[uid].update(fields(n,"ttl"))
@@ -453,7 +457,7 @@ def homelab_container_logs(component_id: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     return page((r for r in rows.values() if (not kind or r["kind"]==kind) and
                  (not source or r["source"].casefold()==source.casefold())),query,offset,limit)

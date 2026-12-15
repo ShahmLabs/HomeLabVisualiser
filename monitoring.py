@@ -481,6 +481,9 @@ def incident_context(snapshot):
     if not active:
         return
     targets = monitor_targets(snapshot)
+    task_checks = {uid:"execution:"+n["pushTarget"][5:].casefold()
+                   for uid,n in sources.get("Kuma",{}).get("nodes",{}).items()
+                   if n.get("pushTarget","").startswith("task:")}
     docker = sources.get("Docker",{})
     containers = docker.get("nodes",{}) if fresh(snapshot,docker) else {}
     groups, previous, changes = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -523,7 +526,13 @@ def incident_context(snapshot):
         if selected and uid in (coordinator,execution):
             row["updateWindow"] = {k:selected[k] for k in ("started","finished","state","timeout")}
             groups[coordinator].append(row)
-        if uid in targets and (name=="Latency" or name=="Kuma" and node.get("state")=="down"):
+        if name=="Kuma" and node.get("state")=="down" and node.get("pushTarget") and node.get("heartbeat") and (
+                0<=source["observed"]-node["heartbeat"]<=2*node.get("intervalSeconds",0)):
+            row["pushTarget"] = node["pushTarget"]
+            groups[task_checks.get(uid,node["pushTarget"])].append(row)
+        elif name=="Events" and uid in task_checks.values() and not row.get("updateWindow"):
+            groups[uid].append(row)
+        elif uid in targets and (name=="Latency" or name=="Kuma" and node.get("state")=="down"):
             row["possibleTarget"] = targets[uid]
             groups[targets[uid]["uid"]].append(row)
         elif name in ("Stats","Docker","Restarts") and containers.get(uid,{}).get("kind")=="container":

@@ -273,6 +273,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         samples = snapshot["summaries"].get(uid,{}).get("endpoint")
         if samples:
             endpoint["samples"] = samples
+    network.push_links(snapshot)
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

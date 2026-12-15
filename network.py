@@ -354,6 +354,37 @@ def fresh(snapshot, source):
         -5 <= age <= extra + 2 * values.get("pollSeconds", 60) + 30)
 
 
+def push_key(kind,name):
+    if kind=="task":
+        name = name.rsplit("\\",1)[-1]
+    if kind!="container":
+        name = name.casefold()
+    return hashlib.sha256((kind+"\0"+name).encode()).hexdigest()
+
+
+def push_links(snapshot):
+    sources = snapshot["sources"]
+    kuma = sources.get("Kuma",{})
+    current = fresh(snapshot,kuma)
+    matches = defaultdict(list)
+    for name in ("Windows","Docker"):
+        source = sources.get(name,{})
+        if current and fresh(snapshot,source):
+            for uid,node in source.get("nodes",{}).items():
+                if node["kind"] in ("container","task","service","disk"):
+                    matches[push_key(node["kind"],node["name"])].append(uid)
+    for uid,node in kuma.get("nodes",{}).items():
+        key = node.pop("pushKey",None)
+        if not key or not current:
+            continue
+        targets = matches[key]
+        if len(targets)==1:
+            node["pushTarget"] = targets[0]
+            kuma["edges"].append(dict(a=uid,b=targets[0],relation="collector checks"))
+        else:
+            node["mapping"] = "Ambiguous collector target" if targets else "Collector target unavailable"
+
+
 def monitor_targets(snapshot):
     """Resolve only one current candidate per monitor, optionally through one proxy."""
     sources = snapshot["sources"]

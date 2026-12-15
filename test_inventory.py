@@ -535,6 +535,30 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(recovered["incidents"][0]["outcome"], "Recovered")
         self.assertEqual(json.loads(alert_feed(json.dumps(recovered).encode()))["incidents"][0]["outcome"],"Recovered")
 
+    def test_push_target_requires_matching_registration_and_unique_current_task(self):
+        import discovery, hmac, network, time
+        from unittest.mock import patch
+        token = "private test value"
+        config = dict(monitors=[dict(kind="task",monitor_id=7,target="Backup",push_token=token)])
+        check = dict(nonce="sample",proof=hmac.digest(token.encode(),b"sample","sha256").hex())
+        with patch.object(network,"read_config",return_value=(json.dumps(config),"")):
+            self.assertFalse(discovery.push_bindings({"7":dict(check,proof="changed")}))
+            binding = discovery.push_bindings({"7":check})[7]
+        now = time.time()
+        windows = dict(observed=now,nodes={"task:a":dict(kind="task",name=r"\Backup")})
+        def links():
+            kuma = dict(nodes={"monitor:7":dict(kind="monitor",pushKey=binding)},edges=[],observed=now)
+            network.push_links(dict(sources=dict(Kuma=kuma,Windows=windows)))
+            self.assertNotIn("pushKey",json.dumps(kuma))
+            self.assertNotIn(token,json.dumps(kuma))
+            return kuma["edges"]
+        self.assertEqual(links(),[dict(a="monitor:7",b="task:a",relation="collector checks")])
+        windows["nodes"]["task:b"] = dict(kind="task",name=r"\other\Backup")
+        self.assertFalse(links())
+        del windows["nodes"]["task:b"]
+        windows["pending"] = True
+        self.assertFalse(links())
+
     def test_incident_links_require_current_evidence_and_preserve_disagreement(self):
         import time
         from monitoring import incident_context

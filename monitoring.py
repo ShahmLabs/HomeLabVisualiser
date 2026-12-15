@@ -3,7 +3,7 @@ import json
 import time
 import re
 from collections import defaultdict
-from statistics import linear_regression, median, stdev
+from statistics import linear_regression, median
 from math import ceil
 
 import control
@@ -284,6 +284,13 @@ def record(db, source, current, settings, old, docker=None):
         readings = []
         if source == "Windows":
             host_alerts(db,current,old,settings,observations)
+            host = next(iter(current["samples"]))
+            capacity = db.execute("PRAGMA page_count").fetchone()[0]*db.execute("PRAGMA page_size").fetchone()[0]
+            readings.append((host,"inventoryBytes",capacity))
+            for metric in ("gpu","download","upload"):
+                value = current.get("activity",{}).get(metric)
+                if type(value) in (int,float) and value>=0:
+                    readings.append((host,metric,value))
             if current.get("activity"):
                 db.execute("INSERT OR REPLACE INTO hardware VALUES(?,?)",(now,json.dumps(current["activity"])))
             watch = current.get("updateWatch")
@@ -421,7 +428,7 @@ def record_incidents(db,source,current,observations,now,docker=None,limit=None):
                               VALUES(?,?,?,?,?,?)""", (source, uid, name, symptom, now, now))
         elif incident:
             outcome = "Recovered"
-            if uid.startswith("disk:"):
+            if source=="Windows" and uid.startswith("disk:"):
                 previous = db.execute("SELECT symptom FROM incidents WHERE id=?", (incident,)).fetchone()[0]
                 if previous != f"Under {limit}% free space":
                     outcome = "Closed after threshold change"
@@ -566,7 +573,7 @@ def incident_context(snapshot,db=None):
             previous[row["source"],row["uid"]].append(row["opened"])
     for row in active:
         name, uid, onset = row["source"],row["uid"],row["opened"]
-        source = sources.get("Kuma" if name=="Latency" else "Docker" if name=="Restarts" else name,{})
+        source = sources.get({"Latency":"Kuma","Restarts":"Docker","Forecast":"Windows"}.get(name,name),{})
         earlier = sum(0 < onset-t <= 86400 for t in previous[name,uid])
         if earlier:
             row["priorOpenings"] = earlier
@@ -716,22 +723,27 @@ def service_readings(db, current, old, settings, readings):
             readings.append((uid,"dependencies",int(all(n["health"] == "healthy" for n in children))))
 
 
-def forecast(rows):
-    # Fit completed hourly averages only. Avoid extrapolating sparse or bursty series.
-    hours, values = zip(*rows)
-    span = hours[-1]-hours[0]+1
-    if len(rows) < 24 or len(rows) < 0.8*span:
+def forecast(rows, unit="percent"):
+    # Predict one hourly mean six hours beyond the latest complete bucket.
+    if len(rows)<24 or len(rows)<0.8*(rows[-1][0]-rows[0][0]+1):
         return None
-    x = [h-hours[0] for h in hours]
-    slope, intercept = linear_regression(x, values)
-    errors = [y - slope*t - intercept for t,y in zip(x, values)]
-    spread = 2 * stdev(errors)
-    estimate = intercept + slope * (x[-1]+6)
-    if spread > 10 or not 0 <= estimate <= 100:
+    x = [h-rows[0][0] for h,_ in rows]
+    values = [v for _,v in rows]
+    slope, intercept = linear_regression(x,values)
+    horizon = x[-1]+6
+    estimate = intercept+slope*horizon
+    n = len(x)
+    mean = sum(x)/n
+    residual = sum((v-intercept-slope*t)**2 for t,v in zip(x,values))/(n-2)
+    # Conservative t multiplier for >=22 residual degrees of freedom.
+    margin = 2.074*(residual*(1+1/n+(horizon-mean)**2/sum((t-mean)**2 for t in x)))**0.5
+    percent = unit=="percent"
+    if estimate<0 or (percent and estimate>100) or margin>(10 if percent else estimate*0.25):
         return None
-    return dict(start=hours[0]*3600, end=(hours[-1]+1)*3600, hours=len(rows),
-                estimate=round(estimate, 2), spread=round(spread, 2))
-
+    upper = min(100,estimate+margin) if percent else estimate+margin
+    return dict(start=rows[0][0]*3600,end=(rows[-1][0]+1)*3600,hours=n,unit=unit,
+                target=(rows[-1][0]+6)*3600,method="Hourly linear regression",
+                estimate=round(estimate,2),lower=round(max(0,estimate-margin),2),upper=round(upper,2))
 
 def summaries(db, now):
     series = defaultdict(list)
@@ -750,17 +762,38 @@ def summaries(db, now):
             item["passed"] += int(total)
             item["total"] += count
             item["lastHour"] = bucket*3600
-        elif bucket < hour:
-            series[uid, metric].append((bucket, total/count))
+        elif hour-54 <= bucket < hour and (metric=="allocatedBytes" or count>=4):
+            series[uid, metric].append((bucket,total/count,count))
     for (uid, metric), rows in series.items():
         if metric=="allocatedBytes":
-            earlier = next((value for bucket,value in reversed(rows) if bucket==hour-25),None)
+            earlier = next((value for bucket,value,_ in reversed(rows) if bucket==hour-25),None)
             if earlier is not None and rows[-1][0]==hour-1:
                 result[uid]["allocationDelta24h"] = round(rows[-1][1]-earlier)
-        elif rows[-1][0] == hour-1:
-            prediction = forecast(rows)
-            if prediction:
-                result[uid][metric] = prediction
+        if rows[-1][0] != hour-1 or rows[-1][2]<4:
+            continue
+        unit = ("bytes/s" if metric in ("download","upload") else
+                "bytes" if metric.endswith("Bytes") else "percent")
+        recent = [(t,v) for t,v,c in rows if t>=hour-48 and c>=4]
+        prediction = forecast(recent,unit)
+        if not prediction:
+            continue
+        prediction["samples"] = sum(c for t,v,c in rows if t>=hour-48 and c>=4)
+        # Refit as of six hours ago without using any of the subsequent readings.
+        past = [(t,v) for t,v,c in rows if t<=hour-7 and c>=4]
+        prior = forecast(past,unit) if past and past[-1][0]==hour-7 else None
+        if prior:
+            prediction["backtest"] = dict(target=prior["target"],estimate=prior["estimate"],
+                                          actual=round(rows[-1][1],2),
+                                          error=round(abs(prior["estimate"]-rows[-1][1]),2))
+        result[uid][metric] = prediction
+        if metric=="inventoryBytes":
+            # Match the encrypted recovery sizing rule in verification.archive_capacity.
+            backup = dict(prediction)
+            for key in ("estimate","lower","upper"):
+                backup[key] += 4096
+            backup.pop("backtest",None)
+            backup["method"] = "Inventory projection plus 4096 bytes"
+            result[uid]["backupBytes"] = backup
     for entry in result.values():
         group = entry.get("reliability",{})
         if len(group) >= 2 and group.get("running",{}).get("total",0) >= 3:
@@ -789,8 +822,40 @@ def trend(db, request):
     return dict(end=end, points=list(rows))
 
 
-def history(db):
+def forecast_alerts(db, snapshot, estimates):
+    windows = snapshot["sources"].get("Windows",{})
+    if not fresh(snapshot,windows):
+        return
+    now = windows["observed"]
+    settings = snapshot["effective"]
+    active = {uid for uid, in db.execute("SELECT uid FROM incidents WHERE source='Forecast' AND ended IS NULL")}
+    cooling = {uid for uid, in db.execute("SELECT uid FROM incidents WHERE source='Forecast' AND ended>?",(now-21600,))}
+    observations = {}
+    for uid,node in windows["nodes"].items():
+        if node["kind"]=="disk":
+            key,threshold,label = "used",100-settings["diskFreePercent"],"Disk use"
+        elif node["kind"]=="host":
+            key,threshold,label = "memory",settings["memoryPercent"],"Memory use"
+        else:
+            continue
+        p = estimates.get(uid,{}).get(key)
+        if not threshold or not p:
+            if uid in active:
+                db.execute("UPDATE incidents SET ended=?,outcome=? WHERE source='Forecast' AND uid=? AND ended IS NULL",
+                           (now,"Evidence expired" if threshold else "Alert disabled",uid))
+            continue
+        warn = p["estimate"]>=threshold-2 if uid in active else uid not in cooling and p["lower"]>=threshold
+        message = f"{label} forecast · {p['estimate']}% at {time.strftime('%H:%M',time.localtime(p['target']))} (threshold {threshold}%)" if warn else None
+        observations[uid] = (node["name"],message)
+    record_incidents(db,"Forecast",windows,observations,now)
+
+
+def history(db, snapshot=None):
     now = time.time()
+    estimates = summaries(db,now)
+    if snapshot is not None:
+        with db:
+            forecast_alerts(db,snapshot,estimates)
     trends = {}
     for uid, observed, cpu, memory in db.execute(
             "SELECT uid, observed, cpu, memory FROM samples WHERE observed >= ? ORDER BY observed",
@@ -800,7 +865,7 @@ def history(db):
                          ON incidents.id=a.incident AND incidents.opened=a.opened
                          ORDER BY ended IS NULL DESC, coalesce(ended, last_seen) DESC""")
     keys = [c[0] for c in rows.description]
-    return dict(trends=trends, summaries=summaries(db, now), incidents=[dict(zip(keys, row)) for row in rows])
+    return dict(trends=trends, summaries=estimates, incidents=[dict(zip(keys, row)) for row in rows])
 
 
 TRIGGERS = {107:"Time trigger", 110:"User launch", 118:"System startup", 119:"User logon"}

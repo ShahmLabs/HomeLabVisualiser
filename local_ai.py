@@ -392,6 +392,13 @@ def brief(snapshot, uid):
                     low = max(60, math.ceil(peak)+5)
                     ram = dict(ref=ref, low=low, high=min(95, low+10), limit=cap, version=policy.get("version", 0))
     history = snapshot.get("summaries", {}).get(uid, {})
+    for metric,label in (("used","Disk use"),("memory","Memory use"),("gpu","GPU activity")):
+        p = history.get(metric,{})
+        if available and time.time()-3600<p.get("end",0)<=time.time() and "lower" in p:
+            add(f"{label} six-hour projection from {p['hours']} hourly averages: {p['estimate']}% "
+                f"(approximate prediction interval {p['lower']} to {p['upper']}%).",
+                "Compare the forecast with current readings and the latest backtest before acting.",
+                "Hourly history","resources",p["end"])
     if history.get("checks"):
         add(f"Passing health samples: {int(history['passing'])} of {int(history['checks'])}.",
             "Review gaps and the underlying checks. Sample share is not time-based uptime.")

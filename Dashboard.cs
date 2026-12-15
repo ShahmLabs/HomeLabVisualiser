@@ -962,7 +962,7 @@ partial class Dashboard : Form {
         menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
         bool filtered=notifications.scope!="" && notifications.scope!="All";
         var sources=new ToolStripMenuItem(filtered?notifications.scope+" only":"One source") {Checked=filtered};
-        foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Restarts","Windows","Stats","Events","WUD","Connections"}) {
+        foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Restarts","Windows","Forecast","Stats","Events","WUD","Connections"}) {
             var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==notifications.scope};
             option.Click+=delegate {
                 if(scope==notifications.scope) return;

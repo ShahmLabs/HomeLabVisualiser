@@ -279,7 +279,8 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     events = [dict(sequence=seq, observed=at, source=source, uid=uid, name=name, change=change)
               for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
     snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
-                    scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
+                    scanMs=duration, scannedAt=scanned_at, changes=changes, events=events)
+    snapshot.update(history(db,snapshot))
     snapshot["flareIdle"] = flare_idle.status.copy()
     snapshot["backupCapacity"] = space
     snapshot["endpoints"] = verification.endpoint_checks(sources)

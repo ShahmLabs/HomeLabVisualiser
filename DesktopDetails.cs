@@ -475,6 +475,35 @@ partial class Dashboard {
         }
     }
 
+    void ForecastPage(Form f,string id) {
+        var data=snapshot.Map("summaries").Map(id);
+        var labels=new Dictionary<string,string>{{"used","Disk used"},{"memory","Memory"},{"gpu","GPU activity"},
+            {"download","Download"},{"upload","Upload"},{"inventoryBytes","Inventory DB"},{"backupBytes","One recovery copy"},
+            {"allocatedBytes","Allocated space"}};
+        Table table=null;
+        foreach(var label in labels) {
+            var p=data.Map(label.Key);
+            if(p.Num("end")<=Now-3600 || !p.ContainsKey("target")) continue;
+            if(table==null) {
+                table=DetailPage(f,"Forecast");
+                Fact(table,"Target hour",When(p.Get("target"))+"    ·    Six hours ahead");
+                Fact(table,"Method","Linear trend of hourly averages    ·    Approx. 95% prediction interval");
+            }
+            Func<double,string> value=n=>p.Str("unit")=="percent"?n.ToString("0.##")+"%":
+                p.Str("unit")=="bytes/s"?(n/1024).ToString("N1")+" KiB/s":Capacity(n);
+            string detail=value(p.Num("estimate"))+"    ·    "+value(p.Num("lower"))+" – "+value(p.Num("upper"));
+            if(label.Key=="backupBytes") detail+="    ·    Inventory size plus 4 KiB";
+            Fact(table,label.Value,detail);
+            if(label.Key=="backupBytes") continue;
+            Fact(table,"History",When(p.Get("start"))+" – "+When(p.Get("end"))+"\n"+
+                p.Str("hours")+" hourly averages    ·    "+p.Num("samples").ToString("N0")+" samples");
+            var test=p.Map("backtest");
+            if(test.Count>0) Fact(table,"Backtest",When(test.Get("target"))+"    ·    Estimated "+value(test.Num("estimate"))+
+                "    ·    Observed "+value(test.Num("actual"))+"\nAbsolute error    "+
+                (p.Str("unit")=="percent"?test.Str("error")+" percentage points":value(test.Num("error"))));
+        }
+    }
+
     void ComponentActivity(Form f,string id) {
         var changes=snapshot.Rows("events").Where(e=>e.Str("uid")==id)
             .Select(e=>new {at=e.Num("observed"),text=Sentence(e.Str("change")),source=e.Str("source")});
@@ -496,6 +525,7 @@ partial class Dashboard {
         if(source=="Connections") return !disconnected && incident.Get("ended")==null &&
             Now-incident.Num("last_seen")<=2*snapshot.Map("effective").Num("pollSeconds")+30;
         if(source=="Restarts") source="Docker";
+        if(source=="Forecast") source="Windows";
         bool latency=source=="Latency";
         if(latency) source="Kuma";
         if(disconnected || incident.Get("ended")!=null || !Fresh(source) ||
@@ -1359,6 +1389,8 @@ partial class Dashboard {
                             show(group.Key,group.Count()==1?ComponentName(nodes.Map(group.First().other)):group.Count()+" components");
                     }
                 }
+                if((!incident || n.Str("source")=="Forecast") && !disconnected && Fresh(source) && (kind=="disk" || kind=="host" || kind=="container" || kind=="vhdx"))
+                    ForecastPage(f,id);
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
                 if(kind=="dns" && !incident && node.Num("ttl")<=Int32.MaxValue) action("Review TTL",118,()=>{

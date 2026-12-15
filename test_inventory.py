@@ -1826,6 +1826,35 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(forecast(rows+[(60,80)]))
         self.assertIsNone(forecast([(h, h%2*80) for h in range(24)]))
         self.assertEqual(forecast(rows)["estimate"], 79)
+        from monitoring import summaries
+        self.db.executemany("INSERT INTO hourly VALUES(?,?,?,?,?)",
+            [(h,"host:pc","download",10*(100+h),10) for h in range(29)]+[(29,"host:pc","download",1350,10)])
+        result = summaries(self.db,30*3600)["host:pc"]["download"]
+        self.assertEqual(result["samples"],300)
+        self.assertEqual(result["target"],35*3600)
+        self.assertEqual(result["backtest"],dict(target=29*3600,estimate=129,actual=135,error=6))
+        self.assertLess(result["lower"],result["estimate"])
+        self.assertGreater(result["upper"],result["estimate"])
+        self.assertNotIn("host:pc",summaries(self.db,31*3600))
+
+    def test_forecast_warning_uses_lower_bound_hysteresis_and_cooldown(self):
+        import time
+        from monitoring import forecast_alerts
+        uid = "disk:D:"
+        windows = dict(observed=time.time(),nodes={uid:dict(kind="disk",name="D:")})
+        snap = dict(sources={"Windows":windows},effective=dict(diskFreePercent=10))
+        def check(lower,estimate):
+            forecast_alerts(self.db,snap,{uid:dict(used=dict(lower=lower,estimate=estimate,target=windows["observed"]+21600))})
+            return self.db.execute("SELECT outcome FROM incidents WHERE source='Forecast' ORDER BY id").fetchall()
+        self.assertEqual(check(89,92),[])
+        self.assertEqual(check(90,92),[(None,)])
+        self.assertEqual(check(86,89),[(None,)])
+        self.assertEqual(check(85,87),[("Recovered",)])
+        self.assertEqual(check(91,94),[("Recovered",)])
+        self.db.execute("UPDATE incidents SET ended=ended-21601")
+        self.assertEqual(check(91,94),[("Recovered",),(None,)])
+        forecast_alerts(self.db,snap,{})
+        self.assertEqual(check(91,94)[-1],("Evidence expired",))
 
     def test_docker_stream_replay_and_partial_reconciliation(self):
         from time import time_ns

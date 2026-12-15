@@ -71,6 +71,19 @@ partial class Dashboard {
             footer.Text="Reading "+Board+"…";
         }
         try {
+            if(path=="schedules") {
+                var state=await Api("startup",null,true);
+                if(token!=generation || IsDisposed) return;
+                if(!state.Yes("broker") || state.Str("sessionMode")=="single") {
+                    using(var sheet=AdminSheet(false,true)) {
+                        if(sheet.ShowDialog(this)!=DialogResult.OK) {
+                            if(token==generation && !IsDisposed) footer.Text="Protected schedules were not refreshed.";
+                            return;
+                        }
+                    }
+                    if(token!=generation || IsDisposed) return;
+                }
+            }
             var data=await Api(path,run?new {run=true}:null);
             if(token!=generation || IsDisposed) return;
             if(automatic && !extra.Yes("stale") && Json.Encode(data)==Json.Encode(extra)) return;

@@ -450,7 +450,7 @@ partial class Dashboard {
             Arguments="-NoLogo -NoProfile -File \""+broker+"\" "+(single?"-SingleAction":"-Minutes 60")
         })) {}
     }
-    Form AdminSheet(bool requireDelay) {
+    Form AdminSheet(bool requireDelay,bool schedules=false) {
         var f=Sheet("Windows administrator session",222);
         var status=Caption("Checking session…",Section,Ink);
         status.SetBounds(D(22),D(14),D(545),D(32));
@@ -475,6 +475,10 @@ partial class Dashboard {
                 var state=await Api("startup",null,true);
                 if(f.IsDisposed || !f.Visible) return;
                 bool online=state.Yes("broker");
+                if(schedules && online && state.Str("sessionMode")!="single") {
+                    f.DialogResult=DialogResult.OK;
+                    return;
+                }
                 status.Text=online?"Admin session active":"Admin session offline";
                 string broker=ReviewedBroker();
                 start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
@@ -492,6 +496,11 @@ partial class Dashboard {
                     online?"You can read protected schedules and review supported Windows changes.":
                     start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
                     "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
+                if(schedules) {
+                    status.Text=online?"One-time access is reserved for a change":"Protected schedules";
+                    if(online) detail.Text="End the one-time session or let it expire before starting a full session.";
+                    else if(start.Enabled) detail.Text="Starting a session reads seven maintenance schedules. No tasks will be changed.";
+                }
             } catch(Exception) {
                 if(!f.IsDisposed) status.Text="Session unavailable. Check the collector and broker.";
             }

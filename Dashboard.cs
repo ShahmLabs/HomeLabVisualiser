@@ -1733,7 +1733,7 @@ partial class Dashboard : Form {
                 environment.Enabled=Fresh("Docker") && !disconnected;
             }
             if(Board=="Dependencies") primary.Text="Trace impact";
-            secondary.Text=Board=="Collectors"?"Docker activity":Board=="Docker activity"?"Container":Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Read broker":
+            secondary.Text=Board=="Collectors"?"Docker activity":Board=="Docker activity"?"Container":Board=="Maintenance review"?"Check maintenance":Board=="Scheduled tasks"?"Protected tasks":
                 Board=="Container resources"?"RAM alert":"Topology";
             secondary.Visible=Board!="Recent changes";
             secondary.Enabled=Board=="Collectors" || Board=="Maintenance review" || Board=="Scheduled tasks" ||

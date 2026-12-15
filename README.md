@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.168
+# Homelab Visualizer 0.169
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -347,7 +347,7 @@ Mappings require matching Docker mounts and a unique alias or DNS name on a shar
 
 ## Windows automation and WSL
 
-For **SHAHM Maintenance - Updates**, open the current incident and select **Packages** for failed WinGet package IDs and codes. MCP exposes the same list as `upgradeFailures` on the matching `homelab_task_runs` row. The collector checks local Updates reports up to 128 KiB created in the first seconds of the run. Attribution requires a unique match by time and a matching failure total. Missing evidence leaves the scheduler result alone. An elevation conflict requires a standard user session for user-scoped packages.
+For **SHAHM Maintenance - Updates**, open **Operations → Task verification → Packages** or inspect the current incident. When the task is present, the collector also reads up to 20 scheduler events for it at startup, hourly and after event gaps. These stay separate from the busy general event stream. Select a retained run to compare failed WinGet targets with the current account’s portable package registrations. Hover over **User install** for the version before the attempt and the observation time. A dash indicates unavailable evidence. A matching version does not prove which installer changed it. MCP exposes `previous`, `target` and `userVersion` when available in `upgradeFailures` on each `homelab_task_runs` row. The collector checks local Updates reports up to 128 KiB created in the first seconds of the run. Attribution requires a unique match by time and a matching failure total. Missing evidence leaves the scheduler result alone. An elevation conflict requires a standard user session for user-scoped packages.
 
 Open Operations → Scheduled tasks to search task names, principals, run levels, result codes and trigger text. Upcoming sorts future scheduled times. Event log only means the definition is missing from the local inventory. Scheduler results and execution events can refer to different runs. Select a name or event outcome for its evidence.
 

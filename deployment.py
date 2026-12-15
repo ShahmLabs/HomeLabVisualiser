@@ -1198,6 +1198,103 @@ def compose_settings(db,rows):
     return services
 
 
+PROWLARR = "compose/unowned-services/prowlarr"
+# Pinned effective service and network model, with only the two reviewed inputs reset.
+PROWLARR_MODEL = "6bca5db5389c9765b656504b96087d2c4d191589408aae549e792a90472bab88"
+
+
+def prowlarr_check(rows,model,expected):
+    import media
+    binding = media.endpoint("prowlarr",rows)
+    row = next(r for r in rows if "container:"+r[0]==binding["uid"])
+    if (not single_service(row,rows) or not standard_policy(row) or row[6:8]!=["unowned-services","prowlarr"]
+            or row[5]!="healthy" or row[8] or row[23] or row[28] or mapping.alias_changes(row,model)!=[]
+            or mapping.service_links(rows,row,{})!=[]):
+        raise ValueError("Prowlarr is unhealthy or its ownership or dependencies changed.")
+    env = model["services"]["prowlarr"]["environment"]
+    observed = preferences(row[12],row[18])
+    checks = mapping.compare_model(row,model,observed,{"prowlarr":expected})[0]
+    if (not all(v is True for v in checks.values()) or any(observed.get(k)!=env[k] for k in ("TZ","S6_VERBOSITY"))
+            or media.identity("prowlarr",binding)!=media.APPS["prowlarr"][2] or media.health("prowlarr",binding)!=[]):
+        raise ValueError("Docker, the mapped model or Prowlarr health does not match.")
+    return binding
+
+
+def prowlarr_plan(db,plan,rows,paths,model,candidate):
+    import media
+    from verification import check_zip
+    if (plan["serviceTarget"]!=PROWLARR or plan["fileChain"]!="Same files" or not plan["creationMatches"]
+            or not plan["after"].keys()<= {"TZ","S6_VERBOSITY"} or plan["before"]!=plan["running"]):
+        raise ValueError("Recreation requires matching Prowlarr files and current Docker settings.")
+    for prefix in ("power","memory","restart"):
+        control.check_recovery(control.latest(db,prefix+"/unowned-services/prowlarr"),"set")
+    if any(m["state"]!="Absent" for m in maintenance.markers().values()):
+        raise ValueError("Wait for maintenance requests to clear.")
+    service = model["services"]["prowlarr"]
+    normalized = dict(service,environment=dict(service["environment"],TZ="Asia/Amman",S6_VERBOSITY="1"))
+    if media.digest(dict(service=normalized,networks=model["networks"]))!=PROWLARR_MODEL:
+        raise ValueError("The reviewed Prowlarr model changed. Use file preview only.")
+    original = dict(service,environment={**service["environment"],**plan["before"]})
+    base = dict(model,services=dict(model["services"],prowlarr=original))
+    row = next(r for r in rows if "container:"+r[0]==plan["uid"])
+    binding = prowlarr_check(rows,base,row[19])
+    if binding["uid"]!=plan["uid"]:
+        raise ValueError("Container changed.")
+    jobs = media.request("prowlarr",binding,"command")
+    if not isinstance(jobs,list) or any(j.get("status") not in ("completed","failed","aborted","cancelled") for j in jobs):
+        raise ValueError("Wait for Prowlarr jobs to finish.")
+    backups = media.scheduled_backups("prowlarr",binding)
+    if (not backups or not 0<=time.time()-backups[0]["time"]<=7*86400 or check_zip("prowlarr",backups[0])[0]!="Passed"):
+        raise ValueError("Prowlarr needs a verified scheduled backup from the last seven days.")
+    new_hash = mapping.project_config("unowned-services",paths,hashes=True,replacement=candidate.decode())["prowlarr"]
+    if new_hash==row[19] or not re.fullmatch("[0-9a-f]{64}",new_hash):
+        raise ValueError("Cannot prove the proposed Compose change.")
+    return dict(previous=row[19],proposed=new_hash,image=row[2],started=row[14],backup=backups[0]["time"],
+                backupId=media.digest(backups[0]),peers=project_peers(rows))
+
+
+def project_peers(rows):
+    return sorted(r[0] for r in rows if r[6]=="unowned-services" and r[7]!="prowlarr")
+
+
+def compose_up_one(project,paths,service):
+    files = [part for path in paths for part in ("-f",str(path))]
+    cli("compose","-p",project,"--project-directory",str(paths[0].parent),*files,
+        "up","-d","--no-deps","--no-build","--pull","never","--wait","--wait-timeout","65",service,timeout=85)
+
+
+def recreate_prowlarr(plan,paths,stamps,operation,reverse=False):
+    proof = plan["recreate"]
+    expected = proof["previous" if reverse else "proposed"]
+    with ExitStack() as locks:
+        for path in paths:
+            handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,1,0,_winapi.OPEN_EXISTING,0,0)
+            locks.callback(_winapi.CloseHandle,handle)
+        if [network.read_config(p)[1] for p in paths]!=stamps:
+            raise ValueError("Compose layers changed.")
+        model,hashes,_ = mapping.read_project("unowned-services",paths)
+        rows = docker()
+        targets = [r for r in rows if r[6:8]==["unowned-services","prowlarr"] or r[1]=="/local-prowlarr"]
+        if (hashes["prowlarr"]!=expected or project_peers(rows)!=proof["peers"] or len(targets)>1 or
+                any(r[6:8]!=["unowned-services","prowlarr"] or r[2]!=proof["image"] or
+                    r[19] not in (proof["previous"],proof["proposed"]) for r in targets)):
+            raise ValueError("Deployment identity changed.")
+        if not reverse and (not targets or "container:"+targets[0][0]!=plan["uid"] or targets[0][14]!=proof["started"]
+                            or targets[0][4:6]!=["running","healthy"]):
+            raise ValueError("Prowlarr changed before recreation.")
+        if not reverse and (time.time()>=plan["expires"] or
+                            any(m["state"]!="Absent" for m in maintenance.markers().values())):
+            raise ValueError("Approval expired or maintenance started.")
+        operation["attempted"] = True
+        compose_up_one("unowned-services",paths,"prowlarr")
+        rows = docker()
+        binding = prowlarr_check(rows,model,expected)
+        if (project_peers(rows)!=proof["peers"] or binding["image"]!=proof["image"]
+                or not reverse and binding["uid"]==plan["uid"]):
+            raise ValueError("Could not verify the replacement and siblings.")
+        return binding["uid"]
+
+
 def file_plan(db,draft,restore=None):
     rows = docker()
     services = file_services(db,rows)
@@ -1291,8 +1388,9 @@ def file_plan(db,draft,restore=None):
         raise ValueError("Cannot verify the exact file edit across all Compose layers. Check format, values and overrides.") from None
     layers = hashlib.sha256(json.dumps([item["owner"]["files"],stamps[:index]+stamps[index+1:]],sort_keys=True).encode()).hexdigest()
     proposed = hashlib.sha256(candidate).hexdigest()
+    recreate = bool(restore.get("recreate")) if restore else draft.get("recreate") is True
     if restore and (restore["proposed"]!=stamps[index] or restore["path"]!=str(path) or restore["sha256"]!=proposed or
-                    restore["layers"]!=layers or restore["uid"]!=item["uid"]):
+                    restore["layers"]!=layers or restore.get("appliedUid",restore["uid"])!=item["uid"]):
         raise ValueError("The service or its Compose files changed. Review the current configuration.")
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
@@ -1301,6 +1399,15 @@ def file_plan(db,draft,restore=None):
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
+    if recreate:
+        if restore and restore["recreate"]["proposed"]!=row[19]:
+            raise ValueError("The deployed Prowlarr configuration changed.")
+        try:
+            plan["recreate"] = prowlarr_plan(db,plan,rows,paths,model,candidate)
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError("Prowlarr readiness unavailable. Verify application health and backup access.") from None
     return plan,original,candidate,paths,model,stamps
 
 
@@ -1321,6 +1428,8 @@ def file_apply(db,approval):
         with ExitStack() as locks:
             check_locks(locks)
             draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
+            if "recreate" in plan:
+                draft["recreate"] = True
             checked,original,candidate,paths,model,stamps = file_plan(db,draft)
             if dict(checked,nonce=plan["nonce"],expires=plan["expires"])!=plan:
                 raise ValueError("The file or service changed. Preview again.")
@@ -1336,24 +1445,37 @@ def file_apply(db,approval):
             outcome = "Recovery required"
             path = Path(checked["path"])
             stamps[paths.index(path)] = plan["proposed"]
+            operation = {"attempted":False}
+            applied_uid = None
             try:
                 network.commit_config(path,plan["sha256"],candidate)
                 if (mapping.project_config(model["name"],paths)==model and
                         [network.read_config(p)[1] for p in paths]==stamps):
+                    if "recreate" in plan:
+                        applied_uid = recreate_prowlarr(plan,paths,stamps,operation)
                     outcome = "Verified"
-            except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+            except subprocess.TimeoutExpired:
+                if operation["attempted"]:
+                    control.finish(db,rid,"Recovery required")
+                    return dict(id=rid,target=plan["target"],fingerprint=fp,outcome="Recovery required")
+            except Exception:
                 pass
             if outcome!="Verified":
                 try:
                     stamp = network.read_config(path)[1]
-                    if stamp==plan["sha256"]:
+                    if stamp==plan["sha256"] and not operation["attempted"]:
                         outcome = "Unchanged"
                     elif stamp==plan["proposed"]:
                         network.commit_config(path,stamp,original)
                         if network.read_config(path)[1]==plan["sha256"]:
+                            if operation["attempted"]:
+                                stamps[0] = plan["sha256"]
+                                recreate_prowlarr(plan,paths,stamps,operation,reverse=True)
                             outcome = "Rolled back"
-                except maintenance.READ_ERRORS:
+                except Exception:
                     pass
+            if applied_uid:
+                db.execute("UPDATE control_changes SET plan=json_set(plan,'$.appliedUid',?) WHERE id=?",(applied_uid,rid))
             control.finish(db,rid,outcome)
             return dict(id=rid,target=plan["target"],fingerprint=fp,outcome=outcome)
     finally:

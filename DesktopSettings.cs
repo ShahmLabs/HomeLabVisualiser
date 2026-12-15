@@ -1900,6 +1900,7 @@ partial class Dashboard {
             if(n.Map("fileValues").Count==0) return null;
             caption=r.id=="compose/wud/wud"?"WUD · Saved registry limits":ComposeName(r.id)+" · Base file";
             impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
+            if(r.id=="compose/unowned-services/prowlarr") impact="Preview file saves settings for later. Preview deployment also replaces Prowlarr immediately and briefly interrupts searches.";
             if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
@@ -2153,8 +2154,9 @@ partial class Dashboard {
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
         bool memoryEditor=route=="config" && values.ContainsKey("mem_limit");
-        var live=memoryEditor?Command(form,"Preview Docker",22,y+33,158):null;
-        var preview=Command(form,memoryEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
+        bool deployEditor=route=="config" && r.id=="compose/unowned-services/prowlarr" && values.ContainsKey("TZ");
+        var live=memoryEditor || deployEditor?Command(form,deployEditor?"Preview deployment":"Preview Docker",22,y+33,193):null;
+        var preview=Command(form,memoryEditor || deployEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
         Button trial=route=="windows" && !userGroup && n.Str("scope")=="user" && canSet?
             Command(form,"Test and restore",159,y+33,153):null;
         Action refreshDraft=null;
@@ -2241,11 +2243,12 @@ partial class Dashboard {
             preview.Enabled=false; error.Text="Checking the current values…";
             foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
             try {
-                if(live!=null && sender==live) {
+                if(memoryEditor && sender==live) {
                     var limits=await Api("memory/preview",new {uid=n.Str("uid"),values=result});
                     if(!form.IsDisposed && form.Visible && await Confirm(form,caption,"memory",limits,"")) { form.Close(); Reload(true); }
                     return;
                 }
+                if(deployEditor) draft["recreate"]=sender==live;
                 var approval=await Api(route+"/preview",draft);
                 if(form.IsDisposed || !form.Visible) return;
                 if(sender==trial && !approval.Map("plan").Yes("testAndRestore")) {
@@ -2985,7 +2988,7 @@ partial class Dashboard {
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
-            target="Compose file    ·    "+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
+            target=(plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
@@ -3100,6 +3103,14 @@ partial class Dashboard {
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
+            if(plan.ContainsKey("recreate")) {
+                var proof=plan.Map("recreate");
+                Fact(exact,"Pinned image",proof.Str("image"));
+                Fact(exact,"Backup checked",When(proof.Get("backup")));
+                Fact(exact,"Previous service hash",proof.Str("previous"));
+                Fact(exact,"Proposed service hash",proof.Str("proposed"));
+                impact="Saves the file and replaces Prowlarr now. Searches can fail during restart. The image and config folder stay in place. Recovery cannot undo interrupted requests.";
+            }
             if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";
         } else if(route=="idle") {
@@ -3399,7 +3410,7 @@ partial class Dashboard {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power"?"":" Failed checks trigger rollback when safe.");
             var confirm=new TextBox {AccessibleName=route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

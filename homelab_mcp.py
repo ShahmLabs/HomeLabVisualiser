@@ -43,7 +43,7 @@ def api(route, body=None):
         finally:
             process.Close()
         token = win32crypt.CryptUnprotectData(bytes.fromhex(info["protected"]),None,None,None,0)[1].decode("utf-16-le")
-        conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=105)
+        conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=240 if route=="config/apply" else 105)
     except Exception:
         raise ToolError("Collector session unavailable. Check the installation or call homelab_start.") from None
     try:
@@ -994,7 +994,11 @@ def remember(adapter, approval):
     view["impact"] = IMPACT[adapter]
     if adapter=="config":
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
-        if plan["fileChain"]=="Reviewed migration":
+        if "recreate" in plan:
+            view["recreate"] = fields(plan["recreate"],"previous proposed image started backup backupId")
+            view["impact"] = "Save the file and replace Prowlarr now. Searches may fail during restart. No image pull or dependency changes."
+            view["rollback"] = "Restore the original file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
+        elif plan["fileChain"]=="Reviewed migration":
             view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
         elif plan["serviceTarget"]=="compose/wud/wud" and "restart" not in plan["after"]:
             view["impact"] = "Save request limits in the WUD override. Higher limits may cause throttling after recreation. Schedules, triggers and the running service stay unchanged."
@@ -1587,12 +1591,13 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_compose_file(target: str, values: dict[str,str]) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Docker stays unchanged."""
+def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False) -> dict[str,Any]:
+    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy Prowlarr TZ or S6_VERBOSITY. Otherwise Docker stays unchanged."""
     editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")
     draft = dict(target=target,source=editor["source"],version=editor.get("version",0),values=values)
+    draft["recreate"] = recreate
     return remember("config",api("config/preview",draft))
 
 

@@ -29,6 +29,24 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_recreation_requires_reviewed_service_matching_runtime_and_no_holds(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        plan = dict(serviceTarget=deployment.PROWLARR,fileChain="Same files",creationMatches=True,
+                    before={"TZ":"Asia/Amman"},running={"TZ":"Asia/Amman"},after={"TZ":"UTC"})
+        with patch.object(deployment.maintenance,"markers",return_value={"hold":{"state":"Present"}}):
+            for changed in (dict(serviceTarget="compose/unowned-services/sonarr"),dict(creationMatches=False),
+                            dict(running={"TZ":"UTC"}),dict(after={"restart":"always"})):
+                with self.assertRaisesRegex(ValueError,"matching Prowlarr"):
+                    deployment.prowlarr_plan(db,dict(plan,**changed),[],[],{},b"")
+            with self.assertRaisesRegex(ValueError,"maintenance"):
+                deployment.prowlarr_plan(db,plan,[],[],{},b"")
+        with patch.object(deployment.maintenance,"markers",return_value={}):
+            model = dict(services=dict(prowlarr=dict(environment={},image="other")),networks={})
+            with self.assertRaisesRegex(ValueError,"reviewed Prowlarr model"):
+                deployment.prowlarr_plan(db,plan,[],[],model,b"")
+
     def test_probe_edit_preserves_command_and_duration_units(self):
         check = dict(test=["CMD","private"],interval="60000000000ns",timeout="10s",start_period="90s",retries=3)
         raw = json.dumps(dict(services=dict(web=dict(healthcheck=check))),indent=2).replace("\n","\r\n").encode()

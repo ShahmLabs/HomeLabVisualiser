@@ -17,6 +17,9 @@ REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?:(:?[-+?])[^{}$\r\n]*)?\}")
 PHOTO_WORKERS = ("PHOTOPRISM_INDEX_WORKERS","PHOTOPRISM_WORKERS")
 PHOTO_OPTIONS = {**dict.fromkeys(PHOTO_WORKERS,("auto",*map(str,range(1,17)))),
                  "PHOTOPRISM_LOG_LEVEL":("info","warning","error"),
+                 "PHOTOPRISM_AUTO_INDEX":("-1","60","300","600","900","1800","3600"),
+                 "PHOTOPRISM_THUMB_UNCACHED":("false","true"),
+                 "PHOTOPRISM_RAW_PRESETS":("false","true"),
                  "PHOTOPRISM_INDEX_SCHEDULE":tuple("@every "+t for t in ("15m","30m","1h","3h","6h","12h","24h")),
                  "PHOTOPRISM_THUMB_SIZE":("720","1080","1280","1920","2560","3840"),
                  "PHOTOPRISM_THUMB_SIZE_UNCACHED":("1920","2560","3840","5120","7680")}

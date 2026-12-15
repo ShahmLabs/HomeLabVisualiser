@@ -1252,7 +1252,8 @@ PHOTO_CONFIG = r"""/opt/photoprism/bin/photoprism config --tsv 2>/dev/null |
     ($1=="log-level" && $2~/^(info|warning|error)$/) ||
     ($1=="index-schedule" && $2~/^@every [0-9]+[mh]$/) ||
     (($1=="thumb-size" || $1=="thumb-size-uncached") && $2~/^[0-9]+$/) ||
-    (($1=="debug" || $1=="trace") && $2~/^(true|false)$/)) {print $1 "\t" $2}'"""
+    ($1=="auto-index" && $2~/^(-1|60|300|600|900|1800|3600)$/) ||
+    (($1=="debug" || $1=="trace" || $1=="thumb-uncached" || $1=="raw-presets") && $2~/^(true|false)$/)) {print $1 "\t" $2}'"""
 
 
 def photo_config(row,item,model):

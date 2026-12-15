@@ -253,6 +253,12 @@ partial class Dashboard {
             int minutes=(int)value;
             return minutes%1440==0?minutes/1440+" d":minutes%60==0?minutes/60+" h":minutes+" min";
         }
+        if(key=="PHOTOPRISM_AUTO_INDEX") {
+            int seconds;
+            if(Int32.TryParse(Val(value),out seconds)) return seconds==-1?"Disabled":seconds/60+" min";
+        }
+        if(key=="PHOTOPRISM_THUMB_UNCACHED" || key=="PHOTOPRISM_RAW_PRESETS")
+            return Val(value)=="true"?"Enabled":Val(value)=="false"?"Disabled":Val(value);
         if(key=="autoMemoryReclaim") return Val(value)=="dropCache"?"Drop cache":Words(Val(value));
         if((key=="memory" || key=="swap") && Val(value).EndsWith("GB")) return Val(value).Replace("GB"," GB");
         if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds")) return JellyfinValue(key,value);
@@ -318,7 +324,7 @@ partial class Dashboard {
         if(n.Str("adapter")=="restart") return PolicyName(n.Str(field));
         if(n.Str("adapter")=="dns") return n.Str(field)+" s";
         object v=n[field];
-        if(n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
+        if(n.Str("key").StartsWith("PHOTOPRISM_") || n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
         if(n.Str("adapter")=="awac") {
             if(v==null) return "—";
             string key=n.Str("key");
@@ -1959,6 +1965,9 @@ partial class Dashboard {
             case "AIO_LOG_LEVEL":return "AIO log level";
             case "PHOTOPRISM_WORKERS":case "PHOTOPRISM_INDEX_WORKERS":return "Indexing workers";
             case "PHOTOPRISM_LOG_LEVEL":return "Log level";
+            case "PHOTOPRISM_AUTO_INDEX":return "WebDAV indexing delay";
+            case "PHOTOPRISM_THUMB_UNCACHED":return "On-demand generation";
+            case "PHOTOPRISM_RAW_PRESETS":return "RAW presets";
             case "PHOTOPRISM_INDEX_SCHEDULE":return "Indexing schedule";
             case "ThumbSize":case "PHOTOPRISM_THUMB_SIZE":return "Prebuilt thumbnails (px)";
             case "ThumbSizeUncached":case "PHOTOPRISM_THUMB_SIZE_UNCACHED":return "On-demand thumbnails (px)";
@@ -2230,7 +2239,7 @@ partial class Dashboard {
             if(r.id=="compose/standalone-migration/photoprism") impact="Saved values apply after recreation. PhotoPrism options.yml can override them. Compare the app values in Preferences.";
             if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
-                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
+                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+LimitValue(p.Key,n.Map("observed").Get(p.Key));
                 options[p.Key]=Sources.Map("Docker").Map("choices").Items(p.Key);
                 values[p.Key]=p.Value;
             }
@@ -2244,7 +2253,7 @@ partial class Dashboard {
             caption=ComposeName(r.id);
             omitNull=true;
             foreach(var p in n.Map("observed")) {
-                labels[p.Key]=LabelFor(p.Key)+(r.id=="compose/wud/wud"?"   ·   At creation ":"   ·   Docker ")+Val(p.Value);
+                labels[p.Key]=LabelFor(p.Key)+(r.id=="compose/wud/wud"?"   ·   At creation ":"   ·   Docker ")+LimitValue(p.Key,p.Value);
                 options[p.Key]=new object[]{null}.Concat(Sources.Map("Docker").Map("choices").Items(p.Key)).ToArray();
                 values[p.Key]=n.Map("desired").Get(p.Key);
                 if(n.ContainsKey("previous")) previous[p.Key]=n.Map("previous").Get(p.Key);
@@ -2308,11 +2317,13 @@ partial class Dashboard {
         if(n.Str("outcome")=="Recovery required") access="Adopt only";
         int step=userGroup || (route=="media" && values.Count>6)?38:46;
         bool lidarr=route=="media" && n.Str("app")=="lidarr" && values.Keys.Any(k=>k.StartsWith("expand"));
-        Func<string,string> group=k=>lidarr?(k.StartsWith("expand")?"Release types":"Display"):
+        bool photo=r.id=="compose/standalone-migration/photoprism" && values.Count>6;
+        Func<string,string> group=k=>photo?(k.StartsWith("PHOTOPRISM_THUMB_") || k=="PHOTOPRISM_RAW_PRESETS"?"Images":
+            k.Contains("INDEX") || k=="PHOTOPRISM_WORKERS"?"Indexing":"General"):lidarr?(k.StartsWith("expand")?"Release types":"Display"):
             k.StartsWith("COMPOSE_") || k.StartsWith("DOCKER_")?"Docker":
             k.StartsWith("PYTHON")?"Python":k.StartsWith("PIP_")?"pip":"Terminal";
         var groups=values.Keys.GroupBy(group).ToList();
-        bool grouped=lidarr || (userGroup && groups.Count>1);
+        bool grouped=lidarr || ((photo || userGroup) && groups.Count>1);
         int rows=grouped?groups.Max(g=>g.Count()):values.Count;
         bool sizeBackups=route=="settings" && page=="Backups" && variableOwner=="" &&
             values.ContainsKey("backupCount") && extra.Num("maximumCopies")>0;
@@ -2392,7 +2403,7 @@ partial class Dashboard {
                 string preference=userGroup?k:n.Str("key",focus);
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(n.Str("setting")=="laterSchedule"?WudTimes(v):route=="restart"?PolicyName((string)v):
-                    route=="media" || route=="assistant" || route=="wsl" || route=="taskage" || k=="mem_limit" || k=="memswap_limit"?LimitValue(k,v):
+                    v!=null && k.StartsWith("PHOTOPRISM_") || route=="media" || route=="assistant" || route=="wsl" || route=="taskage" || k=="mem_limit" || k=="memswap_limit"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && PlainPreference(preference)?
                         (v==null?"Inherit":Val(v)):

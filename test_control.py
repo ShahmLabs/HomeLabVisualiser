@@ -893,9 +893,11 @@ class ComposeOverrides(unittest.TestCase):
         self.assertEqual(report["differences"],["PHOTOPRISM_WORKERS"])
         self.assertEqual(report["values"]["PHOTOPRISM_WORKERS"],"3")
         item["observed"].update(PHOTOPRISM_INDEX_SCHEDULE="@every 15m",PHOTOPRISM_THUMB_SIZE="1920",
-                                PHOTOPRISM_THUMB_SIZE_UNCACHED="7680")
+                                PHOTOPRISM_THUMB_SIZE_UNCACHED="7680",PHOTOPRISM_AUTO_INDEX="300",
+                                PHOTOPRISM_THUMB_UNCACHED="true",PHOTOPRISM_RAW_PRESETS="false")
         self.run.return_value.stdout = ("index-workers\t2 (configured)\nlog-level\tprivate\ndebug\ttrue\ntrace\tfalse\n"
-                                        "index-schedule\t@every 15m\nthumb-size\t2560\nthumb-size-uncached\t3840\n")
+                                        "index-schedule\t@every 15m\nthumb-size\t2560\nthumb-size-uncached\t3840\n"
+                                        "auto-index\t300\nthumb-uncached\ttrue\nraw-presets\tfalse\n")
         report = compose.photo_config(self.row,item,model)
         self.assertEqual(report["differences"],["PHOTOPRISM_THUMB_SIZE","PHOTOPRISM_THUMB_SIZE_UNCACHED"])
         self.assertEqual(report["values"]["PHOTOPRISM_INDEX_SCHEDULE"],"@every 15m")

@@ -831,6 +831,12 @@ def read(db, docker, snapshot, variables_only=False):
                               "Local draft only. Deployment requires recreation by the stack owner.")
                     if key in PHOTO_WORKERS:
                         impact += " Indexing concurrency can affect CPU and memory. Check PhotoPrism config."
+                    elif key=="PHOTOPRISM_AUTO_INDEX":
+                        impact += " Delay after WebDAV uploads. Disabling this leaves scheduled indexing unchanged."
+                    elif key=="PHOTOPRISM_THUMB_UNCACHED":
+                        impact += " Generating missing thumbnails on demand can increase CPU and memory use."
+                    elif key=="PHOTOPRISM_RAW_PRESETS":
+                        impact += " Applying custom presets can slow RAW conversion."
                     elif key=="PHOTOPRISM_LOG_LEVEL":
                         impact += " Filters application logs. Check PhotoPrism config."
                     elif key=="PHOTOPRISM_INDEX_SCHEDULE":

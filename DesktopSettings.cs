@@ -2822,6 +2822,8 @@ partial class Dashboard {
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
                 }
                 if(model.ContainsKey("reason")) show("Comparison",model.Str("reason"));
+                if(model.Map("runtimeHistory").Count>0)
+                    show("Docker creation","Earlier memory settings reproduce the hash using Docker's file list. Current limits match.");
                 if(history.Count>0 && report.Str("fileChain")=="External override")
                     show("Creation hash","Earlier name and network settings reproduce the Docker hash. The original override remains unchecked.");
                 if(model.ContainsKey("projectInput")) show("Project input",ProjectInputResult(model));
@@ -3161,9 +3163,11 @@ partial class Dashboard {
             Fact(exact,"Before SHA-256",plan.Str("sha256"));
             Fact(exact,"After SHA-256",plan.Str("proposed"));
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
+            if(plan.Map("historical").Count>0) Fact(exact,"Earlier hash match",EarlierFields(plan.Map("historical")));
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
-                plan.Map("after").Str("portOverride")=="Included"?"Future deployments will use Docker's restricted port bindings. The creation hash still differs. No restart or live port changes.":
+                plan.Map("after").Str("portOverride")=="Included"?"Future deployments use Docker's restricted bindings. "+
+                    (plan.Map("historical").Count>0?"Earlier limits, name and aliases explain the hash difference. ":"")+"No restart or live port changes.":
                 plan.Map("after").Str("portOverride")=="Omitted"?"Future deployments could publish HTTP on all interfaces and limit HTTPS to loopback. No live ports change.":
                 plan.Str("portOverride")=="Omitted"?"Shared base file only. The deployment map omits Docker's port override. No proxy restart or port changes.":
                 plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":

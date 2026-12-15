@@ -649,6 +649,18 @@ class ComposeOverrides(unittest.TestCase):
             render.side_effect = [{}]
             self.assertIsNone(compose.historical_match("stack",[compose.Path("current.json")],"web",spec,stamp))
 
+    def test_proxy_creation_check_uses_only_earlier_limits_from_the_backup(self):
+        root = compose.ROOTS[0]/"nginx-proxy-manager"
+        paths = [root/"compose.yaml",root/"compose.security.yaml",root/"compose.health.yaml"]
+        self.read.return_value = ("services:\n  nginx-proxy-manager:\n    command: private\n","digest")
+        spec = dict(mem_limit="512m",memswap_limit="1024m")
+        stamp = "b"*64
+        with patch.object(compose,"project_config",return_value={"nginx-proxy-manager":stamp}) as render:
+            match = compose.historical_match("local-proxy",paths,"nginx-proxy-manager",spec,stamp)
+        self.assertEqual(match["fields"],["mem_limit","memswap_limit"])
+        self.assertEqual(render.call_args.args[1],paths)
+        self.assertNotIn("private",str(render.call_args))
+
     def test_cpu_rename_review_limits_overlay_to_identity(self):
         project,service = "ollama-dynamic-router","ollama-cpu"
         folder = compose.Path("ollama-cpu-20261123-210417")

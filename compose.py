@@ -386,6 +386,9 @@ def historical_match(project,paths,service,spec,stamp):
     copies = [p/"compose.generated.json" for p in sorted(folder.glob("stage-*"))
               if re.fullmatch(r"stage-\d{8}-\d{6}",p.name)]
     cpu = (project,service)==("ollama-dynamic-router","ollama-cpu")
+    proxy = (project,service)==("local-proxy","nginx-proxy-manager")
+    if proxy:
+        copies = [folder/"compose.yaml.bak-health-20261123-152312"]
     if cpu:
         copies = [p/"compose.yaml" for p in sorted((folder/"rename-backups").glob("ollama-cpu-*"))
                   if re.fullmatch(r"ollama-cpu-\d{8}-\d{6}",p.name)]
@@ -397,7 +400,7 @@ def historical_match(project,paths,service,spec,stamp):
     for path in copies[:4]:
         try:
             body,digest = read_config(path)
-            prior = (compose_document(body) if cpu else json.loads(body))["services"][service]
+            prior = (compose_document(body) if cpu or proxy else json.loads(body))["services"][service]
             lines = ["services:","  "+service+":"]
             fields = []
             for key in (() if cpu else ("mem_limit","memswap_limit")):
@@ -437,7 +440,7 @@ def historical_match(project,paths,service,spec,stamp):
                     return None
                 tried.add(overlay)
                 if project_config(project,paths,overlay,hashes=True).get(service) == stamp:
-                    return dict(snapshot=path.parent.name if cpu or path.name == "compose.generated.json" else path.stem,
+                    return dict(snapshot=path.name if proxy else path.parent.name if cpu or path.name == "compose.generated.json" else path.stem,
                                 fields=fields,digest=digest)
         except (OSError,KeyError,TypeError,ValueError,AttributeError,RecursionError,subprocess.SubprocessError):
             continue
@@ -987,6 +990,17 @@ def compare_project(row,item,values,cache=None):
         result["portChanges"] = port_changes
     if networks:
         result["networkChanges"] = networks
+    if (checks["Compose hash"] is False and project=="local-proxy" and service=="nginx-proxy-manager"
+            and checks["Memory limits"] and cache is None):
+        runtime_files = [first,first.with_name("compose.security.yaml"),first.with_name("compose.health.yaml")]
+        if [Path(p) for p in item.get("files",[])]==runtime_files:
+            try:
+                runtime_model,_,pending = read_project(project,runtime_files)
+                spec = runtime_model["services"][service]
+                if not pending and all(spec.get(k)==base["services"][service].get(k) for k in ("mem_limit","memswap_limit")):
+                    result["runtimeHistory"] = historical_match(project,runtime_files,service,spec,row[19])
+            except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+                pass
     if checks["Compose hash"] is False and (cpu or project in ("standalone-migration","unowned-services")):
         result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     if aliases:

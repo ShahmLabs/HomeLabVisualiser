@@ -28,6 +28,7 @@ RESTART_SERVICES = {
     "unowned-services/audiobookshelf","unowned-services/seerr","unowned-services/kavita",
 }
 MAPPED_RUNTIME = {
+    "local-proxy/nginx-proxy-manager": ("nginx-proxy-manager","All proxied sites may become unavailable. Active connections will close."),
     "local-monitoring/uptime-kuma": ("local-uptime-kuma","Kuma checks and notifications will pause."),
     "private-dns/coredns": ("private-coredns","Clients using this DNS server may lose name resolution."),
     "local-databases/postgres": ("databases-postgres-1","Database connections will close. In-flight transactions may roll back."),
@@ -767,6 +768,20 @@ def runtime_owner(row,projects):
         return None
     paths = [Path(p) for p in row[15].split(",")]
     owner = mapping.owner_files(projects.get(row[6]),row[7],paths)
+    if "compose/"+service==PROXY:
+        # This container was renamed in place. Docker still records its original three files.
+        if (row[2]!="sha256:04a9d0835560b9719ab577275f84fe1f713298a1c1e2bdefa034b87f10e062e1"
+                or row[19]!="872389d496f6dbe99ffb10dc344d058a7a1476d7706d7e234476a3aafb5a8252"
+                or projects.get(row[6],{}).get("Services")!=[row[7]]):
+            return None
+        try:
+            chain = proxy_files(dict(files=paths,owner=owner))
+            if tuple(network.read_config(p)[1] for p in chain[1:])!=PROXY_LAYERS:
+                return None
+            proxy_settings(network.read_config(chain[0])[0])
+            return owner.get("digest")
+        except maintenance.READ_ERRORS:
+            return None
     return owner.get("digest") if owner["state"]=="Same files" else None
 
 
@@ -1465,6 +1480,8 @@ def proxy_map_plan(db,draft,item,row,restore):
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamp,proposed=digest,layers=layers,before=before,after=after,running=dict(portOverride="Included"),
                 fileChain="Deployment map",creationMatches=checks["Compose hash"],siblings=0)
+    if not plan["creationMatches"]:
+        plan["historical"] = mapping.historical_match(project,paths,row[7],fixed["services"][row[7]],row[19])
     return plan,original,candidate,[*paths,mapping.MAP],model,[*stamps,stamp]
 
 

@@ -1007,6 +1007,8 @@ def remember(adapter, approval):
             view["impact"] = f"Save the file and replace {plan['name']} now. Requests may fail during restart. No image pull or dependency changes."
             view["rollback"] = "Restore the original file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
         elif "portOverride" in plan["after"]:
+            if plan.get("historical"):
+                view["earlierHashFields"] = plan["historical"]["fields"]
             view["impact"] = ("Include Docker's restricted port bindings for future proxy deployments. No container change."
                               if plan["after"]["portOverride"]=="Included" else
                               "Restore the previous map. Future deployments could publish HTTP on all interfaces and limit HTTPS to loopback.")
@@ -1224,6 +1226,8 @@ def compose_checks(model):
     result["differences"] = [k for k,v in checks.items() if v is False]
     result["unknown"] = [k for k,v in checks.items() if v is None]
     result["matched"] = sum(v is True for v in checks.values())
+    if model.get("runtimeHistory"):
+        result["earlierRuntimeHashFields"] = model["runtimeHistory"]["fields"]
     if model.get("historical"):
         result["earlierHashFields"] = model["historical"]["fields"]
     return result

@@ -181,7 +181,20 @@ class FlareIdle:
             state["state"] = "Deferred"
 
 
-def image_id(ref,targets=()):
+def service_probe(check):
+    test = check.get("test") if isinstance(check,dict) and set(check)=={"test"} else None
+    if test in (["CMD","redis-cli","-e","-h","127.0.0.1","ping"],
+                ["CMD","pg_isready","-h","127.0.0.1"]):
+        return tuple(test)
+    if (isinstance(test,list) and len(test)==9 and test[:8]==["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*"]
+            and isinstance(test[-1],str) and (match:=re.fullmatch(
+                r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/(?:health|healthz|ready|readyz|status|api/health)?",test[-1]))
+            and int(match[1])<=65535):
+        return tuple(test)
+    raise ValueError("Use an approved loopback healthcheck.test for HTTP, Redis or PostgreSQL.")
+
+
+def image_id(ref,targets=(),test=()):
     if not isinstance(ref,str) or not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,150}(?::[A-Za-z0-9_.-]{1,64}|@sha256:[a-f0-9]{64})",ref):
         raise ValueError("Use a local image with an explicit tag or repository digest.")
     try:
@@ -189,8 +202,11 @@ def image_id(ref,targets=()):
             '[{{json .Id}},{{json (index .Config "Volumes")}},{{json (index .Config "Healthcheck")}}]',ref))
     except (subprocess.SubprocessError,OSError,ValueError):
         raise ValueError("Cannot inspect a local image. Pull and review it first.") from None
-    if not probe or (probe.get("Test") or [""])[0] not in ("CMD","CMD-SHELL"):
-        raise ValueError("Each image needs a built-in health check.")
+    if test:
+        if probe:
+            raise ValueError("Keep the image health check. Remove the service healthcheck.")
+    elif not probe or (probe.get("Test") or [""])[0] not in ("CMD","CMD-SHELL"):
+        raise ValueError("This image needs a loopback healthcheck.test for HTTP, Redis or PostgreSQL.")
     if set(volumes or {})-set(targets):
         raise ValueError("Map every image volume to a named project volume. Anonymous storage is unsupported.")
     return uid
@@ -235,8 +251,10 @@ def parse(text,override="",inputs=""):
         patch = extra["services"].get(name,{})
         common = {"image","environment","restart","mem_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
-                or set(spec)-common-{"ports","depends_on","volumes"} or set(patch)-common):
-            raise ValueError("Use image, environment, restart, mem_limit and cpus. Put volumes, ports and depends_on in the base.")
+                or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck"} or set(patch)-common):
+            raise ValueError("Use image, environment, restart, mem_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
+        if "user" in spec and (not isinstance(spec["user"],str) or not re.fullmatch(r"[1-9][0-9]{0,5}:[1-9][0-9]{0,5}",spec["user"])):
+            raise ValueError('Use a quoted non-root UID:GID such as "999:999".')
         paths = set()
         if not isinstance(spec.get("volumes",[]),list):
             raise ValueError("List mounts as volume:/data.")
@@ -284,7 +302,8 @@ def parse(text,override="",inputs=""):
                 or type(spec.setdefault("cpus",0.5)) not in (float,int) or not 0.1<=spec["cpus"]<=2):
             raise ValueError("Use 128m, 256m, 512m or 1024m, 0.1–2 CPUs and a supported restart policy.")
         spec["cpus"] = int(spec["cpus"]) if spec["cpus"] in (1,2) else spec["cpus"]
-        spec["id"] = image_id(spec.get("image"),paths)
+        test = service_probe(spec["healthcheck"]) if "healthcheck" in spec else ()
+        spec["id"] = image_id(spec.get("image"),paths,test)
     if attached!=volumes.keys():
         raise ValueError("Remove unused volume declarations. Existing data is retained.")
     if used!=values.keys():
@@ -299,7 +318,7 @@ def model(name,owner,services):
         spec.update(image=item["id"],labels={OWNER:owner},read_only=True,cap_drop=["ALL"],
                     security_opt=["no-new-privileges:true"],pids_limit=128,pull_policy="never",
                     tmpfs=["/tmp:rw,noexec,nosuid,nodev,size=32m"],
-                    healthcheck={"interval":"5s","timeout":"3s","retries":3},
+                    healthcheck={"interval":"5s","timeout":"3s","retries":3,**item.get("healthcheck",{})},
                     depends_on={d:{"condition":"service_healthy"} for d in item.get("depends_on",[])})
         specs[key] = spec
     network = {"labels":{OWNER:owner},"internal":not any(v.get("ports") for v in services.values())}
@@ -578,10 +597,11 @@ def ready(plan,*,preview=False):
     if plan.get("migration"):
         if plan["migration"]["checker"]!=CHECK_IMAGE or cli("image","inspect","--format","{{.Id}}",CHECK_IMAGE)!=CHECK_IMAGE:
             raise ValueError("The pinned local volume checker is unavailable.")
-    images = {(s["id"],tuple(v.split(":")[1] for v in s.get("volumes",[])))
+    images = {(s["id"],tuple(v.split(":")[1] for v in s.get("volumes",[])),
+               service_probe(s["healthcheck"]) if "healthcheck" in s else ())
               for side in ("before","after") for s in plan[side].values()}
-    for uid,targets in images:
-        if image_id(uid,targets)!=uid:
+    for uid,targets,test in images:
+        if image_id(uid,targets,test)!=uid:
             raise ValueError("An approved image is unavailable.")
     check_locks(preview=preview)
 

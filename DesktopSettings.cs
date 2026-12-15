@@ -2502,9 +2502,11 @@ partial class Dashboard {
         form.ClientSize=new Size(D(720),D(514));
         var tabs=new List<Button>();
         var editors=new List<TextBox>();
+        var insert=Command(form,"Add probe ▾",416,458,150);
         int selected=0;
         Action<int> select=delegate(int index) {
             selected=index;
+            insert.Visible=index==0;
             for(int i=0;i<tabs.Count;i++) {
                 editors[i].Visible=i==index;
                 tabs[i].BackColor=i==index?Color.FromArgb(36,84,96):Paper;
@@ -2522,10 +2524,41 @@ partial class Dashboard {
             box.SetBounds(D(20),D(63),D(680),D(315));
             editors.Add(box); form.Controls.Add(box);
         }
-        var status=Caption("Use a name beginning with hv- and local images with health checks. Map persistent data to named volumes. Keep secrets out of all three files.",TextFont,Hint);
+        var status=Caption("Use an hv- name and local images. For images without a check, add a loopback HTTP, Redis or PostgreSQL probe. Use named volumes for data. Keep secrets out.",TextFont,Hint);
         status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
         var managed=Command(form,"Saved stacks",420,16,136);
+        var probes=new ContextMenuStrip {Font=TextFont};
+        insert.ContextMenuStrip=probes;
+        insert.Click+=delegate { probes.Show(insert,new Point(0,insert.Height)); };
+        form.Disposed+=delegate { probes.Dispose(); };
+        Action<string,string[]> option=(label,args)=>{
+            probes.Items.Add(label).Click+=delegate {
+                var box=editors[0];
+                var images=System.Text.RegularExpressions.Regex.Matches(box.Text,@"(?m)^( +)image: +[^\r\n]+");
+                var line=images.Cast<System.Text.RegularExpressions.Match>().FirstOrDefault(m=>
+                    images.Count==1 || (box.SelectionStart>=m.Index && box.SelectionStart<=m.Index+m.Length));
+                if(selected!=0 || line==null) {
+                    status.Text="Place the cursor on the image line in the Compose YAML first.";
+                    return;
+                }
+                string indent=line.Groups[1].Value;
+                if(box.Text.Substring(line.Index+line.Length).TrimStart('\r','\n').StartsWith(indent+"healthcheck:")) {
+                    status.Text="A check already follows this image. Edit the test line to change it.";
+                    return;
+                }
+                string probe="\r\n"+indent+"healthcheck:\r\n"+indent+"  test: "+Json.Encode(args);
+                if(box.TextLength+probe.Length>box.MaxLength) { status.Text="The file would exceed 16,384 characters."; return; }
+                box.Select(line.Index+line.Length,0);
+                box.SelectedText=probe;
+                box.Focus(); box.ScrollToCaret();
+                status.Text="Check that the image includes "+args[1]+" and has no built-in check."+
+                    (args[1]=="curl"?" Match the port and path to the service inside the container.":"");
+            };
+        };
+        option("HTTP · curl",new[]{"CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"});
+        option("Redis · ping",new[]{"CMD","redis-cli","-e","-h","127.0.0.1","ping"});
+        option("PostgreSQL · readiness",new[]{"CMD","pg_isready","-h","127.0.0.1"});
         var remove=Command(form,"Review removal…",233,458,169);
         remove.Visible=false;
         foreach(var editor in editors) editor.TextChanged+=delegate { remove.Visible=false; remove.Tag=null; };
@@ -3334,6 +3367,12 @@ partial class Dashboard {
                         foreach(string variable in a.Map(key).Keys.Union(b.Map(key).Keys))
                             if(a.Map(key).Str(variable)!=b.Map(key).Str(variable))
                                 changes.Rows.Add(service+" · "+variable,a.Map(key).Str(variable,"—"),b.Map(key).Str(variable,"—"));
+                        continue;
+                    }
+                    if(key=="healthcheck") {
+                        Func<Obj,string> probeText=row=>row.ContainsKey(key)?String.Join(" ",row.Map(key).Items("test").Skip(1)):"Image default";
+                        changes.Rows.Add(service+" · Health check",a.Count==0?"—":probeText(a),probeText(b));
+                        Fact(exact,service+" probe",probeText(b)+"    ·    Every 5 s, 3 s timeout, 3 retries");
                         continue;
                     }
                     string label=service+" · "+(key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"Memory":Sentence(key.Replace('_',' ')));

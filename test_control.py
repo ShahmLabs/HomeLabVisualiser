@@ -379,6 +379,27 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.parse(body,inputs="TZ=UTC\nTOKEN=private")
 
+    def test_service_probe_only_fills_missing_health_checks_with_local_commands(self):
+        test = ["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"]
+        service = dict(image="local/web:1",user="999:999",healthcheck=dict(test=test))
+        def parse(**changes):
+            return deployment.parse(json.dumps(dict(name="hv-test",services=dict(web=dict(service,**changes)))))
+        uid = "sha256:"+"b"*64
+        with patch.object(deployment,"cli",return_value=json.dumps([uid,None,None])) as inspect:
+            name,specs = parse()
+            model = json.loads(deployment.model(name,"owner",specs))["services"]["web"]
+            self.assertEqual(model["healthcheck"],dict(test=test,interval="5s",timeout="3s",retries=3))
+            self.assertEqual(model["user"],"999:999")
+            deployment.validate_saved(name,specs)
+            for invalid in (dict(user="0:0"),dict(healthcheck=None),dict(healthcheck=dict(test=test,disable=True)),
+                            dict(healthcheck=dict(test=["CMD-SHELL","anything"])),
+                            dict(healthcheck=dict(test=test[:-1]+["http://example.com:8080/health"]))):
+                with self.assertRaises(ValueError):
+                    parse(**invalid)
+            inspect.return_value = json.dumps([uid,None,{"Test":["CMD","check"]}])
+            with self.assertRaisesRegex(ValueError,"Keep the image"):
+                parse()
+
     def test_storage_is_explicit_private_and_bound_to_its_image(self):
         doc = dict(name="hv-test",services={"web":dict(image="local/web:1",volumes=["store:/data"])},
                    volumes={"store":{}})

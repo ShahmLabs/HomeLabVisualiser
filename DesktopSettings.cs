@@ -216,6 +216,7 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if((key=="mem_limit" || key=="memswap_limit") && Val(value).EndsWith("m")) return Val(value).TrimEnd('m')+" MiB";
         if(key=="autoMemoryReclaim") return Val(value)=="dropCache"?"Drop cache":Words(Val(value));
         if((key=="memory" || key=="swap") && Val(value).EndsWith("GB")) return Val(value).Replace("GB"," GB");
         if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds")) return JellyfinValue(key,value);
@@ -296,7 +297,7 @@ partial class Dashboard {
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
-        if(n.Str("adapter")=="media" || n.Str("adapter")=="assistant" || n.Str("adapter")=="wsl") return LimitValue(n.Str("key"),v);
+        if(n.Str("adapter")=="config" || n.Str("adapter")=="media" || n.Str("adapter")=="assistant" || n.Str("adapter")=="wsl") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
@@ -871,6 +872,11 @@ partial class Dashboard {
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit environment…",null,delegate {
                     if(details!=this) details.Close();
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
+                }));
+            if(editor.ContainsKey("fileMemory"))
+                file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit memory limits…",null,delegate {
+                    if(details!=this) details.Close();
+                    Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config","mem_limit");
                 }));
             if(current=="") { status.Text="Saved policy unavailable"; return; }
             status.Text=editor.Yes("mappedPolicy")?"Saved restart policy · Compose":editor.Yes("policyOnly")?"Restart policy · Runtime YAML":"Saved restart policy";
@@ -1567,6 +1573,7 @@ partial class Dashboard {
                 }
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
+                if(route=="config") target="compose/"+target.Substring("limits/".Length);
                 if(route=="dns") {
                     using(var sheet=DnsTtlSheet(editor.Str("uid"),editor)) sheet.ShowDialog(this);
                     break;
@@ -1861,6 +1868,15 @@ partial class Dashboard {
             values["policy"]=n.Str("policy");
             draft["uid"]=n.Str("uid");
             impact="Applies immediately without restarting the container. Recreating it can restore the Compose policy.";
+        } else if(route=="config" && (focus=="mem_limit" || focus=="memswap_limit")) {
+            caption=ComposeName(r.id)+" · Memory limits";
+            impact="The second limit includes RAM. Both apply when the service is recreated. Lower caps can stop the service. Docker keeps its current limits.";
+            foreach(var p in n.Map("fileMemory")) {
+                labels[p.Key]=(p.Key=="mem_limit"?"RAM":"RAM + swap")+"   ·   Docker "+LimitValue(p.Key,n.Map("runningMemory").Get(p.Key));
+                options[p.Key]=n.Items("memoryChoices");
+                values[p.Key]=p.Value;
+            }
+            draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
         } else if(route=="config") {
             if(n.Map("fileValues").Count==0) return null;
             caption=r.id=="compose/wud/wud"?"WUD · Saved registry limits":ComposeName(r.id)+" · Base file";
@@ -2015,7 +2031,7 @@ partial class Dashboard {
                 string preference=userGroup?k:n.Str("key",focus);
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(route=="restart"?PolicyName((string)v):
-                    route=="media" || route=="assistant" || route=="wsl"?LimitValue(k,v):
+                    route=="media" || route=="assistant" || route=="wsl" || k=="mem_limit" || k=="memswap_limit"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && PlainPreference(preference)?
                         (v==null?"Inherit":Val(v)):
@@ -2169,8 +2185,14 @@ partial class Dashboard {
                 var combo=p.Value as ComboBox;
                 if(combo!=null && combo.SelectedIndex<0) {error.Text="Choose a supported value."; return;}
                 object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
-                if(route=="config" && Object.Equals(v,values[p.Key])) continue;
+                if(route=="config" && !values.ContainsKey("mem_limit") && Object.Equals(v,values[p.Key])) continue;
                 if(v!=null || !omitNull) result[p.Key]=v;
+            }
+            if(route=="config" && result.ContainsKey("mem_limit")) {
+                if(result.All(p=>Object.Equals(p.Value,values[p.Key]))) { error.Text="Change a memory limit to preview it."; return; }
+                if(int.Parse(result.Str("mem_limit").TrimEnd('m'))>int.Parse(result.Str("memswap_limit").TrimEnd('m'))) {
+                    error.Text="RAM + swap must be at least as large as RAM."; return;
+                }
             }
             if(route=="config" && result.Count==0) { error.Text="Change a saved value to preview it."; return; }
             if(userGroup) {
@@ -2930,7 +2952,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target="Compose file    ·    "+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":"    ·    Environment");
+                (plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
             var archive=plan.Map("archive");
@@ -3027,6 +3049,7 @@ partial class Dashboard {
             changes.Columns[0].FillWeight=180;
             foreach(string key in plan.Map("after").Keys)
                 if(key=="restart") changes.Rows.Add("Restart policy",PolicyName(plan.Map("before").Str(key)),PolicyName(plan.Map("after").Str(key)),PolicyName(plan.Map("running").Str(key)));
+                else if(key=="mem_limit" || key=="memswap_limit") changes.Rows.Add(LabelFor(key),LimitValue(key,plan.Map("before").Get(key)),LimitValue(key,plan.Map("after").Get(key)),LimitValue(key,plan.Map("running").Get(key)));
                 else changes.Rows.Add(LabelFor(key),plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
             Fact(exact,"File",Path.GetFileName(plan.Str("path")));
             Fact(exact,"File order",plan.Str("fileChain"));
@@ -3039,6 +3062,7 @@ partial class Dashboard {
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
+            if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";
         } else if(route=="idle") {
             changes.Rows.Add("Idle cleanup",plan.Str("before"),plan.Str("after"));
             Fact(exact,"Container",plan.Map("identity").Str("uid").Substring(10));

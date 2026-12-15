@@ -690,7 +690,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if "fileValue" in r:
             row.update(fields(r,"fileValue fileDiffers"))
-        if r["adapter"]=="restart" and r.get("basePolicy"):
+        if r["adapter"]=="config" or r["adapter"]=="restart" and r.get("basePolicy"):
             row["fileTarget"] = "compose/"+r["target"].split("/",1)[1]
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
@@ -1001,6 +1001,8 @@ def remember(adapter, approval):
             view["impact"] = "Only the saved restart policy changes. Unresolved references prevent a creation hash comparison. Docker keeps its current policy until recreation."
         elif plan["fileChain"]=="Runtime file only":
             view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
+        if "mem_limit" in plan["after"]:
+            view["impact"] += " Combined memory and swap includes RAM. Lower caps may stop the service after recreation."
     if adapter in ("restart","power","idle"):
         view["identity"] = plan["identity"]
     if adapter=="power":
@@ -1526,6 +1528,9 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             raise ToolError("Use an exact choice from homelab_settings.")
     if adapter=="settings":
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
+    elif adapter=="config":
+        draft = dict(target="compose/"+target.split("/",1)[1],source=editor["source"],version=editor.get("version",0),
+                     values={**editor["fileMemory"],**values})
     elif adapter=="restart":
         draft = dict(uid=editor["uid"],policy=values["restartPolicy"])
     elif adapter=="wsl":
@@ -1578,7 +1583,7 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str]) -> dict[str,Any]:
-    """Preview existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Docker stays unchanged."""
+    """Preview a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Docker stays unchanged."""
     editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")

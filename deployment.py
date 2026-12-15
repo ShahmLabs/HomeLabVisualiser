@@ -884,6 +884,18 @@ def power_apply(db,approval):
         control.LOCK.release()
 
 
+MEMORY_KEYS = ("mem_limit","memswap_limit")
+MEMORY_CHOICES = tuple(f"{n}m" for n in (*range(128,1025,64),*range(1152,3073,128),4096,6144,8192))
+
+
+def memory_limits(spec):
+    values = {key:spec.get(key) for key in MEMORY_KEYS}
+    if (any(v not in MEMORY_CHOICES for v in values.values()) or
+            mapping.memory_bytes(values["mem_limit"])>mapping.memory_bytes(values["memswap_limit"])):
+        raise ValueError("Choose a supported RAM limit and a combined RAM and swap limit at least as large.")
+    return values
+
+
 def patch_preferences(original,service,values):
     data = json.loads(original)
     def encode():
@@ -891,6 +903,12 @@ def patch_preferences(original,service,values):
     if encode()!=original:
         raise ValueError("The file format changed. Refusing to rewrite unrelated text.")
     spec = data["services"][service]
+    if values.keys()==set(MEMORY_KEYS):
+        before = memory_limits(spec)
+        if before==memory_limits(values):
+            raise ValueError("Memory limits already match the file.")
+        spec.update(values)
+        return before,encode()
     if values.keys()=={"restart"}:
         old = spec.get("restart")
         if old not in POLICIES or values["restart"] not in POLICIES or old==values["restart"]:
@@ -926,15 +944,22 @@ def canonical_service(target,policy,chain):
                  chain=="Reviewed migration" and target=="compose/standalone-migration/flaresolverr"))
 
 
-def verify_flare_migration(row,paths,original,model):
+def verify_flare_migration(db,row,paths,original,model):
     # Reconstruct the creation hash in memory. Never pass the migration archive to Compose.
     data = json.loads(original)
     spec = data["services"]["flaresolverr"]
+    if [mapping.memory_bytes(spec[k]) for k in MEMORY_KEYS]!=row[20:22]:
+        receipt = db.execute("""SELECT plan FROM control_changes WHERE target='config/standalone-migration'
+            AND outcome='Verified' AND json_extract(plan,'$.name')='flaresolverr'
+            AND json_extract(plan,'$.after.mem_limit') IS NOT NULL ORDER BY id DESC LIMIT 1""").fetchone()
+        saved = json.loads(receipt[0]) if receipt else {}
+        if (saved.get("uid")!="container:"+row[0] or saved["after"]!=memory_limits(spec)
+                or [mapping.memory_bytes(saved["running"][k]) for k in MEMORY_KEYS]!=row[20:22]):
+            raise ValueError
     if (spec["container_name"]!=row[1].lstrip("/") or spec["image"]!=row[3] or
-            [mapping.memory_bytes(spec[k]) for k in ("mem_limit","memswap_limit")]!=row[20:22] or
             spec["restart"] not in POLICIES or not isinstance(spec["environment"],list)):
         raise ValueError
-    for key in ("mem_limit","memswap_limit"):
+    for key in MEMORY_KEYS:
         del spec[key]
     spec.update(container_name="local-flaresolverr",restart="unless-stopped")
     env = spec["environment"]
@@ -1080,6 +1105,7 @@ def file_services(db,rows):
 def compose_settings(db,rows):
     services = file_services(db,rows)
     files = {}
+    runtime = {"container:"+r[0]:r for r in rows}
     for target,item in services.items():
         if not canonical_service(target,item.get("policy"),item.get("owner",{}).get("state")):
             continue
@@ -1101,6 +1127,10 @@ def compose_settings(db,rows):
             if saved:
                 item["fileValues"] = saved
                 item["fileDifferences"] = [k for k,v in saved.items() if item["observed"][k]!=v]
+            row = runtime.get(item.get("uid"))
+            if row and row[5]=="healthy" and not row[17] and all(v>0 and v%1048576==0 for v in row[20:22]):
+                item.update(fileMemory=memory_limits(spec),memoryChoices=MEMORY_CHOICES,
+                            runningMemory={k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])})
         except (OSError,KeyError,ValueError,TypeError,AttributeError):
             continue
     return services
@@ -1114,7 +1144,10 @@ def file_plan(db,draft,restore=None):
         current = services.get(target,{})
         draft = dict(target=target,values=restore["before"],source=current.get("source"),version=current.get("version",0))
     policy = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"restart"}
-    target,values,item = mapping.checked_service(dict(draft,values={}) if policy else draft,services)
+    memory = isinstance(draft.get("values"),dict) and draft["values"].keys()==set(MEMORY_KEYS)
+    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory else draft,services)
+    if memory:
+        values = memory_limits(draft["values"])
     _,project,service = target.split("/")
     yaml_policy = target==DASHBOARR and item.get("policyOnly") and policy
     mapped_policy = policy and item.get("mappedPolicy")
@@ -1122,6 +1155,8 @@ def file_plan(db,draft,restore=None):
     if not limits and not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
+    if memory and not all(v>0 and v%1048576==0 for v in row[20:22]):
+        raise ValueError("Check the current Docker memory limits.")
     if row[5]!="healthy" or row[17]:
         raise ValueError("Check container health and ownership before changing its file.")
     if policy:
@@ -1164,12 +1199,14 @@ def file_plan(db,draft,restore=None):
             before,candidate = patch_preferences(original,service,values)
             model,hashes,unresolved = mapping.read_project(project,paths)
         if item["owner"]["state"]=="Reviewed migration":
-            verify_flare_migration(row,paths,original,model)
+            verify_flare_migration(db,row,paths,original,model)
         spec = model["services"][service]
-        settings = spec if policy else spec["environment"]
-        if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in before.items()):
+        settings = spec if policy or memory else spec["environment"]
+        def normalized(entries):
+            return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory else entries
+        if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
             raise ValueError
-        settings.update(values)
+        settings.update(normalized(values))
         if mapping.project_config(project,paths,replacement=candidate.decode(),replacement_index=index)!=model:
             raise ValueError
         if stamps!=[network.read_config(p)[1] for p in paths]:
@@ -1184,7 +1221,8 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
-                running={"restart":row[22]} if policy else {k:item["observed"][k] for k in values},fileChain=item["owner"]["state"],
+                running=({k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
+                         {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
     return plan,original,candidate,paths,model,stamps
 

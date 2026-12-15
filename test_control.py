@@ -29,6 +29,18 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_compose_memory_pair_restores_without_changing_other_services(self):
+        spec = dict(mem_limit="512m",memswap_limit="1024m",environment=["TZ=UTC"])
+        raw = json.dumps(dict(services=dict(web=spec,worker=spec)),indent=2).replace("\n","\r\n").encode()
+        values = dict(mem_limit="640m",memswap_limit="896m")
+        prior,changed = deployment.patch_preferences(raw,"web",values)
+        self.assertEqual(json.loads(changed)["services"],dict(web={**spec,**values},worker=spec))
+        self.assertEqual(deployment.patch_preferences(changed,"web",prior)[1],raw)
+        for bad in (dict(values,mem_limit="1024m"),dict(values,memswap_limit="-1"),
+                    dict(values,TZ="UTC"),dict(mem_limit="640m")):
+            with self.assertRaises(ValueError):
+                deployment.patch_preferences(raw,"web",bad)
+
     def test_wud_limits_preserve_other_environment_and_reject_unreviewed_keys(self):
         key = "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY"
         text = 'services:\r\n  wud:\r\n    environment:\r\n      '+key+': "1"\r\n      OTHER: "1"\r\n'

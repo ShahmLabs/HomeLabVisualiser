@@ -407,6 +407,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "wsl": ("version","sha256","values","choices"),
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
+                "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory"),
                 "restart": ("uid","policy","basePolicy"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues"),
@@ -583,6 +584,13 @@ def read(db, docker, snapshot, variables_only=False):
             services = deployment.compose_settings(db,containers)
             if not variables_only:
                 restart_settings(db,containers,services,field)
+                for target,item in services.items():
+                    for key,value in item.get("fileMemory",{}).items():
+                        running = item["runningMemory"][key]
+                        field("config","limits/"+target[8:],key,target.split("/")[-1],"Compose limits",
+                              item["owner"]["files"][0],"Saved limits apply on recreation. Lower limits can stop the service.",
+                              item,containerUid=item["uid"],stored=value,effective=running,choices=item["memoryChoices"],
+                              status="Matches" if value==running else "File differs")
             for target,item in sorted(services.items()):
                 staged = item.get("desired",{})
                 observed = item.get("observed",{})
@@ -749,7 +757,7 @@ def read(db, docker, snapshot, variables_only=False):
         elif adapter == "ram":
             if "sampledAt" in row:
                 row.update(lastApplied=row["effective"],appliedAt=row["sampledAt"])
-        elif adapter not in ("compose","latency","awac","ollama","dns"):
+        elif adapter not in ("compose","latency","awac","ollama","dns","config"):
             if target not in history:
                 last = db.execute("""SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified'
                                      ORDER BY id DESC LIMIT 1""",(target,)).fetchone()

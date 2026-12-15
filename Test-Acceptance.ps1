@@ -160,15 +160,21 @@ try {
                 $_.Value.kind -eq 'container' -and $_.Value.name -ceq $field.owner -and $_.Value.state -eq 'running' -and
                 $_.Value.tag -cmatch '^ollama/ollama(?:[:@]|$)'
             }).Name
-        } elseif ($field.adapter -eq 'restart') {
-            $service = $field.target.Substring(8)
+        } elseif ($field.adapter -in 'restart','config') {
+            $service = $field.target.Split('/',2)[1]
             $edges = @($inventory.sources.Docker.edges | Where-Object {
                 $_.relation -eq 'instantiated by' -and $_.a -ceq "compose:$service"
             })
-            if ($edges.Count -ne 1) { throw 'Restart policy requires one Compose instance' }
+            if ($edges.Count -ne 1) { throw 'Compose settings require one container instance' }
             $expected = $edges[0].b
             $node = $inventory.sources.Docker.nodes.$expected
-            if ($node.kind -ne 'container' -or $node.restartPolicy -cne $field.effective -or
+            if ($field.adapter -eq 'config') {
+                $bytes = if ($field.key -eq 'mem_limit') { $node.limits.memory } else { $node.limits.swapTotal }
+                if ($node.kind -ne 'container' -or $field.key -notin 'mem_limit','memswap_limit' -or
+                    $field.effective -cne "$($bytes / 1MB)m" -or $field.stored -cnotin $field.choices) {
+                    throw 'Compose memory settings disagree with Docker or the supported limits'
+                }
+            } elseif ($node.kind -ne 'container' -or $node.restartPolicy -cne $field.effective -or
                 ($field.access -eq 'Edit' -and $node.restartTarget -cne $service)) {
                 throw 'Restart policy or edit access disagrees with Docker'
             }

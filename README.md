@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.161
+# Homelab Visualizer 0.162
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -822,6 +822,8 @@ Select a supported variable in **Environment** or **Settings** and choose **Edit
 In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fileDiffers` where comparison is available. Use `review_only=true` in settings to include differences alongside other findings.
 
 ## Container restart policies
+
+In **Settings**, choose a supported container and open **Restart policy**. **File differs** flags a difference between Docker and the base file. Overrides can change the final Compose value. **Docker only** means the base policy could not be verified. MCP exposes `effective` and `basePolicy` in `homelab_settings(query="restartPolicy")`. To preview a runtime change, use `homelab_preview(target="restart/unowned-services/kavita", values={"restartPolicy":"on-failure"})`.
 
 Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 

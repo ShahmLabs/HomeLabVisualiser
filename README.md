@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.224
+# Homelab Visualizer 0.225
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -944,7 +944,7 @@ In **Settings**, choose a supported container and open **Restart policy**. **Fil
 
 Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
-FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker still references an older migration snapshot. The writer reconstructs the service creation hash before accepting edits to TZ, LANG, LOG_LEVEL or the restart policy. The Docker-only alias `local-flaresolverr` needs separate review before recreation.
+FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker still references an older migration snapshot. The writer reconstructs the service creation hash before accepting edits to TZ, LANG, LOG_LEVEL or the restart policy. In Containers, open FlareSolverr’s **Compose file → Preserve local-flaresolverr** to save the existing Docker alias on local-ai-network. The preview checks for conflicting aliases and verifies the full project. This file change leaves Docker running. History can reverse it while the container and file chain still match.
 
 **Manage → Compose file** also supports the saved restart policy for the eight deployment-map services listed above. A later layer that sets the same policy blocks editing, even if its value matches. The preview compares the complete merged model with interpolation and environment-file resolution disabled. Unresolved references leave the creation hash comparison unavailable. No service is restarted. Use History before making another file edit in the same project, because restoring a previous revision requires the exact file and layer fingerprints.
 

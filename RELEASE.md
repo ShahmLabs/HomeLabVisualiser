@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.224
+# Homelab Visualizer 0.225
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.225 preview
+
+FlareSolverr’s Compose file menu and MCP now offer to preserve the live local-flaresolverr alias in the canonical file. The preview checks the four layers and rejects name conflicts. An isolated copy passed a transactional save and exact History reversal. The live files and network remain unchanged.
 
 ## 0.224 preview
 

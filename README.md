@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.173
+# Homelab Visualizer 0.174
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -367,7 +367,9 @@ Operations → Task verification groups events by task and run instance. Time tr
 
 In **Operations → WUD updates**, **Docker now** shows the current container with the same name. **Started later** flags a start after the report file timestamp. Inspect for exact times. Use **Settings** to open the current container by ID when both sources are fresh. MCP exposes `dockerByName` in `homelab_components(source="WUD",kind="update")`. Its ID can scope `homelab_settings(component_id=…)`. A restart or replacement may separate these readings.
 
-**Registry limits** opens a local Compose draft for the reviewed managed WUD 9.9.0 image. The visualizer accepts 1–4 simultaneous requests per public registry. Docker Hub, GitHub and LinuxServer use the HUB, GHCR and LSCR keys respectively. Docker values are from container creation. Higher limits may trigger throttling. The draft does not control pulls, watcher timing, automatic triggers or the managed update bridge.
+**Draft limits** opens a local Compose draft for the reviewed managed WUD 9.9.0 image. The visualizer accepts 1–4 simultaneous requests per public registry. Docker Hub, GitHub and LinuxServer use the HUB, GHCR and LSCR keys respectively. Docker values are from container creation. Higher limits may trigger throttling. The draft does not control pulls, watcher timing, automatic triggers or the managed update bridge.
+
+**Edit limits** opens the saved values in the third Compose layer, `compose.bi-daily-only.yaml`. Only recognized quoted values with no later override are editable. Preview checks the complete merged model with secret references unresolved. Saving leaves the running container and local draft unchanged. The new values take effect on recreation. From MCP, use `homelab_preview_compose_file(target="compose/wud/wud",values={"WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY":"2"})` to preview the file change.
 
 Use `homelab_compose_review(target="compose/wud/wud",values={"WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY":"2"})` to check a proposed change without saving. The same target and values work with `homelab_preview`. Approval stages a local override only. A different WUD image requires another review before these controls become available.
 

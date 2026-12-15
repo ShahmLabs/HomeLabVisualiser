@@ -777,7 +777,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks runtime sessions playback checked"),
-                    **({"connection":fields(row["connection"],"state deadline version"),**fields(row,"unverified")} if "connection" in row else {}),
+                    **({"connection":fields(row["connection"],"state deadline version containerKey"),**fields(row,"unverified localAvailable")} if "connection" in row else {}),
                     **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
 
@@ -1051,6 +1051,10 @@ def remember(adapter, approval):
     view.setdefault("rollback","Preview a restore from the resulting receipt. Recheck current state before approving.")
     if plan.get("action")=="renew":
         view.update(fields(plan,"deadline previousDeadline"),rollback="Disconnect or replace the key in Media apps to revoke local use.")
+    if adapter=="seerr" and plan.get("containerKey"):
+        view.update(deadline=plan["deadline"],componentId=reference(plan["binding"]["uid"]),
+                    impact="Use Seerr's key inside the current container. Save a protected reference for this Windows user. No settings edits.",
+                    rollback="Disconnect in Media apps to revoke local use.")
     if adapter=="dns":
         view.update(fields(plan,"sha256 proposedSha256 line routeCount routesDigest binding"))
         view["rollback"] = "Failed checks trigger rollback if the file still matches. Conflicts require manual recovery."
@@ -1369,6 +1373,16 @@ def homelab_preview_ram(targets: list[str], percent: int, required: int) -> dict
             raise ToolError("Select editable ramAlert targets.")
         changes.append(dict(fields(editor,"uid limit version"),percent=percent,required=required))
     return remember("ram",api("ram/preview",dict(changes=changes)))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_seerr_connection(days: int) -> dict[str,Any]:
+    """Preview Seerr access for 1–365 days via the current container. No key input or key access during preview. Requires explicit approval."""
+    row = next((r for r in api("media")["apps"] if r["app"]=="seerr"),{})
+    current = row.get("connection",{})
+    if not row.get("localAvailable") or current.get("state")!="Disconnected" or not 1<=days<=365:
+        raise ToolError("Choose 1–365 days for a supported, disconnected Seerr container.")
+    return remember("seerr",api("seerr/preview",dict(action="local",version=current["version"],days=days)))
 
 
 @mcp.tool(annotations=READ)

@@ -1481,6 +1481,27 @@ class SeerrSettings(unittest.TestCase):
         self.assertNotIn(self.key.encode(),self.db.serialize())
         self.assertFalse(self.writes)
 
+    def test_seerr_reference_only_opens_after_approval_and_stays_bound(self):
+        self.row[0],self.row[2] = "a"*64,seerr.LOCAL_IMAGE
+        draft = dict(action="local",version=0,days=30)
+        with patch.object(seerr,"run",return_value="b"*64) as execute:
+            request = connections.preview(self.db,seerr,draft,self.docker)
+            execute.assert_not_called()
+            self.row[0] = "c"*64
+            with self.assertRaises(ValueError):
+                connections.apply(self.db,seerr,request,self.docker)
+            execute.assert_not_called()
+            approval = connections.preview(self.db,seerr,draft,self.docker)
+            connections.apply(self.db,seerr,approval,self.docker)
+            row = media.seerr_row(self.db,self.docker())[0]
+            self.assertTrue(row["connection"]["containerKey"])
+            self.assertNotIn("b"*64,str(control.receipts(self.db))+str(row))
+            execute.return_value = "d"*64
+            with self.assertRaises(ValueError):
+                media.verified_read(self.db,"seerr",self.docker)
+            with self.assertRaises(ValueError):
+                connections.preview(self.db,seerr,dict(draft,version=1),self.docker)
+
     def test_scoped_connection_expiry_replacement_and_disconnect(self):
         draft = dict(action="connect",days=1,version=0,key=self.key)
         approval = connections.preview(self.db,seerr,draft,self.docker)

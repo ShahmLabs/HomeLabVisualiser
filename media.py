@@ -349,7 +349,7 @@ def seerr_row(db,rows):
     binding,config = seerr.public(rows)
     connection = connections.connection(db,seerr,binding)
     return dict(app="seerr", version=seerr.VERSION, binding=binding, connection=connection,
-                values={k:config[k] for k in seerr.FIELDS}, hideBlocklisted=config["hideBlocklisted"],
+                localAvailable=seerr.local_supported(binding),values={k:config[k] for k in seerr.FIELDS}, hideBlocklisted=config["hideBlocklisted"],
                 supported=connection["state"] == "Configured", observed=time.time(),
                 source=digest([binding,seerr.VERSION,config,connection])), config
 
@@ -687,7 +687,10 @@ def write(db,app,binding,before,after,docker,expires=None,section=None):
         changes = {k:after[k] for k in seerr.FIELDS if before[k] != after[k]}
         if expires and expires <= time.time():
             raise ValueError
-        seerr.request(binding,"settings/main",key,changes)
+        if isinstance(key,dict):
+            seerr.local_request(binding,before,key,changes,expires or time.time()+15)
+        else:
+            seerr.request(binding,"settings/main",key,changes)
     elif section in CONFIG_SECTIONS:
         request(app,binding,f"config/{CONFIG_SECTIONS[section]}/1",after)
     elif section in INDEXER_FIELDS:

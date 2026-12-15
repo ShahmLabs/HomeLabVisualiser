@@ -1422,7 +1422,7 @@ partial class Dashboard {
         if(item.Yes("trackingOnly") && item.Yes("drift")) return "Drift";
         string state=item.Map("connection").Str("state");
         if(item.Yes("trackingOnly") && state=="Disconnected") return item.ContainsKey("desired")?"Tracked":"Track only";
-        if(state=="Disconnected") return "Key needed";
+        if(state=="Disconnected") return item.Yes("localAvailable")?"Not connected":"Key needed";
         if(state=="Expired") return "Key expired";
         if(state!="Configured") return state;
         return item.Yes("supported")?"Editable":"Read only";
@@ -1440,17 +1440,20 @@ partial class Dashboard {
         if(app!="qbittorrent" && app!="seerr" && app!="jellyfin") return null;
         var current=item.Map("connection");
         bool exists=current.ContainsKey("deadline");
+        bool local=app=="seerr" && !exists && item.Yes("localAvailable");
         var form=Sheet(AppName(app)+" · API connection",300);
         {
             var state=Caption(ConnectionAccess(item)+(exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
             var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
+                local?"Leave the key blank to use Seerr’s key inside its container. Enter a key only if you want a protected copy in Windows.":
                 current.Str("state")=="Binding changed"?"The local instance changed. Review its new identity before approving a replacement key.":
                 item.Yes("unverified")?"The saved connection could not be verified. Check the application and its key before reconnecting.":
+                current.Yes("containerKey")?"Seerr’s key stays inside its container. Extend access here, or remove the connection before linking a rotated key.":
                 current.Str("state")=="Configured"?"Leave the key blank to extend access, or enter a replacement key to review a new connection.":
                 "Use an existing "+AppName(app)+" API key for local port "+(app=="jellyfin"?"8096":item.Map("binding").Str("port"))+". Windows protects the stored copy for this user.",TextFont,Hint);
             note.SetBounds(D(22),D(48),D(540),D(55));
-            var label=Caption(exists?"Replacement key":"API key",TextFont,Ink);
+            var label=Caption(local?"API key (optional)":exists?"Replacement key":"API key",TextFont,Ink);
             label.SetBounds(D(22),D(111),D(160),D(28));
             var key=new TextBox { UseSystemPasswordChar=true,MaxLength=256,AccessibleName="API key",Enabled=!item.Yes("unavailable") };
             key.SetBounds(D(188),D(112),D(376),D(28));
@@ -1469,10 +1472,11 @@ partial class Dashboard {
             preview.Enabled=key.Enabled;
             EventHandler check=async delegate(object sender,EventArgs e) {
                 bool remove=sender==forget,extend=sender==renew;
-                if(!remove && !extend && key.TextLength==0) { error.Text="Enter the application key."; return; }
-                var draft=new Obj{{"action",remove?"disconnect":extend?"renew":"connect"},{"version",current.Get("version")}};
+                bool inside=local && !remove && key.TextLength==0;
+                if(!inside && !remove && !extend && key.TextLength==0) { error.Text="Enter the application key."; return; }
+                var draft=new Obj{{"action",remove?"disconnect":extend?"renew":inside?"local":"connect"},{"version",current.Get("version")}};
                 if(!remove) draft["days"]=(int)days.Value;
-                if(!remove && !extend) draft["key"]=key.Text;
+                if(!inside && !remove && !extend) draft["key"]=key.Text;
                 key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=renew.Enabled=false;
                 error.Text="Checking the local binding…";
                 try {
@@ -1481,7 +1485,8 @@ partial class Dashboard {
                     var approval=await pending;
                     if(form.IsDisposed || !form.Visible) return;
                     error.Text="";
-                    if(await Confirm(form,app,app,approval,remove?"Forget the local key. The application key remains valid.":
+                    if(await Confirm(form,app,app,approval,inside?"Use the key inside Seerr to verify access. Windows stores a protected reference. Changes to preferences require a separate review.":
+                        remove?"Forget the local key. The application key remains valid.":
                         extend?"Recheck this application and extend local access. The server key stays unchanged.":
                         "Verify the key with the bound application and store it for this Windows account.")) {
                         form.Close(); Reload(true);
@@ -2930,9 +2935,13 @@ partial class Dashboard {
         if(plan.ContainsKey("relatedRevision")) Fact(exact,plan.Str("section")=="rss"?"Limits revision":"RSS revision",plan.Str("relatedRevision"));
         if(plan.ContainsKey("name")) Fact(exact,"Name",plan.Str("name"));
         if(connection && plan.ContainsKey("deadline")) {
-            Fact(exact,"Key expiry",When(plan.Get("deadline")));
+            if(plan.Yes("containerKey")) {
+                Fact(exact,"Key location","Seerr container · local-seerr-data");
+                Fact(exact,"Image",plan.Map("binding").Str("image"));
+            }
+            Fact(exact,"Access expires",When(plan.Get("deadline")));
             Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
-            impact+=" Key expires "+When(plan.Get("deadline"))+".";
+            impact+=" Access expires "+When(plan.Get("deadline"))+".";
         }
         if(route=="windows") {
             foreach(var item in plan.Rows("changes").DefaultIfEmpty(plan)) {
@@ -3167,7 +3176,7 @@ partial class Dashboard {
             }
         } else if(connection && plan.Str("action")=="renew") {
             changes.Rows.Add("Local access expires",When(plan.Get("previousDeadline")),When(plan.Get("deadline")));
-            changes.Rows.Add("Stored copy",Val(before),Val(after));
+            changes.Rows.Add(plan.Yes("containerKey")?"Key source":"Stored copy",Val(before),Val(after));
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);
@@ -3198,6 +3207,7 @@ partial class Dashboard {
             route=="idle"?"Change this anytime from FlareSolverr’s Manage menu.":
             route=="dns"?"Failed checks trigger rollback unless the file changed. Allow up to 90 seconds.":
             plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
+            plan.Yes("containerKey")?"Remove this connection from Media apps to revoke access.":
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup || ramGroup || watchGroup?"Restoring any receipt reverses the whole group with a new approval.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);

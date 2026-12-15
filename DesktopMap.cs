@@ -325,6 +325,35 @@ partial class Dashboard {
         }
         return pitch;
     }
+    Rectangle NodeCaption(MapDot d,float unit,float spacing) {
+        if(individual && spacing<D(78)) return Rectangle.Empty;
+        int width=individual?Math.Min(D(220),(int)spacing-D(6)):(int)(unit*.96f);
+        width=Math.Min(width,TextRenderer.MeasureText(d.label,Small).Width+D(4));
+        return new Rectangle((int)d.screen.X-width/2,(int)(d.screen.Y+d.radius)+D(individual?3:2),width,D(18));
+    }
+
+    // Try shallow curves first. Only focused routes need obstacle searches.
+    PointF[] FocusRoute(MapArc edge,List<RectangleF> obstacles,float len) {
+        var a=edge.from.screen; var b=edge.to.screen;
+        float ux=(b.X-a.X)/len,uy=(b.Y-a.Y)/len;
+        var route=new PointF[Math.Min(160,Math.Max(12,(int)(len/D(5))))+1];
+        PointF[] best=null;
+        int least=int.MaxValue;
+        foreach(float bend in new[]{individual?0:len*.0525f,0,D(24),-D(24),D(48),-D(48),D(76),-D(76)}) {
+            int hits=0;
+            for(int i=0;i<route.Length;i++) {
+                float t=(float)i/(route.Length-1),offset=4*bend*t*(1-t);
+                var point=route[i]=new PointF(a.X+ux*len*t-uy*offset,a.Y+uy*len*t+ux*offset);
+                if(point.X<0 || point.X>canvas.Width || point.Y<D(43) || point.Y>canvas.Height-D(72)) hits++;
+                foreach(var box in obstacles) if(box.Contains(point)) { hits++; break; }
+                if(hits>=least) break;
+            }
+            if(hits==0) return route;
+            if(hits<least) { best=(PointF[])route.Clone(); least=hits; }
+        }
+        return best;
+    }
+
     void PaintGraph(object sender,PaintEventArgs e) {
         var g=e.Graphics;
         var center=GraphCenter();
@@ -340,7 +369,8 @@ partial class Dashboard {
         var edges=individual?arcs:bundles;
         var focused=active==null?new MapArc[0]:edges.Where(link=>link.from==active || link.to==active).ToArray();
         bool dense=focused.Length>12;
-        var labels=new List<Rectangle>();
+        var labels=new List<Tuple<Rectangle,string,Color>>();
+        var reserved=new List<RectangleF>();
         var points=individual?(IEnumerable<MapDot>)dots.Values:hubs;
         float spacing=spread?SpreadNodes(center):0;
         if(!spread) foreach(var d in points) {
@@ -348,7 +378,17 @@ partial class Dashboard {
             d.radius=individual?Math.Max(1.5f,Math.Min(D(7),unit*.31f/(float)Math.Sqrt(Math.Max(10,d.group.count)))):
                 Math.Min(unit*.265f,D(13)+(float)Math.Log(1+d.count)*D(2));
         }
-        g.SetClip(new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(115))));
+        var viewport=new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(115)));
+        var blockers=new Dictionary<MapDot,RectangleF>();
+        if(focused.Length>0 && !dense) foreach(var d in points) {
+            float r=d.radius+D(4);
+            var box=new RectangleF(d.screen.X-r,d.screen.Y-r,2*r,2*r);
+            if(!box.IntersectsWith(viewport)) continue;
+            blockers.Add(d,box);
+            var caption=NodeCaption(d,unit,spacing);
+            if(!caption.IsEmpty) reserved.Add(Rectangle.Inflate(caption,2,2));
+        }
+        g.SetClip(viewport);
         g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using(var pen=new Pen(Blue)) {
             for(int pass=0;pass<=(active==null?0:1);pass++) foreach(var edge in edges) {
@@ -365,26 +405,41 @@ partial class Dashboard {
                 pen.Color=marked?Color.FromArgb(!dense?255:focused.Length>100?24:90,edge.from==active?Sea:Blue):Color.FromArgb(spread?(active!=null?4:14):active!=null?24:individual?42:102,126,163,190);
                 pen.Width=marked?(dense?1:D(2)):individual?1:Math.Min(3f,1+(float)Math.Log(edge.count)*.32f);
                 pen.DashStyle=edge.style;
-                float tip=(edge.to.radius+1)/len;
-                if(individual) g.DrawLine(pen,a.X,a.Y,b.X-dx*tip,b.Y-dy*tip);
-                else g.DrawBezier(pen,a.X,a.Y,a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f,
-                    b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f,b.X-dx*tip,b.Y-dy*tip);
                 float size=Math.Min(len-edge.from.radius-edge.to.radius-1,D(marked && !dense?9:individual?5:7));
-                if(size>1) Arrow(g,pen.Color,b.X-dx*tip,b.Y-dy*tip,dx/len,dy/len,size);
-                if(marked && !dense && len-edge.from.radius-edge.to.radius>D(60)) {
-                    int x=(int)((a.X+b.X)/2-(individual?0:dy*.0525f));
-                    int y=(int)((a.Y+b.Y)/2+(individual?0:dx*.0525f));
-                    var bounds=new Rectangle(x-D(19),y-D(10),D(38),D(20));
-                    if(labels.Any(box=>box.IntersectsWith(bounds))) continue;
-                    labels.Add(bounds);
-                    TextRenderer.DrawText(g,edge.ratio,Small,bounds,pen.Color,Surface,TextFormatFlags.PreserveGraphicsClipping|
-                        TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-                }
+                if(size<=0) continue;
+                float ux=dx/len,uy=dy/len;
+                if(marked && !dense) {
+                    var obstacles=blockers.Where(p=>p.Key!=edge.from && p.Key!=edge.to).Select(p=>p.Value).Concat(reserved).ToList();
+                    var path=FocusRoute(edge,obstacles,len);
+                    var end=path[path.Length-2];
+                    float tx=b.X-end.X,ty=b.Y-end.Y,norm=(float)Math.Sqrt(tx*tx+ty*ty);
+                    ux=tx/norm; uy=ty/norm;
+                    g.DrawLines(pen,path);
+                    if(len-edge.from.radius-edge.to.radius>D(44)) {
+                        foreach(float t in new[]{.5f,.4f,.6f,.3f,.7f,.2f,.8f}) {
+                            var point=path[(int)Math.Round(t*(path.Length-1))];
+                            var bounds=new Rectangle((int)point.X-D(19),(int)point.Y-D(10),D(38),D(20));
+                            if(!viewport.Contains(bounds) || reserved.Any(box=>box.IntersectsWith(bounds)) ||
+                               blockers.Values.Any(box=>box.IntersectsWith(bounds))) continue;
+                            reserved.Add(Rectangle.Inflate(bounds,2,2));
+                            labels.Add(Tuple.Create(bounds,edge.ratio,pen.Color));
+                            break;
+                        }
+                    }
+                } else if(individual) g.DrawLine(pen,a,b);
+                else g.DrawBezier(pen,a.X,a.Y,a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f,
+                    b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f,b.X,b.Y);
+                float tip=edge.to.radius+D(2);
+                if(size>1) Arrow(g,pen.Color,b.X-ux*tip,b.Y-uy*tip,ux,uy,size);
             }
         }
         var flags=TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
             TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding;
         using(var fill=new SolidBrush(Surface)) using(var outline=new Pen(Sea,D(1))) {
+            foreach(var tag in labels) {
+                g.FillRectangle(fill,tag.Item1);
+                TextRenderer.DrawText(g,tag.Item2,Small,tag.Item1,tag.Item3,flags);
+            }
             foreach(var d in points) {
                 float x=d.screen.X,y=d.screen.Y,r=d.radius;
                 if(x<-r || x>canvas.Width+r || y<-r || y>canvas.Height+r) continue;
@@ -392,20 +447,21 @@ partial class Dashboard {
                 bool from=incoming.Contains(d),to=outgoing.Contains(d);
                 bool dim=active!=null?d!=active && !from && !to:filtered && !match;
                 var color=d==active?Amber:dim?Color.FromArgb(104,104,104):from && to?Ink:from?Blue:to || match?Sea:d.color;
-                fill.Color=individual?color:Surface;
-                g.FillEllipse(fill,x-r,y-r,2*r,2*r);
+                fill.Color=Surface;
+                var caption=NodeCaption(d,unit,spacing);
+                if(!caption.IsEmpty) {
+                    g.FillRectangle(fill,caption);
+                    TextRenderer.DrawText(g,d.label,Small,caption,dim?Hint:Ink,flags);
+                }
+                if(!individual || r>D(3)) g.FillEllipse(fill,x-r-1,y-r-1,2*r+2,2*r+2);
                 if(individual) {
-                    if(spacing>=D(78)) {
-                        int labelWidth=Math.Min(D(220),(int)spacing-D(6));
-                        TextRenderer.DrawText(g,d.label,Small,new Rectangle((int)x-labelWidth/2,(int)(y+r)+D(3),labelWidth,D(18)),dim?Hint:Ink,Surface,flags);
-                    }
+                    fill.Color=color;
+                    g.FillEllipse(fill,x-r,y-r,2*r,2*r);
                     continue;
                 }
                 outline.Color=color;
                 g.DrawEllipse(outline,x-r,y-r,2*r,2*r);
                 TextRenderer.DrawText(g,d.count.ToString(),Strong,new Rectangle((int)x-D(24),(int)y-D(11),D(48),D(22)),color,flags);
-                int width=(int)(unit*.96f);
-                TextRenderer.DrawText(g,d.label,Small,new Rectangle((int)x-width/2,(int)(y+r)+D(2),width,D(18)),dim?Hint:Ink,Surface,flags);
             }
             if(active!=null && individual) {
                 float radius=active.radius+D(3);

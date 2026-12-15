@@ -802,6 +802,10 @@ partial class Dashboard {
     static string PolicyName(string value) {
         return value=="no"?"Never":value=="unless-stopped"?"Unless stopped":value=="on-failure"?"On failure":Sentence(value);
     }
+    void EditSavedVariable(Obj field) {
+        string target=field.Str("target");
+        Edit(new Entry{id=target,record=extra.Map("editors").Map(target),cells=new[]{ComposeName(target)}},"config",field.Str("key"));
+    }
     async void LoadFilePolicy(Form details,ToolStripMenuItem file,string uid,string target) {
         try {
             var editor=(await Api("compose")).Map(target);
@@ -813,6 +817,11 @@ partial class Dashboard {
                 if(details!=this) details.Close();
                 Navigate("Compose",selectId:target);
             }));
+            if(editor.Map("fileValues").Count>0)
+                file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit environment…",null,delegate {
+                    if(details!=this) details.Close();
+                    Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
+                }));
             if(current=="") { status.Text="Saved policy unavailable"; return; }
             status.Text="Saved restart policy";
             foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {

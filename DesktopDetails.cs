@@ -896,8 +896,7 @@ partial class Dashboard {
                 }
                 if(n.ContainsKey("fileValue")) {
                     show("Base file",SettingValue(n,"fileValue")+(n.Yes("fileDiffers")?"    ·    Differs from Docker":""));
-                    string service=n.Str("target");
-                    action("Edit file",99,()=>Edit(new Entry{id=service,record=extra.Map("editors").Map(service),cells=new[]{ComposeName(service)}},"config",n.Str("key")));
+                    action("Edit file",99,()=>EditSavedVariable(n));
                 }
                 if(n.ContainsKey("trackingStatus")) {
                     show("Tracked",LimitValue(n.Str("key"),n.Str("tracked","—")));

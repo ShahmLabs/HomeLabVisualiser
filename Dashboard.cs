@@ -340,7 +340,11 @@ partial class Dashboard : Form {
             string target=snapshot.Map("endpoints").Map(uid).Str("probeTarget");
             if(target!="") ComposeReview(this,new Obj{{"target",target},{"uid",uid},{"inspect",true}});
         };
-        editFile.Click+=delegate { if(Selected!=null) Edit(Selected,"config"); };
+        editFile.Click+=delegate {
+            if(Selected==null) return;
+            if(page=="Compose") Edit(Selected,"config");
+            else EditSavedVariable(Selected.record);
+        };
         serviceAlerts.Visible=false;
         serviceAlerts.Click+=delegate { using(var sheet=AlertGroupSheet(false,true)) sheet.ShowDialog(this); };
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
@@ -630,7 +634,7 @@ partial class Dashboard : Form {
         if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
         toolbar.SetBounds(D(24),top,w,D(46));
         bool services=ScopedInventory && viewFilter.Str("kind")=="service";
-        bool compact=(services || page=="Compose" || testProbe.Visible) && w<D(920);
+        bool compact=(services || page=="Compose" || editFile.Visible || testProbe.Visible) && w<D(920);
         if(services) secondary.Text=compact?"Map":"Topology map";
         int right=w;
         foreach(var b in new[]{primary,editFile,testProbe,secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts}) if(b.Visible) {
@@ -1530,8 +1534,9 @@ partial class Dashboard : Form {
         inputs.Text=page=="Compose"?"Deploy…":page=="Media apps"?"Retries":"Inputs";
         inputs.Visible=page=="Compose" || page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         searchPath.Visible=page=="Windows";
-        editFile.Visible=page=="Compose";
-        editFile.Enabled=r!=null && r.record.Map("fileValues").Count>0;
+        editFile.Visible=page=="Compose" || ((page=="Environment" || page=="Settings") && !showOwners &&
+            rows.Any(item=>item.record.ContainsKey("fileValue")));
+        editFile.Enabled=r!=null && (page=="Compose"?r.record.Map("fileValues").Count>0:r.record.ContainsKey("fileValue"));
         testProbe.Visible=(page=="Containers" || page=="Verification") && r!=null &&
             snapshot.Map("endpoints").Map(r.record.Str("container",r.id)).ContainsKey("probeTarget");
         testProbe.Enabled=Fresh("Docker");

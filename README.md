@@ -815,6 +815,8 @@ Container details count readiness observations from full scans separately from D
 
 Choose **Compose** and select a service. **Base file** compares supported literal preferences with the environment recorded when Docker created the container. A dash means no eligible comparison. Overrides and application-level settings can still differ.
 
+Select a supported variable in **Environment** or **Settings** and choose **Edit file**. From **Containers**, use **Manage → Compose file → Edit environment**. Both open the same editor as **Compose → Edit file**.
+
 **Edit file** starts with saved values. Change a field, preview the differences and confirm the exact service name. The preview checks the merged model, including overrides. History can restore the file. **Edit draft** keeps proposed values locally. Neither action recreates the service.
 
 In MCP, `homelab_settings` and `homelab_environment` return `fileValue` and `fileDiffers` where comparison is available. Use `review_only=true` in settings to include differences alongside other findings.

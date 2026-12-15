@@ -499,8 +499,21 @@ def portable_link_conflicts(package):
     return conflicts
 
 
+def chatgpt_registration():
+    # The WinGet OpenAI.ChatGPT MSIX registers under the OpenAI.Codex family.
+    names = (wintypes.LPWSTR * 8)()
+    buffer = ctypes.create_unicode_buffer(2048)
+    count, size = wintypes.UINT(len(names)), wintypes.UINT(len(buffer))
+    status = ctypes.WinDLL("kernel32").GetPackagesByPackageFamily(
+        "OpenAI.Codex_2p2nqsd0c76g0", ctypes.byref(count), names, ctypes.byref(size), buffer)
+    if not status and count.value == 1:
+        match = re.fullmatch(r"OpenAI\.Codex_([0-9]+(?:\.[0-9]+){3})_(?:x64|arm64)__2p2nqsd0c76g0",names[0])
+        if match:
+            return match[1]
+
+
 def user_package_versions(runs):
-    # The WinGet portable-package registration is current evidence, separate from the run.
+    # Current registrations are independent of what the worker saw at run time.
     registrations = {}
     for run in runs:
         for item in run.get("upgradeFailures",[])+run.get("upgradeChecks",[]):
@@ -511,7 +524,12 @@ def user_package_versions(runs):
                 if conflicts:=portable_link_conflicts(package):
                     item["linkConflicts"] = conflicts
                 item["result"] = "Shared aliases" if conflicts else "Removal failed"
-            if package not in registrations:
+            if package == "OpenAI.ChatGPT" and package not in registrations:
+                try:
+                    registrations[package] = chatgpt_registration()
+                except (AttributeError,OSError):
+                    registrations[package] = None
+            elif package not in registrations:
                 registrations[package] = None
                 key = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"+"\\"+
                        package+"_Microsoft.Winget.Source_8wekyb3d8bbwe")

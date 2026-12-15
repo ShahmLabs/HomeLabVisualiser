@@ -221,6 +221,13 @@ class BriefTests(unittest.TestCase):
                 self.explain(False)
             with self.assertRaisesRegex(ValueError, "gateway is busy"):
                 ai.explain(self.snapshot,self.query,lambda:dict(availableForBrief=False,briefHold="Gateway"))
+            host = dict(kind="host",memoryCounters=dict(lowMemorySamples=2))
+            self.snapshot["sources"]["Windows"]["nodes"]["host:test"] = host
+            with self.assertRaisesRegex(ValueError,"Windows reports sustained"):
+                self.explain()
+            host.update(memoryCounters={},queuedSamples=2)
+            with self.assertRaisesRegex(ValueError,"Windows reports sustained"):
+                self.explain()
             self.resident["residency_epoch"] = None
             with self.assertRaisesRegex(ValueError, "Deferred"):
                 self.explain()

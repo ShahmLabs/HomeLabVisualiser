@@ -375,6 +375,10 @@ def brief(snapshot, uid):
         if type(share) in (float,int) and 0<=share<=100:
             add(f"Process used {share:.2f}% of host CPU capacity over the last interval.",
                 "Compare with host queue readings before inferring contention.",area="resources")
+        private = node.get("privateBytes")
+        if type(private) is int and private>=0:
+            add(f"Private commit {private/1048576:.1f} MiB.",
+                "Compare with the working set. Private commit can include nonresident pages.",area="resources")
         peers = node.get("gpu",{}).get("busyPeers")
         if type(peers) is int and peers>0:
             add(f"Other observed processes sharing the busy GPU engine: {peers}.",
@@ -390,6 +394,15 @@ def brief(snapshot, uid):
                     "Compare the latest sample with the hour trend before inferring sustained pressure.",
                     "Stats" if kind == "container" else key, "resources")
         if kind=="host" and key=="Windows":
+            memory = node.get("memoryCounters",{})
+            commit = memory.get("commitPercent")
+            if type(commit) in (float,int) and 0<=commit<=100:
+                add(f"System commit is {commit:.1f}% of the commit limit.",
+                    "Compare available RAM and private commitments in Top memory.",area="resources")
+            low = memory.get("lowMemorySamples")
+            if type(low) is int and low>=2:
+                add(f"At most 10% RAM available with page reads in {low} consecutive intervals.",
+                    "Check Top memory. Page reads may include mapped files and do not identify the cause.",area="resources")
             queued = node.get("queuedSamples")
             if type(queued) is int and queued>=2:
                 add(f"CPU queue and multiple busy processes during {queued} consecutive high-load samples.",
@@ -548,6 +561,14 @@ def explain(snapshot, query, telemetry):
             if cached and time.monotonic()-cached[0] < 600 and query.get("refresh") is not True:
                 USAGE["cacheHits"] += 1
                 return dict(**cached[1], cached=True, created=cached[2])
+            windows = snapshot["sources"].get("Windows")
+            if windows and fresh(snapshot,windows):
+                for host in windows["nodes"].values():
+                    if host["kind"]!="host":
+                        continue
+                    if host.get("queuedSamples",0)>=2 or host.get("memoryCounters",{}).get("lowMemorySamples",0)>=2:
+                        reason = "Windows reports sustained CPU or memory pressure. Retry after load falls."
+                        raise ValueError("Busy")
             reason = "AWAC admission status is unavailable."
             status = telemetry()
             if status.get("availableForBrief") is not True:

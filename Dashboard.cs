@@ -1491,12 +1491,20 @@ partial class Dashboard : Form {
                 if(WindowState==FormWindowState.Minimized) return;
             }
             disconnected=false;
-            if(Sources.Count==0) { status.Text="Waiting for first scan…"; return; }
             var next=String.Join(", ",Sources.Keys.Where(k=>!Fresh(k)));
-            status.Text=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="host")
-                .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(snapshot.Get("scannedAt")):
-                    next.Length>26?Sources.Keys.Count(Fresh)+" of "+Sources.Count+" collectors current":"Check  "+next);
-            status.ForeColor=next==""?Hint:Amber;
+            string failure=snapshot.Str("collectorError");
+            if(failure!="") {
+                status.Text=failure=="Storage full"?"Storage full   ·   Scan paused":"Scan paused   ·   "+failure;
+                status.ForeColor=Amber;
+            } else if(Sources.Count==0) {
+                status.Text="Waiting for first scan…"; status.ForeColor=Hint;
+            } else {
+                status.Text=Sources.Map("Windows").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="host")
+                    .Select(n=>n.Str("name")).FirstOrDefault()+"    ·    "+(next==""?"Last scan  "+When(snapshot.Get("scannedAt")):
+                        next.Length>26?Sources.Keys.Count(Fresh)+" of "+Sources.Count+" collectors current":"Check  "+next);
+                status.ForeColor=next==""?Hint:Amber;
+            }
+            if(Sources.Count==0) return;
             if(data!=null || next!=freshness) {
                 if(next!=freshness) sectionCache.Clear();
                 if((page=="Environment" || page=="Verification" && primary.Enabled && extra.ContainsKey("checks"))

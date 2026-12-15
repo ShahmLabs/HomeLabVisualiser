@@ -315,11 +315,19 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     """Collector freshness, resource costs and 20 incidents per page. For Kuma use kumaAllUp (null without a current monitor inventory), monitors and groups. kumaReview lists the first 10 exceptions. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. apiTimings measures authenticated requests until response headers, up to 1024 completions over 15 minutes. GET reads, 304 polls and POST requests are separate. P95 requires 20 samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. finding is the first captured lead, retained after recovery. A possible cause is unconfirmed. Use scheduler.componentId and runId with homelab_task_runs."""
     snap = api("topology")
     sources = snap["sources"]
-    result = fields(snap,"revision scanMs scannedAt effective")
+    result = fields(snap,"revision scanMs scannedAt effective collectorError")
     result["flareIdle"] = fields(snap.get("flareIdle",{}),"state checked totalBytes reclaimableBytes beforeBytes afterBytes lastTrim lastDeferred deferredReason")
     uid = "visualizer:collector"
-    readings = (snap.get("trends",{}).get(uid,[]) if resource_minutes<=60
-                else api("trend",dict(uid=uid,seconds=resource_minutes*60))["points"])
+    try:
+        readings = (snap.get("trends",{}).get(uid,[]) if resource_minutes<=60
+                    else api("trend",dict(uid=uid,seconds=resource_minutes*60))["points"])
+        activity = api("activity")
+    except ToolError:
+        if not snap.get("collectorError"):
+            raise
+        # Topology is served from memory even when SQLite cannot open.
+        readings = []
+        activity = dict(status="Unavailable",events=[],ai={},busy=None)
     now = time.time()
     readings = [r for r in readings if 0<=now-r[0]<=resource_minutes*60]
     if (snap.get("backupCapacity") and not snap.get("collectorError") and snap.get("scannedAt")
@@ -338,7 +346,6 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                 metric.update(mean=round(statistics.fmean(values),4),median=round(statistics.median(values),4),
                               p95=values[math.ceil(0.95*len(values))-1],peak=values[-1])
         result["collectorResources"] = costs
-    activity = api("activity")
     if "apiTimings" in activity:
         result["apiTimings"] = activity["apiTimings"]
     result["dockerStream"] = dict(status=activity["status"],delivery=activity.get("delivery"),lastReceipt=next((r["received"] for r in activity["events"]),None),

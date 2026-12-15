@@ -5,6 +5,7 @@ from collections import deque
 from contextlib import closing
 from datetime import datetime
 from functools import lru_cache, partial
+import errno
 import gzip
 import hashlib
 import json
@@ -456,14 +457,24 @@ def publish(body):
         pass  # Dashboard closed or running in a different Windows session.
 
 
+def collection_failure(body, exc):
+    failed = json.loads(body)
+    full = (isinstance(exc, sqlite3.Error) and getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+            or isinstance(exc, OSError) and exc.errno == errno.ENOSPC)
+    failed["collectorError"] = "Storage full" if full else type(exc).__name__
+    return json.dumps(failed).encode()
+
+
 def collect():
+    startup = True
     while not stopping.is_set():
         try:
             DATA.mkdir(exist_ok=True)
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db, closing(TaskSignal()) as tasks:
                 initialize(db)
                 audit.writer(db,collector=True)
-                publish(cached_snapshot(db))
+                if startup:
+                    publish(cached_snapshot(db))
                 meter = CollectorMeter()
                 def publish_failure():
                     publish(scan(db,{"Events":task_events},json.loads(latest),meter=meter,task_signal=tasks))
@@ -491,9 +502,8 @@ def collect():
                                 break
                     routine = not reload_settings.is_set()
         except Exception as exc:
-            failed = json.loads(latest)
-            failed["collectorError"] = type(exc).__name__
-            publish(json.dumps(failed).encode())
+            startup = False
+            publish(collection_failure(latest, exc))
             stopping.wait(15)
 
 

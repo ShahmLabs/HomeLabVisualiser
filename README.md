@@ -202,6 +202,8 @@ The collector serves API responses only. Earlier browser assets remain in the so
 
 ## Monitoring
 
+**Storage full · Scan paused** means the collector ran out of storage or SQLite reached its size limit. The dashboard marks the last published inventory stale and MCP reports `collectorError` in `homelab_status`. Check free space on the inventory drive. The collector retries after 15 seconds and clears the warning after a successful scan.
+
 **Operations → Container resources** opens with the largest RAM users first. Select a header to sort by CPU, RAM used, percentage, hourly peak, configured cap or alert threshold. Reserved appears when a container has a memory reservation. Filter for `Uncapped` to find containers sharing the Docker host limit. Inspect a row for Docker's usage and limit, PID count and transfer totals. The Docker limit can be smaller than the configured cap. Peaks summarize sampled percentages over the last hour, which may span gaps or changes to limits.
 
 MCP container records include `resources` when Docker inventory and stats are current. The timestamp belongs to the stats sample. `usedBytes` converts Docker's rounded display value. A zero `capBytes` indicates no configured container cap.

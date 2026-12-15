@@ -386,6 +386,27 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(cached["revision"])
         self.assertNotIn("pending", self.collect(lambda: [])["sources"]["Docker"])
 
+    def test_full_inventory_retains_last_snapshot_until_recovery(self):
+        from server import collection_failure
+        row = ["first", "/api", "sha256:abc", "api:v1", "running", None,
+               "stack", "api", "", {}, {}, [], [], 0, "2026-01-01"]
+        before = self.collect(lambda: [row])
+        limit = self.db.execute("PRAGMA page_count").fetchone()[0]
+        self.db.execute(f"PRAGMA max_page_count={limit}")
+        row[3] = "v"*100000
+        with self.assertRaises(sqlite3.OperationalError) as error:
+            self.collect(lambda: [row])
+        failed = collection_failure(json.dumps(before), error.exception)
+        self.assertEqual(json.loads(failed)["collectorError"], "Storage full")
+        self.assertIsNone(json.loads(alert_feed(failed))["effective"])
+        cached = json.loads(cached_snapshot(self.db))["sources"]["Docker"]
+        self.assertEqual(cached["observed"], before["sources"]["Docker"]["observed"])
+        self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        self.db.execute(f"PRAGMA max_page_count={limit+100}")
+        recovered = self.collect(lambda: [row])
+        self.assertNotIn("collectorError", recovered)
+        self.assertEqual(recovered["sources"]["Docker"]["nodes"]["container:first"]["tag"], row[3])
+
     def test_replacement_and_failure(self):
         row = ["first", "/api", "sha256:abc", "api:v1", "running", None,
                "stack", "api", "db:service_healthy:false", {}, {}, [], ["PORT", None], 0, "2026-01-01"]

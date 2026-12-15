@@ -82,6 +82,10 @@ def stored(scope, key):
         return None
 
 
+DIRECTORY_KEYS = ("ANDROID_HOME","ANDROID_SDK_ROOT","ANDROID_AVD_HOME","ANDROID_EMULATOR_HOME",
+                  "ANDROID_STUDIO_HOME","ANDROID_USER_HOME","NPU_GIT_HOME")
+
+
 def fresh_environment(*,path_only=False):
     # Ask Windows to compose the current user's new process environment without
     # inheriting stale values from this already-running collector.
@@ -752,7 +756,43 @@ def registry(db, include_session=False):
     return report
 
 
+def directory_scopes(key):
+    if key not in DIRECTORY_KEYS:
+        raise ValueError("Unsupported directory variable.")
+    result = {}
+    for scope in SCOPES:
+        try:
+            with winreg.OpenKey(*SCOPES[scope]) as handle:
+                value,kind = winreg.QueryValueEx(handle,key)
+            result[scope] = "Empty" if kind==winreg.REG_SZ and value=="" else "Present"
+        except FileNotFoundError:
+            result[scope] = "Absent"
+    return result
+
+
+def empty_override_preview(db,target,prior=None):
+    key = target.removeprefix("user/")
+    source = directory_scopes(key)
+    last = latest(db,target)
+    check_recovery(last,"set")
+    before = source["user"]
+    if source["machine"]=="Present" or key in fresh_environment():
+        raise ValueError("A machine or session value could become active. Refresh the scope comparison.")
+    if prior:
+        if prior["source"]["machine"]!=source["machine"] or prior["after"]!=before:
+            raise ValueError("Directory settings changed since the receipt.")
+    elif before!="Empty":
+        raise ValueError("No empty user override.")
+    plan = dict(target=target,scope="user",key=key,action="set",version=last[0] if last else 0,
+                emptyOverride=True,before=before,after="Absent" if before=="Empty" else "Empty",
+                source=source,effectiveBefore="Absent",effective="Absent",originBefore="Unset",originAfter="Unset",
+                path=r"HKCU\Environment",expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=sign({"windows":plan}))
+
+
 def preview(db, draft):
+    if set(draft)=={"target","removeEmpty"} and draft["removeEmpty"] is True and str(draft["target"]).startswith("user/"):
+        return empty_override_preview(db,draft["target"])
     trial = draft.get("testAndRestore",False)
     if type(trial) is not bool or trial and draft.get("target")=="user/PATH":
         raise ValueError("Test and restore requires one user preference.")
@@ -957,6 +997,8 @@ def write_machine(plan, fingerprint):
 
 def verify(plan, value, require_broker=False):
     key, scope = plan["key"], plan["scope"]
+    if plan.get("emptyOverride"):
+        return directory_scopes(key)==dict(plan["source"],user=value) and key not in fresh_environment()
     if scope=="path":
         machine,user = path_values()
         return (path_identity(machine)==plan["machine"] and path_identity(user)==value and
@@ -1053,7 +1095,10 @@ def apply_user(db, plan, fingerprint):
                 raise ValueError("The selected folder is no longer available.")
             if path_edit and item.get("missingEntry") and path_folder(folder)!="Missing":
                 raise ValueError("Folder is no longer confirmed missing. Refresh PATH.")
-            write_user(item["key"],revised if path_edit else item["after"])
+            value = revised if path_edit else item["after"]
+            if item.get("emptyOverride"):
+                value = "" if item["after"]=="Empty" else None
+            write_user(item["key"],value)
             written.add(item["key"])
             if not verify(item,item["after"]):
                 raise ValueError("Windows did not verify the new setting")
@@ -1078,6 +1123,9 @@ def apply_user(db, plan, fingerprint):
                         and (not item.get("missingEntry") or item["restoreEntries"] or path_folder(folder)=="Missing")
                         and ("folderPosition" not in item or item["restoreEntries"] or path_folder(folder)=="Folder")):
                     write_user(key,user)
+                elif item.get("emptyOverride"):
+                    if key in written and directory_scopes(key)==dict(item["source"],user=item["after"]):
+                        write_user(key,"" if item["before"]=="Empty" else None)
                 elif not path_edit and key in written and stored("user",key)==item["after"]:
                     write_user(key,item["before"])
                 if verify(item,item["before"]):

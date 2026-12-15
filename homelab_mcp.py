@@ -1127,6 +1127,8 @@ def remember(adapter, approval):
             view["impact"] = ("Restore" if plan["restoreEntries"] else "Remove")+" one missing user PATH entry"+extra+". New sessions only. No files change. Restoring requires the same Windows profile and a still-missing folder."
     if adapter=="windows" and "changes" not in plan:
         view["stored"] = plan["source"]
+        if plan.get("emptyOverride"):
+            view["impact"] = "Only the empty user registry entry changes. New sessions should still omit the variable. No folder or machine change."
         if plan["scope"]=="machine":
             view["impact"] = ("Your user override stays in effect. " if plan["originAfter"]=="User" else "") + "Affects new sessions for all users without an override."
     if adapter=="startup":
@@ -1576,7 +1578,7 @@ def preview_path(action,values=None):
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH move a folder with moveFrom and moveTo (1-based user positions) and userDigest from view="path". Use removeFolder=<existing user position> with userDigest to remove a local folder. For cleanup use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
+    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For access "Remove empty" in homelab_environment(view="windows"), use removeEmpty=true with the returned user target. For user/PATH move a folder with moveFrom and moveTo (1-based user positions) and userDigest from view="path". Use removeFolder=<existing user position> with userDigest to remove a local folder. For cleanup use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
     if target=="idle/flaresolverr":
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Choose enabled=true or false for idle/flaresolverr.")
@@ -1589,6 +1591,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Use enabled=true or false with the service watchTarget from homelab_components.")
         return remember("watch",api("watch/preview",dict(target=target,enabled=values["enabled"])))
+    if target.startswith("user/") and set(values)=={"removeEmpty"} and values["removeEmpty"] is True:
+        return remember("windows",api("windows/preview",dict(target=target,removeEmpty=True)))
     if target=="user/PATH":
         if (set(values)=={"removeFolder","userDigest"} or set(values)=={"moveFrom","moveTo","userDigest"} or set(values)=={"removeMissing","userDigest"} or
                 set(values)=={"removeMissing","userDigest","removeDuplicates"} and values["removeDuplicates"] is True):

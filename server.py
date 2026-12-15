@@ -561,6 +561,8 @@ def restore_preview(db,request,docker):
             raise ValueError("Application identity or preferences changed. Review the current settings.")
         return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],
             revision=version,action="set",values=plan["before"]),docker)
+    if route=="windows" and plan.get("emptyOverride"):
+        return control.empty_override_preview(db,plan["target"],plan)
     def reverse_preference(i,item):
         return dict(target=item["target"],version=i,action="set",observed=item["after"],value=item["before"])
     draft = reverse_preference(version,plan)

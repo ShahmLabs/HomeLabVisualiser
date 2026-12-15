@@ -112,7 +112,7 @@ partial class Dashboard {
             grid.Columns[6].MinimumWidth=D(96);
             foreach(var n in extra.Rows("windowsScopes").OrderByDescending(n=>n.Yes("typed")).ThenBy(n=>n.Str("key"))) {
                 Row("windows/"+n.Str("key"),n,n.Str("key"),"Windows",WindowsValue(n.Get("machine"),n.Str("key")),WindowsValue(n.Get("user"),n.Str("key")),
-                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status"));
+                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status")=="Empty override"?"Unset":n.Str("status"));
             }
         } else if(compareFiles) {
             Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");
@@ -892,6 +892,16 @@ partial class Dashboard {
     }
     const string WatchImpact="Local outage alerts follow the selected service names. Windows services and startup settings stay unchanged.";
     bool Watched(string id) { return Sources.Map("Windows").Map("serviceWatches").ContainsKey(id); }
+    async void PreviewEmptyOverride(Obj item) {
+        int token=generation;
+        try {
+            var approval=await Api("windows/preview",new {target=item.Str("target"),removeEmpty=true});
+            if(IsDisposed || token!=generation) return;
+            if(await Confirm(this,"Remove empty "+item.Str("key"),"windows",approval,"")) Navigate("History");
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Refresh Windows scopes and check History.";
+        }
+    }
     async void PreviewServiceWatch(string id,bool? enabled=null) {
         int token=generation;
         try {
@@ -3510,6 +3520,8 @@ partial class Dashboard {
         if(route=="windows" && approval.Map("plan").Rows("changes").DefaultIfEmpty(plan).Any(item=>
             item.Str("key")=="PYTHONNOUSERSITE" || item.Str("key")=="PYTHONSAFEPATH"))
             impact="New Python sessions may find different packages or fail to import local modules. Running processes keep their environment.";
+        if(plan.Yes("emptyOverride")) impact=(plan.Str("after")=="Absent"?"Remove the empty user entry. ":"Restore the empty user entry. ")+
+            "New sessions should still omit this variable. No folders or machine settings change.";
         if(trial) impact="Temporarily write this user preference, check the new Windows environment, then restore and verify the original. New processes may inherit the temporary value.";
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));

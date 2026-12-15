@@ -1562,6 +1562,39 @@ class WindowsPreferences(unittest.TestCase):
             control.preview(self.db,dict(self.draft,observed=None))
         self.write.assert_not_called()
 
+    def test_empty_directory_override_rechecks_both_scopes_and_restores_empty(self):
+        settings.initialize_settings(self.db)
+        key = "ANDROID_HOME"
+        draft = dict(target="user/"+key,removeEmpty=True)
+        with self.assertRaises(ValueError):
+            control.preview(self.db,dict(draft,target="user/PATH"))
+        state = dict(machine="Empty",user="Empty")
+        def write(name,value):
+            self.assertEqual(name,key)
+            self.assertIn(value,("",None))
+            state["user"] = "Absent" if value is None else "Empty"
+        self.write.side_effect = write
+        with patch.object(control,"directory_scopes",side_effect=lambda k:state.copy()):
+            preview = control.preview(self.db,draft)
+            state["machine"] = "Present"
+            with self.assertRaises(ValueError):
+                control.apply(self.db,preview)
+            self.write.assert_not_called()
+            state["machine"] = "Empty"
+            receipt = control.apply(self.db,preview)
+            self.assertEqual(state["user"],"Absent")
+            request = dict(id=receipt["id"],fingerprint=receipt["fingerprint"])
+            restore = restore_preview(self.db,request,None)
+            state["user"] = "Present"
+            with self.assertRaises(ValueError):
+                control.apply(self.db,restore)
+            state["user"] = "Absent"
+            self.assertEqual(control.apply(self.db,restore)["outcome"],"Verified")
+            self.assertEqual(state["user"],"Empty")
+            self.fresh.side_effect = lambda:{key:"Present"}
+            with self.assertRaises(ValueError):
+                control.preview(self.db,draft)
+
     def test_windows_scopes_merge_case_and_keep_untyped_values_private(self):
         self.fresh.side_effect = lambda: {self.key:"false","PATH":"Present","TOKEN":"private","BLANK":"Empty"}
         observed = control.registry(self.db,include_session=True)

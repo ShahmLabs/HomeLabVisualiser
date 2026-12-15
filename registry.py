@@ -47,6 +47,14 @@ def windows_scopes(windows, index, stale):
             row.update(machine=presence("machine",key),user=presence("user",key),
                        session=session.get(key,"Absent") if session is not None else "Unknown",
                        status="Partial" if stale or session is None else "Name only")
+            if key in control.DIRECTORY_KEYS and not stale and session is not None:
+                try:
+                    state = control.directory_scopes(key)
+                    row.update(state)
+                    if state["user"]=="Empty" and state["machine"]!="Present" and key not in session:
+                        row.update(status="Empty override",access="Remove empty",target="user/"+key)
+                except OSError:
+                    row["status"] = "Partial"
         rows.append(row)
     return rows
 

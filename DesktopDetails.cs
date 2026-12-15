@@ -956,7 +956,10 @@ partial class Dashboard {
                 show("User",WindowsValue(n.Get("user"),n.Str("key")));
                 show("New session",WindowsValue(n.Get("session"),n.Str("key"))+"    ·    "+When(n.Get("observedAt")));
                 show("Inventory process",n.Str("probe")+"    ·    "+When(n.Get("probeAt")));
-                if(IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
+                if(n.Str("access")=="Remove empty") {
+                    show("User override","The stored entry is empty. New sessions already omit it.");
+                    action("Remove empty entry",192,()=>PreviewEmptyOverride(n));
+                } else if(IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
                 else if(n.Yes("typed")) {
                     foreach(var field in extra.Rows("rows").Where(r=>r.Str("adapter")=="windows" && r.Str("key")==n.Str("key"))) {
                         if(field.Str("scope")=="User") show("Source",field.Str("precedence"));

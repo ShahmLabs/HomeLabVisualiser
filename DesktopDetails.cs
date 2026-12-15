@@ -1108,6 +1108,8 @@ partial class Dashboard {
                     else if(n.ContainsKey("choices")) show("Choices",Val(n.Get("choices")));
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
+                if(env && n.ContainsKey("applicationOverride"))
+                    show("PhotoPrism",n.Map("applicationOverride").Str("stored")+" px in options.yml    ·    Overrides Docker on load");
                 if(n.ContainsKey("fileValue")) {
                     show("Saved file",SettingValue(n,"fileValue")+(n.Yes("fileDiffers")?"    ·    Differs from Docker":""));
                     action("Edit file",99,()=>EditSavedVariable(n));

@@ -87,6 +87,8 @@ def environment(snapshot, index, managed=None):
     rows, inputs, missing = [], [], list(index["missing"])
     drafts = {(index["editors"][r["target"]]["uid"],r["key"]):r for r in index["rows"]
               if r["adapter"]=="compose" and r["access"]=="Draft"}
+    photo = index["editors"].get("options/"+deployment.PHOTO_SERVICE[8:],{})
+    photo_fields = {env:key for key,env in deployment.PHOTO_FIELDS.items()}
     ollama = {(r["containerUid"],r["key"]):r for r in index["rows"] if r["adapter"]=="ollama"}
     for name in ("Docker","Windows"):
         source = sources.get(name,{})
@@ -216,6 +218,10 @@ def environment(snapshot, index, managed=None):
             draft = drafts.get((uid,key))
             if draft and draft.get("effective")==observed and status!="Stale":
                 row.update(adapter="compose",target=draft["target"],access="Draft")
+                if (draft["target"]==deployment.PHOTO_SERVICE and photo.get("uid")==uid
+                        and key in photo_fields and photo["photoDocker"][photo_fields[key]]==observed):
+                    field = photo_fields[key]
+                    row["applicationOverride"] = dict(source="options.yml",key=field,stored=photo["photoValues"][field])
                 if "fileValue" in draft:
                     row.update(fileValue=draft["fileValue"],fileDiffers=draft["fileDiffers"],canRecreate=draft.get("canRecreate",False))
                     row["review"] |= draft["fileDiffers"]
@@ -674,19 +680,19 @@ def read(db, docker, snapshot, variables_only=False):
                     if tracked:
                         row.update(tracked=tracked.get(key),trackingStatus=service["trackingStatus"],replaced=service["replaced"])
             services = deployment.compose_settings(db,containers)
+            if deployment.PHOTO_SERVICE in services:
+                try:
+                    photo = deployment.photo_editor(db,containers,services[deployment.PHOTO_SERVICE])[0]
+                except (ValueError,OSError,KeyError,TypeError,AttributeError,RecursionError):
+                    missing.append("PhotoPrism options.yml")
+                else:
+                    for key,value in photo["photoValues"].items():
+                        field("config","options/"+deployment.PHOTO_SERVICE[8:],key,"photoprism","PhotoPrism options",
+                              str(deployment.PHOTO_PATH),"Overrides Docker. Preview checks PhotoPrism configuration. No restart.",
+                              photo,containerUid=photo["uid"],stored=value,choices=photo["photoChoices"][key],
+                              dockerDefault=photo["photoDocker"][key],status="Saved override")
             if not variables_only:
                 restart_settings(db,containers,services,field)
-                if deployment.PHOTO_SERVICE in services:
-                    try:
-                        photo = deployment.photo_editor(db,containers,services[deployment.PHOTO_SERVICE])[0]
-                    except (ValueError,OSError,KeyError,TypeError,AttributeError,RecursionError):
-                        missing.append("PhotoPrism options.yml")
-                    else:
-                        for key,value in photo["photoValues"].items():
-                            field("config","options/"+deployment.PHOTO_SERVICE[8:],key,"photoprism","PhotoPrism options",
-                                  str(deployment.PHOTO_PATH),"Overrides Docker. Preview checks PhotoPrism configuration. No restart.",
-                                  photo,containerUid=photo["uid"],stored=value,choices=photo["photoChoices"][key],
-                                  dockerDefault=photo["photoDocker"][key],status="Saved override")
                 for target,item in services.items():
                     for key,value in item.get("fileProbe",{}).items():
                         running = item["runningProbe"][key]

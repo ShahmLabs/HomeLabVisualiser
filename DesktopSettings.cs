@@ -168,6 +168,7 @@ partial class Dashboard {
                     (n.Str("mapped")=="No declaration"?"—":SettingValue(n,"mapped")):SettingValue(n,"declared");
                 Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,
                     declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status,
+                    n.ContainsKey("applicationOverride")?"App · "+n.Map("applicationOverride").Str("stored")+" px":
                     IsWindowsPath(n)?"Review PATH":n.ContainsKey("savedReceipt")?"Deploy saved":n.ContainsKey("fileValue")?"Edit file":
                     n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":SettingAccess(n));
             }
@@ -1723,7 +1724,14 @@ partial class Dashboard {
             extra.Rows("files").Any(file=>file.Str("uid")==field.Str("uid"));
     }
     void OpenAccess(Entry entry) {
-        if(entry.record.ContainsKey("savedReceipt")) {
+        if(entry.record.ContainsKey("applicationOverride")) {
+            var settings=extra.Map("editors").Map("options/standalone-migration/photoprism");
+            if(disconnected || !Fresh("Docker") || settings.Str("uid")!=entry.record.Str("uid")) {
+                footer.Text="Refresh PhotoPrism before editing options.yml."; return;
+            }
+            Edit(new Entry{id=entry.record.Str("target"),record=settings,cells=new[]{"PhotoPrism"}},"config",
+                entry.record.Map("applicationOverride").Str("key"));
+        } else if(entry.record.ContainsKey("savedReceipt")) {
             if(Fresh("Docker") && !disconnected) DeploySaved(entry.record.Str("target"),entry.record);
             else footer.Text="Refresh Docker before deploying a saved change.";
         } else if(entry.record.ContainsKey("fileValue")) EditSavedVariable(entry.record);

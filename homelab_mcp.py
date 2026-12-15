@@ -768,7 +768,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 @mcp.tool(annotations=READ)
 def homelab_environment(query: str="", view: Literal["variables","managed","inputs","review","layers","files","gaps","deployment","windows","path","tools"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
+    """Find masked variables, Compose inputs and declaration layers. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. applicationOverride is saved application configuration, not proof of running state. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
     if view=="tools":
         if key or component_id:
             raise ToolError("Search Windows PATH tools by name using query.")
@@ -849,7 +849,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status comparison access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt stack stackService stackVersion"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status comparison access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 

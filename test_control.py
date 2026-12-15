@@ -897,6 +897,32 @@ class SearchPath(unittest.TestCase):
             control.apply(self.db,request)
         self.assertEqual(self.write.call_count,2)
 
+    def test_existing_folder_rechecks_tools_and_restores_exact_entry(self):
+        state = self.enterContext(patch.object(control,"path_folder",return_value="Folder"))
+        tools = self.enterContext(patch.object(control,"folder_tools",return_value=["python.exe"]))
+        draft = dict(self.draft,removeFolder=2)
+        for position in (True,0,7):
+            with self.assertRaises(ValueError):
+                control.preview(self.db,dict(draft,removeFolder=position))
+        request = control.preview(self.db,draft)
+        tools.return_value = []
+        with self.assertRaisesRegex(ValueError,"tools changed"):
+            control.apply(self.db,request)
+        self.write.assert_not_called()
+        tools.return_value = ["python.exe"]
+        result = control.apply(self.db,request)
+        self.assertEqual(self.user,self.original.replace("D:\\Private;","",1))
+        self.assertEqual(control.receipts(self.db)[0]["folderPosition"],2)
+        receipt = dict(id=result["id"],fingerprint=result["fingerprint"])
+        state.return_value = "Linked"
+        with self.assertRaisesRegex(ValueError,"existing local"):
+            restore_preview(self.db,receipt,None)
+        state.return_value = "Folder"
+        reverse = restore_preview(self.db,receipt,None)
+        self.assertNotIn("Private",str(request)+str(reverse)+str(control.receipts(self.db)))
+        self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
+        self.assertEqual(self.user,self.original)
+
     def test_one_missing_folder_is_protected_and_rechecked_before_removal_and_restore(self):
         folder = r"D:\Private Path\Tools"
         self.user = self.original = r"C:\Existing;"+folder+r";C:\Other"

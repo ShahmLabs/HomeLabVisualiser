@@ -862,7 +862,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive missingPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore before after tracking monitorName batchSize archive missingPosition folderPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
 
 def archive_summary(row, *, details=False):
     result = row.get("result",{})
@@ -1016,9 +1016,11 @@ def remember(adapter, approval):
     if adapter=="settings" and plan["values"].get("restartCount")!=plan["before"].get("restartCount"):
         view["impact"] += " Restart alerts count each container separately over 15 minutes. Zero disables them. Docker stays unchanged."
     if adapter=="path":
-        view.update(fields(plan,"machine positions restoreEntries missingEntry moveFrom moveTo userTools"))
+        view.update(fields(plan,"machine positions restoreEntries missingEntry folderPosition folderTools moveFrom moveTo userTools"))
         if "moveFrom" in plan:
             view["impact"] = "Reorder user PATH for new sessions. Tool changes compare first confirmed user matches by original positions. Machine entries come first. Other commands can be affected."
+        if "folderPosition" in plan:
+            view["impact"] = ("Restore" if plan["restoreEntries"] else "Remove")+" an existing user PATH folder. Commands may resolve differently in new sessions. Only known tools in this folder are listed. No files change."
         if plan.get("missingEntry"):
             extra = " and all listed duplicates" if len(plan["positions"])>1 else ""
             view["impact"] = ("Restore" if plan["restoreEntries"] else "Remove")+" one missing user PATH entry"+extra+". New sessions only. No files change. Restoring requires the same Windows profile and a still-missing folder."
@@ -1425,7 +1427,11 @@ def homelab_preview_windows(values: dict[str,str | None], test_and_restore: bool
 def preview_path(action,values=None):
     report = api("windows/path")
     draft = dict(fields(report,"target version machine user"),action=action)
-    if values and "moveFrom" in values:
+    if values and "removeFolder" in values:
+        if values["userDigest"]!=report.get("user",{}).get("digest"):
+            raise ToolError("Refresh the user PATH digest before removing a folder.")
+        draft["removeFolder"] = values["removeFolder"]
+    elif values and "moveFrom" in values:
         if values["userDigest"]!=report.get("user",{}).get("digest"):
             raise ToolError("Refresh the user PATH digest before moving a folder.")
         draft.update(moveFrom=values["moveFrom"],moveTo=values["moveTo"])
@@ -1442,7 +1448,7 @@ def preview_path(action,values=None):
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH move a folder with moveFrom and moveTo (1-based user positions) and userDigest from view="path". For cleanup use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
+    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH move a folder with moveFrom and moveTo (1-based user positions) and userDigest from view="path". Use removeFolder=<existing user position> with userDigest to remove a local folder. For cleanup use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
     if target=="idle/flaresolverr":
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Choose enabled=true or false for idle/flaresolverr.")
@@ -1456,11 +1462,11 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
             raise ToolError("Use enabled=true or false with the service watchTarget from homelab_components.")
         return remember("watch",api("watch/preview",dict(target=target,enabled=values["enabled"])))
     if target=="user/PATH":
-        if (set(values)=={"moveFrom","moveTo","userDigest"} or set(values)=={"removeMissing","userDigest"} or
+        if (set(values)=={"removeFolder","userDigest"} or set(values)=={"moveFrom","moveTo","userDigest"} or set(values)=={"removeMissing","userDigest"} or
                 set(values)=={"removeMissing","userDigest","removeDuplicates"} and values["removeDuplicates"] is True):
             return preview_path("set",values)
         if set(values)!={"removeDuplicates"} or values["removeDuplicates"] is not True:
-            raise ToolError("Choose removeDuplicates=true or one removeMissing position with userDigest.")
+            raise ToolError("Choose duplicate cleanup, a folder removal or a move. Positions require userDigest.")
         return preview_path("set")
     index = api("registry")
     rows = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"] in ("Edit","Draft","Preview")}

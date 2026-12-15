@@ -1022,6 +1022,10 @@ partial class Dashboard {
                     else if(n.Str("target")=="user/PATH") {
                         if(n.ContainsKey("moveFrom")) diff.Rows.Add("User position",n.Str("moveFrom"),n.Str("moveTo"));
                         else diff.Rows.Add("User PATH entries",before.Str("count"),after.Str("count"));
+                        if(n.ContainsKey("folderPosition")) {
+                            bool restoring=before.Num("count")<after.Num("count");
+                            diff.Rows.Add("User entry "+n.Str("folderPosition"),restoring?"Absent":"Local folder",restoring?"Local folder":"Removed");
+                        }
                         if(n.ContainsKey("missingPosition")) {
                             bool restore=before.Num("count")<after.Num("count");
                             diff.Rows.Add("User entry "+n.Str("missingPosition"),restore?"Absent":"Missing folder",restore?"Missing folder":"Removed");

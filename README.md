@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.231
+# Homelab Visualizer 0.232
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -597,7 +597,7 @@ Use the ID of a current `homelab_components(kind="container")` row with `restart
 
 For mapped services, Compose review compares each explicit health check interval, timeout, start period and retry count with Docker. Missing timing evidence appears as unverified. These checks exclude the command and cannot establish the origin of an override.
 
-For a deployed stack, open its container and choose **Manage**. You can also choose **Edit** on a supported variable in Environment. Adjust CPU, memory, restart policy, health check timings or environment overrides. In a multi-service stack, **Wait for** selects the services that must be healthy before startup. **Use image default** removes an override. Review checks live ownership and preserves deployed image IDs even if a local tag has moved. Service recreation loses temporary data.
+For a deployed stack, open its container and choose **Manage**. You can also choose **Edit** on a supported variable in Environment. Adjust CPU, memory, restart policy, health check timings or environment overrides. For stacks with published ports, **Local ports** accepts up to four comma-separated TCP pairs such as `8080:80, 8443:443`. The first number is the host port (1024–65535). Bindings stay on 127.0.0.1. Newly requested ports are checked at review and deployment. The stack must retain its existing network isolation mode. In a multi-service stack, **Wait for** selects the services that must be healthy before startup. **Use image default** removes an override. Review checks live ownership and preserves deployed image IDs even if a local tag has moved. Service recreation loses temporary data.
 
 MCP clients can use the version from `homelab_deployments` with `homelab_preview_stack_settings(project="hv-example", service="worker", version=1, values={"TZ":"UTC","mem_limit":"256m"})`. Use `healthChoices` from `homelab_deployments` for timing choices. For example, pass `{"interval":"60s","retries":4,"depends_on":["cache"]}` as values. Pass an empty dependency list to remove startup requirements. Use null to remove an environment or timing override. Changes require confirmation and the project name. Stale versions require a fresh review.
 

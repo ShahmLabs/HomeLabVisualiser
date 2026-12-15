@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.237
+# Homelab Visualizer 0.238
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,9 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.238 preview
+Use **Settings → PhotoPrism → PhotoPrism options** or **Thumbnail sizes** in the container’s file menu to edit the two existing pixel limits in options.yml. MCP uses `homelab_preview` with target `options/standalone-migration/photoprism` and keys `ThumbSize` and `ThumbSizeUncached`. The editor requires the reviewed image and storage mount. It verifies PhotoPrism configuration before and after saving. The running process may need a restart to pick up changes. Saving does not restart PhotoPrism or rebuild thumbnails. History can restore the matching file.
 
 ## 0.237 preview
 WUD timeout incidents show the next scheduled attempt when Windows confirms it. Select **Check waits** from Overview or Incidents to compare the earlier timeout with current task states. **Open task** goes to the coordinator in Scheduled tasks. MCP update reports include the current schedule separately from past runs.

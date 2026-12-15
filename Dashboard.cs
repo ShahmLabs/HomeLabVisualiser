@@ -333,7 +333,9 @@ partial class Dashboard : Form {
         }
     }
 
-    public Dashboard() {
+    public Dashboard() : this(false) { }
+    Dashboard(bool sample) {
+        training=sample;
         Theme(this);
         Font=TextFont; Text="Homelab Visualizer"; BackColor=Paper; ForeColor=Ink;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -367,20 +369,28 @@ partial class Dashboard : Form {
             b.TextAlign=ContentAlignment.MiddleLeft; b.Padding=new Padding(D(14),0,0,0);
             b.SetBounds(D(9),D(y),D(170),D(32));
             b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Header;
-            b.Click+=delegate { Navigate(key); };
+            b.Click+=delegate { if(training) TourNavigate(key); else Navigate(key); };
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
         content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,metrics,toolbar,grid,footer,priorPage,nextPage});
         guide.AccessibleName="Help for this section (F1)";
-        guide.Click+=delegate { ContextHelp(this,Topic); };
-        tours.Click+=delegate { TourPicker(); };
-        find.Click+=delegate { QuickFind(); };
+        guide.Click+=delegate { if(training) tourHint.Text=Lessons[lessonIndex][1]; else ContextHelp(this,Topic); };
+        tours.Click+=delegate { if(!training) TourPicker(); };
+        find.Click+=delegate { if(training) search.Focus(); else QuickFind(); };
         CreateMap();
         CreateOperations();
         priorPage.Click+=delegate { Filter(-1); };
         nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts,editFile,testProbe});
+        if(!training) BindLiveToolbar();
+        Accent(primary);
+        CreateCounters();
+        CreateCharts();
+        InitGrid();
+        BindNavigation();
+    }
+    void BindLiveToolbar() {
         testProbe.Click+=delegate {
             var row=Selected;
             if(row==null || !Fresh("Docker")) return;
@@ -423,18 +433,20 @@ partial class Dashboard : Form {
         };
         searchPath.Click+=delegate { ReviewPath(); };
         brief.Click+=delegate { if(Selected!=null) ComponentBrief(page=="Incidents"?Selected.record.Str("uid"):Selected.id); };
-        Accent(primary);
+    }
+    void CreateCounters() {
         for(int i=0;i<4;i++) {
             var dest=new[]{"Containers","Monitors","Incidents","Operations"}[i];
             var b=ActionButton(""); counters[i]=b;
             b.FlatAppearance.BorderSize=0; b.TextAlign=ContentAlignment.MiddleCenter;
             b.Click+=delegate {
                 if(dest=="Operations") board.SelectedItem="Collectors";
-                Navigate(dest);
+                if(training) TourNavigate(dest); else Navigate(dest);
             };
             metrics.Controls.Add(b);
         }
-        CreateCharts();
+    }
+    void InitGrid() {
         grid.BorderStyle=BorderStyle.None; grid.BackgroundColor=Surface; grid.GridColor=Line;
         grid.AutoGenerateColumns=false; grid.AllowUserToAddRows=false; grid.AllowUserToDeleteRows=false;
         grid.AllowUserToResizeRows=false; grid.ReadOnly=true; grid.MultiSelect=false;
@@ -498,6 +510,19 @@ partial class Dashboard : Form {
             offset=0;
             Filter(fromTop:page=="Inventory" || Board=="Container resources");
         };
+        grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); if(OverviewMap && individual) canvas.Invalidate(); };
+        if(training) {
+            primary.Click+=delegate { TourAction(); };
+            inputs.Click+=delegate { TourAction(); };
+            grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
+                if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex] is DataGridViewLinkColumn) TourAction();
+            };
+            grid.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) {
+                if(e.RowIndex>=0 && e.ColumnIndex>=0 && !(grid.Columns[e.ColumnIndex] is DataGridViewLinkColumn)) TourAction();
+            };
+            grid.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; TourAction(); } };
+            return;
+        }
         grid.CellContentClick+=delegate(object s,DataGridViewCellEventArgs e) {
             if(page=="Environment" && showOwners && e.RowIndex>=0 && e.ColumnIndex==4) {
                 var owner=visible[e.RowIndex];
@@ -557,7 +582,6 @@ partial class Dashboard : Form {
             else OpenRow();
         };
         search.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
-        grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); if(OverviewMap && individual) canvas.Invalidate(); };
         environment.Click+=delegate {
             var row=Selected;
             if(page=="Overview" || page=="Incidents") {
@@ -634,7 +658,9 @@ partial class Dashboard : Form {
             if(page=="Settings" && showOwners!=GroupSettings) { sortField=null; Populate(); return; }
             Filter(); Arrange();
         };
-        refresh.Click+=delegate { Reload(true); };
+    }
+    void BindNavigation() {
+        refresh.Click+=delegate { if(training) TourAction(); else Reload(true); };
         search.TextChanged+=delegate {
             offset=0;
             if(updatingRows) return;
@@ -647,6 +673,7 @@ partial class Dashboard : Form {
         };
         Shown+=delegate {
             SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
+            if(training) return;
             if(tray.Visible) AlertLabel();
             Navigate(initialIncident==null?"Overview":"Incidents",selectId:initialIncident??"");
             timer.Start();
@@ -666,6 +693,14 @@ partial class Dashboard : Form {
             tray.Dispose(); timer.Dispose(); connection.Dispose();
         };
         KeyDown+=delegate(object s,KeyEventArgs e) {
+            if(tourHost!=null) return;
+            if(training) {
+                if(e.KeyCode==Keys.F1) guide.PerformClick();
+                else if(e.Control && (e.KeyCode==Keys.F || e.KeyCode==Keys.P)) search.Focus();
+                else if(e.KeyCode==Keys.F5) refresh.PerformClick();
+                else return;
+                e.SuppressKeyPress=true; return;
+            }
             if(e.KeyCode==Keys.F1) ContextHelp(this,Topic);
             else if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
@@ -783,6 +818,7 @@ partial class Dashboard : Form {
         public void Dispose() { client.Dispose(); }
     }
     Task<Obj> Api(string route,object body=null,bool force=false) {
+        if(training) throw new ApiError("Sample data only. Exit the tour for live actions.");
         return connection.Api(route,body,force);
     }
     static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
@@ -793,7 +829,7 @@ partial class Dashboard : Form {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         if(key=="Topology map") wholeMap=!direct;
-        tours.Visible=key=="Settings";
+        tours.Visible=!training && key=="Settings";
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj(); mappedEditors.Clear();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";
@@ -818,13 +854,14 @@ partial class Dashboard : Form {
         map.Visible=page=="Topology map" && !wholeMap;
         canvas.Visible=OverviewMap;
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;
-        activityTimer.Enabled=Board=="Docker activity";
+        activityTimer.Enabled=!training && Board=="Docker activity";
         SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":page=="Environment"?"Find variable or owner":"Filter  ·  Ctrl+F");
         updatingRows=true;
         rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Text=filter;
         updatingRows=false;
         search.SelectAll();
         subtitle.Text="Loading…"; footer.Text=""; Actions(); Arrange();
+        if(training) { extra=TourSection(); Populate(); return; }
         if(Board=="Maintenance review") ReadOperation("maintenance");
         else if(Board=="Docker activity") ReadOperation("activity");
         else if(endpoints.ContainsKey(page)) LoadSection();
@@ -1002,7 +1039,7 @@ partial class Dashboard : Form {
         button.ForeColor=page=="Backups"?Color.White:blocked && !rotate?Amber:NavText;
     }
     async void Reload(bool force) {
-        if(training) return;
+        if(training || tourHost!=null) return;
         if(force && Board=="Docker activity") ReadOperation("activity");
         if(force && Board=="Maintenance review") { ReadOperation("maintenance"); return; }
         if(force && endpoints.ContainsKey(page)) { LoadSection(); return; }
@@ -1011,7 +1048,7 @@ partial class Dashboard : Form {
         try {
             bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
             var data=await Api(compact?"alerts":"topology",null,force);
-            if(IsDisposed || training) return;
+            if(IsDisposed || training || tourHost!=null) return;
             if(compact) {
                 if(data!=null) Notify(tray,notifications,data);
                 return;
@@ -1690,6 +1727,7 @@ partial class Dashboard : Form {
         Filter(); Arrange();
     }
     void Actions() {
+        if(training) { TourActions(); if(metrics.Visible && snapshot.Count>0) PlotSelection(); return; }
         var r=Selected;
         alerts.Visible=page=="Incidents";
         bool serviceList=ScopedInventory && viewFilter.Str("kind")=="service";

@@ -49,6 +49,7 @@ partial class Dashboard {
     void CreateCharts() {
         metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings});
         scanSettings.Click+=async delegate {
+            if(training) { TourNavigate("Settings"); return; }
             int view=generation;
             scanSettings.Enabled=false;
             try {
@@ -76,6 +77,7 @@ partial class Dashboard {
             b.Click+=delegate {
                 manualRangeUid=Latency?chartUid:null;
                 rangeIndex=choice;
+                if(training && page=="Overview" && choice==lessonStep && choice<2) TourAction();
                 chartUid=null;
                 PlotSelection();
             };
@@ -178,7 +180,8 @@ partial class Dashboard {
         if(uid=="") return;
         double end=Now;
         object[] rows=recent;
-        if(Latency || seconds>3600) {
+        if(training) rows=TourReadings(uid,seconds,end);
+        else if(Latency || seconds>3600) {
             try {
                 var data=await Api("trend",new {uid,seconds=windows[activeRange]});
                 if(IsDisposed || request!=chartRequest) return;

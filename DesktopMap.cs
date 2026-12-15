@@ -407,14 +407,15 @@ partial class Dashboard {
         content.Controls.Add(map);
         map.Visible=false;
         map.Controls.AddRange(new Control[]{mapCenter,mapBack,trace,export});
-        trace.Click+=delegate { Impact(focusId); };
-        export.Click+=delegate { ExportGraph(focusId); };
+        trace.Click+=delegate { if(training) TourAction(); else Impact(focusId); };
+        export.Click+=delegate { if(!training) ExportGraph(focusId); };
         Accent(mapCenter);
         mapBack.Click+=delegate {
             if(mapGroup!="") SetMapGroup("");
             else if(trail.Count>0) FocusMap(trail.Pop(),false);
         };
         mapCenter.Click+=delegate {
+            if(training) { TourAction(); return; }
             var n=nodes.Map(focusId);
             Inspect(new Entry{id=focusId,record=n,cells=new[]{ComponentName(n),Sentence(n.Str("kind")),"Focus",owners.Str(focusId),Sentence(State(focusId))}});
         };
@@ -467,6 +468,7 @@ partial class Dashboard {
         if(!nodes.ContainsKey(id)) { footer.Text="Component unavailable. Refresh inventory."; return; }
         if(remember && focusId!=id && nodes.ContainsKey(focusId)) trail.Push(focusId);
         focusId=id;
+        if(training && id=="container:api" && lessonStep==0) TourAction();
         mapGroup="";
         starts[0]=starts[1]=0;
         Navigate("Topology map",direct:true);
@@ -485,7 +487,7 @@ partial class Dashboard {
         var center=nodes.Map(focusId);
         mapCenter.Enabled=center.Count>0;
         trace.Enabled=mapCenter.Enabled && Fresh(owners.Str(focusId)) && !disconnected;
-        export.Enabled=mapCenter.Enabled;
+        export.Enabled=!training && mapCenter.Enabled;
         mapCenter.Text=center.Count==0?"No inventory":ComponentName(center)+"\n"+MapKind(center.Str("kind"),1)+" · "+
             (Fresh(owners.Str(focusId))?owners.Str(focusId):"Stale");
         while(trail.Count>0 && !nodes.ContainsKey(trail.Peek())) trail.Pop();

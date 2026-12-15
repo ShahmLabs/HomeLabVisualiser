@@ -17,7 +17,7 @@ partial class Dashboard {
             "Container resources","Service reliability","Dependencies","Storage and backups","Scripts","Recent changes","Docker activity","Collectors"});
         board.SelectedIndex=0;
         toolbar.Controls.Add(board);
-        board.SelectionChangeCommitted+=delegate { if(page=="Operations") { Navigate(page); board.Focus(); } };
+        board.SelectionChangeCommitted+=delegate { if(page=="Operations") { if(training) TourNavigate(page); else Navigate(page); board.Focus(); } };
         activityTimer.Tick+=delegate {
             if(Visible && Enabled && WindowState!=FormWindowState.Minimized && Board=="Docker activity")
                 ReadOperation("activity",automatic:true);

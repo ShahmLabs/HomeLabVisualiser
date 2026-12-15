@@ -1,3 +1,4 @@
+using Obj=System.Collections.Generic.Dictionary<string,object>;
 using System;
 using System.Drawing;
 using System.IO;
@@ -27,7 +28,7 @@ Recent changes|Compare the change time with the reported symptom. Nearby events 
 Docker activity|Inspect container events and stream coverage. A gap in the event stream can hide a restart.|Cedar worker|Exited|Inspect|The worker exited with code 1.|Refresh|A new start event arrived. Check health separately.
 Collectors|Review freshness and scan cost. When a collector fails, its last known data may remain visible.|Cedar network|Stale|Inspect|The listener scan timed out. Old owners may have changed.|Refresh|A current scan confirms the new listener owner.
 Environment|Compare machine, user and Compose inputs. A saved value may only reach a new process or recreated container. Keep secrets out of drafts.|Cedar API|TZ differs|Compare scopes|The service override takes priority over the shared input.|Check impact|Changing only the shared value leaves this service unchanged.
-Compose|Choose Existing to review registered services, or Compose to manage a separate stack. Check ports, storage and rollback before replacing containers.|Cedar cache|Port already in use|Review|Port 6380 is occupied. Deployment is blocked.|Change port|Loopback port 6381 passes the sample review. No stack was created.
+Compose|Choose Existing to review registered services, or Compose to manage a separate stack. Check ports, storage and rollback before replacing containers.|Cedar cache|Port already in use|Deploy…|Port 6380 is occupied. Change only the selected host port to 6381, then choose Review deployment.|Review deployment|Loopback port 6381 passes the sample review. No stack was created.
 Media apps|Connect to the intended application and review permissions. A changed identity or rotated key can invalidate a connection.|Cedar requests|Binding changed|Review connection|Compare the new instance and port before replacing the reference.|Review relink|The sample reference now matches. Preferences stayed unchanged.
 Windows|Compare stored and inherited preferences. Machine changes need administrator approval. Stored update policy cannot guarantee restart behavior.|Cedar workstation|Restart pending|Inspect|Policy matches. Windows still reports a pending restart.|Policy values|Automatic downloads are enabled. No restart was requested by the tour.
 Startup|Compare the current trigger with the proposed time or boot delay. Check the next scheduled run and review the rollback before approval.|Cedar updater|07:00 overlaps backup|Edit times|The preview moves the daily run to 08:30.|Review|The example trigger is clear. The original time remains available in History.
@@ -67,22 +68,7 @@ Administrator session|Request elevation for one supported change or up to one ho
     void OfferTour() {
         if(File.Exists(GuideFile) || initialIncident!=null || !Environment.UserInteractive) return;
         SaveTour("Offered");
-        using(var f=Sheet("Welcome to Homelab Visualizer",211,false)) {
-            var title=Caption("Explore a sample homelab",Section,Ink);
-            title.SetBounds(D(22),D(14),D(540),D(36));
-            var note=Caption("Practice a health check, review a change and try a rollback. All examples use fictional services. Pause anytime or return through Settings → Tours.",TextFont,Hint);
-            note.SetBounds(D(22),D(55),D(540),D(78));
-            f.Controls.AddRange(new Control[]{title,note});
-            var skip=Command(f,"Skip",22,153,88);
-            skip.DialogResult=DialogResult.Cancel; f.CancelButton=skip;
-            var choose=Command(f,"Choose a section",231,153,164);
-            choose.DialogResult=DialogResult.Retry;
-            var start=Command(f,"Run full tour",406,153,160); Accent(start);
-            start.DialogResult=DialogResult.OK;
-            var result=f.ShowDialog(this);
-            if(result==DialogResult.OK) Practice(this,0,true);
-            if(result==DialogResult.Retry) TourPicker();
-        }
+        Practice(this,0,true);
     }
     void TourPicker() {
         using(var f=Sheet("Guided tours",238,false)) {
@@ -140,163 +126,273 @@ Administrator session|Request elevation for one supported change or up to one ho
             if(f.ShowDialog(owner)==DialogResult.OK) Practice(owner,index,false);
         }
     }
-    void SampleChart(OxyPlot.WindowsForms.PlotView plot,string topic,int range) {
-        bool latency=topic=="Monitors", cpu=topic=="Overview";
-        int seconds=windows[range];
-        const int end=1704110400;
-        var readings=Enumerable.Range(0,seconds/60+1).Select(i=>{
-            int ago=seconds/60-i;
-            double value=latency?(ago<3?520-ago*35:75+ago%7*4):
-                cpu?(ago==30?92:18+ago%11):Math.Min(246,195+i*4)*100.0/256;
-            return new object[]{end-ago*60,value,latency?(object)"up":value};
-        }).ToArray();
-        plot.Model=ChartModel(readings,end,seconds,90,cpu || latency?1:2,latency,scale,false);
+    Obj TourData(string data) { return Json.Parse(data.Replace('\'','"').Replace("@now",Now.ToString(Inv))); }
+    void SeedTour() {
+        snapshot=TourData(@"{
+          'scannedAt':@now,'effective':{'pollSeconds':60,'historyHours':24},
+          'sources':{
+            'Windows':{'nodes':{
+              'host:cedar':{'name':'Cedar workstation','kind':'host','state':'online'},
+              'task:copy':{'name':'Nightly copy','kind':'task','state':'ready','lastResult':0,'lastRun':'2026-01-02T02:00:00','nextRun':'2026-01-03T02:00:00'},
+              'disk:archive':{'name':'Archive disk','kind':'drive','Size':536870912000,'FreeSpace':107374182400,'state':'online'},
+              'script:copy':{'name':'Archive worker','kind':'script','analysis':'Parsed','commandCount':14,'tryBlocks':1,'operations':['Copy']}},
+              'samples':{'host:cedar':{'cpu':18,'memory':46}},'updateWatch':{'mode':'Enabled','restartPending':true}},
+            'Docker':{'nodes':{
+              'container:api':{'name':'Cedar API','kind':'container','state':'running','health':'healthy','restarts':0},
+              'container:proxy':{'name':'Cedar proxy','kind':'container','state':'running','health':'healthy','restarts':0},
+              'container:cache':{'name':'Cedar cache','kind':'container','state':'running','health':'healthy','restarts':1},
+              'container:worker':{'name':'Cedar worker','kind':'container','state':'running','health':'healthy','restarts':2},
+              'container:db':{'name':'Cedar database','kind':'container','state':'running','health':'healthy','restarts':0}},
+              'edges':[{'a':'container:proxy','b':'container:api','relation':'proxies to'},
+                {'a':'container:api','b':'container:db','relation':'depends on'},
+                {'a':'container:worker','b':'container:api','relation':'depends on'},
+                {'a':'container:api','b':'container:cache','relation':'depends on'}]},
+            'Kuma':{'nodes':{'monitor:1':{'name':'Cedar HTTPS','kind':'monitor','check':'http','state':'up','intervalSeconds':60,'pingMs':520,'heartbeat':@now}}},
+            'Events':{'nodes':{'event:copy':{'name':'Archive audit','kind':'execution','state':'started','lastEvent':@now,'retainedRuns':1,'failedRuns':0}}},
+            'WUD':{'nodes':{'update:api':{'name':'Cedar updater','kind':'update','state':'blocked','policy':'Manual'}}},
+            'AWAC':{'nodes':{'device:1':{'name':'Cedar encoder','kind':'device','state':'active'}}},
+            'Stats':{'samples':{}},'Network':{'durationMs':125,'nodes':{'port:8443':{'name':'Cedar proxy 8443','kind':'listener','state':'listening'}}}},
+          'incidents':[{'id':1,'source':'Latency','name':'Cedar HTTPS','uid':'monitor:1','opened':@now,'last_seen':@now,'symptom':'Three slow checks'}],
+          'summaries':{},'trends':{},'events':[{'sequence':1,'name':'Cedar API','observed':@now,'source':'Docker','change':'Restarted'}],
+          'dependencies':[{'uid':'container:api','consumers':['container:proxy','container:worker'],'collectors':['Docker'],'relations':['proxies to','depends on']}] }");
+        nodes.Clear(); owners.Clear();
+        foreach(var source in Sources) {
+            var data=(Obj)source.Value;
+            data["observed"]=Now;
+            foreach(var item in data.Map("nodes")) {
+                nodes[item.Key]=item.Value; owners[item.Key]=source.Key;
+                if(source.Key!="Docker") continue;
+                bool hot=item.Key=="container:api";
+                Stats.Map("samples")[item.Key]=new Obj{{"cpu",hot?21:4},{"memory",hot?96:25},{"usage",hot?"246MiB / 256MiB":"64MiB / 256MiB"}};
+                snapshot.Map("summaries")[item.Key]=TourData("{'score':98,'reliability':{'running':{'passed':59,'total':60},'probe':{'passed':58,'total':60}}}");
+                snapshot.Map("trends")[item.Key]=TourReadings(item.Key,900,Now);
+            }
+        }
     }
+    object[] TourReadings(string id,int seconds,double end) {
+        bool latency=id=="monitor:1",hot=id=="container:api";
+        return Enumerable.Range(0,seconds/60+1).Select(i=>{
+            int ago=seconds/60-i;
+            if(latency) return new object[]{end-ago*60,ago<3?520-ago*35:75+ago%7*4,"up"};
+            return new object[]{end-ago*60,ago==30?92:18+ago%11,hot?Math.Max(65,96-ago*2):46+ago%7};
+        }).ToArray();
+    }
+    Obj TourSection() {
+        switch(page=="Operations"?Board:page) {
+            case "Docker activity": return TourData("{'events':[{'uid':'container:worker','sequence':1,'action':'die','received':@now,'delayMs':14}]}");
+            case "Maintenance review": return TourData("{'baseline':'Backup overlap','unresolved':1,'checked':@now}");
+            case "Environment": return TourData("{'rows':[{'uid':'container:api','owner':'Cedar API','key':'TZ','effective':'UTC','stored':'Asia/Amman','access':'Draft','review':true}]}");
+            case "Settings": return TourData("{'rows':[{'adapter':'settings','scope':'User','owner':'Visualizer','key':'pollSeconds','target':'monitoring','access':'Edit','stored':60,'effective':75,'review':true,'status':'Drift'}]}");
+            case "History": return TourData("{'receipts':[{'id':1,'target':'Monitoring','approved':@now,'actor':'Cedar operator','outcome':'Verified','before':{'pollSeconds':60},'after':{'pollSeconds':75}}]}");
+            case "Compose": return TourData("{'compose/cedar/cache':{'observed':{'TZ':'UTC'},'fileValues':{'TZ':'UTC'},'policy':'ManualRegistry','uid':'container:cache'}}");
+            case "Startup": return TourData("{'rows':[{'target':'startup/cedar','title':'Cedar updater','enabled':true,'delay':'08:00','publisher':'Cedar','state':'Idle'}]}");
+            case "Media apps": return TourData("{'apps':[{'app':'seerr','version':'3.5','connection':{'state':'Binding changed'}}]}");
+            case "Verification": return TourData("{'checked':@now,'checks':{'web':{'name':'Cedar web','review':true,'status':'Failed','source':'Docker','detail':'HTTP 503'}}}");
+            case "Backups": return TourData("{'count':1,'size':1048576,'limits':{'values':{'backupCount':1,'backupMiB':64}},'rows':[{'name':'homelab-cedar.dpapi','modified':@now,'size':1048576,'digestStatus':'Checked'}]}");
+            default: return new Obj();
+        }
+    }
+    Panel tourHost;
+    Form practiceCompose;
+    int lessonIndex,lessonStep;
+    bool wholeTour;
+    Label tourHint;
+    Button tourNext,tourBack;
+    TextBox tourInput;
+    ComboBox tourSection;
+    Action<bool> endTour;
+    string[] Lesson { get { return Lessons[lessonIndex]; } }
 
     void Practice(Form owner,int index,bool full) {
-        // This modal owns its sample controls. No live rows, API handlers or dashboard commands are shared.
-        training=true;
-        try {
-            using(var f=Sheet("Training · Sample data",447,false)) {
-                f.ClientSize=new Size(D(706),D(447));
-                var badge=Caption("Training · Sample data",Strong,Amber);
-                badge.SetBounds(D(22),D(12),D(342),D(26));
-                var count=Caption("",Small,Hint); count.TextAlign=ContentAlignment.MiddleRight;
-                count.SetBounds(D(390),D(12),D(292),D(26));
-                var name=Caption("",Section,Ink); name.SetBounds(D(22),D(42),D(655),D(36));
-                var body=Caption("",TextFont,Hint); body.SetBounds(D(22),D(79),D(657),D(66));
-                var sample=ReviewTable("Training example");
-                sample.SetBounds(D(22),D(153),D(660),D(69));
-                sample.Columns.Add("Name","Sample target"); sample.Columns.Add("State","Observation");
-                foreach(DataGridViewColumn c in sample.Columns) c.SortMode=DataGridViewColumnSortMode.NotSortable;
-                var hint=Caption("",Strong,Ink); hint.SetBounds(D(22),D(232),D(660),D(59));
-                f.Controls.AddRange(new Control[]{badge,count,name,body,sample,hint});
-                var plot=NewPlot();
-                plot.SetBounds(D(22),D(110),D(660),D(136));
-                f.Controls.Add(plot);
-                var choices=Enumerable.Range(0,windows.Length).Select(RangeButton).ToArray();
-                int range=2;
-                for(int i=0;i<choices.Length;i++) {
-                    choices[i].SetBounds(D(482+i*50),D(76),D(49),D(32));
-                    f.Controls.Add(choices[i]);
+        if(training || tourHost!=null) return;
+        var original=owner.Bounds;
+        var prior=owner.ActiveControl;
+        var accept=owner.AcceptButton; var cancel=owner.CancelButton;
+        var background=owner.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+        var sample=new Dashboard(true) {TopLevel=false,FormBorderStyle=FormBorderStyle.None,MinimumSize=Size.Empty,
+            Dock=DockStyle.Fill,wholeTour=full,lessonIndex=index};
+        var frame=tourHost=new Panel {BackColor=Paper,Bounds=owner.ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
+        var strip=new Panel {BackColor=Header,Dock=DockStyle.Bottom,Height=D(94)};
+        var badge=Caption("Training · Sample data",Strong,Amber);
+        var sections=sample.tourSection=new ComboBox{AccessibleName="Tour section",DropDownStyle=ComboBoxStyle.DropDownList,MaxDropDownItems=12};
+        sections.Items.AddRange(Lessons.Select(l=>l[0]).ToArray());
+        sections.SelectionChangeCommitted+=delegate { sample.StartLesson(sections.SelectedIndex); };
+        var hint=sample.tourHint=Caption("",TextFont,Ink);
+        var entry=sample.tourInput=new TextBox{AccessibleName="Practice value",BackColor=Paper,ForeColor=Ink,Visible=false};
+        var back=sample.tourBack=ActionButton("Back");
+        var next=sample.tourNext=ActionButton("Next"); Accent(next);
+        var pause=ActionButton("Pause"); pause.Visible=full;
+        var skip=ActionButton("Skip"); skip.Visible=full;
+        var exit=ActionButton("Exit tour");
+        strip.Controls.AddRange(new Control[]{badge,sections,hint,entry,back,next,pause,skip,exit});
+        strip.Resize+=delegate {
+            int w=strip.ClientSize.Width;
+            badge.SetBounds(D(20),D(8),D(171),D(34));
+            sections.SetBounds(D(197),D(11),Math.Min(D(275),w-D(678)),D(30));
+            exit.SetBounds(w-D(113),D(8),D(93),D(34));
+            next.SetBounds(w-D(208),D(8),D(87),D(34));
+            back.SetBounds(w-D(295),D(8),D(79),D(34));
+            skip.SetBounds(w-D(376),D(8),D(73),D(34));
+            pause.SetBounds(w-D(463),D(8),D(79),D(34));
+            hint.SetBounds(D(20),D(45),w-D(entry.Visible?226:40),D(45));
+            entry.SetBounds(w-D(192),D(53),D(172),D(28));
+        };
+        entry.VisibleChanged+=delegate { hint.Width=strip.ClientSize.Width-D(entry.Visible?226:40); };
+        entry.KeyDown+=delegate(object s,KeyEventArgs e){ if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true; sample.TourAction();} };
+        FormClosingEventHandler closing=null;
+        sample.endTour=finished=>{
+            if(tourHost==null) return;
+            if(full) SaveTour(finished?"Closed":sample.Lesson[0]);
+            owner.FormClosing-=closing;
+            owner.AcceptButton=accept; owner.CancelButton=cancel;
+            sample.Close(); frame.Dispose(); tourHost=null;
+            if(owner!=this) owner.Bounds=original;
+            foreach(var c in background) if(!c.IsDisposed) c.Show();
+            if(prior!=null && prior.CanFocus) prior.Focus();
+            if(owner==this) { Arrange(); Reload(true); }
+        };
+        closing=delegate(object s,FormClosingEventArgs e) {
+            if(e.CloseReason==CloseReason.UserClosing){ e.Cancel=true; sample.endTour(false); }
+        };
+        owner.FormClosing+=closing;
+        pause.Click+=delegate { sample.endTour(false); };
+        exit.Click+=delegate { sample.endTour(true); };
+        EventHandler advance=delegate {
+            if(!full || sample.lessonIndex+1==Lessons.Length) sample.endTour(true);
+            else sample.StartLesson(sample.lessonIndex+1);
+        };
+        next.Click+=advance; skip.Click+=advance;
+        back.Click+=delegate {
+            if(sample.lessonStep>0) {
+                int step=sample.lessonStep;
+                sample.StartLesson(sample.lessonIndex);
+                if(step==2) {
+                    if(sample.page=="Overview") sample.ranges[0].PerformClick();
+                    else if(sample.page=="Topology map") sample.FocusMap("container:api");
+                    else sample.TourAction();
                 }
-                var path=new[]{Command(f,"Cedar proxy",22,162,175),Command(f,"Cedar API",264,162,175),Command(f,"Cedar database",507,162,175)};
-                f.Paint+=delegate(object sender,PaintEventArgs e) {
-                    if(!path[0].Visible) return;
-                    using(var pen=new Pen(Hint,D(2))) {
-                        pen.EndCap=System.Drawing.Drawing2D.LineCap.ArrowAnchor;
-                        DrawLink(e.Graphics,pen,path[0],path[1],"proxies to");
-                        DrawLink(e.Graphics,pen,path[1],path[2],"depends on");
-                    }
-                };
-                var exercise=Command(f,"",22,306,229); Accent(exercise);
-                var value=new TextBox {AccessibleName="Practice value",BorderStyle=BorderStyle.FixedSingle};
-                value.SetBounds(D(22),D(310),D(163),D(29));
-                f.Controls.Add(value);
-                var back=Command(f,"Back",22,390,86);
-                var skip=Command(f,"Skip",116,390,82);
-                var pause=Command(f,"Pause",206,390,95); pause.Visible=full;
-                var exit=Command(f,"Exit",450,390,96);
-                var next=Command(f,"Next",554,390,128);
-                f.CancelButton=exit;
-                int step=0;
-                bool finished=false;
-                int start=full?0:index, end=full?Lessons.Length:index+1;
-                Action render=delegate {
-                    var lesson=Lessons[index];
-                    name.Text=lesson[0]; body.Text=lesson[1];
-                    count.Text=(full?"Section "+(index+1)+" of "+end+"    ·    ":"")+"Step "+(step+1)+" of 3";
-                    sample.Rows.Clear(); sample.Rows.Add(lesson[2],step==2?"Exercise complete":lesson[3]);
-                    sample.ClearSelection();
-                    hint.Text=step==0?"Choose “"+lesson[4]+"” to investigate "+lesson[2]+".":"Simulated result    ·    "+lesson[step==1?5:7];
-                    bool overview=lesson[0]=="Overview";
-                    bool chart=overview || lesson[0]=="Monitors" || lesson[0]=="Containers";
-                    bool topology=lesson[0]=="Topology map";
-                    sample.Visible=!chart && !topology;
-                    foreach(var node in path) {
-                        node.Visible=topology;
-                        node.BackColor=node==path[1]?Sea:Surface;
-                        node.ForeColor=node==path[1]?Rail:Ink;
-                    }
-                    if(topology && step==0) hint.Text="Select Cedar API to inspect the proxy’s upstream. Dotted links come from configuration.";
-                    f.Invalidate();
-                    plot.Visible=chart;
-                    body.SetBounds(D(22),D(79),D(overview?451:657),D(chart?28:66));
-                    hint.Top=D(chart?248:232);
-                    if(chart) {
-                        body.Text=lesson[2]+"    ·    "+(overview?"CPU usage":lesson[0]=="Monitors"?"Response time    ·    Three slow checks":"Memory usage    ·    Limit 256 MiB");
-                        plot.AccessibleName=body.Text;
-                        SampleChart(plot,lesson[0],overview?range:0);
-                        if(overview && step==0) hint.Text="Select 15m to check CPU usage over the last 15 minutes.";
-                    }
-                    for(int i=0;i<choices.Length;i++) {
-                        choices[i].Visible=overview;
-                        choices[i].BackColor=i==range?Sea:Surface;
-                        choices[i].ForeColor=i==range?Rail:Ink;
-                        choices[i].FlatAppearance.BorderSize=overview && i==step && step<2?2:0;
-                        choices[i].FlatAppearance.BorderColor=Ink;
-                    }
-                    exercise.Visible=!overview && step<2 && !(topology && step==0);
-                    exercise.Left=D(22); value.Visible=false;
-                    exercise.Text=lesson[step==0?4:6];
-                    exercise.AccessibleName="Simulate "+exercise.Text;
-                    if(step==1) {
-                        string prompt=null;
-                        switch(lesson[0]) {
-                            case "Compose": prompt="Port 6380 is occupied. Enter 6381 and try the revised mapping."; break;
-                            case "Settings": prompt="Type 75 to adopt the observed interval without restarting the scanner."; break;
-                            case "History": prompt="Confirm the previous interval of 60 seconds before restoring it."; break;
-                            case "Saved views": prompt="Filter for Cedar services before opening the saved view."; break;
-                            case "Monitors": prompt="Set the example latency threshold to 400 milliseconds, then review it."; break;
-                        }
-                        if(prompt!=null) {
-                            hint.Text=prompt;
-                            value.Visible=true; value.Clear();
-                            value.AccessibleName=prompt;
-                            exercise.Left=D(198);
-                        }
-                    }
-                    back.Enabled=step>0 || index>start;
-                    next.Text=index+1==end?"Finish":"Next";
-                    next.Enabled=step==2;
-                    var focus=step==2?next:overview?choices[step]:topology && step==0?path[1]:exercise;
-                    f.AcceptButton=focus;
-                    if(value.Visible) value.Select(); else focus.Select();
-                };
-                path[0].Click+=delegate { hint.Text="The proxy forwards HTTPS requests. Select Cedar API to inspect its upstream."; };
-                path[2].Click+=delegate { hint.Text="The database stores API records. Select Cedar API to see who uses it."; };
-                path[1].Click+=delegate { if(step==0) step++; render(); };
-                foreach(var choice in choices) choice.Click+=delegate(object sender,EventArgs e) {
-                    range=Array.IndexOf(choices,(Button)sender);
-                    if(step<2 && range==step) step++;
-                    else if(step==2 && range!=1) step=1;
-                    render();
-                };
-                Action advance=delegate {
-                    if(index+1==end) { finished=true; f.Close(); return; }
-                    index++; step=0; range=2; render();
-                };
-                exercise.Click+=delegate {
-                    if(value.Visible) {
-                        string topic=Lessons[index][0];
-                        string answer=topic=="Compose"?"6381":topic=="Settings"?"75":topic=="History"?"60":topic=="Monitors"?"400":"Cedar services";
-                        if(!String.Equals(value.Text.Trim(),answer,StringComparison.OrdinalIgnoreCase)) {
-                            hint.Text="The example needs “"+answer+"”. Try again or skip this section.";
-                            value.Focus(); value.SelectAll();
-                            return;
-                        }
-                    }
-                    if(step<2) { step++; render(); }
-                };
-                next.Click+=delegate { if(step==2) advance(); };
-                skip.Click+=delegate { advance(); };
-                back.Click+=delegate { if(step>0) step--; else if(index>start) { index--; step=2; } range=step==0?2:step-1; render(); };
-                pause.Click+=delegate { f.Close(); };
-                exit.Click+=delegate { finished=true; f.Close(); };
-                render();
-                f.ShowDialog(owner);
-                if(full) SaveTour(finished?"Closed":Lessons[index][0]);
             }
-        } finally { training=false; }
+            else if(full && sample.lessonIndex>0) sample.StartLesson(sample.lessonIndex-1);
+        };
+        owner.AcceptButton=null; owner.CancelButton=null;
+        foreach(var c in background) c.Hide();
+        if(owner!=this) { owner.Bounds=Bounds; frame.Bounds=owner.ClientRectangle; }
+        owner.Controls.Add(frame); frame.BringToFront();
+        frame.Controls.Add(sample); frame.Controls.Add(strip);
+        sample.Show(); sample.StartLesson(index);
+    }
+    void TourNavigate(string key) {
+        int target=Array.FindIndex(Lessons,l=>l[0]==(key=="Operations"?board.Text:key));
+        if(target>=0) StartLesson(target);
+    }
+    void StartLesson(int index) {
+        if(practiceCompose!=null) { practiceCompose.Dispose(); practiceCompose=null; }
+        lessonIndex=index; lessonStep=0;
+        tourSection.SelectedIndex=index;
+        SeedTour();
+        string key=Lesson[0];
+        if(board.Items.Contains(key)) { board.SelectedItem=key; key="Operations"; }
+        else if(key=="Administrator session") key="Windows";
+        else if(key=="Alerts") key="Incidents";
+        else if(key=="Saved views") key="Inventory";
+        else if(key=="AI brief") key="Containers";
+        if(key=="Operations" && Board=="Collectors") Sources.Map("Network")["error"]="Listener timeout";
+        status.Text="Training   ·   "+(index+1)+" / "+Lessons.Length;
+        status.ForeColor=Amber;
+        rangeIndex=2; focusId="container:proxy"; trail.Clear();
+        Navigate(key,ownerId:key=="Settings"?"settings":key=="Environment"?"container:api":"",
+                 selectId:key=="Inventory"?"container:api":"",direct:key=="Topology map");
+        TourPrompt();
+    }
+    void TourActions() {
+        foreach(var b in new[]{secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts,editFile,testProbe,ownerList}) b.Visible=false;
+        inputs.Visible=page=="Compose" && lessonStep==0;
+        inputs.Text="Deploy…"; inputs.Enabled=true;
+        primary.Visible=page!="Overview" && page!="Topology map" && page!="Compose" && lessonStep<2 && Lesson[lessonStep==0?4:6]!="Refresh";
+        primary.Text=Lesson[lessonStep==0?4:6]; primary.Enabled=true;
+        refresh.Enabled=primary.Text=="Refresh" && lessonStep<2;
+    }
+    void TourPrompt() {
+        TourActions();
+        tourBack.Enabled=lessonStep>0 || wholeTour && lessonIndex>0;
+        tourNext.Text=wholeTour && lessonIndex<Lessons.Length-1?"Next":"Finish";
+        tourNext.Enabled=lessonStep==2;
+        tourInput.Clear(); tourInput.Visible=false;
+        string prompt=lessonStep==0?Lesson[1]:Lesson[lessonStep==1?5:7];
+        if(lessonStep<2) {
+            string action=Lesson[lessonStep==0?4:6];
+            if(lessonStep==1 && TourAnswer()!="") {
+                prompt=Lesson[0]=="Settings"?"Enter the observed interval of 75 seconds.":
+                    Lesson[0]=="History"?"Enter the earlier interval of 60 seconds.":Lesson[0]=="Monitors"?"Enter the alert threshold of 400 milliseconds.":"Enter the view name Cedar services.";
+                tourInput.Visible=true; tourInput.Focus();
+            }
+            if((page=="Overview" || page=="Compose") && lessonStep==1) prompt=Lesson[5];
+            else if(page=="Overview" && lessonStep==0) prompt="Choose 15m above the charts to check recent CPU usage.";
+            else if(page=="Topology map" && lessonStep==0) prompt="Select Cedar API on the right to follow the proxy’s outgoing connection.";
+            else prompt="Choose "+action+".  "+prompt;
+        }
+        tourHint.Text=prompt;
+        Arrange();
+        Button target=lessonStep==2?tourNext:page=="Compose"?inputs:page=="Overview"?ranges[lessonStep]:
+            page=="Topology map"?(lessonStep==0?links[1,0]:trace):refresh.Enabled?refresh:primary;
+        foreach(var b in ranges.Concat(new[]{refresh,trace,links[1,0],primary,inputs})) {
+            b.FlatAppearance.BorderSize=b==target?2:ranges.Contains(b) || b==primary?0:1;
+            b.FlatAppearance.BorderColor=b==target?Amber:Line;
+        }
+        if(!tourInput.Visible) target.Focus();
+    }
+    string TourAnswer() {
+        switch(Lesson[0]) {
+            case "Monitors": return "400";
+            case "Settings": return "75";
+            case "History": return "60";
+            case "Saved views": return "Cedar services";
+            default: return "";
+        }
+    }
+    void TourAction() {
+        if(lessonStep==2) return;
+        if(page=="Overview" && rangeIndex!=lessonStep) return;
+        if(page=="Topology map" && focusId!="container:api") { tourHint.Text="Select Cedar API in the map first."; return; }
+        if(lessonStep==1 && tourInput.Visible && !String.Equals(tourInput.Text.Trim(),TourAnswer(),StringComparison.OrdinalIgnoreCase)) {
+            tourHint.Text="Try "+TourAnswer()+" and choose "+Lesson[6]+"."; tourInput.Focus(); return;
+        }
+        if(page=="Compose" && lessonStep==1 && practiceCompose!=null && !practiceCompose.IsDisposed) return;
+        lessonStep++;
+        if(page=="Compose" && lessonStep==1) {
+            TourPrompt();
+            practiceCompose=DeploymentSheet();
+            practiceCompose.TopLevel=false; practiceCompose.FormBorderStyle=FormBorderStyle.None;
+            practiceCompose.AutoScroll=true; practiceCompose.Dock=DockStyle.Fill;
+            var previous=content.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+            foreach(var c in previous) c.Hide();
+            practiceCompose.Disposed+=delegate {
+                if(!Disposing && !IsDisposed) foreach(var c in previous) if(!c.IsDisposed) c.Show();
+            };
+            content.Controls.Add(practiceCompose); practiceCompose.BringToFront(); practiceCompose.Show();
+            return;
+        }
+        if(Lesson[0]=="Incidents") {
+            var report=snapshot.Rows("incidents").First();
+            report["acknowledged"]=Now;
+            if(lessonStep==2) { report["ended"]=Now; report["outcome"]="Recovered"; }
+        }
+        if(lessonStep==2) {
+            switch(Lesson[0]) {
+                case "Monitors": Sources.Map("Kuma")["latency"]=TourData("{'monitor:1':{'after':{'milliseconds':400},'status':'Monitoring'}}"); break;
+                case "Media apps": extra.Rows("apps").First().Map("connection")["state"]="Configured"; break;
+                case "Startup": extra.Rows("rows").First()["delay"]="08:30"; break;
+                case "Verification": extra.Map("checks").Map("web")["review"]=false; extra.Map("checks").Map("web")["status"]="Passed"; extra.Map("checks").Map("web")["detail"]="HTTP 200"; reviewOnly=false; break;
+                case "Settings": var setting=extra.Rows("rows").First(); setting["stored"]=75; setting["status"]="Matches"; break;
+                case "History": extra.Rows("receipts").First()["outcome"]="Restored"; break;
+                case "Backups": extra.Rows("rows").First()["result"]=TourData("{'failed':true,'startup':{'status':'Failed'}}"); break;
+                case "Task verification": nodes.Map("event:copy")["state"]="completed"; break;
+                case "Docker activity": extra["events"]=extra.Items("events").Concat(new object[]{TourData("{'sequence':2,'uid':'container:worker','action':'start','received':@now,'delayMs':8}")}).ToArray(); break;
+                case "Collectors": Sources.Map("Network").Remove("error"); Sources.Map("Network")["observed"]=Now; break;
+                case "Saved views": search.Text="Cedar"; break;
+            }
+        }
+        if(page!="Overview" && page!="Topology map") Populate();
+        TourPrompt();
     }
 }

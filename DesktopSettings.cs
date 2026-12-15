@@ -2931,6 +2931,26 @@ partial class Dashboard {
         fromService.Enabled=services.Items.Count>0;
         status.Name="Context"; status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
+        if(training) {
+            const string seed="name: cedar\r\nservices:\r\n  cache:\r\n    image: redis:8\r\n    ports:\r\n      - \"127.0.0.1:6380:6379\"";
+            editors[0].Text=seed;
+            select(0);
+            foreach(var b in new[]{open,managed,insert,profile,fromService,replace,useInputs}) b.Enabled=false;
+            foreach(var tab in tabs.Skip(1)) tab.Enabled=false;
+            status.Text="Sample data    ·    Port 6380 is already in use. Change the host port to 6381.";
+            editors[0].Select(seed.IndexOf("6380",StringComparison.Ordinal),4);
+            preview.Click+=delegate {
+                if(editors[0].Text.Trim()!=seed.Replace("6380","6381")) {
+                    status.Text="Keep the example intact. Change only the port between 127.0.0.1 and 6379 to 6381.";
+                    editors[0].Focus(); return;
+                }
+                form.Dispose(); TourAction();
+            };
+            var leave=Command(form,"Back",584,458,116);
+            leave.Click+=delegate { StartLesson(lessonIndex); };
+            form.Shown+=delegate { editors[0].Focus(); };
+            return form;
+        }
         profile.Click+=async delegate {
             profile.Enabled=false;
             try {

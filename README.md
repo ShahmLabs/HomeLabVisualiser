@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.193
+# Homelab Visualizer 0.194
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -54,7 +54,7 @@ Pass the same container ID to **homelab_settings** and **homelab_environment** w
 
 **homelab_profiles** shows inherited Compose values. **homelab_save_profile** and **homelab_remove_profile** require confirmation. Choose a project explicitly or use an empty project for a shared profile. A derived profile must use a base from its project or a shared base. **homelab_preview_compose** takes one to eight exact targets and either shared values or a profile ID. Check skipped profile keys before approval. A changed source, unsupported explicit field or unchanged target blocks the batch. Staging and restoring a batch are each one local transaction. Restoring any member includes the entire batch.
 
-**homelab_preview_tracking** accepts an exact Windows, startup, media or Compose target. Use `adopt` to track current values or `external` to end local tracking. Review all fields on that target. Approval updates the local registry only. Tracking changes have no automatic undo. History includes the prior desired values.
+**homelab_preview_tracking** accepts an exact Windows, startup, WSL, Kuma task age, media or Compose target. Use `adopt` to track current values or `external` to end local tracking. Review all fields on that target. Approval updates the local registry only. Tracking changes have no automatic undo. History includes the prior desired values.
 
 Use only a trusted local MCP client that shows confirmations to the operator. The client can see inventory names and operational metadata and must never auto-answer confirmation forms. No bearer token goes into the registration. MCP cannot run arbitrary commands, accept secret values, read arbitrary files or start a browser.
 
@@ -386,6 +386,10 @@ The deployment requires the reviewed service and network model, matching local i
 For supported containers, choose **Compose file → Edit memory limits** or open **Settings** and select the container. The second limit includes RAM and swap together. **Preview file** saves limits for a future recreation. **Preview Docker** changes the running container only and can apply the saved values directly. Both require approval. Existing RAM alerts pause if the running cap changes. To restore, open History while the container and source still match.
 
 Live changes require a healthy service, verified Compose ownership, finite limits and Docker Desktop cgroup v2 readback. Before decreasing limits the editor checks for 20% or 64 MiB of RAM headroom, whichever is larger, and 32 MiB above any active swap use. A later spike can still stop a workload. The collector verifies the kernel limits, container identity and health after updating. MCP offers `homelab_preview_memory` for the live action. MCP lists both choices under `limits/project/service` and accepts the pair through `homelab_preview_compose_file` using the returned `fileTarget`.
+
+**Verification → Run checks** compares Docker Desktop’s reported memory with the running WSL 2 guest and shows available RAM, swap and boot time. This on-demand check reads `/proc/meminfo` and `/proc/stat` as `nobody` in the running docker-desktop distribution. Usable memory can exclude reserved space. The check cannot confirm the exact cap or reclaim policy. Use **WSL settings** from the result to inspect the saved configuration. MCP accepts the WSL component ID in `homelab_verify`.
+
+Under **Settings → WSL 2** or **Kuma task age**, **Adopt observed** saves the current file values as the desired state. **Stop tracking** removes that comparison. Both keep the file unchanged. On drift, **Use desired** prepares a new file change for review. If a save was interrupted, inspect the receipt and confirm the observed values after the approval expires.
 
 Under **Settings → WSL 2**, preview edits to existing `.wslconfig` entries for memory (2–32 GB), swap (0–16 GB) and automatic memory reclamation. These are editor limits. The collector verifies the stored file and leaves WSL and Docker running. [WSL reads these settings at startup](https://learn.microsoft.com/en-us/windows/wsl/wsl-config). History can restore the previous values if the file still matches. MCP uses target `wsl/resources`. The two PowerShell probes require a local execution policy that permits the scripts.
 

@@ -2896,7 +2896,7 @@ partial class Dashboard {
             box.SetBounds(D(20),D(63),D(680),D(315));
             editors.Add(box); form.Controls.Add(box);
         }
-        foreach(var pair in extra.OrderBy(p=>p.Key)) {
+        foreach(var pair in extra.Concat(mappedEditors).OrderBy(p=>p.Key)) {
             var service=pair.Value as Obj;
             if(!pair.Key.StartsWith("compose/") || service==null) continue;
             var fields=service.Map("fileValues");
@@ -2907,9 +2907,15 @@ partial class Dashboard {
             if(fields.Count>0) template+="    environment:\r\n"+String.Join("",fields.OrderBy(p=>p.Key).Select(
                 p=>"      "+p.Key+": "+Json.Encode(p.Value)+"\r\n"));
             else template+="    restart: "+Json.Encode(service.Str("fileRestartPolicy"))+"\r\n";
+            if(service.Yes("mappedPolicy")) {
+                if(fields.Count>0) template+="    restart: "+Json.Encode(service.Str("fileRestartPolicy"))+"\r\n";
+                foreach(var p in service.Map("fileMemory")) template+="    "+p.Key+": "+Json.Encode(p.Value)+"\r\n";
+                if(service.Map("fileProbe").Count>0) template+="    healthcheck:\r\n"+String.Join("",service.Map("fileProbe").Select(
+                    p=>"      "+p.Key+": "+(p.Key=="retries"?p.Value.ToString():Json.Encode(p.Value))+"\r\n"));
+            }
             services.Items.Add(ComposeName(pair.Key)).Click+=delegate {
                 var box=editors[3];
-                if(box.Text.StartsWith(header,StringComparison.Ordinal) && (id[1]=="unowned-services" || id[1]=="standalone-migration")) {
+                if(box.Text.StartsWith(header,StringComparison.Ordinal) && (service.Yes("mappedPolicy") || id[1]=="unowned-services" || id[1]=="standalone-migration")) {
                     if(box.Lines.Contains("  "+Json.Encode(id[2])+":")) { status.Text="Already included. Edit the existing service entry."; return; }
                     if(box.TextLength+template.Length+2>box.MaxLength) { status.Text="The shared document would exceed 16,384 characters."; return; }
                     box.AppendText((box.Text.EndsWith("\n")?"":"\r\n")+template);
@@ -3710,7 +3716,11 @@ partial class Dashboard {
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
-        if(plan.ContainsKey("members")) target=(reconcile?"Review recovery":plan.ContainsKey("recreate")?"Save and recreate":"Shared Compose file")+"    ·    "+plan.Items("members").Length+" services";
+        if(plan.ContainsKey("members")) {
+            int count=plan.Rows("members").Select(m=>m.Str("serviceTarget")).Distinct().Count();
+            int files=Math.Max(1,plan.Items("fileChanges").Length);
+            target=(reconcile?"Review recovery":plan.ContainsKey("recreate")?"Save and recreate":"Review Compose")+"    ·    "+count+(count==1?" service":" services")+"    ·    "+files+(files==1?" file":" files");
+        }
         if(plan.Str("target")=="config/photoprism/options")
             target=(reconcile?"Review recovery":"Thumbnail sizes")+"    ·    options.yml";
         if(plan.ContainsKey("archive")) {
@@ -3845,12 +3855,15 @@ partial class Dashboard {
                 Func<string,string> display=column=>key=="restart"?PolicyName(plan.Map(column).Str(field)):LimitValue(key,plan.Map(column).Get(field));
                 changes.Rows.Add(label,display("before"),display("after"),display("running"));
             }
-            Fact(exact,"File",Path.GetFileName(plan.Str("path")));
+            if(!plan.ContainsKey("fileChanges")) Fact(exact,"File",Path.GetFileName(plan.Str("path")));
             Fact(exact,"File order",plan.Str("fileChain"));
             bool saved=plan.ContainsKey("savedReceipt");
             if(saved) Fact(exact,"Save receipts",String.Join(", ",plan.Items("savedReceipts")));
-            Fact(exact,saved?"Rollback SHA-256":"Before SHA-256",plan.Str("sha256"));
-            Fact(exact,saved?"Saved SHA-256":"After SHA-256",plan.Str("proposed"));
+            foreach(var file in plan.ContainsKey("fileChanges")?plan.Rows("fileChanges"):new[]{plan}) {
+                if(plan.ContainsKey("fileChanges")) Fact(exact,"File",file.Str("path"));
+                Fact(exact,saved?"Rollback SHA-256":"Before SHA-256",file.Str("sha256"));
+                Fact(exact,saved?"Saved SHA-256":"After SHA-256",file.Str("proposed"));
+            }
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             if(plan.Map("historical").Count>0) Fact(exact,"Earlier hash match",EarlierFields(plan.Map("historical")));
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && plan.Map("after").Keys.Any(k=>k.StartsWith("WUD_REGISTRY_"))?
@@ -3883,6 +3896,7 @@ partial class Dashboard {
             if(plan.Str("target")=="config/photoprism/options")
                 impact="Saves options.yml and checks PhotoPrism configuration. No restart or rebuild. The running process may still use earlier settings.";
             if(plan.ContainsKey("members")) impact="One shared file will change. Running containers stay unchanged. History restores the group together while all service identities and files match.";
+            if(plan.ContainsKey("fileChanges")) impact="Save "+String.Join(", ",plan.Rows("fileChanges").Select(p=>Path.GetFileName(p.Str("path"))))+" in one transaction. Docker stays unchanged. History restores the changes together.";
             if(plan.ContainsKey("members") && plan.ContainsKey("recreate")) {
                 string order=String.Join(" → ",plan.Map("recreate").Items("order"));
                 Fact(exact,"Replacement order",order);
@@ -4293,7 +4307,7 @@ partial class Dashboard {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power" || reconcile?"":" Failed checks trigger rollback when safe.");
             var confirm=new TextBox {AccessibleName=repair?"Confirm task name":route=="config" && !plan.ContainsKey("members")?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":plan.ContainsKey("volumeBackup")?"Restore copy":repair?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":plan.Items("fileChanges").Length>1?"Save files":plan.ContainsKey("volumeBackup")?"Restore copy":repair?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

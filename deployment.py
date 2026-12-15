@@ -2550,7 +2550,28 @@ def existing_override(request,services):
     if (not isinstance(doc,dict) or doc.keys()!={"name","services"} or not isinstance(doc["name"],str)
             or not isinstance(doc["services"],dict) or not 1<=len(doc["services"])<=6):
         raise ValueError("Specify the exact project name and one to six existing services.")
-    return [override_service(doc["name"],name,spec,services,recreate) for name,spec in doc["services"].items()]
+    drafts = []
+    for name,spec in doc["services"].items():
+        if not isinstance(name,str):
+            raise ValueError("Use a registered service name.")
+        item = services.get(f"compose/{doc['name']}/{name}",{})
+        groups = [spec]
+        if item.get("mappedPolicy") and isinstance(spec,dict) and spec:
+            if recreate or not spec.keys()<={"restart","healthcheck","environment",*MEMORY_KEYS}:
+                raise ValueError("Use Review file for mapped restart, health, memory or registry settings.")
+            groups = [{k:spec[k]} for k in ("restart","healthcheck","environment") if k in spec]
+            if spec.keys() & set(MEMORY_KEYS):
+                groups.append({k:spec[k] for k in MEMORY_KEYS if k in spec})
+        for group in groups:
+            draft = override_service(doc["name"],name,group,services,recreate)
+            values = draft["values"]
+            if item.get("mappedPolicy") and (values=={"restart":item.get("fileRestartPolicy")} or
+                    values==item.get("fileMemory") or values==item.get("fileProbe") or values==item.get("fileValues")):
+                continue
+            drafts.append(draft)
+    if not drafts:
+        raise ValueError("The selected settings already match the saved files.")
+    return drafts
 
 
 def override_service(project,service,spec,services,recreate):
@@ -2565,7 +2586,7 @@ def override_service(project,service,spec,services,recreate):
     elif spec.keys()<={"environment","healthcheck"}:
         values = environment_entries(spec.get("environment",{}))
         if ("environment" in spec and not values or
-                any(v not in PREFERENCES.get(k,()) for k,v in values.items())):
+                any(v not in (WUD_LIMITS if target=="compose/wud/wud" else PREFERENCES).get(k,()) for k,v in values.items())):
             raise ValueError("Use supported literal environment preferences only. Quote numbers and booleans.")
         if "healthcheck" in spec:
             check = spec["healthcheck"]
@@ -2580,7 +2601,68 @@ def override_service(project,service,spec,services,recreate):
     return dict(target=target,source=item["source"],version=item.get("version",0),values=values,recreate=recreate)
 
 
+def mapped_file_plan(db,drafts,rows,services,restore):
+    # Each field group must first pass its existing single-file ownership and Compose checks.
+    members,originals,edits = [],{},{}
+    for draft in drafts:
+        target = draft["target"]
+        _,project,name = target.split("/")
+        item = services.get(target,{})
+        if not item.get("mappedPolicy") or draft.get("recreate"):
+            raise ValueError("Only registered file changes can be grouped across deployment layers.")
+        part,raw,edited,chain,model,hashes = file_plan(db,draft,snapshot=(rows,services))
+        path = Path(part["path"])
+        if not members:
+            paths,stamps = chain,hashes
+            combined = mapping.project_config(project,paths)
+        elif (chain!=paths or hashes!=stamps or part["target"]!=members[0]["target"]
+              or part["version"]!=members[0]["version"]):
+            raise ValueError("Choose services with the same project, override order and revision.")
+        changes = part["after"]
+        spec = combined["services"][name]
+        updated = model["services"][name]
+        if path in edits:
+            text = edits[path].decode()
+            if "restart" in changes:
+                before,edited = mapped_restart(text,name,changes["restart"])
+            elif changes.keys()<=WUD_LIMITS.keys():
+                before,edited = wud_limits(text,changes)
+            else:
+                before,edited = mapped_values(text,name,changes,item["probeChoices"] if "interval" in changes else None)
+            if before!=part["before"] or originals[path]!=raw:
+                raise ValueError("Overlapping Compose edits.")
+        originals[path],edits[path] = raw,edited
+        if changes.keys()<=WUD_LIMITS.keys():
+            spec["environment"] = updated["environment"]
+        elif "interval" in changes:
+            spec["healthcheck"] = updated["healthcheck"]
+        else:
+            spec.update({k:updated[k] for k in changes})
+        members.append(part)
+    files = [dict(path=str(p),sha256=stamps[i],proposed=hashlib.sha256(edits[p]).hexdigest())
+             for i,p in enumerate(paths) if p in edits]
+    layers = hashlib.sha256(json.dumps([(str(p),None if p in edits else stamps[i])
+                                        for i,p in enumerate(paths)]).encode()).hexdigest()
+    if restore and (restore["layers"]!=layers or restore["fileChanges"]!=[
+            dict(path=f["path"],sha256=f["proposed"],proposed=f["sha256"]) for f in files]
+            or [m["uid"] for m in restore["members"]]!=[m["uid"] for m in members]):
+        raise ValueError("The services or deployment layers changed. Review the project again.")
+    for m in members:
+        m["proposed"] = next(f["proposed"] for f in files if f["path"]==m["path"])
+    first = members[0]
+    plan = dict(target=first["target"],scope="config",serviceTarget="compose/"+project,name=project,
+                version=first["version"],path=files[0]["path"],layers=layers,fileChain=first["fileChain"],
+                sha256=files[0]["sha256"],proposed=files[0]["proposed"],members=members,fileChanges=files,
+                siblings=len(combined["services"])-len({m["name"] for m in members}),
+                creationMatches=all(m["creationMatches"] for m in members))
+    for field in ("before","after","running"):
+        plan[field] = {m["name"]+"/"+key:v for m in members for key,v in m[field].items()}
+    return plan,originals,edits,paths,combined,stamps
+
+
 def shared_file_plan(db,drafts,rows,services,restore=None):
+    if services.get(drafts[0]["target"],{}).get("mappedPolicy"):
+        return mapped_file_plan(db,drafts,rows,services,restore)
     # Prove every service edit independently against the same input, then verify the combined model.
     members = []
     for draft in drafts:
@@ -2895,6 +2977,11 @@ def file_recovery(db,request):
             raise ValueError("The shared file evidence changed. Check each service.")
         result.update({key:prior[key] for key in ("members","name","serviceTarget","before","after","running","siblings","creationMatches")})
         result.pop("uid")
+        if "fileChanges" in prior:
+            if any(e[0]["resolution"]!=first["resolution"] for e in evidence):
+                raise ValueError("The files disagree. Check every deployment layer before recovery.")
+            result.update({k:prior[k] for k in ("path","sha256","proposed","layers","fileChanges")})
+            result["observed"] = stamps[paths.index(Path(prior["path"]))]
         if replacements:
             result["deployment"] = True
             result["pendingServices"] = [m["name"] for m,e in zip(members,evidence) if e[0]["fileOnly"]]
@@ -2935,7 +3022,8 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
     stamps = [network.read_config(p)[1] for p in paths]
     index = paths.index(path)
     stamp = stamps[index]
-    others = stamps[:index]+stamps[index+1:]
+    original = {m["path"]:m["sha256"] for m in members or []}
+    others = [original.get(str(p),stamps[i]) for i,p in enumerate(paths) if i!=index]
     identity = others if path==mapping.MAP else [list(map(str,paths)),others]
     if hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()!=prior["layers"]:
         raise ValueError("Compose overrides changed. Review the files before recovery.")
@@ -3073,8 +3161,12 @@ def file_apply(db,approval):
             checked,original,candidate,paths,model,stamps = reviewed
             if dict(checked,nonce=plan["nonce"],expires=plan["expires"])!=plan:
                 raise ValueError("The file or service changed. Preview again.")
-            sealed = control.protect_token(original.hex())
-            if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original or time.time()>=plan["expires"]:
+            grouped = "fileChanges" in plan
+            backup = original if grouped else {Path(plan["path"]):original}
+            copies = {str(p):control.protect_token(data.hex()) for p,data in backup.items()}
+            sealed = copies if grouped else copies[plan["path"]]
+            if (any(bytes.fromhex(control.protect_token(copies[str(p)],decrypt=True))!=data for p,data in backup.items())
+                    or time.time()>=plan["expires"]):
                 raise ValueError("Backup verification failed or approval expired.")
             if [network.read_config(p)[1] for p in paths]!=stamps:
                 raise ValueError("Compose files changed while preparing recovery.")
@@ -3084,11 +3176,14 @@ def file_apply(db,approval):
                     json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
             outcome = "Recovery required"
             path = Path(checked["path"])
-            stamps[paths.index(path)] = plan["proposed"]
+            for change in plan.get("fileChanges",[plan]):
+                stamps[paths.index(Path(change["path"]))] = change["proposed"]
             operation = {"attempted":False}
             applied_uid = None
             try:
-                if "savedReceipt" not in plan:
+                if grouped:
+                    network.commit_configs({Path(f["path"]):(f["sha256"],candidate[Path(f["path"])]) for f in plan["fileChanges"]})
+                elif "savedReceipt" not in plan:
                     network.commit_config(path,plan["sha256"],candidate)
                 runtime = paths[:3] if plan["serviceTarget"]==PROXY else paths
                 if "mappedModel" in plan:
@@ -3120,7 +3215,20 @@ def file_apply(db,approval):
                     return dict(id=rid,target=plan["target"],fingerprint=fp,outcome="Recovery required")
             except Exception:
                 pass
-            if outcome!="Verified":
+            if outcome!="Verified" and grouped:
+                try:
+                    files = plan["fileChanges"]
+                    def matches(field):
+                        return all(network.read_config(Path(f["path"]))[1]==f[field] for f in files)
+                    if matches("sha256"):
+                        outcome = "Unchanged"
+                    elif matches("proposed"):
+                        network.commit_configs({Path(f["path"]):(f["proposed"],original[Path(f["path"])]) for f in files})
+                        if matches("sha256"):
+                            outcome = "Rolled back"
+                except Exception:
+                    pass
+            elif outcome!="Verified":
                 try:
                     stamp = network.read_config(path)[1]
                     unchanged = plan["proposed"] if "savedReceipt" in plan else plan["sha256"]

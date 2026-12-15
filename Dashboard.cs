@@ -169,7 +169,7 @@ partial class Dashboard : Form {
     string page = "Overview", sortField;
     bool reverse, reading, disconnected, updatingRows;
     int generation;
-    Obj snapshot = new Obj(), extra = new Obj(), nodes = new Obj(), owners = new Obj();
+    Obj snapshot = new Obj(), mappedEditors = new Obj(), extra = new Obj(), nodes = new Obj(), owners = new Obj();
     Obj Sources { get { return snapshot.Map("sources"); } }
     Obj Stats { get { return Sources.Map("Stats"); } }
     static double Now { get { return DateTimeOffset.UtcNow.ToUnixTimeSeconds(); } }
@@ -794,7 +794,7 @@ partial class Dashboard : Form {
         search.Focus();
         if(key=="Topology map") wholeMap=!direct;
         tours.Visible=key=="Settings";
-        page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
+        page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj(); mappedEditors.Clear();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";
         showKinds=false;
@@ -840,7 +840,13 @@ partial class Dashboard : Form {
             if(page=="Backups" && variableOwner!="") request=new {action="list",disk=variableOwner};
             var result=await Api(route,request,true);
             if(id!=generation || IsDisposed) return;
-            if(page=="Compose") foreach(var key in result.Keys.Where(k=>result.Map(k).Yes("policyOnly")).ToArray()) result.Remove(key);
+            if(page=="Compose") {
+                mappedEditors.Clear();
+                foreach(var key in result.Keys.Where(k=>result.Map(k).Yes("policyOnly")).ToArray()) {
+                    if(result.Map(key).Yes("mappedPolicy")) mappedEditors[key]=result[key];
+                    result.Remove(key);
+                }
+            }
             extra=result; Populate();
         } catch(Exception ex) {
             if(id!=generation || IsDisposed) return;

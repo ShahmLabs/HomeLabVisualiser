@@ -1154,12 +1154,15 @@ def remember(adapter, approval):
         elif plan["fileChain"]=="Runtime file only":
             view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
         if "members" in plan:
-            view["services"] = [m["serviceTarget"] for m in plan["members"]]
+            view["services"] = list(dict.fromkeys(m["serviceTarget"] for m in plan["members"]))
             if "recreate" in plan:
                 view["recreate"] = {m["name"]:fields(m["recreate"],"previous creation historical proposed image started backup backupId")
                                     for m in plan["members"] if "recreate" in m}
                 view["impact"] = "Save one file and replace in order: "+", ".join(plan["recreate"]["order"])+". Requests may fail. Each replacement must pass health checks."
                 view["rollback"] = "Restore the file and reverse attempted replacements when safe. Inspect History after a timeout."
+            elif "fileChanges" in plan:
+                view["fileChanges"] = plan["fileChanges"]
+                view["impact"] = "Save the listed Compose files in one transaction. Docker stays unchanged. History restores the changes together."
             else:
                 view["impact"] = "Save one shared Compose file. Docker stays unchanged. History restores the group together."
         if any(k.split("/")[-1]=="interval" for k in plan["after"]):
@@ -1864,7 +1867,7 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_existing_service(override: str, recreate: bool=False) -> dict[str,Any]:
-    """Preview registered Compose settings without creating an hv- stack. Supply YAML or JSON with name and one service or up to six services sharing a canonical file. With recreate=true the supported media services are replaced sequentially in the supplied order, with a health check after each replacement. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
+    """Preview registered Compose settings without creating an hv- stack. Supply YAML or JSON with name and one service or up to six services sharing a canonical file. With recreate=true the supported media services are replaced sequentially in the supplied order, with a health check after each replacement. Mapped projects can combine restart, both memory limits and supported healthcheck timings across files with recreate=false. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
     return remember("config",api("config/preview",dict(override=override,recreate=recreate)))
 
 

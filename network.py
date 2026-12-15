@@ -81,11 +81,15 @@ def dns_templates(text, digest):
 
 
 def commit_config(path, expected, data):
+    commit_configs({path:(expected,data)})
+
+
+def commit_configs(changes):
     """Keep the existing NTFS file identity, owner and ACL. No nontransactional fallback."""
     import msvcrt
     import os
     from ctypes import wintypes
-    if path.resolve(strict=True)!=path:
+    if not changes or any(p.resolve(strict=True)!=p for p in changes):
         raise ValueError("Linked configuration file")
     ktm = ctypes.WinDLL("ktmw32",use_last_error=True)
     kernel = ctypes.WinDLL("kernel32",use_last_error=True)
@@ -96,26 +100,27 @@ def commit_config(path, expected, data):
         raise ctypes.WinError(ctypes.get_last_error())
     tx = wintypes.HANDLE(tx)
     try:
-        # Read/write, no concurrent writers or renames, existing file only, never follow a final link.
-        handle = kernel.CreateFileTransactedW(str(path),0xc0000000,1,None,3,0x00200000,None,tx,None,None)
-        if handle == invalid:
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            fd = msvcrt.open_osfhandle(handle,os.O_RDWR|os.O_BINARY)
-        except OSError:
-            kernel.CloseHandle(wintypes.HANDLE(handle))
-            raise
-        with os.fdopen(fd,"r+b") as stream:
-            info = os.fstat(fd)
-            if (info.st_size>262144 or info.st_nlink!=1 or info.st_file_attributes & 0x400 or
-                    hashlib.sha256(stream.read(262145)).hexdigest()!=expected):
-                raise ValueError("Configuration changed or linked")
-            stream.seek(0)
-            stream.write(data)
-            stream.truncate()
-            stream.seek(0)
-            if stream.read()!=data:
-                raise ValueError("Configuration transaction readback failed")
+        for path,(expected,data) in changes.items():
+            # Read/write, no concurrent writers or renames, existing file only, never follow a final link.
+            handle = kernel.CreateFileTransactedW(str(path),0xc0000000,1,None,3,0x00200000,None,tx,None,None)
+            if handle == invalid:
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                fd = msvcrt.open_osfhandle(handle,os.O_RDWR|os.O_BINARY)
+            except OSError:
+                kernel.CloseHandle(wintypes.HANDLE(handle))
+                raise
+            with os.fdopen(fd,"r+b") as stream:
+                info = os.fstat(fd)
+                if (info.st_size>262144 or info.st_nlink!=1 or info.st_file_attributes & 0x400 or
+                        hashlib.sha256(stream.read(262145)).hexdigest()!=expected):
+                    raise ValueError("Configuration changed or linked")
+                stream.seek(0)
+                stream.write(data)
+                stream.truncate()
+                stream.seek(0)
+                if stream.read()!=data:
+                    raise ValueError("Configuration transaction readback failed")
         if not ktm.CommitTransaction(tx):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:

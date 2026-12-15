@@ -339,6 +339,22 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.wud_limits(text,values)
 
+    def test_layered_compose_rejects_second_file_conflict_without_partial_save(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()/"compose.yaml"
+            layer = base.with_name("compose.security.yaml")
+            base.write_bytes(b"restart: always\r\n")
+            layer.write_bytes(b"mem_limit: 512m\r\n")
+            changes = {p:(deployment.network.read_config(p)[1],data) for p,data in (
+                (base,b"restart: unless-stopped\r\n"),(layer,b"mem_limit: 768m\r\n"))}
+            layer.write_bytes(b"mem_limit: 1024m\r\n")
+            with self.assertRaisesRegex(ValueError,"Configuration changed"):
+                deployment.network.commit_configs(changes)
+            self.assertEqual(base.read_bytes(),b"restart: always\r\n")
+            self.assertEqual(layer.read_bytes(),b"mem_limit: 1024m\r\n")
+
     def test_mapped_probe_keeps_absent_grace_and_command(self):
         body = ("services:\n  redis:\n    healthcheck:\n      test: [CMD, redis-cli, ping]\n"
                 "      interval: 10s\n      timeout: 5s\n      retries: 10  # keep\n")

@@ -366,10 +366,7 @@ partial class Dashboard : Form {
             b.TextAlign=ContentAlignment.MiddleLeft; b.Padding=new Padding(D(14),0,0,0);
             b.SetBounds(D(9),D(y),D(170),D(32));
             b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Color.FromArgb(43,63,83);
-            b.Click+=delegate {
-                if(key=="Topology map" && Selected!=null && nodes.ContainsKey(Selected.id) && page!="Topology map") FocusMap(Selected.id);
-                else Navigate(key);
-            };
+            b.Click+=delegate { Navigate(key); };
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
@@ -556,7 +553,7 @@ partial class Dashboard : Form {
             else OpenRow();
         };
         search.KeyDown+=delegate(object s,KeyEventArgs e) { if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; OpenRow(); } };
-        grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
+        grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); if(OverviewMap && individual) canvas.Invalidate(); };
         environment.Click+=delegate {
             var row=Selected;
             if(page=="Overview" || page=="Incidents") {
@@ -637,7 +634,7 @@ partial class Dashboard : Form {
         search.TextChanged+=delegate {
             offset=0;
             if(updatingRows) return;
-            if(page=="Topology map" && finding!=(search.Text.Trim().Length!=0)) Populate();
+            if(page=="Topology map" && !wholeMap && finding!=(search.Text.Trim().Length!=0)) Populate();
             else if((page=="Inventory" && showKinds!=GroupInventory) ||
                     (page=="Environment" && showOwners!=GroupVariables) || (page=="Settings" && showOwners!=GroupSettings)) {
                 sortField=null; Populate();
@@ -719,6 +716,7 @@ partial class Dashboard : Form {
         ownerList.SetBounds(0,D(5),Math.Min(D(128),right-width-D(8)),D(32));
         top+=D(48);
         grid.SetBounds(D(24),top,w,h-top-D(39));
+        if(OverviewMap) ArrangeOverview(w,top,h-top-D(39));
         footer.SetBounds(D(24),h-D(35),w-D(176),D(28));
         priorPage.SetBounds(D(24)+w-D(166),h-D(34),D(87),D(29));
         nextPage.SetBounds(D(24)+w-D(72),h-D(34),D(72),D(29));
@@ -782,9 +780,10 @@ partial class Dashboard : Form {
         {"Environment","environment"},{"Settings","registry"},{"Windows","windows"},{"Startup","startup"},{"Compose","compose"},
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
-    void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="",bool files=false) {
+    void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="",bool files=false,bool direct=false) {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
+        if(key=="Topology map") wholeMap=!direct;
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";
@@ -806,7 +805,8 @@ partial class Dashboard : Form {
         title.Text=CollectorCharts?"Collector performance":key;
         metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors" || CollectorCharts;
         chartRequest++; chartUid=null;
-        map.Visible=page=="Topology map";
+        map.Visible=page=="Topology map" && !wholeMap;
+        canvas.Visible=OverviewMap;
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;
         activityTimer.Enabled=Board=="Docker activity";
         SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":page=="Environment"?"Find variable or owner":"Filter  ·  Ctrl+F");
@@ -1114,6 +1114,7 @@ partial class Dashboard : Form {
         string last=fromTop || Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=page=="Overview"?OverviewRows(term==""):rows;
+        if(OverviewMap && kindFilter!="") query=query.Where(r=>r.record.Str("kind")==kindFilter);
         if(page=="Inventory") {
             query=query.Where(r=>MatchesView(r,term));
         } else if(page=="Environment" && term.StartsWith("=")) {
@@ -1211,6 +1212,11 @@ partial class Dashboard : Form {
         var matches=query.ToList();
         environmentMatches=page=="Environment" && variableOwner.StartsWith("container:")?matches:null;
         if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
+        if(OverviewMap) {
+            clearKind.Visible=kindFilter!="";
+            if(clearKind.Visible) clearKind.Text=MapKind(kindFilter,1)+"  ×";
+            canvas.Invalidate();
+        }
         int total=matches.Count;
         bool absent=false;
         if(restoreSelection!="") {
@@ -1668,7 +1674,7 @@ partial class Dashboard : Form {
         testProbe.Visible=(page=="Containers" || page=="Verification") && r!=null &&
             snapshot.Map("endpoints").Map(r.record.Str("container",r.id)).ContainsKey("probeTarget");
         testProbe.Enabled=Fresh("Docker");
-        brief.Visible=page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" ||
+        brief.Visible=page=="Inventory" || page=="Monitors" || page=="Incidents" || page=="Topology map" && !wholeMap ||
             (page=="Operations" && Board!="Maintenance review" && Board!="Collectors" && Board!="Recent changes" && Board!="Docker activity");
         brief.Enabled=r!=null && nodes.ContainsKey(page=="Incidents"?r.record.Str("uid"):r.id);
         environment.Text=page=="Compose"?"Check impact":page=="Windows"?"Compare scopes":"Environment";
@@ -1704,7 +1710,7 @@ partial class Dashboard : Form {
         if(metrics.Visible) PlotSelection();
         bool rotate=page=="Backups" && extra.Items("replace").Length>0;
         bool increase=page=="Backups" && !rotate && extra.Get("suggestedLimits")!=null;
-        primary.Text=page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant" || variableOwner=="latency"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
+        primary.Text=OverviewMap?"Direct links":page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant" || variableOwner=="latency"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
             page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
             page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";

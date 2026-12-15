@@ -52,7 +52,270 @@ partial class Dashboard {
         else Populate();
     }
 
+    sealed class GraphCanvas : Panel {
+        public GraphCanvas() { DoubleBuffered=true; ResizeRedraw=true; TabStop=true; SetStyle(ControlStyles.Selectable,true); }
+    }
+    sealed class MapDot {
+        public string id,label;
+        public MapDot group;
+        public int count,degree;
+        public float x,y;
+        public PointF screen;
+        public float radius;
+        public Color color;
+    }
+    sealed class MapArc {
+        public MapDot from,to;
+        public int count;
+        public System.Drawing.Drawing2D.DashStyle style;
+    }
+    readonly GraphCanvas canvas=new GraphCanvas {BackColor=Surface,AccessibleName="All infrastructure connections"};
+    readonly Button allConnections=ActionButton("All connections"),detailMode=ActionButton("All nodes"),
+        zoomIn=ActionButton("+"),zoomOut=ActionButton("−"),fitGraph=ActionButton("Fit"),clearKind=ActionButton("");
+    readonly Dictionary<string,MapDot> dots=new Dictionary<string,MapDot>();
+    MapDot[] hubs=new MapDot[0];
+    MapArc[] arcs=new MapArc[0],bundles=new MapArc[0];
+    MapDot hover;
+    string kindFilter="";
+    bool wholeMap=true,individual,dragged;
+    int graphSide=1;
+    float zoom=1;
+    PointF shift;
+    Point dragStart,dragLast;
+    bool OverviewMap { get { return page=="Topology map" && wholeMap; } }
+
+    static System.Drawing.Drawing2D.DashStyle EvidenceStyle(string relation) {
+        if(relation.StartsWith("possible ") || relation=="same binding" || relation=="same container name")
+            return System.Drawing.Drawing2D.DashStyle.Dash;
+        if(relation.StartsWith("configured ") || relation=="depends on" || relation=="requires service" || relation=="proxies to")
+            return System.Drawing.Drawing2D.DashStyle.Dot;
+        return System.Drawing.Drawing2D.DashStyle.Solid;
+    }
+    void BuildOverview() {
+        dots.Clear(); hover=null;
+        var kinds=new Dictionary<string,MapDot>();
+        foreach(var p in nodes) {
+            var n=(Obj)p.Value;
+            string kind=n.Str("kind");
+            MapDot hub;
+            if(!kinds.TryGetValue(kind,out hub)) {
+                hub=new MapDot {id=kind,label=MapKind(kind,1),color=Blue};
+                kinds.Add(kind,hub);
+            }
+            hub.count++;
+            var dot=new MapDot {id=p.Key,label=ComponentName(n),group=hub};
+            dots.Add(p.Key,dot);
+        }
+        var links=new List<MapArc>();
+        foreach(var source in Sources.Values.OfType<Obj>()) foreach(var edge in source.Rows("edges")) {
+            MapDot a,b;
+            if(!dots.TryGetValue(edge.Str("a"),out a) || !dots.TryGetValue(edge.Str("b"),out b)) continue;
+            a.degree++; b.degree++;
+            a.group.degree++; b.group.degree++;
+            links.Add(new MapArc {from=a,to=b,count=1,style=EvidenceStyle(edge.Str("relation"))});
+        }
+        arcs=links.ToArray();
+        bundles=arcs.Where(e=>e.from.group!=e.to.group).GroupBy(e=>new {a=e.from.group,b=e.to.group,e.style})
+            .Select(g=>new MapArc {from=g.Key.a,to=g.Key.b,count=g.Count(),style=g.Key.style}).ToArray();
+        hubs=kinds.Values.OrderByDescending(g=>g.degree).ThenBy(g=>g.id).ToArray();
+        if(!kinds.ContainsKey(kindFilter)) kindFilter="";
+        graphSide=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(hubs.Length)));
+        var slots=new List<PointF>();
+        for(int i=0;i<graphSide*graphSide;i++)
+            slots.Add(new PointF(i%graphSide+(i/graphSide%2==0?.43f:.57f),i/graphSide+.5f));
+        // Place well-connected groups centrally, then minimize distance to placed neighbors.
+        var placed=new HashSet<MapDot>();
+        foreach(var hub in hubs) {
+            var adjacent=bundles.Where(e=>e.from==hub && placed.Contains(e.to) || e.to==hub && placed.Contains(e.from)).ToArray();
+            var slot=slots.OrderBy(p=>{
+                double cost=Math.Pow(p.X-graphSide*.5,2)+Math.Pow(p.Y-graphSide*.5,2);
+                foreach(var e in adjacent) {
+                    var peer=e.from==hub?e.to:e.from;
+                    cost+=Math.Log(1+e.count)*(Math.Pow(p.X-peer.x,2)+Math.Pow(p.Y-peer.y,2));
+                }
+                return cost;
+            }).First();
+            slots.Remove(slot); placed.Add(hub);
+            hub.x=slot.X; hub.y=slot.Y;
+            hub.color=hub.degree==0?Hint:hub.count>=20?Sea:Blue;
+            int j=0;
+            foreach(var dot in dots.Values.Where(d=>d.group==hub).OrderByDescending(d=>d.degree).ThenBy(d=>d.id)) {
+                double angle=j*2.399963, radius=.415*Math.Sqrt(j/Math.Max(10.0,hub.count));
+                dot.x=hub.x+(float)(radius*Math.Cos(angle)); dot.y=hub.y+(float)(radius*Math.Sin(angle));
+                dot.color=dot.degree==0?Hint:hub.color;
+                j++;
+            }
+        }
+        Columns(dots.Count.ToString("N0")+" components   ·   "+arcs.Length.ToString("N0")+" links","Component","Kind","Links");
+        grid.Columns[1].MinimumWidth=D(83);
+        grid.Columns[2].FillWeight=50;
+        foreach(var dot in dots.Values.OrderByDescending(d=>d.degree).ThenBy(d=>d.label))
+            Row(dot.id,nodes.Map(dot.id),dot.label,dot.group.label,dot.degree.ToString());
+        canvas.Invalidate();
+    }
+
+    void InitOverview() {
+        content.Controls.Add(canvas);
+        canvas.Visible=false;
+        map.Controls.Add(allConnections);
+        allConnections.Click+=delegate { Navigate("Topology map"); };
+        canvas.Controls.AddRange(new Control[]{detailMode,zoomOut,zoomIn,fitGraph,clearKind});
+        detailMode.Click+=delegate {
+            individual=!individual; hover=null;
+            if(!individual) { zoom=1; shift=PointF.Empty; }
+            detailMode.Text=individual?"Group by kind":"All nodes";
+            canvas.Invalidate();
+        };
+        zoomOut.Click+=delegate { ZoomGraph(.75f,GraphCenter()); };
+        zoomIn.Click+=delegate { ZoomGraph(1.4f,GraphCenter()); };
+        fitGraph.Click+=delegate { zoom=1; shift=PointF.Empty; canvas.Invalidate(); };
+        clearKind.Click+=delegate { FilterKind(""); };
+        canvas.MouseWheel+=delegate(object s,MouseEventArgs e) { ZoomGraph(e.Delta>0?1.25f:.8f,e.Location); };
+        canvas.MouseDown+=delegate(object s,MouseEventArgs e) {
+            if(e.Button!=MouseButtons.Left) return;
+            canvas.Focus(); dragStart=dragLast=e.Location; dragged=false;
+        };
+        canvas.MouseMove+=delegate(object s,MouseEventArgs e) {
+            if(e.Button==MouseButtons.Left && (dragged || Math.Abs(e.X-dragStart.X)+Math.Abs(e.Y-dragStart.Y)>D(4))) {
+                dragged=true;
+                shift.X+=e.X-dragLast.X; shift.Y+=e.Y-dragLast.Y;
+                dragLast=e.Location; hover=null; canvas.Invalidate(); return;
+            }
+            var hit=HitGraph(e.Location);
+            if(hit==hover) return;
+            hover=hit; canvas.Cursor=hit==null?Cursors.Default:Cursors.Hand;
+            canvas.Invalidate();
+        };
+        canvas.MouseLeave+=delegate { hover=null; canvas.Invalidate(); };
+        canvas.MouseClick+=delegate(object s,MouseEventArgs e) {
+            if(dragged || e.Button!=MouseButtons.Left) return;
+            var hit=HitGraph(e.Location);
+            if(hit==null) { FilterKind(""); return; }
+            if(!individual) FilterKind(hit.id==kindFilter?"":hit.id);
+            else {
+                kindFilter=""; restoreSelection=hit.id;
+                if(search.Text!="") search.Clear(); else Filter();
+                grid.Focus();
+            }
+        };
+        canvas.MouseDoubleClick+=delegate(object s,MouseEventArgs e) {
+            var hit=HitGraph(e.Location);
+            if(hit==null || e.Button!=MouseButtons.Left) return;
+            if(individual) FocusMap(hit.id);
+            else {
+                individual=true; detailMode.Text="Group by kind";
+                zoom=graphSide*.8f;
+                float unit=GraphUnit();
+                shift=new PointF((graphSide*.5f-hit.x)*unit,(graphSide*.5f-hit.y)*unit);
+                hover=null; FilterKind(hit.id);
+            }
+        };
+        canvas.Paint+=PaintGraph;
+    }
+    void FilterKind(string kind) {
+        kindFilter=kind; offset=0; Filter(0,true); Arrange();
+    }
+    Point GraphCenter() { return new Point(canvas.Width/2,(canvas.Height+D(14))/2); }
+    float GraphUnit() { return Math.Max(1,Math.Min(canvas.Width-D(28),canvas.Height-D(92)))*zoom/graphSide; }
+    void ZoomGraph(float factor,Point anchor) {
+        float next=Math.Max(1,Math.Min(40,zoom*factor)), ratio=next/zoom;
+        var center=GraphCenter();
+        shift=new PointF(shift.X*ratio+(anchor.X-center.X)*(1-ratio),shift.Y*ratio+(anchor.Y-center.Y)*(1-ratio));
+        if(next==1) shift=PointF.Empty;
+        zoom=next; hover=null; canvas.Invalidate();
+    }
+    MapDot HitGraph(Point p) {
+        if(p.Y<D(44) || p.Y>canvas.Height-D(30)) return null;
+        MapDot best=null;
+        float distance=float.MaxValue;
+        foreach(var dot in individual?(IEnumerable<MapDot>)dots.Values:hubs) {
+            float dx=p.X-dot.screen.X,dy=p.Y-dot.screen.Y,r=Math.Max(D(5),dot.radius);
+            float d=dx*dx+dy*dy;
+            if(d<distance && d<=r*r) { best=dot; distance=d; }
+        }
+        return best;
+    }
+    void ArrangeOverview(int w,int top,int height) {
+        int side=Math.Min(w-D(290),Math.Max(w*56/100,height));
+        canvas.SetBounds(D(24),top,side-D(12),height);
+        grid.SetBounds(D(24)+side,top,w-side,height);
+        detailMode.SetBounds(D(9),D(7),D(119),D(30));
+        fitGraph.SetBounds(canvas.Width-D(61),D(7),D(52),D(30));
+        zoomIn.SetBounds(fitGraph.Left-D(38),D(7),D(34),D(30));
+        zoomOut.SetBounds(zoomIn.Left-D(38),D(7),D(34),D(30));
+        clearKind.SetBounds(D(136),D(7),Math.Max(0,Math.Min(D(152),zoomOut.Left-D(144))),D(30));
+    }
+    void PaintGraph(object sender,PaintEventArgs e) {
+        var g=e.Graphics;
+        var center=GraphCenter();
+        float unit=GraphUnit();
+        bool filtered=search.Text.Trim().Length>0 || kindFilter!="";
+        var matches=filtered?new HashSet<string>(matchedIds):null;
+        var kinds=filtered?new HashSet<string>(dots.Values.Where(d=>matches.Contains(d.id)).Select(d=>d.group.id)):null;
+        MapDot active=hover;
+        if(active==null && individual && Selected!=null && (filtered || grid.Focused)) dots.TryGetValue(Selected.id,out active);
+        if(active==null && !individual) active=hubs.FirstOrDefault(h=>h.id==kindFilter);
+        var near=new HashSet<MapDot>();
+        var edges=individual?arcs:bundles;
+        var points=individual?(IEnumerable<MapDot>)dots.Values:hubs;
+        foreach(var d in points) {
+            d.screen=new PointF(center.X+shift.X+(d.x-graphSide*.5f)*unit,center.Y+shift.Y+(d.y-graphSide*.5f)*unit);
+            d.radius=individual?Math.Max(1.5f,Math.Min(D(7),unit*.31f/(float)Math.Sqrt(Math.Max(10,d.group.count)))):
+                Math.Min(unit*.265f,D(13)+(float)Math.Log(1+d.count)*D(2));
+        }
+        g.SetClip(new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(74))));
+        g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using(var pen=new Pen(Blue)) {
+            for(int pass=0;pass<=(active==null?0:1);pass++) foreach(var edge in edges) {
+                bool marked=edge.from==active || edge.to==active;
+                if(marked!=(pass==1)) continue;
+                if(marked) near.Add(edge.from==active?edge.to:edge.from);
+                var a=edge.from.screen; var b=edge.to.screen;
+                if(Math.Max(a.X,b.X)<0 || Math.Min(a.X,b.X)>canvas.Width || Math.Max(a.Y,b.Y)<0 || Math.Min(a.Y,b.Y)>canvas.Height) continue;
+                float dx=b.X-a.X,dy=b.Y-a.Y,len=(float)Math.Sqrt(dx*dx+dy*dy);
+                if(len<1) continue;
+                pen.Color=marked?(edge.from==active?Sea:Blue):Color.FromArgb(active!=null?24:individual?42:102,126,163,190);
+                pen.Width=marked?D(2):individual?1:Math.Min(3f,1+(float)Math.Log(edge.count)*.32f);
+                pen.DashStyle=edge.style;
+                pen.EndCap=marked?System.Drawing.Drawing2D.LineCap.ArrowAnchor:System.Drawing.Drawing2D.LineCap.Flat;
+                float tip=(edge.to.radius+1)/len;
+                if(individual) g.DrawLine(pen,a.X,a.Y,b.X-dx*tip,b.Y-dy*tip);
+                else g.DrawBezier(pen,a.X,a.Y,a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f,
+                    b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f,b.X-dx*tip,b.Y-dy*tip);
+            }
+        }
+        var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
+            TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding;
+        using(var fill=new SolidBrush(Surface)) using(var outline=new Pen(Sea,D(1))) {
+            foreach(var d in points) {
+                float x=d.screen.X,y=d.screen.Y,r=d.radius;
+                if(x<-r || x>canvas.Width+r || y<-r || y>canvas.Height+r) continue;
+                bool match=filtered && (individual?matches:kinds).Contains(d.id);
+                bool dim=active!=null && d!=active && !near.Contains(d) || filtered && !match && active==null;
+                var color=d==active?Amber:match?Sea:dim?Color.FromArgb(77,98,116):d.color;
+                fill.Color=individual?color:Surface;
+                g.FillEllipse(fill,x-r,y-r,2*r,2*r);
+                if(individual) continue;
+                outline.Color=color;
+                g.DrawEllipse(outline,x-r,y-r,2*r,2*r);
+                TextRenderer.DrawText(g,d.count.ToString(),Strong,new Rectangle((int)x-D(24),(int)y-D(11),D(48),D(22)),color,flags);
+                int width=(int)(unit*.96f);
+                TextRenderer.DrawText(g,d.label,Small,new Rectangle((int)x-width/2,(int)(y+r)+D(2),width,D(18)),dim?Hint:Ink,Surface,flags);
+            }
+            if(active!=null && individual) {
+                float radius=active.radius+D(3);
+                outline.Color=Amber;
+                g.DrawEllipse(outline,active.screen.X-radius,active.screen.Y-radius,2*radius,2*radius);
+            }
+        }
+        g.ResetClip();
+        string hint=active==null?(individual?"Select a node   ·   Double-click for direct links":"Select a kind to filter   ·   Double-click to expand"):
+            active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
+        TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(29),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
+    }
+
     void CreateMap() {
+        InitOverview();
         content.Controls.Add(map);
         map.Visible=false;
         map.Controls.AddRange(new Control[]{mapCenter,mapBack,trace,export});
@@ -93,10 +356,7 @@ partial class Dashboard {
                 for(int i=0;i<2;i++) for(int j=0;j<3;j++) {
                     var b=links[i,j]; if(!b.Visible || b.Tag==null) continue;
                     string relation=((MapLink)b.Tag).relation;
-                    bool possible=relation.StartsWith("possible ") || relation=="same binding" || relation=="same container name";
-                    bool configured=relation.StartsWith("configured ") || relation=="depends on" || relation=="requires service" || relation=="proxies to";
-                    pen.DashStyle=possible?System.Drawing.Drawing2D.DashStyle.Dash:
-                        configured?System.Drawing.Drawing2D.DashStyle.Dot:System.Drawing.Drawing2D.DashStyle.Solid;
+                    pen.DashStyle=EvidenceStyle(relation);
                     int y=b.Top+b.Height/2;
                     int a=i==0?b.Right:mapCenter.Right, z=i==0?mapCenter.Left:b.Left;
                     int from=i==0?y:mid,to=i==0?mid:y;
@@ -108,7 +368,8 @@ partial class Dashboard {
     void ArrangeMap(int w,int top) {
         map.SetBounds(D(24),top,w,D(224));
         int side=(w-D(24))*33/100;
-        mapCenter.SetBounds((w-w/5)/2,D(95),w/5,D(64));
+        mapCenter.SetBounds((w-w/4)/2,D(90),w/4,D(64));
+        allConnections.SetBounds((w-D(160))/2,D(53),D(160),D(31));
         mapBack.SetBounds(w/2-D(78),D(16),D(74),D(31));
         export.SetBounds(mapBack.Visible?w/2+D(4):w/2-D(40),D(16),D(80),D(31));
         trace.SetBounds((w-D(130))/2,D(174),D(130),D(33));
@@ -125,9 +386,10 @@ partial class Dashboard {
         focusId=id;
         mapGroup="";
         starts[0]=starts[1]=0;
-        Navigate("Topology map");
+        Navigate("Topology map",direct:true);
     }
     void ShowMap() {
+        if(wholeMap) { finding=false; BuildOverview(); return; }
         if(!nodes.ContainsKey(focusId)) {
             focusId=nodes.Keys.FirstOrDefault(k=>owners.Str(k)=="Windows" && nodes.Map(k).Str("kind")=="host")??nodes.Keys.FirstOrDefault()??"";
             trail.Clear();

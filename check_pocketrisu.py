@@ -91,11 +91,15 @@ def check(archive):
                 return "Database check failed"
         finally:
             db.close()
-    manifest = hashlib.sha256()
+    manifest,content = hashlib.sha256(),hashlib.sha256()
+    indexes = {bytes(path)+b"-shm" for path in databases}
     for name,digest in sorted((bytes(path),digest) for path,digest in entries.items()):
-        manifest.update(name+b"\0"+(digest or b""))
+        entry = name+b"\0"+(digest or b"")
+        manifest.update(entry)
+        if name not in indexes or digest is None:
+            content.update(entry)
     return dict(files=sum(v is not None for v in entries.values()),bytes=size,databases=len(databases),
-                manifest=manifest.hexdigest(),scripts=scripts)
+                manifest=manifest.hexdigest(),contentManifest=content.hexdigest(),scripts=scripts)
 
 
 if __name__=="__main__":

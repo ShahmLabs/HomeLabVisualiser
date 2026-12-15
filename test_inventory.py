@@ -1261,6 +1261,25 @@ class InventoryTests(unittest.TestCase):
                 verification.workload_backup(self.db,None,dict(request,action="store",**approval),None,stack=True)
         capture.assert_not_called()
 
+    def test_pocketrisu_coverage_ignores_only_sqlite_shared_memory(self):
+        import io,tarfile,verification
+        from unittest.mock import patch
+        def content(index=b"a",log=b"a",other=b"a"):
+            stream = io.BytesIO()
+            with tarfile.open(fileobj=stream,mode="w:gz") as archive:
+                files = {str(i):b"SQLite format 3\0" for i in range(4)}
+                files.update({"0-shm":index,"0-wal":log,"unrelated-shm":other})
+                for name,data in files.items():
+                    member = tarfile.TarInfo("save/"+name)
+                    member.size = len(data)
+                    archive.addfile(member,io.BytesIO(data))
+            with patch.object(verification,"workload_crypt",return_value=stream.getvalue()):
+                return verification.pocket_content(b"sealed")
+        original = content()
+        self.assertEqual(original,content(index=b"b"))
+        self.assertNotEqual(original,content(log=b"b"))
+        self.assertNotEqual(original,content(other=b"b"))
+
     def test_pocketrisu_rotation_needs_unchanged_source_and_detached_startup(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

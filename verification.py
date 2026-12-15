@@ -647,6 +647,41 @@ def pocket_read(path,prefix="pocketrisu",suffix="risu"):
     return path.read_bytes()
 
 
+def pocket_content(sealed):
+    """Read a pre-contentManifest backup in memory. Only SQLite's rebuildable -shm index is transient."""
+    import io,tarfile
+    entries,indexes = {},set()
+    with tarfile.open(fileobj=io.BytesIO(workload_crypt(sealed,decrypt=True)),mode="r:gz") as archive:
+        total = 0
+        for member in archive:
+            if not member.name.startswith("save/"):
+                continue
+            name = member.name[5:].encode("utf-8","surrogateescape")
+            total += member.size
+            if total>192*1024**2 or name in entries or len(entries)>=4096:
+                raise ValueError
+            if member.isdir():
+                entries[name] = b""
+            elif member.isfile():
+                with archive.extractfile(member) as stream:
+                    header = stream.read(16)
+                    if header==b"SQLite format 3\0":
+                        indexes.add(name+b"-shm")
+                    digest = hashlib.sha256(header)
+                    while chunk:=stream.read(1024**2):
+                        digest.update(chunk)
+                    entries[name] = digest.digest()
+            else:
+                raise ValueError
+    if len(indexes)!=4:
+        raise ValueError
+    content = hashlib.sha256()
+    for name,value in sorted(entries.items()):
+        if name not in indexes or not value:
+            content.update(name+b"\0"+value)
+    return content.hexdigest()
+
+
 def pocket_coverage(db,root,live,image):
     """Compare this save snapshot to the newest verified copy without exposing file names or live hashes."""
     record = db.execute("""SELECT id,finished,plan FROM control_changes
@@ -660,7 +695,10 @@ def pocket_coverage(db,root,live,image):
         if disk["folder"]!=old["folder"] or disk["disk"]!=old["destinationDisk"]:
             return result
         path = Path(disk["folder"])/old["after"]
-        if path.parent!=Path(disk["folder"]) or hashlib.sha256(pocket_read(path)).hexdigest()!=old["sha256"]:
+        if path.parent!=Path(disk["folder"]):
+            return result
+        sealed = pocket_read(path)
+        if hashlib.sha256(sealed).hexdigest()!=old["sha256"]:
             return result
         result.update(disk=old["disk"],files=old["files"],bytes=old["bytes"],checksum="Passed")
         if old["image"]!=image:
@@ -668,7 +706,12 @@ def pocket_coverage(db,root,live,image):
         elif re.fullmatch("[a-f0-9]{64}",live.get("manifest","")):
             previous = old.get("scripts",list(compose.POCKETRISU_IMAGES.get(image,())))
             result["scriptsMatch"] = previous==live.get("scripts")
-            result["status"] = ("Save differs" if live["manifest"]!=old["manifest"] else
+            matches = live["manifest"]==old["manifest"]
+            if not matches and re.fullmatch("[a-f0-9]{64}",live.get("contentManifest","")):
+                matches = live["contentManifest"]==(old.get("contentManifest") or pocket_content(sealed))
+                if matches:
+                    result["indexChanged"] = True
+            result["status"] = ("Save differs" if not matches else
                                 "Matches" if result["scriptsMatch"] else "Scripts differ")
     except (ValueError,OSError,KeyError,TypeError):
         pass

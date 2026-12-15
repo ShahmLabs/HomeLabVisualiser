@@ -482,7 +482,7 @@ def notification_evidence(runs, failure):
         failure.update(programState="Unknown",check="Verify access to the Windows notification executable.")
 
 
-def incident_context(snapshot):
+def incident_context(snapshot,db=None):
     """Link open observations at scan time. Never project today's route onto closed incidents."""
     sources = snapshot["sources"]
     wud,events = sources.get("WUD",{}),sources.get("Events",{})
@@ -571,6 +571,19 @@ def incident_context(snapshot):
             groups[targets[uid]["uid"]].append(row)
         elif name in ("Stats","Docker","Restarts") and containers.get(uid,{}).get("kind")=="container":
             groups[uid].append(row)
+    if db is not None and containers.keys() & groups.keys():
+        activity = defaultdict(list)
+        for seq,nanos,uid,action in db.execute("SELECT sequence,nanos,uid,action FROM docker_events ORDER BY nanos DESC,sequence DESC LIMIT 500"):
+            if uid in groups and uid in containers:
+                activity[uid].append(dict(sequence=seq,observed=nanos/1e9,action=action))
+        for uid,events in activity.items():
+            for incident in groups[uid]:
+                onset = min(incident.get("evidenceAt",incident["opened"]),incident["opened"])
+                nearby = [e for e in events if 0<=onset-e["observed"]<=900]
+                if nearby:
+                    # Preserve a memory kill even when subsequent start and health events fill the list.
+                    oom = next((e for e in nearby if e["action"]=="oom"),None)
+                    incident["dockerEvents"] = nearby[:2]+[oom] if oom and oom not in nearby[:3] else nearby[:3]
     for members in groups.values():
         if len(members)>1:
             for row in members:

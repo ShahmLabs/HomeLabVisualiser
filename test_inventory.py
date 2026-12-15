@@ -668,9 +668,14 @@ class InventoryTests(unittest.TestCase):
         def report():
             rows = [monitor.copy(),prior.copy(),pressure.copy()]
             sources = dict(Docker=docker,Kuma=kuma,Proxy=proxy,Stats=dict(observed=now))
-            incident_context(dict(sources=sources,incidents=rows,events=events))
+            incident_context(dict(sources=sources,incidents=rows,events=events),self.db)
             return rows
+        for age,action in [(920,"pause"),(60,"oom"),(30,"die"),(25,"start"),(22,"health_status: healthy"),(3,"stop")]:
+            self.db.execute("INSERT INTO docker_events(nanos,uid,action,received) VALUES(?,?,?,?)",
+                            (int((now-age)*1e9),"container:c",action,now))
         current, closed, other = report()
+        self.assertEqual([e["action"] for e in current["dockerEvents"]],["health_status: healthy","start","oom"])
+        self.assertEqual(current["dockerEvents"],other["dockerEvents"])
         self.assertEqual(current["possibleTarget"],dict(uid="container:c",via="proxy",probe="healthy"))
         self.assertEqual(current["priorOpenings"],1)
         self.assertEqual(current["changeAt"],now-15)

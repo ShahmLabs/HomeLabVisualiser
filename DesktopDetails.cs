@@ -755,6 +755,11 @@ partial class Dashboard {
             action("Container",106,()=>Navigate("Containers",selectId:uid));
             if(!disconnected) action("Logs",68,()=>ContainerLogs(uid,nodes.Map(uid)));
         }
+        foreach(var e in incident.Rows("dockerEvents")) {
+            string operation=e.Str("action");
+            show(target.Count>0?"Possible target event":"Docker event",
+                (operation=="oom"?"Out of memory":Sentence(operation.Replace("health_status: ","Health · ")))+"    ·    "+When(e.Get("observed")));
+        }
         var ids=incident.Items("related");
         if(ids.Length==0) return;
         var others=snapshot.Rows("incidents").Where(i=>ids.Contains(i.Get("id")) && CurrentIncident(i)).ToArray();

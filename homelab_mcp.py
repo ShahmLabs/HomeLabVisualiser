@@ -364,7 +364,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     opened = [i for i in incidents if i.get("ended") is None]
     rows = []
     for incident in incidents if include_closed else opened:
-        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt updateWindow")
+        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt updateWindow dockerEvents")
         row["componentId"] = reference(incident["uid"])
         if "updateWindow" in row:
             timing = scheduler_window(snap,sources["WUD"]["automatic"][0])

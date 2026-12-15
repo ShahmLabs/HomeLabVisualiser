@@ -299,7 +299,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         overlap = wud_hevc_overlap(windows["nodes"],scheduler)
         if overlap:
             coordinator["hevcRisk"] = overlap
-    incident_context(snapshot)
+    incident_context(snapshot,db)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 
 

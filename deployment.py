@@ -202,6 +202,48 @@ def stack_health(check):
     return result
 
 
+# Only this reviewed image receives bootstrap input. Its data layout and UID are image-specific.
+POSTGRES19 = "sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60"
+
+
+def postgres_credential(target):
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class Credential(c.Structure):
+        _fields_ = [("flags",w.DWORD),("kind",w.DWORD),("target",w.LPWSTR),("comment",w.LPWSTR),
+                    ("written",w.FILETIME),("size",w.DWORD),("blob",c.c_void_p),("persist",w.DWORD),
+                    ("count",w.DWORD),("attributes",c.c_void_p),("alias",w.LPWSTR),("user",w.LPWSTR)]
+
+    item = c.POINTER(Credential)()
+    api = c.windll.advapi32
+    if not api.CredReadW(target,1,0,c.byref(item)):
+        raise ValueError(f"Add a Windows generic credential named {target} for user postgres.")
+    try:
+        data = item.contents
+        if data.user=="postgres" and 32<=data.size<=256 and data.size%2==0:
+            password = c.wstring_at(data.blob,data.size//2)
+            if re.fullmatch(r"[!-~]{16,128}",password):
+                return f"{data.written.dwHighDateTime:08x}{data.written.dwLowDateTime:08x}",password
+        raise ValueError(f"Use postgres and 16–128 printable ASCII characters without spaces for {target}.")
+    finally:
+        api.CredFree(item)
+
+
+def init_postgres(plan,key,password):
+    record = plan["storage"][key]
+    if plan["volumeActions"][key]!="Create" or not record.get("created") or record["image"]!=POSTGRES19:
+        raise IdentityConflict("PostgreSQL requires a new verified volume.")
+    check_storage(plan,plan["live"]["containers"])
+    volume = plan["name"]+"_"+key
+    cli("run","--rm","--pull","never","--network","none","--user","999:999","--read-only",
+        "--security-opt","no-new-privileges:true","--cap-drop","ALL","--memory","256m","--pids-limit","64",
+        "--mount","type=volume,src="+volume+",dst=/var/lib/postgresql","-i","--entrypoint","sh",POSTGRES19,
+        "-ec","""initdb --auth=scram-sha-256 --pwfile=/dev/stdin
+              echo 'host all all all scram-sha-256' >> "$PGDATA/pg_hba.conf" """,body=password,timeout=45)
+    del record["incomplete"]
+
+
 def service_probe(check):
     stack_health(check)
     if "test" not in check:
@@ -311,7 +353,7 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None):
         patch = extra["services"].get(name,{})
         common = {"image","environment","env_file","restart","mem_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
-                or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck"} or set(patch)-common):
+                or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck","x-homelab-init"} or set(patch)-common):
             raise ValueError("Use image, environment, env_file, restart, mem_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
         if "user" in spec and (not isinstance(spec["user"],str) or not re.fullmatch(r"[1-9][0-9]{0,5}:[1-9][0-9]{0,5}",spec["user"])):
             raise ValueError('Use a quoted non-root UID:GID such as "999:999".')
@@ -397,6 +439,10 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None):
         spec["cpus"] = int(spec["cpus"]) if spec["cpus"] in (1,2) else spec["cpus"]
         test = service_probe(spec["healthcheck"]) if "healthcheck" in spec else ()
         spec["id"] = image_id(spec.get("image"),paths,test)
+        if "x-homelab-init" in spec and (spec["x-homelab-init"]!="postgres" or spec["id"]!=POSTGRES19
+                or paths!={"/var/lib/postgresql"} or spec.get("user")!="999:999"
+                or test!=("CMD","pg_isready","-h","127.0.0.1")):
+            raise ValueError("PostgreSQL initialization needs the reviewed postgres:19 image, user 999:999, one /var/lib/postgresql volume and the readiness probe.")
     if attached!=volumes.keys():
         raise ValueError("Remove unused volume declarations. Existing data is retained.")
     if profile and not consumers:
@@ -415,6 +461,8 @@ def model(name,owner,services):
                     tmpfs=["/tmp:rw,noexec,nosuid,nodev,size=32m"],
                     healthcheck=stack_health(item.get("healthcheck",{})),
                     depends_on={d:{"condition":"service_healthy"} for d in item.get("depends_on",[])})
+        if spec.pop("x-homelab-init",None)=="postgres":
+            spec["tmpfs"].append("/run/postgresql:rw,noexec,nosuid,nodev,size=4m,uid=999,gid=999,mode=0700")
         specs[key] = spec
     network = {"labels":{OWNER:owner},"internal":not any(v.get("ports") for v in services.values())}
     result = dict(name=name,services=specs,networks={"default":network})
@@ -695,7 +743,7 @@ def preview(db,request):
         service,path = desired[key]
         binding = dict(service=service,path=path,image=after[service]["id"])
         if key in storage and storage[key].get("incomplete"):
-            raise ValueError("Incomplete copy. Retry the upgrade from the original volume.")
+            raise ValueError("Incomplete volume. Use a fresh volume name or retry the upgrade from the original volume.")
         if key in storage and any(storage[key].get(k)!=v for k,v in binding.items()):
             raise ValueError("Volume is bound to another service, directory or image. Review data migration first.")
         if key not in storage:
@@ -716,6 +764,14 @@ def preview(db,request):
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    for key,(service,_) in desired.items():
+        if actions[key]=="Create" and after[service]["id"]==POSTGRES19:
+            if after[service].get("x-homelab-init")!="postgres":
+                raise ValueError("For a new postgres:19 volume, add x-homelab-init: postgres to the service.")
+            target = f"HomelabVisualizer/{name}/{service}/{key}"
+            written = postgres_credential(target)[0]
+            plan.setdefault("postgresInit",{})[key] = dict(target=target,version=written)
+            storage[key]["incomplete"] = True
     if profile:
         plan["profile"] = dict(id=profile["id"],name=profile["name"],project=profile["project"],consumers=consumers)
     plan["healthTimings"] = {}
@@ -901,6 +957,11 @@ def apply(db,approval):
                         any(current["effective"].get(key)!=plan["after"][service]["environment"][key]
                             for service,keys in source["consumers"].items() for key in keys)):
                     raise ValueError("Environment profile changed. Preview the deployment again.")
+            passwords = {}
+            for key,reference in plan.get("postgresInit",{}).items():
+                written,passwords[key] = postgres_credential(reference["target"])
+                if written!=reference["version"]:
+                    raise ValueError("PostgreSQL credential changed. Preview again.")
             with db:
                 uid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                     VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(plan),os.getlogin())).lastrowid
@@ -908,6 +969,8 @@ def apply(db,approval):
             record = json.loads(json.dumps(plan))
             try:
                 check_storage(record,plan["live"]["containers"],create=True)
+                for key in plan.get("postgresInit",{}):
+                    init_postgres(record,key,passwords.pop(key))
                 if record.get("migration"):
                     copy_volume(record)
                 record["verified"] = transition(record)

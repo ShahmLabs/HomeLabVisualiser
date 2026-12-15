@@ -3659,6 +3659,13 @@ partial class Dashboard {
                     impact="Stop "+migration.Str("service")+" and verify "+(copies.Count==1?"one volume copy":copies.Count+" volume copies")+" before upgrading. History restores the original volumes. New writes stay on the copies.";
                 else if(plan.Str("action")=="Restore" && plan.Map("volumeActions").Values.Any(v=>v.ToString()=="Retain"))
                     impact="Switch back to the previous storage. Writes on detached volumes stay there and will be unavailable to the restored service.";
+                foreach(var key in plan.Map("postgresInit").Keys) {
+                    string credentialAddress=plan.Map("postgresInit").Map(key).Str("target");
+                    int row=changes.Rows.Add("Initialize PostgreSQL · "+key,"—","Windows credential · postgres");
+                    changes.Rows[row].Cells[2].ToolTipText=credentialAddress;
+                    int detail=exact.Rows.Add("Credential · "+key,credentialAddress);
+                    exact.Rows[detail].Cells[1].ToolTipText=credentialAddress;
+                }
                 var storage=DetailPage(review,"Storage","Project volume","Service","Directory","Action");
                 storage.Columns[0].FillWeight=180;
                 storage.Columns[3].FillWeight=138;
@@ -3675,7 +3682,7 @@ partial class Dashboard {
                 var a=old.Map(service); var b=next.Map(service);
                 if(b.Count==0) Fact(exact,service+" removed image",a.Str("id"));
                 else foreach(string key in a.Keys.Union(b.Keys)) {
-                    if(key=="volumes") continue;
+                    if(key=="volumes" || key=="x-homelab-init" && plan.Map("postgresInit").Keys.Any(k=>plan.Map("storage").Map(k).Str("service")==service)) continue;
                     object prior=a.Get(key),future=b.Get(key);
                     if(Json.Encode(prior)==Json.Encode(future)) continue;
                     if(key=="id") {

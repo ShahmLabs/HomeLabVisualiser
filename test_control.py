@@ -590,6 +590,28 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse()
 
+    def test_postgres_init_binds_credential_revision_and_image_without_serializing_password(self):
+        db = sqlite3.connect(":memory:")
+        control.initialize(db)
+        service = {"image":"postgres:19","user":"999:999","x-homelab-init":"postgres",
+                   "volumes":["store:/var/lib/postgresql"],"healthcheck":{"test":["CMD","pg_isready","-h","127.0.0.1"]}}
+        text = json.dumps(deployment.document("hv-test",{"db":service}))
+        with (patch.object(deployment,"image_id",return_value=deployment.POSTGRES19) as image,
+              patch.object(deployment,"hashes",return_value={"db":"hash"}),
+              patch.object(deployment,"verify",return_value={"containers":{},"network":""}),
+              patch.object(deployment,"check_locks"), patch.object(deployment,"check_storage"),
+              patch.object(deployment,"postgres_credential",return_value=("first","private-test-input")) as credential):
+            preview = deployment.preview(db,dict(text=text))
+            credential.assert_called_once_with("HomelabVisualizer/hv-test/db/store")
+            self.assertNotIn("private-test-input",json.dumps(preview))
+            credential.return_value = ("changed","new-test-input")
+            with self.assertRaisesRegex(ValueError,"credential changed"):
+                deployment.apply(db,dict(preview,confirm="hv-test"))
+            self.assertIsNone(control.latest(db,"deploy/hv-test"))
+            image.return_value = "sha256:"+"b"*64
+            with self.assertRaisesRegex(ValueError,"reviewed postgres"):
+                deployment.preview(db,dict(text=text))
+
     def test_storage_is_explicit_private_and_bound_to_its_image(self):
         doc = dict(name="hv-test",services={"web":dict(image="local/web:1",volumes=["store:/data"])},
                    volumes={"store":{}})

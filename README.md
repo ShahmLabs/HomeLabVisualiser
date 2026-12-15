@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.247
+# Homelab Visualizer 0.248
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -572,6 +572,24 @@ For a Node.js image without curl, select **HTTP · Node.js (Seerr)** or use this
       test: ["CMD","node","-e","require('http').get(process.argv[1],r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))","http://127.0.0.1:5055/api/v1/status/appdata"]
       start_period: 45s
 ```
+
+To initialize a new PostgreSQL 19 database, add a **Generic Credential** under Windows Credential Manager → Windows Credentials. Use `HomelabVisualizer/<project>/<service>/<volume>` as the address, user `postgres` and a unique random password of 16–128 printable ASCII characters without spaces. For this example the address is `HomelabVisualizer/hv-example/db/store`. Keep the password out of Compose, MCP and Inputs.
+
+```yaml
+name: hv-example
+services:
+  db:
+    image: postgres:19
+    user: "999:999"
+    x-homelab-init: postgres
+    volumes: ["store:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1"]
+volumes:
+  store: {}
+```
+
+The app requires the reviewed local image ID `sha256:bb6e70add742cd868fb62cb3b2f67d1dd2bdd2b65a521e778420748753687c60`. Review the Windows credential address before confirming. Changing the credential invalidates the preview. A network-isolated initializer reads the password over standard input and sets SCRAM authentication for local and TCP clients. The server uses a 4 MiB temporary directory for its socket. Reusing the volume skips initialization. Editing the Windows entry later does not rotate the database password. Preserve the credential and database backup separately. If initialization fails, retain the failed volume for inspection and choose a fresh volume name and matching credential.
 
 For persistent data, declare `volumes: {store: {}}` at the top level and `volumes: ["store:/data"]` under the service. Map every volume declared by the image. Each project supports up to eight active named volumes, with one service and one directory per volume. Supported paths are `/data`, `/config`, `/storage`, `/var/lib/<name>` and `/app/data`, `/app/save`, `/app/config` or `/app/storage`.
 

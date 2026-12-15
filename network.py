@@ -634,6 +634,12 @@ def correlate(sources):
 
 def local_graph(rows):
     nodes, edges, interfaces = {}, [], {}
+    firewall = rows.get("firewall",{})
+    if firewall.get("unavailable"):
+        nodes["firewall:unknown"] = dict(kind="firewall",name="Windows Firewall",state="Unavailable")
+    for profile in firewall.get("profiles",[]):
+        uid = "firewall:"+profile["name"]
+        nodes[uid] = dict(kind="firewall",state="Enabled" if profile["enabled"] else "Disabled",**profile)
     for item in rows["interfaces"]:
         uid = "interface:" + item["id"]
         interfaces[item["index"]] = uid
@@ -653,6 +659,8 @@ def local_graph(rows):
         scope = "All local addresses" if ip.is_unspecified else "Loopback" if ip.is_loopback else "Specific address"
         nodes[uid] = dict(kind="listener", name=name, state="Listen", pid=pid, address=addr, port=port,
                           scope=scope, created=sock.get("created"))
+        if counts:=firewall.get("ports",{}).get(str(port)):
+            nodes[uid]["portRules"] = counts
         for item in rows["interfaces"]:
             if addr in item["addresses"]:
                 edges.append(dict(a=uid, relation="bound on", b=interfaces[item["index"]]))

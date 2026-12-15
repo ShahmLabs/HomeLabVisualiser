@@ -146,6 +146,7 @@ partial class Dashboard {
             case "task": return "Scheduled task";
             case "udp": return "UDP endpoint";
             case "listener": return "TCP listener";
+            case "firewall": return "Firewall profile";
             case "dns": return "DNS record";
             case "proxy": return "Proxy route";
             case "wsl": return "WSL distribution";
@@ -169,6 +170,7 @@ partial class Dashboard {
             case "process": Columns(name,"Process","PID","Memory (MiB)"); break;
             case "udp": Columns(name,"Local address","PID","Ports","Port numbers"); break;
             case "listener": Columns(name,"Local address","Port","PID","Scope"); break;
+            case "firewall": Columns(name,"Profile","Active","Firewall","Default in","Default out","Allow rules","Block rules"); break;
             case "service": Columns(name,"Service",status,"Startup","PID","Needs","Used by","Links"); break;
             case "task": Columns(name,"Task",status,"Last result","Next run"); break;
             case "container": Columns(name,"Container","State","Health","Restarts"); break;
@@ -201,6 +203,10 @@ partial class Dashboard {
                     var ports=n.Items("ports");
                     Row(id,n,n.Str("address",label),n.Str("pid"),ports.Length.ToString(),
                         String.Join(", ",ports.Take(5))+(ports.Length>5?"  +"+(ports.Length-5):""));
+                    break;
+                case "firewall":
+                    Row(id,n,label,n.ContainsKey("active")?(n.Yes("active")?"Yes":"No"):"—",state,n.Str("inbound","—"),
+                        n.Str("outbound","—"),n.Str("allowRules","—"),n.Str("blockRules","—"));
                     break;
                 case "listener":
                     Row(id,n,n.Str("address",label),n.Str("port","—"),n.Str("pid"),n.Str("scope","—"));

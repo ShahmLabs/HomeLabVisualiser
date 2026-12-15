@@ -28,11 +28,49 @@ function Get-InterfaceState($adapter) {
         default { 'Unknown' }
     }
 }
+function Get-FirewallSummary {
+    try {
+        $policy = New-Object -ComObject HNetCfg.FwPolicy2
+        $profiles = @(foreach ($id in 1,2,4) {
+            @{
+                id=$id
+                name=@{1='Domain';2='Private';4='Public'}[$id]
+                active=[bool]($policy.CurrentProfileTypes -band $id)
+                enabled=$policy.FirewallEnabled($id)
+                blockAll=$policy.BlockAllInboundTraffic($id)
+                inbound=@('Block','Allow')[$policy.DefaultInboundAction($id)]
+                outbound=@('Block','Allow')[$policy.DefaultOutboundAction($id)]
+                allowRules=0
+                blockRules=0
+            }
+        })
+        $ports = @{}
+        foreach ($rule in $policy.Rules) {
+            if (!$rule.Enabled -or $rule.Direction -ne 1) { continue }
+            $key = if ($rule.Action -eq 1) { 'allowRules' } else { 'blockRules' }
+            $mask = $rule.Profiles
+            foreach ($profile in $profiles) {
+                if ($mask -band $profile.id) { $profile[$key]++ }
+            }
+            if ($rule.Protocol -ne 6 -or !($mask -band $policy.CurrentProfileTypes)) { continue }
+            foreach ($port in ($rule.LocalPorts -split ',')) {
+                if ($port.Trim() -notmatch '^[0-9]{1,5}$') { continue }
+                $number = $port.Trim()
+                if (!$ports.ContainsKey($number)) { $ports[$number]=@{allowRules=0;blockRules=0} }
+                $ports[$number][$key]++
+            }
+        }
+        return @{profiles=$profiles;ports=$ports}
+    } catch {
+        return @{unavailable=$true}
+    }
+}
 $addresses = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetIPAddress -Property InterfaceIndex,IPAddress
 $tcp = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetTCPConnection -Property State,LocalAddress,LocalPort,OwningProcess,CreationTime
 $states = @('Unknown','Closed','Listen','SynSent','SynReceived','Established','FinWait1','FinWait2',
             'CloseWait','Closing','LastAck','TimeWait','DeleteTCB')
 @{
+    firewall = Get-FirewallSummary
     interfaces = @(foreach ($adapter in $adapters) {
         $sample = $stats[$adapter.InterfaceGuid]
         @{

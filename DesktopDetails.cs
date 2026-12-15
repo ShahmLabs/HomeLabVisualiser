@@ -366,11 +366,24 @@ partial class Dashboard {
                 show("Retained runs",node.Str("retainedRuns"));
                 show("Need review",node.Str("failedRuns"));
                 break;
+            case "firewall":
+                if(!node.ContainsKey("active")) { show("Policy","Unavailable to the local collector"); break; }
+                show("Profile",node.Yes("active")?"Active":"Inactive");
+                show("Default inbound",node.Str("inbound"));
+                show("Default outbound",node.Str("outbound"));
+                show("Block all inbound",node.Yes("blockAll")?"Yes":"No");
+                show("Enabled inbound rules",node.Str("allowRules")+" allow   ·   "+node.Str("blockRules")+" block");
+                break;
             case "listener": case "udp":
                 show("Process ID",node.Str("pid"));
                 if(node.ContainsKey("address")) show("Local address",node.Str("address"));
                 if(node.ContainsKey("scope")) show("Scope",node.Str("scope"));
                 if(node.ContainsKey("port")) show("TCP port",node.Str("port"));
+                if(node.ContainsKey("portRules")) {
+                    var portRules=node.Map("portRules");
+                    show("Explicit TCP rules",portRules.Str("allowRules")+" allow   ·   "+portRules.Str("blockRules")+" block");
+                    show("Scope of counts","Active profiles, exact port only. Application, address and range rules can change access.");
+                }
                 var ports=node.Items("ports");
                 for(int i=0;i<ports.Length;i+=12)
                     show(i==0?"UDP ports ("+ports.Length+")":"",String.Join(", ",ports.Skip(i).Take(12)));

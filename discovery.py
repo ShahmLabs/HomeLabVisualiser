@@ -752,7 +752,7 @@ def tailscale():
         raise ValueError("Tailscale unavailable")
     return [dict(name=p["HostName"], key=p["ID"], addresses=p["TailscaleIPs"],
                  state="Online" if p["Online"] else "Offline",
-                 connection=("Direct" if p.get("CurAddr") else "Relay" if p.get("Relay") else "Unknown")
+                 connection=("Direct" if p.get("CurAddr") else "Peer relay" if p.get("PeerRelay") else "DERP relay" if p.get("Relay") else "Unknown")
                  if p.get("Active") else "No active connection reported")
             for p in data["Peer"].values()]
 
@@ -963,7 +963,11 @@ def graph(source, rows):
     if source in ("DNS", "Proxy"):
         return rows
     if source == "Network":
-        return network.local_graph(rows)
+        result = network.local_graph(rows)
+        for uid,node in result["nodes"].items():
+            if node["kind"]=="firewall" and "active" in node:
+                result["edges"].append(dict(a=uid,relation="active on" if node["active"] else "configured on",b="host:"+HOST))
+        return result
     if source == "Events":
         return dict(nodes={}, edges=[], events=rows["events"], syncRecords=rows.get("syncRecords"),
                     lostOverlap=rows.get("lostOverlap",False), observed=time.time())
@@ -981,7 +985,9 @@ def graph(source, rows):
 
     if source in ("Backups", "Tailscale"):
         for row in rows:
-            node("backup" if source == "Backups" else "peer", **row)
+            uid = node("backup" if source == "Backups" else "peer", **row)
+            if source=="Tailscale":
+                edge(uid,"active connection" if row.get("connection") in ("Direct","Peer relay","DERP relay") else "known peer of","host:"+HOST)
         return dict(nodes=nodes, edges=edges, observed=time.time())
 
     if source == "Ollama":

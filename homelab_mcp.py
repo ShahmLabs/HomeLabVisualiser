@@ -419,6 +419,12 @@ def inventory(snap):
                 continue
             rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=component_label(n),source=name,
                              freshness=status,observed=source.get("observed"))
+            if n["kind"]=="firewall":
+                rows[uid].update(fields(n,"active blockAll inbound outbound allowRules blockRules"))
+            if n["kind"]=="listener" and n.get("portRules"):
+                rows[uid]["explicitTcpPortRules"] = n["portRules"]
+            if n["kind"]=="peer":
+                rows[uid]["connection"] = n.get("connection","Unknown")
             if n["kind"]=="wsl":
                 rows[uid].update(fields(n,"version diskStatus dataStatus"))
             if n["kind"]=="vhdx":

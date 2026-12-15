@@ -291,6 +291,7 @@ partial class Dashboard {
                     if(idle.Str("uid")==id && idle.Get("reclaimableBytes")!=null)
                         cleanup+="    ·    "+Capacity(idle.Get("reclaimableBytes"))+" reclaimable of "+Capacity(idle.Get("totalBytes"));
                     show("Idle cleanup",Fresh("Docker")?cleanup:"Stale");
+                    if(idle.Num("lastDeferred")>idle.Num("lastTrim")) show("Cleanup deferred",idle.Str("deferredReason")+"    ·    "+When(idle.Get("lastDeferred")));
                     if(idle.Get("lastTrim")!=null) show("Last cleanup",Capacity(idle.Get("beforeBytes"))+" → "+Capacity(idle.Get("afterBytes"))+"    ·    "+When(idle.Get("lastTrim")));
                 }
                 if(Fresh("Docker") && node.ContainsKey("runtimeBlocker")) show("Control",node.Str("runtimeBlocker"));

@@ -148,6 +148,7 @@ class FlareIdle:
         state.pop("reclaimableBytes",None)
         state.pop("totalBytes",None)
         state.update(uid=identity["uid"],checked=time.time())
+        stage = "Container identity or health"
         try:
             if not control.LOCK.acquire(blocking=False):
                 state["state"] = "Change in progress"
@@ -161,7 +162,9 @@ class FlareIdle:
                 now = time.monotonic()
                 baseline = self.cpu if now-self.since>=90 else 0
                 if baseline:
+                    stage = "Maintenance lock"
                     check_locks()
+                stage = "WSL memory check"
                 result = subprocess.run([r"C:\Windows\System32\wsl.exe","-d","docker-desktop","--exec",
                     "/bin/sh","-c",IDLE_SCRIPT,"sh",identity["uid"][10:],str(baseline)],
                     capture_output=True,check=True,timeout=5,creationflags=subprocess.CREATE_NO_WINDOW).stdout.split()
@@ -180,9 +183,15 @@ class FlareIdle:
                 if not self.cpu or baseline or cpu<self.cpu or cpu-self.cpu>=500000:
                     self.cpu,self.since = cpu,now
                 state["state"] = "Idle" if cache<=64*1024**2 else "Watching"
-        except (OSError,ValueError,subprocess.SubprocessError):
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:
             self.cpu = 0
-            state["state"] = "Deferred"
+            if stage=="Maintenance lock" and isinstance(exc,ValueError):
+                stage = str(exc)
+            elif isinstance(exc,subprocess.TimeoutExpired):
+                stage += " timed out"
+            elif stage=="WSL memory check" and isinstance(exc,subprocess.CalledProcessError):
+                stage = "Kernel declined cache reclaim" if exc.returncode==2 else "WSL memory check failed"
+            state.update(state="Deferred",lastDeferred=state["checked"],deferredReason=stage)
 
 
 STACK_TIMING = dict(interval=("5s","10s","15s","30s","45s","60s","90s","120s","180s","300s"),

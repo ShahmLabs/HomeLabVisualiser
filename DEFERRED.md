@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.208 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 06:13 Amman time, 79 were up. Monitors 89 and 94 both reported the same failed monthly Docker task. The host collector configuration confirmed the shared target.
+Handoff for 0.209 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 06:13 Amman time, 79 were up. Monitors 89 and 94 both reported the same failed monthly Docker task. The host collector configuration confirmed the shared target.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -35,6 +35,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 ## Outstanding acceptance and coverage
 
 - Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.
+- Verify empty directory override removal and History restore on an authorized live change. Isolated checks covered changed machine and user values, effective session changes and restoration.
 - Exercise Windows environment, startup task, Jellyfin and media writes with separate approvals. For import preferences, verify copy method and free-space behavior separately on eligible future transfers. Verify restore after interrupted writes and across applications. The successful polling interval rollback only covers the visualizer.
 - Verify workload restoration independently from encrypted settings recovery. Test notification delivery, sustained event ingestion, dropped inputs and failure recovery under load.
 - Extend service and application control only where a supported API or configuration owner is established. Gaps include Nginx Proxy Manager route edits, Kuma monitor edits, WUD API authorization, Windows service restarts, secret rotation and protected audit coverage. Keep firewall and Tailscale changes read-only until isolated connectivity tests pass.

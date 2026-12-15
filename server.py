@@ -486,6 +486,8 @@ def restore_preview(db,request,docker):
         return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
         return deployment.preview(db,dict(restore=plan["name"]))
+    if route=="winget":
+        return verification.winget_preview(db,{},plan)
     if route=="wsl":
         return verification.wsl_preview(db,dict(version=version,sha256=plan["proposedSha256"],values=plan["before"]))
     if route=="dns":
@@ -605,6 +607,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/memory/preview", "/api/memory/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup",
+                             "/api/winget/preview", "/api/winget/apply",
                              "/api/wsl/preview", "/api/wsl/apply",
                              "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
@@ -700,6 +703,10 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a Compose review request")
                     result = compose.survey(db,PROBES["Docker"])
+                elif self.path == "/api/winget/preview":
+                    result = verification.winget_preview(db,request)
+                elif self.path == "/api/winget/apply":
+                    result = verification.winget_apply(db,request)
                 elif self.path == "/api/wsl/preview":
                     result = verification.wsl_preview(db,request)
                 elif self.path == "/api/wsl/apply":

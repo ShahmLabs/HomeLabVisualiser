@@ -16,7 +16,7 @@ import xml.etree.ElementTree as XML
 import zipfile
 import zlib
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import control
@@ -44,12 +44,12 @@ def installed(root):
         manifest = json.loads((root.parent/"installation.json").read_text(encoding="utf-8-sig"))
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
-                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
+                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","Review-WinGetScope.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
             raise ValueError
         actual = {}
         for name in files:
             path = root/name
-            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
+            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Review-WinGetScope\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
                     or path.resolve(strict=True) != path or path.stat().st_size > 2**20):
                 raise ValueError
             actual[name] = hashlib.sha256(path.read_bytes()).hexdigest().upper()
@@ -665,6 +665,78 @@ def review_dns(request):
         return result
     finally:
         LOCK.release()
+
+
+WINGET_TARGET = "maintenance/winget"
+
+
+def worker_review(expires,rollback="",approve=""):
+    args = [PS,"-NoProfile","-NonInteractive","-File",str(Path(__file__).with_name("Review-WinGetScope.ps1")),
+            "-AsJson","-Expires",datetime.fromtimestamp(expires,timezone.utc).isoformat()]
+    if rollback:
+        args.extend(["-Rollback",rollback])
+    if approve:
+        args.extend(["-Approve",approve])
+    try:
+        reply = subprocess.run(args,check=True,timeout=20,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        if not approve:
+            return json.loads(reply.stdout)
+        if reply.stdout.strip()!=b"File verified":
+            raise ValueError("Worker verification failed.")
+    except (OSError,subprocess.SubprocessError,ValueError):
+        raise ValueError("Check the Updates task, worker and launcher. Repair requires the reviewed versions and an idle task.") from None
+
+
+def winget_preview(db,request,restore=None):
+    if request!={}:
+        raise ValueError("The Updates repair has no editable inputs.")
+    last = control.latest(db,WINGET_TARGET)
+    control.check_recovery(last,"set")
+    rollback = restore["workerFingerprint"] if restore else ""
+    expires = int(time.time())+300
+    review = worker_review(expires,rollback)
+    before,after = "Elevated worker","Standard user"
+    if restore:
+        if review["Before"]!=restore["proposedSha256"] or review["After"]!=restore["sha256"]:
+            raise ValueError("The worker no longer matches this receipt.")
+        before,after = after,before
+    plan = dict(scope="winget",target=WINGET_TARGET,name="Updates",action="restore" if restore else "set",
+                key="User portable upgrades",before=before,after=after,sha256=review["Before"],
+                proposedSha256=review["After"],workerFingerprint=review["Fingerprint"],rollbackId=rollback,
+                version=last[0] if last else 0,expires=expires,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=settings.sign({"winget":plan}))
+
+
+def winget_apply(db,request):
+    plan,fp = request.get("plan"),request.get("fingerprint")
+    if (not isinstance(plan,dict) or not isinstance(fp,str) or request.get("confirm")!="Updates"
+            or not secrets.compare_digest(fp,settings.sign({"winget":plan})) or plan["expires"]<=time.time()):
+        raise ValueError("Invalid or expired Updates approval.")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Another change is being verified")
+    try:
+        last = control.latest(db,WINGET_TARGET)
+        control.check_recovery(last,"set")
+        if (last[0] if last else 0)!=plan["version"] or worker_review(plan["expires"],plan["rollbackId"])["Fingerprint"]!=plan["workerFingerprint"]:
+            raise ValueError("The Updates worker changed. Preview again.")
+        with db:
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(WINGET_TARGET,time.time(),fp,json.dumps(plan),os.getlogin())).lastrowid
+        outcome = "Recovery required"
+        try:
+            worker_review(plan["expires"],plan["rollbackId"],plan["workerFingerprint"])
+            outcome = "Verified"
+        except ValueError:
+            try:
+                path = Path(os.environ["LOCALAPPDATA"])/"ShahmMaintenance"/"MaintenanceWorker.ps1"
+                if hashlib.sha256(path.read_bytes()).hexdigest().upper()==plan["sha256"]:
+                    outcome = "Unchanged"
+            except OSError:
+                pass
+        control.finish(db,change,outcome)
+        return dict(id=change,target=WINGET_TARGET,fingerprint=fp,outcome=outcome)
+    finally:
+        control.LOCK.release()
 
 
 WSL_CONFIG = Path.home()/".wslconfig"

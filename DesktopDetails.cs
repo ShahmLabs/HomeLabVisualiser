@@ -828,8 +828,10 @@ partial class Dashboard {
                 if(last!=null) {
                     if(last.Items("upgradeFailures").Length>0) {
                         UpgradeRows(UpgradeTable(f),last);
-                        if(last.Rows("upgradeFailures").All(p=>p.Str("code")=="0x8A15007D"))
-                            show("Next step","Run these updates from a standard Windows session. Keep machine-wide updates separate.");
+                        if(last.Rows("upgradeFailures").All(p=>p.Str("code")=="0x8A15007D")) {
+                            show("Next step","Run user portable upgrades without elevation. Keep machine updates elevated.");
+                            action("Review repair",140,PreviewWinGetRepair);
+                        }
                     }
                     if(last.Get("start")!=null) show("Run start",When(last.Num("start")/1000));
                     var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();

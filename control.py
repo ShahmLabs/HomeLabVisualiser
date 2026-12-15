@@ -688,6 +688,7 @@ def receipts(db, target=None, receipt_id=None):
                                                 CASE json_extract(plan,'$.scope')
                                                     WHEN 'user' THEN 'windows' WHEN 'machine' THEN 'windows'
                                                     WHEN 'startup' THEN 'startup'
+                                                    WHEN 'winget' THEN 'winget'
                                                     WHEN 'wsl' THEN 'wsl'
                                                     WHEN 'dns' THEN 'dns'
                                                     WHEN 'media' THEN CASE WHEN json_extract(plan,'$.instance') IS NOT NULL THEN 'media' END

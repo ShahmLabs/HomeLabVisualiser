@@ -969,6 +969,7 @@ IMPACT = {
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
+    "winget":"Replaces MaintenanceWorker.ps1 for future Updates runs. Machine updates stay elevated. No schedule change or package installation.",
     "wsl":"Updates .wslconfig for all WSL 2 distributions at next cold start. No restart.",
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
@@ -1078,6 +1079,9 @@ def remember(adapter, approval):
         view.update(deadline=plan["deadline"],componentId=reference(plan["binding"]["uid"]),
                     impact="Use Seerr's key inside the current container. Save a protected reference for this Windows user. No settings edits.",
                     rollback="Disconnect in Media apps to revoke local use.")
+    if adapter=="winget":
+        view.update(fields(plan,"sha256 proposedSha256 workerFingerprint"))
+        view["rollback"] = "Restoring the file cannot undo later package installations."
     if adapter=="wsl":
         view.update(fields(plan,"sha256 proposedSha256"))
     if adapter=="dns":
@@ -1581,6 +1585,12 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_winget_repair() -> dict[str,Any]:
+    """Preview running user-only portable WinGet upgrades at standard integrity in the SHAHM Updates worker."""
+    return remember("winget",api("winget/preview",{}))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[str,Any]:
     """Preview reversal from homelab_history with the same target filter. Any member of a Windows, service alert, RAM, latency, media or Compose batch restores the entire batch."""
     data = api("history",{"target":target} if target else None)
@@ -1679,8 +1689,9 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     route,approval,view = entry
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
-    if route in ("deploy","restart","power","config","memory"):
-        answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the live Docker change.",schema=ProjectApproval)
+    if route in ("deploy","restart","power","config","memory","winget"):
+        subject = "Updates worker change" if route=="winget" else "live Docker change"
+        answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the "+subject+".",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}
         approval["confirm"] = view["name"]

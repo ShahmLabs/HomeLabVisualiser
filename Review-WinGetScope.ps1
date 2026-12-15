@@ -1,7 +1,7 @@
 #requires -Version 7.5
 [CmdletBinding()]
 param([string]$Approve, [datetimeoffset]$Expires=[datetimeoffset]::UtcNow.AddMinutes(10),
-    [ValidatePattern('^[A-F0-9]{64}\z')][string]$Rollback)
+    [ValidatePattern('^[A-F0-9]{64}\z')][string]$Rollback, [switch]$AsJson)
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'ShahmMaintenance'
 $path=Join-Path $root 'MaintenanceWorker.ps1'
@@ -59,7 +59,11 @@ $plan=[ordered]@{
 }
 $id=Get-TextHash ($plan|ConvertTo-Json -Compress)
 $dir=Join-Path $root "Backups\WinGet-$id"
-if(!$Approve){return [pscustomobject]@{Fingerprint=$id;Expires=$plan.expires;Backup=$dir;Before=$before;After=$after}}
+if(!$Approve){
+    $preview=[pscustomobject]@{Fingerprint=$id;Before=$before;After=$after}
+    if($AsJson){return ($preview|ConvertTo-Json -Compress)}
+    return [pscustomobject]@{Fingerprint=$id;Expires=$plan.expires;Backup=$dir;Before=$before;After=$after}
+}
 $remaining=($Expires-[datetimeoffset]::UtcNow).TotalSeconds
 if($Approve -cne $id -or $remaining -le 0 -or $remaining -gt 600){throw 'Wrong or expired plan'}
 $lock=[IO.File]::Open("$root\WinGetScope.lock",'OpenOrCreate','ReadWrite','None')

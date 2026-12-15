@@ -638,7 +638,7 @@ def read(db, docker, snapshot, variables_only=False):
                 scope = "History"
                 impact = "The next scan expires older rows. Open incidents, receipts and backups are kept."
                 if key=="historyThousands":
-                    impact = "Separate limits for resource samples and monitor heartbeats. Zero uses the time limit alone."
+                    impact = "Separate limits for resource samples, hardware readings and monitor heartbeats. Zero uses the time limit alone."
             row = field("settings","monitoring",key,"Visualizer",scope,"inventory.sqlite",
                         impact,config,stored=value,desired=value,status="Current" if ready else "Awaiting scan",**rule)
             if key in retained:

@@ -69,6 +69,18 @@ def windows():
     global _script_analysis, _task_definitions
     rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
                           input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions))))
+    resources = rows["resources"]
+    if resources.pop("awake",False):
+        try:
+            fields = "utilization.gpu,temperature.gpu,memory.used,power.draw,utilization.memory"
+            values = run(r"C:\Windows\System32\nvidia-smi.exe","--query-gpu="+fields,
+                         "--format=csv,noheader,nounits",timeout=2).strip().split(", ")
+            if len(values)==5:
+                for label,value in zip(("gpu","gpuTemp","vram","gpuPower","memoryBusy"),values):
+                    if re.fullmatch(r"\d+(?:\.\d+)?",value):
+                        resources["activity"][label] = float(value)
+        except (OSError,SubprocessError,UnicodeError,RuntimeError):
+            pass
     live = {"state","lastResult","missed","lastRun","nextRun","runDetails"}
     _task_definitions = [{k:v for k,v in task.items() if k not in live} for task in rows["task"]]
     # Keep only derived facts from the last inventory. The collector rechecks paths and hashes every read.
@@ -1152,7 +1164,7 @@ def graph(source, rows):
             if len(matches) > 1:
                 for uid in matches:
                     nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
-        return dict(nodes=nodes, edges=edges, samples={host: sample}, environment=environment, observed=time.time(),
+        return dict(nodes=nodes, edges=edges, samples={host: sample}, activity=resources.get("activity",{}), environment=environment, observed=time.time(),
                     taskRead=rows.get("taskRead","Full"),updateWatch=rows.get("updateWatch",{}))
     else:
         for row in rows:

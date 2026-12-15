@@ -168,6 +168,40 @@ foreach ($path in @($scripts.Values.references)) {
     catch { $scripts[$path] = @{analysis='Analysis unavailable'} }
 }
 $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
+$activity = @{}
+try {
+    $interfaces = @(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface)
+    if ($interfaces.Count) {
+        $activity.download = ($interfaces | Measure-Object BytesReceivedPersec -Sum).Sum
+        $activity.upload = ($interfaces | Measure-Object BytesSentPersec -Sum).Sum
+    }
+} catch {}
+try {
+    foreach ($disk in Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk) {
+        if ($disk.Name -match '^(\d+)(?: [A-Za-z]:)*$') {
+            $activity["read $($disk.Name)"] = $disk.DiskReadBytesPersec
+            $activity["write $($disk.Name)"] = $disk.DiskWriteBytesPersec
+        }
+    }
+} catch {}
+try {
+    foreach ($sensor in Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -Filter "Name='CPU Package'") {
+        if ($null -eq $sensor.Value) { continue }
+        if ($sensor.SensorType -eq 'Temperature') { $activity.cpuTemp = $sensor.Value }
+        if ($sensor.SensorType -eq 'Power') { $activity.cpuPower = $sensor.Value }
+    }
+} catch {}
+# Query the NVIDIA driver only when Windows already reports a single powered NVIDIA adapter.
+$awake = $false
+try {
+    $cards = @(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Display' AND Name LIKE 'NVIDIA%'")
+    if ($cards.Count -eq 1) {
+        $power = (Invoke-CimMethod -InputObject $cards[0] -MethodName GetDeviceProperties -Arguments @{
+            devicePropertyKeys=[string[]]@('DEVPKEY_Device_PowerData')
+        }).deviceProperties.Data
+        $awake = $power.Length -ge 8 -and [BitConverter]::ToUInt32($power,4) -eq 1
+    }
+} catch {}
 $storage = try {
     @{
         drives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {
@@ -206,7 +240,7 @@ try {
 @{
     updateWatch = $watch
     storage = $storage
-    resources = @{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
+    resources = @{activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
     service = @(foreach ($service in Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop) {

@@ -97,7 +97,7 @@ class SettingsTests(unittest.TestCase):
             limits = dict(historyHours=1,historyThousands=1,historyDays=1,historyIncidents=25,historyChanges=25)
             approval = settings.preview(db,dict(revision=0,values=limits))
             self.assertEqual(approval["plan"]["historyExpiry"]["rows"],
-                             dict(samples=1,heartbeats=3,hourly=1,incidents=1,events=2,changes=0))
+                             dict(samples=1,heartbeats=3,hardware=0,hourly=1,incidents=1,events=2,changes=0))
             self.assertEqual(db.execute("SELECT count(*) FROM heartbeats").fetchone()[0],1002)
             settings.apply(db,approval)
             cached_snapshot(db)

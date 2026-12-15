@@ -20,6 +20,7 @@ def initialize(db):
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS snapshot(source TEXT PRIMARY KEY, body TEXT);
         CREATE TABLE IF NOT EXISTS changes(observed REAL, name TEXT, change TEXT);
+        CREATE TABLE IF NOT EXISTS hardware(observed REAL PRIMARY KEY, body TEXT);
         CREATE TABLE IF NOT EXISTS samples(
             observed REAL, uid TEXT, cpu REAL, memory REAL, PRIMARY KEY(observed, uid)
         );
@@ -283,6 +284,8 @@ def record(db, source, current, settings, old, docker=None):
         readings = []
         if source == "Windows":
             host_alerts(db,current,old,settings,observations)
+            if current.get("activity"):
+                db.execute("INSERT OR REPLACE INTO hardware VALUES(?,?)",(now,json.dumps(current["activity"])))
             watch = current.get("updateWatch")
             if watch:
                 mode = watch["mode"]
@@ -769,10 +772,14 @@ def summaries(db, now):
 def trend(db, request):
     uid, seconds = request.get("uid"), request.get("seconds")
     if (set(request) != {"uid", "seconds"} or not isinstance(uid, str)
-            or not (uid=="visualizer:collector" or uid.startswith(("host:", "container:", "monitor:")))
+            or not (uid in ("visualizer:collector","visualizer:hardware") or uid.startswith(("host:", "container:", "monitor:")))
             or type(seconds) is not int or seconds not in (900, 3600, 21600, 86400)):
         raise ValueError("Choose a component and a supported chart range")
     end = time.time()
+    if uid=="visualizer:hardware":
+        rows = db.execute("SELECT observed,body FROM hardware WHERE observed BETWEEN ? AND ? ORDER BY observed",
+                          (end-seconds,end))
+        return dict(end=end,points=[dict(at=at,**json.loads(body)) for at,body in rows])
     query = ("SELECT observed, latency, state FROM heartbeats" if uid.startswith("monitor:")
              else "SELECT observed, cpu, memory FROM samples")
     rows = db.execute(query + " WHERE uid=? AND observed BETWEEN ? AND ? ORDER BY observed",

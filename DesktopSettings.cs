@@ -2119,7 +2119,7 @@ partial class Dashboard {
             }
             draft["revision"]=n.Get("revision");
             impact=backups?"Limits apply to new backups. Lowering a limit pauses creation if there is no room. Existing files stay in place.":
-                history?"Points are capped separately for resource samples and monitor heartbeats. Set 0 to use the time limit alone.":
+                history?"Separate point limits apply to resource samples, hardware and monitor heartbeats. Set 0 to use the time limit alone.":
                 restarts?"Applies to all containers, counted separately. Zero turns the alert off. Docker restart policies stay unchanged.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
         } else if(route=="wsl" || route=="taskage") {

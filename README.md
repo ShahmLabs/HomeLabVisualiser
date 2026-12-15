@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.159
+# Homelab Visualizer 0.160
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -250,7 +250,7 @@ In **Compose → Review all**, inspect PocketRisu or AWAC Gateway. Individual re
 
 For AWAC Gateway the visualizer reconstructs the reviewed relay settings in memory using the pinned image and Docker mount metadata. It compares the service hash to Docker’s creation label. Only individual review attempts this comparison. `relayHashReproduced` cannot prove the current contents of AWAC’s protected file. The app reads neither that file nor the mounted keys. The exported draft contains only the health check.
 
-PocketRisu requires the reviewed image, single runtime file and Compose hash. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. Mount identity, deployment ownership and save volume recovery remain unverified.
+PocketRisu requires the reviewed image, single runtime file and Compose hash. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. This script check alone cannot prove mount identity, deployment ownership or save volume recovery. Use **Save data → Verify saved backup** to check the encrypted copy separately.
 
 Individual PocketRisu review also checks the expected save volume and server backup folder. A fixed Node command checks the path marker and counts archive and temporary filenames in `/app/backups` only. Custom paths and unreadable folders remain unknown. **Container only** means recreating the container removes that folder even if the save volume persists. The Deployment tab lists recovery steps. MCP returns `backupStorage` with the same evidence. Counts cannot establish integrity or restore success.
 
@@ -803,7 +803,7 @@ The archive contains private application data and two reviewed UI scripts. The c
 
 Each approval covers one exact save manifest and destination. A changed save requires a fresh preview. After decryption, a disposable container with networking disabled checks file hashes, opens a copied database and serves the patched page without mounting the live volume. Only then can the single previous copy listed for that disk be permanently removed. Failed startup keeps the previous copy available for verification. Inspect History before attempting recovery. File consistency checks do not prove a coordinated transaction across databases.
 
-For MCP use `homelab_pocketrisu_backup(disk=..., action="preview")` with an ID from `homelab_recovery_disks`. Review the replacement list before approving. Use `action="check"` to rehearse startup again.
+For MCP use `homelab_pocketrisu_backup(disk=..., action="preview")` with an ID from `homelab_recovery_disks`. Review the replacement list before approving. Use `action="check"` to repeat offline startup and require a successful Docker HTTP health check against the restored copy. The result applies only to that archive.
 
 ## Test a missing health probe
 

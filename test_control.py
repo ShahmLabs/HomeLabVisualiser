@@ -346,6 +346,13 @@ class ComposeDeployment(unittest.TestCase):
             web = model["services"]["web"]
             self.assertEqual((web["environment"],web["mem_limit"],web["cap_drop"]),({"TZ":"UTC"},"128m",["ALL"]))
             self.assertTrue(web["read_only"] and model["networks"]["default"]["internal"])
+            listed = body.replace("{TZ: '${TZ}'}", "['TZ=${TZ}', LANG=C]")
+            override = "services: {web: {environment: [LANG=C.UTF-8]}}"
+            _,specs = deployment.parse(listed,override,"TZ=UTC")
+            self.assertEqual(specs["web"]["environment"],{"TZ":"UTC","LANG":"C.UTF-8"})
+            for invalid in ("TZ","TZ=UTC, TZ=UTC","TOKEN=private","TZ=$HOST","null","TZ: UTC"):
+                with self.assertRaises(ValueError):
+                    deployment.parse(body.replace("{TZ: '${TZ}'}", "["+invalid+"]"))
             for field in ("privileged: true","command: anything","volumes: [data:/data]",
                           "ports: ['0.0.0.0:8080:80']","env_file: .env","build: ."):
                 with self.assertRaises(ValueError):

@@ -246,8 +246,18 @@ def parse(text,override="",inputs=""):
         env = {}
         for layer in (spec,patch):
             fields = layer.get("environment",{})
+            if isinstance(fields,list):
+                pairs = {}
+                for line in fields:
+                    if not isinstance(line,str) or "=" not in line:
+                        raise ValueError("Use explicit KEY=value entries. Host environment inheritance is disabled.")
+                    key,value = line.split("=",1)
+                    if key in pairs:
+                        raise ValueError("Duplicate environment key in the same layer.")
+                    pairs[key] = value
+                fields = pairs
             if not isinstance(fields,dict):
-                raise ValueError("Use an environment mapping.")
+                raise ValueError("Use an environment mapping or a list of KEY=value entries.")
             for key,value in fields.items():
                 if value=="${"+key+"}":
                     used.add(key)

@@ -1704,7 +1704,7 @@ def homelab_preview_remove_stack(project: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_deployment(text: str, override: str="", inputs: str="") -> dict[str,Any]:
-    """Preview a managed hv- Compose project from YAML or JSON text. Local images need built-in health checks. Map each image volume to a project volume, e.g. store:/data. Supports environment mappings, same-key non-secret inputs, loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
+    """Preview a managed hv- Compose project from YAML or JSON text. Local images need built-in health checks. Map each image volume to a project volume, e.g. store:/data. Supports environment mappings or KEY=value lists, same-key non-secret inputs, loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
     return remember("deploy",api("deploy/preview",dict(text=text,override=override,inputs=inputs)))
 
 

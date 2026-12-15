@@ -502,6 +502,12 @@ def correlate(sources):
                             backup["sharedDrive"] = "Same reported disk as a PhotoPrism mount. Verify independent copies."
     if windows and not windows.get("error"):
         disks = {node["name"].upper(): uid for uid, node in windows["nodes"].items() if node["kind"] == "disk"}
+        wsl = sources.get("WSL",{})
+        if not wsl.get("error"):
+            for uid,node in wsl.get("nodes",{}).items():
+                disk = disks.get(node.get("hostVolume"))
+                if node["kind"]=="vhdx" and disk:
+                    wsl["edges"].append(dict(a=uid,relation="path on",b=disk))
         for source in (windows, docker):
             if source.get("error"):
                 continue

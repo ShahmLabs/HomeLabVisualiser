@@ -377,6 +377,11 @@ def inventory(snap):
                 continue
             rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=component_label(n),source=name,
                              freshness=status,observed=source.get("observed"))
+            if n["kind"]=="wsl":
+                rows[uid].update(fields(n,"version diskStatus dataStatus"))
+            if n["kind"]=="vhdx":
+                rows[uid].update(fields(n,"role hostVolume fileBytes allocatedBytes"))
+                rows[uid].update(fields(snap.get("summaries",{}).get(uid,{}),"allocationDelta24h"))
             if n["kind"]=="service":
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))

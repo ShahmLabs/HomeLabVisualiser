@@ -6,6 +6,21 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_wsl_disk_allocation_needs_both_completed_hours(self):
+        from monitoring import summaries
+        disk = dict(identity="test",hostVolume="D:",fileBytes=200,allocatedBytes=100,state="Present")
+        snap = json.loads(scan(self.db, {
+            "WSL": lambda: [dict(name="Example",key="w",state="Stopped",version=2,systemDisk=disk)],
+            "Windows": lambda: dict(resources=dict(total=100,free=20,cpu=1),
+                                    disk=[dict(Name="D:",Size=1000,FreeSpace=200)])}))
+        uid = "vhdx:test"
+        self.assertIn(dict(a=uid,relation="path on",b="disk:D:"),snap["sources"]["WSL"]["edges"])
+        hour, = self.db.execute("SELECT hour FROM hourly WHERE uid=? AND metric='allocatedBytes'",(uid,)).fetchone()
+        now = (hour+1)*3600
+        self.assertNotIn(uid,summaries(self.db,now))
+        self.db.execute("INSERT INTO hourly VALUES(?,?,?,?,1)",(hour-24,uid,"allocatedBytes",80))
+        self.assertEqual(summaries(self.db,now)[uid]["allocationDelta24h"],20)
+
     def test_container_log_counts_never_return_messages_or_count_a_line_twice(self):
         from discovery import log_counts
         raw = (b"2026-12-15T00:00:02.123456789Z ERROR connection refused token=private\n"

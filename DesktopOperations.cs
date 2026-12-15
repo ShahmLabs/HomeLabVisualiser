@@ -231,7 +231,7 @@ partial class Dashboard {
             grid.Columns[5].FillWeight=92;
             grid.Columns[6].Visible=Fresh("Docker") && nodes.Values.OfType<Obj>().Any(n=>n.Str("kind")=="container" && n.Map("limits").Num("reservation")>0);
         }
-        else if(Board=="Storage and backups") Columns("","Storage","Kind","Capacity","Free","State","Restore test");
+        else if(Board=="Storage and backups") Columns("","Storage","Kind","Size","Free","State","Restore test");
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
         else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
         else {
@@ -260,6 +260,8 @@ partial class Dashboard {
                 Row(p.id,n,name,state,Words(n.Str("policy","—")),docker);
             } else if(Board=="Scripts" && kind=="script") {
                 Row(p.id,n,name,Fresh(source)?n.Str("analysis","—"):"Stale",n.Str("commandCount","—"),n.Str("tryBlocks","—"),Val(n.Get("operations")));
+            } else if(Board=="Storage and backups" && kind=="vhdx") {
+                Row(p.id,n,name,"VHDX · "+n.Str("hostVolume"),Capacity(n.Get("allocatedBytes")),"—",state,"—");
             } else if(Board=="Storage and backups" && new[]{"drive","disk","backup"}.Contains(kind)) {
                 Row(p.id,n,name,Sentence(kind),Capacity(n.Get("Size")),Capacity(n.Get("FreeSpace")),state,n.Str("restoreTest","—"));
             } else if(Board=="Service reliability" && kind=="container") {

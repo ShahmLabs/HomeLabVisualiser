@@ -5,6 +5,8 @@ from datetime import datetime
 import itertools
 from functools import lru_cache
 import ntpath
+import os
+import stat
 import re
 from pathlib import Path
 import socket
@@ -424,8 +426,34 @@ def monitor_state(row, now):
     return {0: "down", 1: "up", 2: "pending", 3: "maintenance"}.get(row["status"], "unknown")
 
 
+def virtual_disk(folder,filename):
+    # Read host metadata only. Do not attach a disk or wake a distribution.
+    folder = folder.removeprefix("\\\\?\\")
+    if (not re.fullmatch(r"[A-Za-z]:\\[^:/]+",folder) or ".." in Path(folder).parts
+            or not re.fullmatch(r"[\w .-]+\.vhdx",filename,re.I) or os.path.isreserved(filename)):
+        raise ValueError
+    path = Path(folder)/filename
+    kernel = ctypes.WinDLL("kernel32",use_last_error=True)
+    if kernel.GetDriveTypeW(path.anchor)!=3:
+        raise ValueError
+    for part in [*reversed(path.parents),path]:
+        info = part.lstat()
+        if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError
+    result = dict(hostVolume=path.drive.upper(),fileBytes=info.st_size,state="Present",
+                  identity=f"{info.st_dev}:{info.st_ino}:{info.st_birthtime_ns}")
+    high = wintypes.DWORD()
+    kernel.GetCompressedFileSizeW.restype = wintypes.DWORD
+    ctypes.set_last_error(0)
+    low = kernel.GetCompressedFileSizeW(str(path),ctypes.byref(high))
+    if low!=0xffffffff or not ctypes.get_last_error():
+        result["allocatedBytes"] = (high.value<<32)+low
+    return result
+
+
 def wsl():
-    import winreg
     running = run(r"C:\Windows\System32\wsl.exe","--list","--running","--quiet",timeout=10,encoding=None).decode("utf-16-le")
     names = {line.strip().casefold() for line in running.lstrip("\ufeff").splitlines()}
     rows = []
@@ -434,8 +462,23 @@ def wsl():
             key = winreg.EnumKey(base, index)
             with winreg.OpenKey(base, key) as item:
                 name = winreg.QueryValueEx(item, "DistributionName")[0]
-                rows.append(dict(name=name, key=key, version=winreg.QueryValueEx(item, "Version")[0],
-                                 state="Running" if name.casefold() in names else "Stopped"))
+                row = dict(name=name,key=key,version=winreg.QueryValueEx(item,"Version")[0],
+                           state="Running" if name.casefold() in names else "Stopped")
+                rows.append(row)
+                if row["version"]!=2:
+                    continue
+                try:
+                    row["systemDisk"] = virtual_disk(winreg.QueryValueEx(item,"BasePath")[0],
+                                                     winreg.QueryValueEx(item,"VhdFileName")[0])
+                except (OSError,ValueError,TypeError,AttributeError):
+                    row["diskStatus"] = "Registration or disk unavailable"
+                if name=="docker-desktop":
+                    try:
+                        settings = Path(os.environ["APPDATA"])/"Docker"/"settings-store.json"
+                        data = json.loads(network.read_config(settings)[0])
+                        row["dataDisk"] = virtual_disk(data["CustomWslDistroDir"]+r"\disk","docker_data.vhdx")
+                    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                        row["dataStatus"] = "Configured data disk unavailable"
     return rows
 
 
@@ -614,7 +657,17 @@ def graph(source, rows):
     host = node("host", HOST)
     if source == "WSL":
         for row in rows:
-            edge(node("wsl", **row), "registered on", host)
+            info = dict(row)
+            system = info.pop("systemDisk",None)
+            data = info.pop("dataDisk",None)
+            uid = node("wsl", **info)
+            edge(uid, "registered on", host)
+            for disk,label,role,relation in ((system,row["name"]+" system","WSL registration","system disk"),
+                                             (data,"Docker data","Docker Desktop settings","configured data disk")):
+                if disk:
+                    meta = dict(disk)
+                    key = meta.pop("identity")
+                    edge(uid,relation,node("vhdx",label,key,role=role,**meta))
     elif source == "AWAC":
         edge(node("controller", "AWAC", **rows), "runs on", host)
     elif source == "Windows":

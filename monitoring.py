@@ -317,6 +317,9 @@ def record(db, source, current, settings, old, docker=None):
                     continue
             elif node["kind"] == "certificate" and node["state"] != "unknown":
                 symptom = None if node["state"] == "within validity dates" else "TLS certificate " + node["state"]
+            elif node["kind"]=="vhdx" and "allocatedBytes" in node:
+                readings.append((uid,"allocatedBytes",node["allocatedBytes"]))
+                continue
             elif node["kind"] == "disk" and node.get("Size") and node.get("FreeSpace") is not None:
                 symptom = f"Under {limit}% free space" if node["FreeSpace"] / node["Size"] < limit / 100 else None
             else:
@@ -646,7 +649,11 @@ def summaries(db, now):
         elif bucket < hour:
             series[uid, metric].append((bucket, total/count))
     for (uid, metric), rows in series.items():
-        if rows[-1][0] == hour-1:
+        if metric=="allocatedBytes":
+            earlier = next((value for bucket,value in reversed(rows) if bucket==hour-25),None)
+            if earlier is not None and rows[-1][0]==hour-1:
+                result[uid]["allocationDelta24h"] = round(rows[-1][1]-earlier)
+        elif rows[-1][0] == hour-1:
             prediction = forecast(rows)
             if prediction:
                 result[uid][metric] = prediction

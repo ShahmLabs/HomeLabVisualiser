@@ -24,6 +24,7 @@ partial class Dashboard {
 
     static string MapKind(string kind,int count) {
         if(kind=="wsl") return "WSL";
+        if(kind=="vhdx") kind="virtual disk";
         if(kind=="udp") return "UDP";
         if(kind=="dns") return "DNS";
         if(kind=="bind") kind="bind mount";

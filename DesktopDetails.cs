@@ -363,6 +363,27 @@ partial class Dashboard {
                 } else show("Dependencies","Unavailable");
                 if(node.Get("acceptsStop")!=null) show("Accepts stop",node.Yes("acceptsStop")?"Yes":"No");
                 break;
+            case "wsl":
+                show("WSL version",node.Str("version"));
+                foreach(var e in Sources.Map("WSL").Rows("edges").Where(e=>e.Str("a")==id && e.Str("b").StartsWith("vhdx:"))) {
+                    var disk=nodes.Map(e.Str("b"));
+                    show(Sentence(e.Str("relation")),disk.Str("hostVolume")+"    ·    "+Capacity(disk.Get("allocatedBytes"))+" on disk");
+                }
+                if(node.ContainsKey("diskStatus")) show("System disk",node.Str("diskStatus"));
+                if(node.ContainsKey("dataStatus")) show("Data disk",node.Str("dataStatus"));
+                break;
+            case "vhdx":
+                show("Host volume",node.Str("hostVolume"));
+                show("Size on disk",Capacity(node.Get("allocatedBytes")));
+                show("File length",Capacity(node.Get("fileBytes")));
+                var delta=snapshot.Map("summaries").Map(id).Get("allocationDelta24h");
+                if(delta!=null) {
+                    double bytes=Convert.ToDouble(delta);
+                    show("24h change",(bytes<0?"−":bytes>0?"+":"")+Capacity(Math.Abs(bytes))+"    ·    Hourly averages");
+                }
+                show("Source",node.Str("role"));
+                show("Guest free space","Not measured");
+                break;
             case "disk": case "drive": case "partition":
                 if(node.Get("FreeSpace")!=null && node.Num("Size")>0)
                     show("Free space",Capacity(node.Get("FreeSpace"))+"    ("+(node.Num("FreeSpace")/node.Num("Size")).ToString("0.#%")+")");

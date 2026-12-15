@@ -149,6 +149,7 @@ partial class Dashboard {
             case "dns": return "DNS record";
             case "proxy": return "Proxy route";
             case "wsl": return "WSL distribution";
+            case "vhdx": return "Virtual disk";
             default: return Sentence(kind);
         }
     }

@@ -30,6 +30,7 @@ POCKETRISU_IMAGES = {
 }
 YAML_STACKS = {"local-proxy":"nginx-proxy-manager","local-webui":"open-webui","whispersubs-worker":"whispersubs-worker"}
 REVIEW_PROJECTS = {
+    "dashboarr": ROOTS[0]/"dashboarr"/"compose.yaml",
     "local-monitoring": ROOTS[0]/"uptime-kuma"/"compose.yaml",
     "local-databases": ROOTS[0]/"databases"/"compose.yaml",
     "local-ai": ROOTS[0]/"ollama"/"compose.yaml",
@@ -193,6 +194,16 @@ def service_target(row):
         return f"compose/{project}/{service}"
 
 
+def flare_migration(row,paths,hashes,owner):
+    folder = ROOTS[0]/"standalone-migration"
+    return (row[6:8]==["standalone-migration","flaresolverr"] and row[1]=="/flaresolverr"
+            and owner["state"]=="Different file chain"
+            and paths==[folder/"stage-20261123-155616"/"compose.generated.json"]
+            and hashes==["00cf7513a89ca38b0e6fa0fff3c4e224bc9b54a56d26ffab50245353a47f52fd"]
+            and Path(owner["files"][0])==folder/"compose.canonical.json"
+            and row[19]=="b54931f13c822267a50ce298b08ba136c6f276c0755b03efaf770461608ab586")
+
+
 def bindings(rows, *, review=False):
     policy = maintenance.policy()
     projects = deployment_map()
@@ -236,6 +247,8 @@ def bindings(rows, *, review=False):
             project_only = external and row[7]=="awac-gateway" and entry and entry.get("Services")==["ollama"]
             # For the gateway, use only the validated project files of the listed Ollama service.
             owner = owner_files(entry,"ollama" if project_only else row[7],paths)
+            if flare_migration(row,paths,hashes,owner):
+                owner["state"] = "Reviewed migration"
             if (review and not entry and target=="compose/pocketrisu/pocketrisu"
                     and paths==[REVIEW_PROJECTS["pocketrisu"]]):
                 owner = dict(state="Runtime file only")

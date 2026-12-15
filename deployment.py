@@ -893,17 +893,77 @@ def patch_preferences(original,service,values):
     return prior,encode()
 
 
-def canonical_service(target,item):
+def canonical_service(target,policy,chain):
     return (target[8:] in RESTART_SERVICES and target.split("/")[1] in ("unowned-services","standalone-migration")
-            and item.get("policy")=="ManualRegistry"
-            and item["owner"]["state"] in ("Same files","Map has additional layers"))
+            and policy=="ManualRegistry"
+            and (chain in ("Same files","Map has additional layers") or
+                 chain=="Reviewed migration" and target=="compose/standalone-migration/flaresolverr"))
+
+
+def verify_flare_migration(row,paths,original,model):
+    # Reconstruct the creation hash in memory. Never pass the migration archive to Compose.
+    data = json.loads(original)
+    spec = data["services"]["flaresolverr"]
+    if (spec["container_name"]!=row[1].lstrip("/") or spec["image"]!=row[3] or
+            [mapping.memory_bytes(spec[k]) for k in ("mem_limit","memswap_limit")]!=row[20:22] or
+            spec["restart"] not in POLICIES or not isinstance(spec["environment"],list)):
+        raise ValueError
+    for key in ("mem_limit","memswap_limit"):
+        del spec[key]
+    spec.update(container_name="local-flaresolverr",restart="unless-stopped")
+    env = spec["environment"]
+    for key,initial in (("TZ","Asia/Amman"),("LANG","C.UTF-8")):
+        matches = [i for i,line in enumerate(env) if line.partition("=")[0]==key]
+        if len(matches)!=1 or env[matches[0]].partition("=")[2] not in PREFERENCES[key]:
+            raise ValueError
+        env[matches[0]] = key+"="+initial
+    hashes = mapping.project_config(row[6],paths,hashes=True,replacement=json.dumps(data))
+    if hashes.get(row[7])!=row[19] or mapping.alias_changes(row,model)!=[
+            dict(network="local-ai-network",alias="local-flaresolverr",side="Docker only")]:
+        raise ValueError
+
+
+DASHBOARR = "compose/dashboarr/dashboarr-backend"
+
+
+def dashboarr_policy(raw):
+    # Check the entire reviewed YAML with only the policy normalized. Never resolve credentials.
+    pattern = rb'(?m)^    restart: (unless-stopped|always|on-failure|"no")(?=\r?$)'
+    matches = re.findall(pattern,raw)
+    normalized = re.sub(pattern,b"    restart: unless-stopped",raw)
+    if len(matches)!=1 or hashlib.sha256(normalized).hexdigest()!="df575b707934fa161ce114c23793a9d448c0746bd61f24c5d7f56810b8cbab73":
+        raise ValueError("Dashboarr YAML changed. Review the file before editing its restart policy.")
+    return matches[0].decode().strip('"')
+
+
+def file_services(db,rows):
+    services = mapping.registry(db,rows)
+    path = mapping.REVIEW_PROJECTS["dashboarr"]
+    row = next((r for r in rows if r[6:8]==["dashboarr","dashboarr-backend"]),None)
+    if not single_service(row,rows) or row[1]!="/dashboarr-backend" or row[4]!="running" or row[15]!=str(path):
+        return services
+    projects = mapping.deployment_map()
+    if not projects or "dashboarr" in projects:
+        return services
+    try:
+        text,stamp = network.read_config(path)
+        policy = dashboarr_policy(text.encode())
+        if (hashlib.sha256(text.encode()).hexdigest()!=stamp or path.stat().st_nlink!=1
+                or compose_document(text)["services"][row[7]]["image"]!=row[3]):
+            return services
+    except maintenance.READ_ERRORS:
+        return services
+    source = hashlib.sha256(json.dumps([row[0],row[2],row[19],stamp]).encode()).hexdigest()
+    services[DASHBOARR] = dict(uid="container:"+row[0],source=source,observed={},policyOnly=True,
+                               fileRestartPolicy=policy,owner=dict(state="Runtime file only",files=[str(path)]))
+    return services
 
 
 def compose_settings(db,rows):
-    services = mapping.registry(db,rows)
+    services = file_services(db,rows)
     files = {}
     for target,item in services.items():
-        if not canonical_service(target,item):
+        if not canonical_service(target,item.get("policy"),item.get("owner",{}).get("state")):
             continue
         _,project,service = target.split("/")
         path = mapping.ROOTS[0]/project/"compose.canonical.json"
@@ -930,7 +990,7 @@ def compose_settings(db,rows):
 
 def file_plan(db,draft,restore=None):
     rows = docker()
-    services = mapping.registry(db,rows)
+    services = file_services(db,rows)
     if restore:
         target = restore["serviceTarget"]
         current = services.get(target,{})
@@ -938,7 +998,8 @@ def file_plan(db,draft,restore=None):
     policy = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"restart"}
     target,values,item = mapping.checked_service(dict(draft,values={}) if policy else draft,services)
     _,project,service = target.split("/")
-    if not canonical_service(target,item):
+    yaml_policy = target==DASHBOARR and item.get("policyOnly") and policy
+    if not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if row[5]!="healthy" or row[17]:
@@ -952,15 +1013,28 @@ def file_plan(db,draft,restore=None):
     control.check_recovery(last,"set")
     paths = [Path(p) for p in item["owner"]["files"]]
     path = paths[0]
-    if path!=mapping.ROOTS[0]/project/"compose.canonical.json" or path.stat().st_nlink!=1:
+    expected = mapping.REVIEW_PROJECTS["dashboarr"] if yaml_policy else mapping.ROOTS[0]/project/"compose.canonical.json"
+    if path!=expected or path.stat().st_nlink!=1:
         raise ValueError("Choose the original canonical Compose file.")
     try:
         stamps = [network.read_config(p)[1] for p in paths]
         original = network.read_config(path)[0].encode()
         if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[0]:
             raise ValueError
-        before,candidate = patch_preferences(original,service,values)
-        model,hashes,unresolved = mapping.read_project(project,paths)
+        if yaml_policy:
+            before = {"restart":dashboarr_policy(original)}
+            if before==values:
+                raise ValueError
+            literal = '"no"' if values["restart"]=="no" else values["restart"]
+            candidate = re.sub(rb'(?m)^    restart: [^\r\n]+',b"    restart: "+literal.encode(),original)
+            if dashboarr_policy(candidate)!=values["restart"]:
+                raise ValueError
+            model,hashes,unresolved = mapping.project_config(project,paths),{},0
+        else:
+            before,candidate = patch_preferences(original,service,values)
+            model,hashes,unresolved = mapping.read_project(project,paths)
+        if item["owner"]["state"]=="Reviewed migration":
+            verify_flare_migration(row,paths,original,model)
         spec = model["services"][service]
         settings = spec if policy else spec["environment"]
         if unresolved or any(settings.get(k)!=v for k,v in before.items()):

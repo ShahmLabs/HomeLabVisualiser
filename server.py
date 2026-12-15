@@ -671,9 +671,8 @@ class Handler(BaseHTTPRequestHandler):
                     docker_changed.set()
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
-                    result["fileEditable"] = bool(result.get("override") and result["target"][8:] in deployment.RESTART_SERVICES
-                        and result["policy"]=="ManualRegistry" and result["fileChain"] in ("Same files","Map has additional layers")
-                        and result["target"].split("/")[1] in ("standalone-migration","unowned-services"))
+                    result["fileEditable"] = bool(result.get("override") and deployment.canonical_service(
+                        result["target"],result["policy"],result["fileChain"]))
                     if result["model"].get("aliasChanges"):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/check-save":

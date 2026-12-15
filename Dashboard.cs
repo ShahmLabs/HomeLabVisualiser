@@ -760,6 +760,7 @@ partial class Dashboard : Form {
             if(page=="Backups" && variableOwner!="") request=new {action="list",disk=variableOwner};
             var result=await Api(route,request,true);
             if(id!=generation || IsDisposed) return;
+            if(page=="Compose") foreach(var key in result.Keys.Where(k=>result.Map(k).Yes("policyOnly")).ToArray()) result.Remove(key);
             extra=result; Populate();
         } catch(Exception ex) {
             if(id!=generation || IsDisposed) return;

@@ -671,6 +671,8 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if "fileValue" in r:
             row.update(fields(r,"fileValue fileDiffers"))
+        if r["adapter"]=="restart" and r.get("basePolicy"):
+            row["fileTarget"] = "compose/"+r["target"].split("/",1)[1]
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
         if r["adapter"]=="ollama":
@@ -971,6 +973,10 @@ def remember(adapter, approval):
     view["impact"] = IMPACT[adapter]
     if adapter=="config":
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
+        if plan["fileChain"]=="Reviewed migration":
+            view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
+        elif plan["fileChain"]=="Runtime file only":
+            view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
     if adapter in ("restart","power","idle"):
         view["identity"] = plan["identity"]
     if adapter=="power":
@@ -1514,9 +1520,9 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str]) -> dict[str,Any]:
-    """Preview existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a canonical Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target from homelab_settings. Docker stays unchanged."""
-    editor = api("registry")["editors"].get(target)
-    if not target.startswith("compose/") or not editor or not values:
+    """Preview existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Docker stays unchanged."""
+    editor = api("compose").get(target)
+    if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")
     draft = dict(target=target,source=editor["source"],version=editor.get("version",0),values=values)
     return remember("config",api("config/preview",draft))

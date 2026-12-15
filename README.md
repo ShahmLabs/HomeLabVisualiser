@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.209
+# Homelab Visualizer 0.210
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -361,7 +361,7 @@ For a Kuma push check, open the monitor and choose **Task**, **Container**, **Se
 
 When Docker disk cleanup fails while waiting only for Docker Desktop Autostart, open **Incidents → Autostart task** to review the launcher. The collector matches a complete coordination log block to a failed scheduler run. It reports recovery task counts and whether the engine answered during recovery. These describe that run only. MCP includes `compaction` in the matching task run and incident failure.
 
-In **Operations → Task verification**, open **HEVC Unattended Coordinator → Timeline**. The latest recognized HEVC log message has its own timestamp alongside scheduler events. A maintenance pause can end with a zero exit code. A staging check can refer to a previous commit. Neither proves a new encode. MCP returns the same message in `homelab_task_runs` as `hevcLog`.
+In **Operations → Task verification**, open **HEVC Unattended Coordinator → Timeline**. The latest recognized HEVC log message has its own timestamp alongside scheduler events. A maintenance pause can end with a zero exit code. A staging check can refer to a previous commit. Neither proves a new encode. MCP returns the same message in `homelab_task_runs` as `hevcLog`. FFmpeg samples show media position and speed for one pass. These timestamps can reset between passes. **Check waits** also shows the latest recognized WhisperSubs sync result and HEVC reading when those tasks were named in the timeout. A log entry cannot establish current scheduler state.
 
 The collector retains up to 20 scheduler events for this task separately. It requires one RunOnce log within ten seconds of a recorded start and checks the filename, process ID in the header and expected script. This is a time match. Only known labels and timestamps from the last 64 KiB are shown. Missing or ambiguous evidence leaves the scheduler record alone.
 

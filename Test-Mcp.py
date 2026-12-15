@@ -235,7 +235,13 @@ async def check(entry):
                 assert capacity["values"]==dict(capacity["before"],**archives["suggestedLimits"])
                 assert (await call("apply",fingerprint=capacity["fingerprint"]))["applied"] is False
                 assert (await call("backups"))["limits"]==archives["limits"]
-            assert set(history["retained"])=={"samples","heartbeats"}
+            assert set(history["retained"])=={"samples","heartbeats","hardware"}
+            if history["retained"]["hardware"] and status["collectors"]["Windows"]["status"]=="Current":
+                host = (await call("components",kind="host",source="Windows"))["rows"][0]
+                hardware = (await call("component",id=host["id"]))["hardware"]
+                assert hardware["scans"] and hardware["metrics"]
+                for metric in hardware["metrics"].values():
+                    assert metric["samples"]<=hardware["scans"] and metric["median"]<=metric["p95"]<=metric["peak"]
             limits = await call("preview",target="monitoring",values={"historyHours":1 if history["stored"]!=1 else 24})
             assert "heartbeats" in limits["historyExpiry"]["rows"]
             assert (await call("apply",fingerprint=limits["fingerprint"]))["applied"] is False

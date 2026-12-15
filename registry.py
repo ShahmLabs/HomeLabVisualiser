@@ -617,6 +617,7 @@ def read(db, docker, snapshot, variables_only=False):
         retained = {}
         if snapshot.get("effective"):
             samples = dict(samples=db.execute("SELECT count(*) FROM samples").fetchone()[0],
+                           hardware=db.execute("SELECT count(*) FROM hardware").fetchone()[0],
                            heartbeats=db.execute("SELECT count(*) FROM heartbeats").fetchone()[0])
             retained = dict(historyHours=samples,historyThousands=samples,
                             historyDays=dict(hourly=db.execute("SELECT count(*) FROM hourly").fetchone()[0]),

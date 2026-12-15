@@ -87,6 +87,7 @@ class SettingsTests(unittest.TestCase):
             scan(db,{"Docker":lambda:[]})
             with db:
                 db.execute("INSERT INTO samples VALUES(?,?,1,2)",(now-3601,"old"))
+                db.execute("INSERT INTO hardware VALUES(?,?)",(now-3601,'{"gpu":0}'))
                 db.executemany("INSERT INTO heartbeats VALUES(?,?,1,'up')",
                                [(uid,now-i) for uid in ("a","b","c") for i in range(334)])
                 db.execute("INSERT INTO hourly VALUES(?, 'old','cpu',1,1)",(now//3600-25,))
@@ -97,7 +98,7 @@ class SettingsTests(unittest.TestCase):
             limits = dict(historyHours=1,historyThousands=1,historyDays=1,historyIncidents=25,historyChanges=25)
             approval = settings.preview(db,dict(revision=0,values=limits))
             self.assertEqual(approval["plan"]["historyExpiry"]["rows"],
-                             dict(samples=1,heartbeats=3,hardware=0,hourly=1,incidents=1,events=2,changes=0))
+                             dict(samples=1,heartbeats=3,hardware=1,hourly=1,incidents=1,events=2,changes=0))
             self.assertEqual(db.execute("SELECT count(*) FROM heartbeats").fetchone()[0],1002)
             settings.apply(db,approval)
             cached_snapshot(db)

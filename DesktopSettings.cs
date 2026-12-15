@@ -3784,6 +3784,7 @@ partial class Dashboard {
     static string HistoryLabel(string key) {
         switch(key) {
             case "samples":return "Resource samples";
+            case "hardware":return "Host hardware samples";
             case "heartbeats":return "Monitor heartbeats";
             case "hourly":return "Hourly summaries";
             case "incidents":return "Closed incidents";

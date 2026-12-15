@@ -365,6 +365,19 @@ def brief(snapshot, uid):
                 add(f"{'CPU' if field == 'cpu' else 'Memory'} usage {value:.1f}%",
                     "Compare the latest sample with the hour trend before inferring sustained pressure.",
                     "Stats" if kind == "container" else key, "resources")
+        if kind=="host" and key=="Windows":
+            activity = source.get("activity",{})
+            for labels,check in (
+                ({"gpu":"GPU load %","memoryBusy":"VRAM busy %","vram":"VRAM used MiB"},
+                 "Compare with AWAC placement. Host GPU use alone cannot identify the owner."),
+                ({"cpuTemp":"CPU °C","gpuTemp":"GPU °C","cpuPower":"CPU W","gpuPower":"GPU W"},
+                 "Check the sensor history before inferring sustained load or throttling."),
+                ({"download":"Receive B/s","upload":"Send B/s"},
+                 "These are host interface totals. Check endpoint activity before attributing traffic.")):
+                parts = [f"{label} {activity[k]:g}" for k,label in labels.items()
+                         if type(activity.get(k)) in (int,float) and math.isfinite(activity[k])]
+                if parts:
+                    add(", ".join(parts),check,key,"resources")
         if kind == "container" and key == "Docker" and available and node.get("state") == "running":
             usage = [v for _, _, v in snapshot.get("trends", {}).get(uid, [])
                      if type(v) in (float, int) and math.isfinite(v) and v >= 0]

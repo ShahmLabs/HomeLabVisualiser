@@ -539,7 +539,7 @@ def homelab_preview_dns(component_id: str, ttl: int) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600,21600,86400]=3600) -> dict[str,Any]:
-    """Read scoped evidence, relations and recent resource or latency samples. Possible relationships remain inferred."""
+    """Read scoped evidence, relations and recent resource or latency samples. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Possible relationships remain inferred."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
@@ -558,6 +558,25 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                     node=rows[other],source=source,freshness=freshness(snap,source)))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
                   observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
+    if node["kind"]=="host" and item["source"]=="Windows":
+        data = api("trend",dict(uid="visualizer:hardware",seconds=seconds))
+        points = data["points"]
+        recent = (points and freshness(snap,"Windows")=="Current" and
+                  0<=data["end"]-points[-1]["at"]<=2*snap["effective"]["pollSeconds"]+30)
+        metrics = {}
+        units = dict(gpu="%",memoryBusy="%",vram="MiB",gpuTemp="°C",cpuTemp="°C",
+                     gpuPower="W",cpuPower="W",download="B/s",upload="B/s")
+        for name in sorted({k for row in points for k in row}):
+            if name not in units and not re.fullmatch(r"(read|write) \d+(?: [A-Za-z]:)*",name):
+                continue
+            values = sorted(row[name] for row in points if type(row.get(name)) in (int,float) and math.isfinite(row[name]))
+            if values:
+                latest = points[-1].get(name)
+                metrics[name] = dict(unit=units.get(name,"B/s"),samples=len(values),
+                    latest=latest if recent and type(latest) in (int,float) and math.isfinite(latest) else None,
+                    median=statistics.median(values),p95=values[math.ceil(.95*len(values))-1],peak=values[-1])
+        result["hardware"] = dict(seconds=seconds,scans=len(points),last=points[-1]["at"] if points else None,
+                                  status="Current" if recent else "Stale" if points else "Unavailable",metrics=metrics)
     if node["kind"] in ("listener","udp"):
         result["observed"].update(fields(node,"address port scope"))
         if "ports" in node:

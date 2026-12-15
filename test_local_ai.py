@@ -108,6 +108,16 @@ class BriefTests(unittest.TestCase):
         self.snapshot["sources"]["Proxy"]["edges"].append(dict(a="p", b="other", relation="proxies to"))
         self.assertNotIn("Docker probe", str(ai.brief(self.snapshot, "m")["facts"]))
 
+    def test_host_sensors_only_include_current_numeric_readings(self):
+        source = self.snapshot["sources"]["Windows"]
+        source.update(nodes={"host:id":dict(kind="host")},samples={"host:id":dict(cpu=1)},
+                      activity=dict(gpu=0,gpuTemp="private",download=1024,other="private"))
+        result = ai.brief(self.snapshot,"host:id")
+        self.assertIn("GPU load % 0",str(result["facts"]))
+        self.assertNotIn("private",str(result))
+        source["pending"] = True
+        self.assertNotIn("GPU load",str(ai.brief(self.snapshot,"host:id")))
+
     def test_execution_brief_only_reports_scoped_sync_counts(self):
         name = "private"
         node = dict(name=name,kind="execution",state="Action needs review")

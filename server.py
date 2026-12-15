@@ -383,6 +383,8 @@ def publish(body):
     name = "Local\\HomelabData-"+hashlib.sha256(str(DATA).upper().encode()).hexdigest()[:24]
     try:
         event = _winapi.OpenEventW(2,False,name)  # EVENT_MODIFY_STATE
+        if not event:
+            return
         try:
             _winapi.SetEvent(event)
         finally:

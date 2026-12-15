@@ -2257,6 +2257,23 @@ class InventoryTests(unittest.TestCase):
         forecast_results(self.db,snap,{},now+86401)
         self.assertFalse(self.db.execute("SELECT 1 FROM forecasts").fetchone())
 
+    def test_container_forecast_requires_a_live_running_sample(self):
+        from monitoring import forecast_results
+        from unittest.mock import patch
+        uid = "container:worker"
+        docker = dict(observed=86400,nodes={uid:dict(state="running")})
+        stats = dict(observed=86400,samples={uid:dict(memory=0)})
+        snap = dict(sources={"Stats":stats,"Docker":docker})
+        with patch("network.time.time",return_value=86400):
+            for when,state in [(85000,"running"),(86400,"exited"),(86400,"running")]:
+                stats["observed"] = when
+                docker["nodes"][uid]["state"] = state
+                data = {uid:dict(memory=dict(end=86400,target=104400,estimate=10,lower=8,upper=12,unit="percent"))}
+                forecast_results(self.db,snap,data,86400)
+                expected = when==86400 and state=="running"
+                self.assertEqual("memory" in data[uid],expected)
+                self.assertEqual(bool(self.db.execute("SELECT 1 FROM forecasts").fetchone()),expected)
+
     def test_forecast_warning_uses_lower_bound_hysteresis_and_cooldown(self):
         import time
         from monitoring import forecast_alerts

@@ -1198,6 +1198,15 @@ def trend(db, request):
 def forecast_results(db, snapshot, estimates, now):
     hour = int(now//3600)
     db.execute("DELETE FROM forecasts WHERE issued<?",(now-86400,))
+    # A current Docker inventory alone does not confirm current container memory.
+    docker = snapshot["sources"].get("Docker",{})
+    stats = snapshot["sources"].get("Stats",{})
+    live = fresh(snapshot,docker) and fresh(snapshot,stats) and not stats.get("reused")
+    for uid,entry in estimates.items():
+        if uid.startswith("container:") and "memory" in entry and (
+                not live or docker["nodes"].get(uid,{}).get("state")!="running"
+                or stats.get("samples",{}).get(uid,{}).get("memory") is None):
+            entry.pop("memory")
     # Keep the first published estimate. A later refit is not the original prediction.
     for name in ("Windows","Stats","WSL"):
         source = snapshot["sources"].get(name,{})

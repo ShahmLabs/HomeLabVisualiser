@@ -944,7 +944,7 @@ partial class Dashboard : Form {
         if(loading!=null) { loading.Dispose(); loading=null; }
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
-        if(expandedCharts) { ClearActivity(); expandedCharts=containerIO=false; chartScroll.AutoScrollPosition=Point.Empty; }
+        if(expandedCharts) { ClearActivity(); expandedCharts=false; chartScroll.AutoScrollPosition=Point.Empty; }
         if(key=="Topology map") wholeMap=!direct;
         if(preferences!=null) { preferences.Dispose(); preferences=null; }
         tours.Visible=!training && key=="Preferences";

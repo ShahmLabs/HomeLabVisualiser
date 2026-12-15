@@ -153,7 +153,9 @@ partial class Dashboard {
     readonly Panel chartScroll=new Panel {AutoScroll=true}, chartStack=new Panel();
     readonly Label activityStatus=Caption("",Small,Hint);
     readonly System.Collections.Generic.List<Panel> activityPlots=new System.Collections.Generic.List<Panel>();
-    bool expandedCharts,containerIO;
+    readonly Label ioStatus=Caption("",Small,Hint);
+    readonly System.Collections.Generic.List<Panel> ioPlots=new System.Collections.Generic.List<Panel>();
+    bool expandedCharts;
     int activityRequest,activityRange;
     string activityUid;
     double activityScan;
@@ -198,57 +200,67 @@ partial class Dashboard {
     void ClearActivity() {
         activityRequest++;
         activityUid=null;
-        DisposeActivityPlots();
+        DisposeActivityPlots(ioPlots);
+        DisposeActivityPlots(activityPlots);
     }
 
-    void DisposeActivityPlots() {
-        foreach(var panel in activityPlots) panel.Dispose();
-        activityPlots.Clear();
+    void DisposeActivityPlots(System.Collections.Generic.List<Panel> plots) {
+        foreach(var panel in plots) panel.Dispose();
+        plots.Clear();
     }
 
-    void ToggleActivity(bool io) {
-        bool open=!expandedCharts || containerIO!=io;
+    void ToggleActivity() {
         ClearActivity();
-        expandedCharts=open;
-        containerIO=open && io;
+        expandedCharts=!expandedCharts;
         chartScroll.AutoScrollPosition=Point.Empty;
-        activityStatus.Text="";
+        activityStatus.Text=ioStatus.Text="";
         Arrange();
-        if(open) LoadActivity();
+        if(expandedCharts) LoadActivity();
     }
 
-    async void LoadActivity() {
+    void LoadActivity() {
         if(!expandedCharts || IsDisposed) return;
-        bool io=containerIO;
-        string uid=io?(Selected!=null && Selected.id.StartsWith("container:")?"io:"+Selected.id.Substring(10):""):"visualizer:hardware";
+        string uid=page=="Containers" && !training && Selected!=null && Selected.id.StartsWith("container:")?
+            "io:"+Selected.id.Substring(10):"";
         double scan=snapshot.Num("scannedAt");
-        if(uid==activityUid && activityRange==rangeIndex && activityScan==scan) return;
+        bool reload=activityUid==null || activityRange!=rangeIndex || activityScan!=scan;
+        if(!reload && uid==activityUid) return;
         if(uid!=activityUid || activityRange!=rangeIndex) {
-            if(uid!=activityUid) { ClearActivity(); chartScroll.AutoScrollPosition=Point.Empty; }
-            activityStatus.Text=uid==""?"Select a container":"Loading activity…";
-            Arrange();
+            DisposeActivityPlots(ioPlots);
+            chartScroll.AutoScrollPosition=Point.Empty;
+            ioStatus.Text=uid==""?"Select a container":"Loading container I/O…";
         }
+        if(activityUid==null || activityRange!=rangeIndex) activityStatus.Text="Loading host activity…";
         activityUid=uid; activityRange=rangeIndex; activityScan=scan;
-        if(uid=="") return;
-        int request=++activityRequest;
+        Arrange();
+        if(reload) LoadPlots("visualizer:hardware",activityRequest,rangeIndex,scan);
+        if(uid!="") LoadPlots(uid,activityRequest,rangeIndex,scan);
+    }
+
+    async void LoadPlots(string uid,int request,int range,double scan) {
+        bool io=uid!="visualizer:hardware";
+        var plots=io?ioPlots:activityPlots;
+        var status=io?ioStatus:activityStatus;
+        Func<bool> current=()=>!IsDisposed && request==activityRequest && range==activityRange &&
+            scan==activityScan && (!io || uid==activityUid);
         try {
-            int seconds=windows[rangeIndex];
+            int seconds=windows[range];
             var data=training?TourHardware(seconds):await Api("trend",new {uid,seconds});
-            if(IsDisposed || request!=activityRequest) return;
+            if(!current()) return;
             seconds=Math.Min(seconds,3600*Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24));
             var rows=data.Rows("points").ToArray();
             double end=data.Num("end");
-            activityStatus.Text=(io?"Container I/O":"Windows host")+"    ·    "+(rows.Length==0?
+            status.Text=(io?"Container I/O":"Windows host")+"    ·    "+(rows.Length==0?
                 (io?"No paired Docker samples in this range":"Waiting for a Windows scan"):"Last sample "+When(rows.Last().Get("at")));
-            sensorMissing=!io && (rows.Length==0 || rows.Last().Get("cpuTemp")==null || rows.Last().Get("cpuPower")==null);
-            DisposeActivityPlots();
+            if(!io) sensorMissing= (rows.Length==0 || rows.Last().Get("cpuTemp")==null || rows.Last().Get("cpuPower")==null);
+            DisposeActivityPlots(plots);
             var cursors=new System.Collections.Generic.List<Action<Obj>>();
             Action<string,string,string[]> add=(name,unit,keys)=>{
                 if(!io && (unit=="W" && display.Yes("hidePower") || keys.Any(k=>k.EndsWith("Temp")) && display.Yes("hideTemps") ||
                     name.StartsWith("Disk ") && display.Yes("hideDisks") || name=="Network" && display.Yes("hideNetwork"))) return;
                 if(!io && !rows.Any(row=>keys.Any(k=>row.Get(k)!=null))) return;
                 var panel=HardwarePlot(name,unit,keys,rows,end,seconds,cursors);
-                activityPlots.Add(panel); chartStack.Controls.Add(panel);
+                plots.Add(panel); chartStack.Controls.Add(panel);
             };
             if(io) {
                 add("Network","KiB/s",new[]{"receive","send"});
@@ -271,9 +283,9 @@ partial class Dashboard {
             }
             Arrange();
         } catch(Exception) {
-            if(!IsDisposed && request==activityRequest) {
-                ClearActivity();
-                activityStatus.Text="Activity unavailable. Refresh to retry.";
+            if(current()) {
+                DisposeActivityPlots(plots);
+                status.Text=(io?"Container I/O":"Host activity")+" unavailable. Refresh to retry.";
                 Arrange();
             }
         }
@@ -394,17 +406,16 @@ partial class Dashboard {
         return panel;
     }
 
-    readonly Button hardware=ActionButton("Expand"),ioCharts=ActionButton("I/O");
+    readonly Button hardware=ActionButton("Expand");
     void CreateCharts() {
-        hardware.Click+=delegate { ToggleActivity(containerIO); };
-        ioCharts.AccessibleName="Container network and block I/O charts";
-        ioCharts.Click+=delegate { ToggleActivity(true); };
+        hardware.Click+=delegate { ToggleActivity(); };
+        chartStack.Controls.Add(ioStatus);
         chartScroll.Controls.Add(chartStack);
         chartStack.Controls.Add(activityStatus);
         chartStack.Controls.Add(sensorButton);
         sensorButton.AccessibleName="Read CPU package sensors as administrator for up to one hour";
         sensorButton.Click+=delegate { ToggleSensors(); };
-        metrics.Controls.AddRange(new Control[]{chartScroll,hardware,chartSummary,scanSettings,ioCharts});
+        metrics.Controls.AddRange(new Control[]{chartScroll,hardware,chartSummary,scanSettings});
         scanSettings.Click+=async delegate {
             if(training) { TourNavigate("Settings"); return; }
             int view=generation;
@@ -460,9 +471,7 @@ partial class Dashboard {
         chartSummary.Visible=scanSettings.Visible=CollectorCharts || page=="Containers";
         scanSettings.Text=page=="Containers"?"Restart alert":"Scan settings";
         scanSettings.SetBounds(start-D(134),D(5),D(122),D(32));
-        ioCharts.Visible=page=="Containers";
-        ioCharts.SetBounds(start-D(196),D(5),D(54),D(32));
-        chartSummary.SetBounds(0,0,start-D(ioCharts.Visible?204:142),D(42));
+        chartSummary.SetBounds(0,0,start-D(142),D(42));
         for(int i=0;i<4;i++) {
             ranges[i].Visible=!Latency;
             var parent=metrics;
@@ -482,21 +491,30 @@ partial class Dashboard {
         var host=expandedCharts?metrics:halves[1];
         if(hardware.Parent!=host) host.Controls.Add(hardware);
         hardware.SetBounds(expandedCharts?w-D(92):width-D(89),D(expandedCharts?5:6),D(expandedCharts?92:78),D(expandedCharts?32:29));
+        ioStatus.Visible=expandedCharts && page=="Containers" && !training;
         activityStatus.Visible=expandedCharts;
-        sensorButton.Visible=expandedCharts && !containerIO && !training && (sensorStop!=null ||
+        sensorButton.Visible=expandedCharts && !training && (sensorStop!=null ||
             sensorMissing && System.IO.File.Exists(@"C:\Program Files (x86)\FanControl\LibreHardwareMonitorLib.dll"));
         int bottom=height;
         if(expandedCharts) {
+            Action<System.Collections.Generic.List<Panel>> layout=panels=>{
+                for(int i=0;i<panels.Count;i+=2) {
+                    int rowWidth=i+1==panels.Count?available:width;
+                    int rowHeight=height+D(23*panels.Skip(i).Take(2).Max(p=>LegendLines((int)p.Tag,rowWidth)));
+                    for(int j=0;j<2 && i+j<panels.Count;j++)
+                        panels[i+j].SetBounds(j*(width+D(12)),bottom,rowWidth,rowHeight);
+                    bottom+=rowHeight+D(10);
+                }
+            };
+            if(ioStatus.Visible) {
+                ioStatus.SetBounds(0,bottom,available,D(32));
+                bottom+=D(32);
+                layout(ioPlots);
+            }
             activityStatus.SetBounds(0,bottom,available-D(sensorButton.Visible?159:0),D(32));
             sensorButton.SetBounds(available-D(150),bottom+D(2),D(150),D(28));
             bottom+=D(32);
-            for(int i=0;i<activityPlots.Count;i+=2) {
-                int rowWidth=i+1==activityPlots.Count?available:width;
-                int rowHeight=height+D(23*activityPlots.Skip(i).Take(2).Max(p=>LegendLines((int)p.Tag,rowWidth)));
-                for(int j=0;j<2 && i+j<activityPlots.Count;j++)
-                    activityPlots[i+j].SetBounds(j*(width+D(12)),bottom,rowWidth,rowHeight);
-                bottom+=rowHeight+D(10);
-            }
+            layout(activityPlots);
         }
         chartStack.Size=new Size(available,bottom);
         for(int i=0;i<(Latency?1:2);i++) {
@@ -527,7 +545,6 @@ partial class Dashboard {
             recent=recent.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])<=snapshot.Num("scannedAt")).ToArray();
         } else fresh=Fresh(Latency?"Kuma":page=="Overview"?"Windows":"Stats") && (page!="Containers" || Fresh("Docker"));
         if(page=="Containers") {
-            ioCharts.Enabled=uid.StartsWith("container:");
             var window=nodes.Map(uid).Map("restartWindow");
             string limit=window.Num("threshold")==0?"Alerts off":"Alert at "+window.Str("threshold")+" in 15 min";
             chartSummary.Text=uid==""?"Select a container":!Fresh("Docker")?"Docker stale":

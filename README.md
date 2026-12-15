@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.234
+# Homelab Visualizer 0.235
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -356,6 +356,10 @@ Mappings require matching Docker mounts and a unique alias or DNS name on a shar
 ## Windows automation and WSL
 
 For Nginx Proxy Manager, open **Containers → Manage → Compose file** to edit the saved time zone or restart policy. The reviewed installation uses different Docker and deployment-map overrides. Preview validates both lists. If the deployment map omits Docker’s port override, choose **Review port mismatch** to preview adding it while preserving the rename override. MCP accepts `{"portOverride":"Included"}` through `homelab_preview_compose_file`. The repair checks the running ports, aliases, image, volumes, supported environment values and limits. The current Compose hash still differs. The earlier memory limits reproduce the Docker hash with its runtime file list. The corrected map also needs the original container name and network aliases to reproduce that hash. Reversing this repair in History can widen HTTP exposure and narrow HTTPS access on a later deployment. File edits leave listeners, routes and the running container unchanged.
+
+Filter **Monitors** by group name to see its individual checks. In Inventory, open a monitor group to see direct member counts and names of down children. The group's reported state and its children can update at different times. MCP includes `groupName`, `childStates` and `downChildren` when available.
+
+The Windows scan checks the Docker cleanup coordinator file against the reviewed hashes. **Repair installed** describes the coordinator file only. Task outcomes and Kuma heartbeats remain independent.
 
 For a blocked Docker disk cleanup, open the incident or scheduled task and select **Conflicts**. Homelab compares the next two-hour cleanup with daily HEVC, torrent cleanup, WUD, Nextcloud and PhotoPrism job starts. When those schedules are confirmed, a suggested time maximizes the gap from those starts among whole-hour slots on the same day. The same view separately shows running or queued jobs, starts within two hours of the Windows scan and schedules that could not be verified. **Overlap today** identifies a currently running job that already occupied part of that time slot today. **Past overlap** shows completed runs that occupied those local hours. The estimate uses the longest observed duration for each job at all its daily starts. History coverage counts jobs with recorded durations. The collector keeps up to 40 events per competing job from the past seven days, with no extra polling. Gaps in collection can shorten that history. A gap between starts cannot guarantee an idle system. Recheck before any maintenance. MCP exposes the next scheduled comparison in `homelab_task_runs` under `schedule.cleanupWindow` and the six current task checks under `schedule.cleanupCheck`.
 

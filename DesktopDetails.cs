@@ -486,7 +486,18 @@ partial class Dashboard {
             case "backup":
                 show("Directory modified",When(node.Get("modified")));
                 show("Folders found",String.Join(", ",node.Items("sections").Select(s=>Sentence(Convert.ToString(s)))));
-                show("Integrity",node.Str("integrity","Unknown"));
+                if(node.Get("location")!=null) {
+                    show("SQL dump",Capacity(node.Get("sqlBytes")));
+                    show("Retention",node.Get("keep")==null?"Unknown":"Rank "+node.Str("rank")+"    ·    Keep newest "+node.Str("keep"));
+                    show(node.Str("location")=="Local"?"External copy":"Local copy",Fresh("Backups")?node.Str("peerCopy"):"Stale");
+                    if(node.Get("copyDisks")!=null && Fresh("Windows") && Fresh("Backups"))
+                        show("Copy locations",node.Str("copyDisks")=="Same"?"Same reported disk":"Different reported disks");
+                    if(node.Get("sharedDrive")!=null && Fresh("Windows") && Fresh("Docker") && Fresh("Backups"))
+                        show("Source disk","Shared with a PhotoPrism mount");
+                }
+                if(node.Get("verifiedFiles")!=null)
+                    show("Job log",node.Str("verifiedLocalTime")+"    ·    "+node.Str("verifiedFiles")+" SHA256 matches");
+                else show("Integrity",node.Str("integrity","Unknown"));
                 show("Restore test",node.Str("restoreTest","Unknown"));
                 break;
             case "dns":

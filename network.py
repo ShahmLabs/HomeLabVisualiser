@@ -522,6 +522,13 @@ def dependencies(sources):
             for uid,users in consumers.items() if len(users)>1 or relations[uid] & upstreams]
 
 
+def host_drive(path):
+    host = re.fullmatch(r"/run/desktop/mnt/host/([a-zA-Z])(/.*)?",path)
+    if host:
+        return host[1].upper()+":"
+    return ntpath.splitdrive(path)[0].upper() if ntpath.isabs(path) else ""
+
+
 def correlate(sources):
     docker = sources.get("Docker", {})
     dns = sources.get("DNS", {})
@@ -530,20 +537,27 @@ def correlate(sources):
     windows = sources.get("Windows", {})
     backups = sources.get("Backups", {})
     if not backups.get("error") and not windows.get("error"):
+        pairs = {}
         for uid, backup in backups.get("nodes", {}).items():
             disk = "disk:" + ntpath.splitdrive(backup["path"])[0].upper()
             if disk in windows.get("nodes", {}):
                 backups["edges"].append(dict(a=uid, relation="path on", b=disk))
                 origin = windows["nodes"][disk].get("driveId")
+                if origin and backup.get("snapshotName"):
+                    peer = pairs.setdefault(backup["snapshotName"],(origin,backup))
+                    if peer[1] is not backup:
+                        peer[1]["copyDisks"] = backup["copyDisks"] = ("Same" if peer[0]==origin else "Different")
                 for cid, service in docker.get("nodes", {}).items():
-                    if docker.get("error") or service["kind"] != "container" or service["name"] != "photoprism":
+                    if docker.get("error") or service["kind"] != "container" or service["name"] not in ("photoprism","photoprism-mariadb"):
                         continue
                     backups["edges"].append(dict(a=uid, relation="possible backup of", b=cid))
                     for edge in docker["edges"]:
                         if edge["a"] != cid or edge["relation"] != "mounts":
                             continue
-                        path = docker["nodes"][edge["b"]]["name"]
-                        volume = "disk:" + ntpath.splitdrive(path)[0].upper()
+                        mount = docker["nodes"][edge["b"]]
+                        if mount["kind"]!="bind":
+                            continue
+                        volume = "disk:" + host_drive(mount["name"])
                         if origin and origin == windows["nodes"].get(volume, {}).get("driveId"):
                             backup["sharedDrive"] = "Same reported disk as a PhotoPrism mount. Verify independent copies."
     if windows and not windows.get("error"):
@@ -560,13 +574,8 @@ def correlate(sources):
             for uid, node in source.get("nodes", {}).items():
                 if node["kind"] not in ("script", "program", "bind"):
                     continue
-                path = node["name"]
-                host = re.fullmatch(r"/run/desktop/mnt/host/([a-zA-Z])(/.*)?",path) if node["kind"]=="bind" else None
-                if host:
-                    path = host[1]+":"+(host[2] or "/")
-                drive, _ = ntpath.splitdrive(path)
-                disk = disks.get(drive.upper())
-                if disk and ntpath.isabs(path):
+                disk = disks.get(host_drive(node["name"]))
+                if disk:
                     source["edges"].append(dict(a=uid, relation="path on", b=disk))
     evidence = local.pop("socketEvidence",None)
     if local and not local.get("error") and not local.get("reused") and not local.get("pending"):

@@ -32,7 +32,7 @@ import probe
 import seerr
 import settings
 
-VERSION = 11
+VERSION = 12
 LOCK = threading.Lock()
 
 
@@ -2069,6 +2069,61 @@ def collector_elevated():
     return bool(value.value)
 
 
+def photo_dump_digest(root,name,identity):
+    folder = root/name
+    file,actual = discovery.photo_sql(folder)
+    if actual!=identity or not 1024<=actual[2]<=64*1024**2:
+        raise ValueError
+    sha = hashlib.sha256()
+    with file.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (info.st_dev,info.st_ino)!=(actual[0],actual[1]):
+            raise ValueError
+        remaining = actual[2]
+        while remaining:
+            block = stream.read(min(1024**2,remaining))
+            if not block:
+                raise ValueError
+            sha.update(block)
+            remaining -= len(block)
+        if stream.read(1) or discovery.photo_sql(folder)[1]!=identity:
+            raise ValueError
+    return sha.digest()
+
+
+def photo_checks(snapshot,compare=False):
+    source = snapshot["sources"].get("Backups",{})
+    copies = {}
+    for uid,node in source.get("nodes",{}).items():
+        name = node.get("snapshotName","")
+        if re.fullmatch(r"auto-\d{8}-\d{6}",name):
+            copies.setdefault(name,{})[node["location"]] = (uid,node)
+    checks = {}
+    if not copies or source.get("error") or source.get("pending"):
+        return checks
+    matched = compare and discovery.photo_policy()[1]
+    for name in sorted(copies,reverse=True)[:3]:
+        pair = copies[name]
+        uid,_ = pair.get("Local") or pair["External"]
+        identities = [pair.get(key,(None,{}))[1].get("sqlIdentity") for key in ("Local","External")]
+        row = checks[uid] = dict(name="PhotoPrism SQL · "+name[5:],source="Backups",status="Unknown",
+                                 observed=time.time(),fingerprint=digest(identities),
+                                 detail="Both SQL copies and a matching external volume are required")
+        if not matched or not all(identities):
+            continue
+        try:
+            local = photo_dump_digest(discovery.PHOTO_LOCAL,name,identities[0])
+            external = photo_dump_digest(discovery.PHOTO_EXTERNAL,name,identities[1])
+        except (OSError,ValueError):
+            row["detail"] = "Dump unavailable, changed or outside 1 KiB to 64 MiB"
+            continue
+        if local==external:
+            row.update(status="Passed",detail="Local and external SQL match by SHA256 · Restore untested")
+        else:
+            row.update(status="Failed",detail="Local and external SQL differ · Check the backup job")
+    return checks
+
+
 def run(db, root, snapshot, probes):
     if not LOCK.acquire(blocking=False):
         raise ValueError("Verification is already running")
@@ -2086,6 +2141,8 @@ def run(db, root, snapshot, probes):
             except (OSError,http.client.HTTPException,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError,RuntimeError):
                 pass
         checks.update(workload_checks(sources))
+        if "Backups" in probes:
+            checks.update(photo_checks(snapshot,compare=True))
         if "WSL" in probes:
             checks.update(wsl_resources(snapshot))
         if "DNS" in probes:
@@ -2132,6 +2189,7 @@ def report(db, root, snapshot):
     now = time.time()
     current = workload_checks(snapshot["sources"])
     current.update(dns_checks(snapshot["sources"]))
+    current.update(photo_checks(snapshot))
     saved = settings.read(db)
     freshness = 2*saved["values"]["pollSeconds"]+30
     for uid,row in checks.items():
@@ -2150,6 +2208,8 @@ def report(db, root, snapshot):
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
                 source.get("error") or not -5<=now-source.get("observed",0)<=freshness):
             row["invalid"] = "Collector unavailable"
+        elif uid.startswith("backup:") and current.get(uid,{}).get("fingerprint")!=row["fingerprint"]:
+            row["invalid"] = "Backup pair changed"
         elif uid.startswith("wsl:") and row["fingerprint"]!=wsl_fingerprint(source.get("nodes",{}).get(uid,{})):
             row["invalid"] = "WSL registration, state or settings changed"
         elif row.get("container") and row["container"] not in current:

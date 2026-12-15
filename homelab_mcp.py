@@ -438,6 +438,8 @@ def inventory(snap):
                 rows[uid]["connection"] = n.get("connection","Unknown")
             if n["kind"]=="wsl":
                 rows[uid].update(fields(n,"version diskStatus dataStatus"))
+            if n["kind"]=="backup":
+                rows[uid].update(fields(n,"snapshotName location modified sections keep rank peerCopy copyDisks sqlBytes integrity verifiedFiles verifiedLocalTime restoreTest sharedDrive"))
             if n["kind"]=="volume":
                 rows[uid].update(fields(n,"driver scope consumers"))
                 rows[uid]["coverage"] = source.get("volumeCoverage","Mounts only")
@@ -1027,7 +1029,7 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_onl
 
 @mcp.tool(annotations=LOCAL)
 def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, component_id: str="", local_only: bool=False) -> dict[str,Any]:
-    """Get verification exceptions and counts. local_only includes all local installation, shortcut, database and settings results. Shortcut source cannot prove automatic logon. Pass a container, monitor, WSL, DNS or proxy component_id to include its passes. Running WSL 2 guests report shared CPU count, usable memory and swap. Docker engine totals are compared only for Docker Desktop. Configured memory cap and reclamation policy remain unverified. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering. Invalid results retain recordedStatus."""
+    """Get verification exceptions and counts. local_only includes all local installation, shortcut, database and settings results. Shortcut source cannot prove automatic logon. Pass a container, monitor, WSL, DNS, local PhotoPrism backup or proxy component_id to include its passes. Running WSL 2 guests report shared CPU count, usable memory and swap. Docker engine totals are compared only for Docker Desktop. Configured memory cap and reclamation policy remain unverified. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering, including SHA256 comparisons for up to three local and external PhotoPrism SQL pairs. Invalid results retain recordedStatus."""
     if local_only and component_id:
         raise ToolError("Choose local checks or one component.")
     report = api("verification",{"run":True} if run else None)
@@ -1036,7 +1038,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
         if local_only and check["source"]!="Local":
             continue
         target = check.get("container") or uid
-        identity = reference(target) if target.startswith(("container:","monitor:","dns:","proxy:","wsl:")) else None
+        identity = reference(target) if target.startswith(("container:","monitor:","dns:","proxy:","wsl:","backup:")) else None
         if component_id and identity!=component_id:
             continue
         status = "Invalid" if check.get("invalid") else check["status"]

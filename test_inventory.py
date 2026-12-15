@@ -6,6 +6,27 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_photo_job_receipts_and_live_sql_comparison_are_separate(self):
+        import discovery
+        import verification
+        from unittest.mock import patch
+        start = "=== BACKUP STARTED ===\n"
+        verified = "Verifying external SHA256 checksums.\n2026-12-14 23:45:56 | Verified 4814 files.\n"
+        end = "2026-12-14 23:46:01 | SUCCESS: F:\\Backups\\PhotoPrism\\auto-20261214-234506\n=== BACKUP FINISHED ==="
+        self.assertFalse(discovery.photo_receipts(start+verified+start+end))
+        name = "auto-20261214-234506"
+        receipt = discovery.photo_receipts(start+verified+end)[name]
+        self.assertEqual(receipt["verifiedFiles"],4814)
+        nodes = {"backup:"+location:dict(receipt,snapshotName=name,location=location,sqlIdentity=[1,2,3000,4])
+                 for location in ("Local","External")}
+        snap = {"sources":{"Backups":{"nodes":nodes}}}
+        with patch("discovery.photo_policy",return_value=({},True)), \
+             patch("verification.photo_dump_digest",side_effect=[b"a",b"b"]) as read:
+            self.assertEqual(verification.photo_checks(snap,True)["backup:Local"]["status"],"Failed")
+            del nodes["backup:External"]
+            self.assertEqual(verification.photo_checks(snap,True)["backup:Local"]["status"],"Unknown")
+            self.assertEqual(read.call_count,2)
+
     def test_detached_volumes_require_agreement_with_stopped_container_mounts(self):
         import discovery
         from unittest.mock import patch

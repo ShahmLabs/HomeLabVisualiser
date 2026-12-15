@@ -779,23 +779,107 @@ def update_report(modified, rows, reports=()):
                 automatic=reports or [], automaticUnavailable=reports is None)
 
 
-def backups():
-    root = Path("D:/Docker/Backups/PhotoPrism")
-    if root.resolve(strict=True) != root:
+PHOTO_OWNER = Path("D:/Docker/Maintenance/PhotoPrismBackup")
+PHOTO_LOCAL = Path("D:/Docker/Backups/PhotoPrism")
+PHOTO_EXTERNAL = Path("F:/Backups/PhotoPrism")
+
+
+def photo_policy():
+    try:
+        config = json.loads(network.read_config(PHOTO_OWNER/"config.json")[0])
+        if Path(config["LocalRoot"])!=PHOTO_LOCAL or Path(config["ExternalRoot"])!=PHOTO_EXTERNAL:
+            return {},False
+        keep = {k:config[k+"Retention"] for k in ("Local","External")
+                if type(config.get(k+"Retention")) is int and config[k+"Retention"]>0}
+        volume = ctypes.create_unicode_buffer(64)
+        kernel = ctypes.WinDLL("kernel32")
+        matches = (kernel.GetDriveTypeW(PHOTO_EXTERNAL.anchor)==3 and
+                   kernel.GetVolumeNameForVolumeMountPointW(PHOTO_EXTERNAL.anchor,volume,len(volume)) and
+                   volume.value.casefold()==config["ExpectedVolumeUniqueId"].casefold())
+        return keep,bool(matches)
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return {},False
+
+
+def photo_receipts(text):
+    receipts = {}
+    for block in text.split("=== BACKUP STARTED ===")[1:]:
+        match = re.search(r"Verifying external SHA256 checksums\.\n[\d :\-]+ \| Verified (\d{1,9}) files\.",block)
+        success = re.search(r"(?m)^([\d :\-]{19}) \| SUCCESS: F:\\Backups\\PhotoPrism\\(auto-\d{8}-\d{6})$",block)
+        if match and success and match.end()<success.start() and "=== BACKUP FINISHED ===" in block[success.end():]:
+            receipts[success[2]] = dict(verifiedFiles=int(match[1]),verifiedLocalTime=success[1])
+    return receipts
+
+
+def photo_sql(path):
+    file = path/"database"/"photoprism.sql"
+    if file.resolve(strict=True)!=file:
+        raise ValueError("Redirected dump")
+    info = file.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Invalid dump")
+    return file,[info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns]
+
+
+def photo_copies(root,location,keep,receipts):
+    if root.resolve(strict=True)!=root:
         raise ValueError("Unexpected backup root")
-    candidates = list(itertools.islice(root.iterdir(), 101))
-    if len(candidates) > 100:
+    candidates = list(itertools.islice(root.iterdir(),101))
+    if len(candidates)>100:
         raise ValueError("Backup enumeration limit")
     rows = []
-    for path in candidates:
-        if (re.fullmatch(r"auto-\d{8}-\d{6}", path.name) and path.resolve(strict=True) == path
-                and path.is_dir()):
-            sections = [name for name in ("database", "storage", "deployment")
-                        if (path/name).is_dir() and (path/name).resolve() == path/name]
-            rows.append(dict(name="PhotoPrism / " + path.name, path=str(path), sections=sections,
-                             modified=path.stat().st_mtime, state="Directory observed",
-                             integrity="Unknown", restoreTest="Unknown"))
+    for path in sorted(candidates,reverse=True):
+        if not re.fullmatch(r"auto-\d{8}-\d{6}",path.name) or not path.is_dir() or path.resolve(strict=True)!=path:
+            continue
+        sections = [name for name in ("database","storage","deployment")
+                    if (path/name).is_dir() and (path/name).resolve()==path/name]
+        label = "PhotoPrism" if location=="Local" else "PhotoPrism external"
+        row = dict(name=label+" / "+path.name,path=str(path),snapshotName=path.name,location=location,
+                   sections=sections,modified=path.stat().st_mtime,state="Present",
+                   integrity="Unknown",restoreTest="Unknown")
+        if keep:
+            row.update(keep=keep,rank=len(rows)+1)
+            if len(rows)>=keep:
+                row["state"] = "Over limit"
+        if path.name in receipts:
+            row.update(receipts[path.name],integrity="Job reported SHA256 match")
+        try:
+            _,identity = photo_sql(path)
+            row.update(sqlIdentity=identity,sqlBytes=identity[2])
+        except (OSError,ValueError):
+            pass
+        if len(sections)!=3 or row.get("sqlBytes",0)<1024:
+            row["state"] = "Review"
+        rows.append(row)
     return rows
+
+
+def backups():
+    keep,matched = photo_policy()
+    try:
+        log = PHOTO_OWNER/"Logs"/"backup.log"
+        if log.resolve(strict=True)!=log or not log.is_file():
+            raise ValueError
+        with log.open("rb") as stream:
+            stream.seek(max(0,os.fstat(stream.fileno()).st_size-131072))
+            receipts = photo_receipts(stream.read(131072).decode("utf8","replace").replace("\r\n","\n"))
+    except (OSError,ValueError):
+        receipts = {}
+    local = photo_copies(PHOTO_LOCAL,"Local",keep.get("Local"),receipts)
+    external = []
+    if matched:
+        try:
+            external = photo_copies(PHOTO_EXTERNAL,"External",keep.get("External"),receipts)
+        except (OSError,ValueError):
+            matched = False
+    for rows,other in ((local,external),(external,local)):
+        names = {r["snapshotName"] for r in other}
+        for row in rows:
+            row["peerCopy"] = ("Unavailable" if not matched else
+                               "Present" if row["snapshotName"] in names else "Missing")
+            if row["peerCopy"]!="Present" and row["state"]=="Present":
+                row["state"] = "Review"
+    return local+external
 
 
 def tailscale():

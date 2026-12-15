@@ -4,7 +4,21 @@ Handoff for 0.312 on December 15, 2026. The installed native dashboard runs alon
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
-The December 15 build passed all 32 guided sections. In a 15-minute routine window ending around 18:18, the installed collector and direct probes averaged 0.307% of host CPU over 13 measured intervals. The backend working set averaged 64.63 MiB over 14 scans. The dashboard was closed. Gaming, inference, standby transitions and the no-collector baseline remain separate acceptance cases.
+## Resource use and restart check
+
+The 0.312 collector was stopped for one minute on December 15, then restarted with the installed configuration. The dashboard was closed. Windows GetSystemTimes sampled the whole host once per second. The backend working set excludes child processes, the desktop and Ollama. Times are local to Amman.
+
+| Measurement | Samples | Mean | Median | P95 | Peak |
+|---|---:|---:|---:|---:|---:|
+| Host CPU without collector, 21:35:57–21:36:58 | 60 | 13.318% | 10.811% | 28.342% | 39.335% |
+| Host CPU with collector, 21:36:59–21:39:00 | 120 | 11.619% | 10.927% | 22.136% | 30.395% |
+| Backend working set with collector | 120 | 64.609 MiB | 64.695 MiB | 65.090 MiB | 65.285 MiB |
+| Collector and direct probes, prior 24 hours | 1,234 intervals | 0.2438% | 0.2277% | 0.3678% | 0.6541% |
+| Backend working set, prior 24 hours | 1,402 scans | 66.70 MiB | 65.33 MiB | 77.43 MiB | 95.50 MiB |
+
+These adjacent windows had different background workloads. Their difference cannot isolate collector cost. The first completed interval after restart used 0.2527% of host CPU. The 24-hour MCP sample spanned releases and excluded 168 intervals without a CPU measurement. The latest 500 Docker receipts had median delay 0.91 ms, P95 1.5 ms and peak 24.63 ms. This measures collector receipt only.
+
+After restart all 14 sources were current, the Docker stream was listening, all 81 monitors and 30 groups were up, and all 36 containers were running. The original WUD finding survived the restart. Controlled idle, gaming, inference, standby transitions, GPU wakeups and end-to-end notification delivery still need separate measurements.
 
 ## Remaining verification
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.338
+# Homelab Visualizer 0.339
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.339 preview
+
+Task verification and incident details put failed packages and unverified versions above successful updates. Installed versions come from a current portable registration or from the worker’s recorded verification. Hover over the version for its source. The collector checks portable removal failures for aliases pointing into another package folder and shares command names and package IDs through MCP. It never runs an installer or redirects a command.
+
+The December 16 scheduled task returned 1. Nine targets matched. The FFmpeg package reported a modification, and three command aliases pointed to another distribution. A separate application remained on the older version despite installer exit zero. The native Packages tab showed both exceptions. No retry or process shutdown was requested.
 
 ## 0.338 preview
 

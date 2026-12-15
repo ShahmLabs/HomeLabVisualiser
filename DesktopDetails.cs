@@ -1257,6 +1257,11 @@ partial class Dashboard {
                     var failure=n.Map("taskFailure");
                     if(error!="") show(failure.Str("event","Task result"),TaskResult(error,true));
                     else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
+                    var observation=failure.Map("controllerObservation");
+                    if(observation.Count>0 && Fresh("AWAC")) {
+                        show("Controller",observation.Str("state")+"    ·    "+(observation.Yes("placementStable")?"Stable placement":"Placement unsettled")+"    ·    "+When(observation.Get("observed")));
+                        action("Controller",120,()=>Navigate("Inventory",selectId:"controller:AWAC"));
+                    }
                     if(failure.ContainsKey("compaction")) {
                         CleanupCheck(summary,failure.Map("cleanupCheck"));
                         var recovery=failure.Map("compaction");

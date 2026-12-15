@@ -392,7 +392,9 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                     row.setdefault("scheduler",dict(componentId=row["componentId"],
                         runId=reference(incident["uid"]+"\0"+node["correlation"])))
                     if "taskFailure" in incident:
-                        row["taskFailure"] = incident["taskFailure"]
+                        row["taskFailure"] = dict(incident["taskFailure"])
+                        if freshness(snap,"AWAC")!="Current":
+                            row["taskFailure"].pop("controllerObservation",None)
         if incident.get("pushTarget"):
             row["pushTargetId"] = reference(incident["pushTarget"])
         if incident.get("possibleTarget"):

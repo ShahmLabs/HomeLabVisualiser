@@ -940,6 +940,13 @@ def incident_context(snapshot,db=None):
                             failure[key] = task[key]
                 if node.get("name")==UX_TASK:
                     notification_evidence(source["runs"][UX_TASK],failure)
+                if uid == r"execution:\custom - awac - controller":
+                    awac = sources.get("AWAC",{})
+                    controller = awac.get("nodes",{}).get("controller:AWAC",{})
+                    if (fresh(snapshot,awac) and not awac.get("reused") and awac["observed"] > node["lastEvent"]
+                            and controller.get("state") and type(controller.get("placementStable")) is bool):
+                        failure["controllerObservation"] = dict(observed=awac["observed"],state=controller["state"],
+                                                                placementStable=controller["placementStable"])
                 row["taskFailure"] = failure
         elif node.get("kind") == "coordinator":
             row.update(evidenceAt=node["finished"],evidenceKind="Report finished")

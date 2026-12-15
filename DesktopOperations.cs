@@ -265,7 +265,7 @@ partial class Dashboard {
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
         else if(Board=="Scripts") {
             Columns("","Script","Analysis","Tasks","Mentions","Calls","Operations");
-            grid.Columns[0].FillWeight=216; grid.Columns[1].FillWeight=152;
+            grid.Columns[0].FillWeight=196; grid.Columns[1].FillWeight=152; grid.Columns[3].FillWeight=112;
             grid.Columns[2].FillWeight=64; grid.Columns[4].FillWeight=60; grid.Columns[5].FillWeight=134;
         }
         else {

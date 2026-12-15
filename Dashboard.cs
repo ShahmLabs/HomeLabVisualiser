@@ -1553,7 +1553,8 @@ partial class Dashboard : Form {
             var report=Sources.Map("WUD");
             var run=report.Map("nodes").Map("coordinator:wud-v19");
             footer.Text=(Fresh("WUD")?"Registry report   ":"Stale registry report   ")+When(report.Get("reported"))+
-                "    ·    Coordinator   "+(report.Yes("automaticUnavailable")?"Unavailable":When(run.Get("finished")));
+                "    ·    Last result   "+(report.Yes("automaticUnavailable")?"Unavailable":When(run.Get("finished")));
+            if(UpdateSchedule(run)=="Task running") footer.Text+="    ·    Running now";
             if(report.Yes("automaticUnavailable") || !Fresh("WUD")) footer.ForeColor=Amber;
         }
         if(absent) footer.Text="Selection unavailable. Choose a current result.";
@@ -1799,7 +1800,7 @@ partial class Dashboard : Form {
                 string detail=i.Str("symptom");
                 if(node.Str("kind")=="coordinator" && CurrentIncident(i) && node.Yes("timeout")) {
                     string next=UpdateSchedule(node);
-                    detail=next!=""?"Timeout · "+next:"Last attempt timed out";
+                    detail=next=="Task running"?"Running now · Previous timeout":next!=""?"Timeout · "+next:"Last attempt timed out";
                 }
                 if(i.ContainsKey("pushTarget") && nodes.ContainsKey(i.Str("pushTarget")) && CurrentIncident(i))
                     detail="Checks "+ComponentName(nodes.Map(i.Str("pushTarget")));

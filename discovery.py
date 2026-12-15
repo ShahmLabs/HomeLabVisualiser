@@ -764,7 +764,14 @@ def automatic_reports():
         doc = json.loads(body)
         if doc["Schema"] != 1 or doc["Apply"] is not True or doc["TrialOnly"] is not False:
             continue
-        start,end = (datetime.fromisoformat(doc[key]) for key in ("StartedUtc","FinishedUtc"))
+        start = datetime.fromisoformat(doc["StartedUtc"])
+        if not reports and doc.get("Status")=="TrialAuthorized" and "FinishedUtc" not in doc:
+            # V19 publishes the authorization before replacing it with the terminal report.
+            expires = datetime.fromisoformat(doc["ExpiresUtc"])
+            if start.tzinfo and expires.tzinfo and start.timestamp() <= time.time() < expires.timestamp():
+                continue
+            raise ValueError("Invalid or expired coordinator trial")
+        end = datetime.fromisoformat(doc["FinishedUtc"])
         if not start.tzinfo or not end.tzinfo or start > end or end.timestamp() > time.time()+60:
             raise ValueError("Invalid coordinator timestamps")
         states = {"PreflightBlocked":"Preflight blocked","TrialFailedOrWithheld":"Trial failed or withheld",

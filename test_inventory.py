@@ -1843,6 +1843,15 @@ class InventoryTests(unittest.TestCase):
             root.resolve.return_value = root
             root.glob.return_value = [path]
             result = discovery.automatic_reports()
+            pending = dict(Schema=1,Apply=True,TrialOnly=False,Status="TrialAuthorized",
+                           StartedUtc="2026-01-01T02:00:00Z",ExpiresUtc="2026-01-01T02:30:00Z")
+            root.glob.return_value = [path,path.with_name("WUD-V19-Automatic-20260101-020000-000.json")]
+            with patch.object(discovery.network,"read_config",side_effect=lambda p:(json.dumps(report if p==path else pending),"hash")), \
+                    patch.object(discovery.time,"time",return_value=discovery.datetime.fromisoformat(pending["StartedUtc"]).timestamp()) as now:
+                self.assertEqual(discovery.automatic_reports(),result)
+                now.return_value += 1801
+                with self.assertRaises(ValueError):
+                    discovery.automatic_reports()
         self.assertEqual(result[0]["waitingFor"], ["AWAC-Mobile-Web",discovery.HEVC_TASK[1:]])
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])

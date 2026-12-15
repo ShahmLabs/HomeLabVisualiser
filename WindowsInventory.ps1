@@ -239,6 +239,25 @@ try {
         if ($sensor.SensorType -eq 'Power') { $activity.cpuPower = $sensor.Value }
     }
 } catch {}
+if (!$activity.cpuTemp -or !$activity.cpuPower) {
+    $cpuMap = $cpuView = $null
+    try {
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $cpuMap = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting("Local\HomelabCpu-$sid",[IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+        $cpuView = $cpuMap.CreateViewAccessor(0,24,[IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+        $stamp = $cpuView.ReadInt64(0)
+        $temp = $cpuView.ReadDouble(8)
+        $watts = $cpuView.ReadDouble(16)
+        $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$stamp
+        if ($age -ge 0 -and $age -le 20 -and $stamp -eq $cpuView.ReadInt64(0)) {
+            if (!$activity.cpuTemp -and $temp -gt 0 -and $temp -lt 150) { $activity.cpuTemp = $temp }
+            if (!$activity.cpuPower -and $watts -gt 0 -and $watts -lt 1500) { $activity.cpuPower = $watts }
+        }
+    } catch {} finally {
+        if ($cpuView) { $cpuView.Dispose() }
+        if ($cpuMap) { $cpuMap.Dispose() }
+    }
+}
 # Query the NVIDIA driver only when Windows already reports a single powered NVIDIA adapter.
 $awake = $false
 try {

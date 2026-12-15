@@ -46,110 +46,131 @@ partial class Dashboard {
         return b;
     }
 
-    Form HardwareSheet() { return ActivitySheet(null); }
-    Form ActivitySheet(string container) {
-        bool io=container!=null;
-        string heading=io?"Container I/O · "+ComponentName(nodes.Map(container)):"Host activity";
-        var form=Sheet((training?"Training · Sample data · ":"")+heading,620,false);
-        form.FormBorderStyle=FormBorderStyle.Sizable;
-        form.MaximizeBox=true;
-        var work=Screen.FromControl(this).WorkingArea;
-        form.ClientSize=new Size(Math.Min(work.Width-D(60),D(1080)),Math.Min(work.Height-D(80),D(io?644:800)));
-        form.MinimumSize=new Size(D(640),D(440));
-        var title=Caption(training?"Sample data":io?"Container I/O":"Windows host",Section,training?Amber:Ink);
-        var info=Caption("",Small,Hint);
-        title.SetBounds(D(18),D(8),D(127),D(34));
-        info.SetBounds(D(150),D(8),form.ClientSize.Width-D(360),D(34));
-        info.Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right;
-        var area=new Panel {AutoScroll=true,BackColor=Rail};
-        area.SetBounds(0,D(51),form.ClientSize.Width,form.ClientSize.Height-D(51));
-        area.Anchor=AnchorStyles.Left|AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom;
-        form.Controls.AddRange(new Control[]{title,info,area});
-        var buttons=Enumerable.Range(0,4).Select(RangeButton).ToArray();
-        int choice=rangeIndex;
-        bool busy=false;
-        var timer=new Timer {Interval=Math.Max(15000,(int)snapshot.Map("effective").Num("pollSeconds")*1000)};
-        form.Disposed+=delegate { timer.Dispose(); };
-        var panels=new System.Collections.Generic.List<Panel>();
-        Action layout=()=>{
-            int cols=area.ClientSize.Width>=D(840)?2:1;
-            int width=(area.ClientSize.Width-D(12)-SystemInformation.VerticalScrollBarWidth)/cols;
-            int y=D(10);
-            var scroll=area.AutoScrollPosition;
-            for(int i=0;i<panels.Count;i+=cols) {
-                int height=panels.Skip(i).Take(cols).Max(p=>(int)p.Tag);
-                for(int j=0;j<cols && i+j<panels.Count;j++)
-                    panels[i+j].SetBounds(scroll.X+D(10)+j*width,scroll.Y+y,width-D(8),height);
-                y+=height+D(8);
-            }
-        };
-        area.Resize+=delegate { layout(); };
-        Func<System.Threading.Tasks.Task> load=async ()=>{
-            if(busy || form.IsDisposed) return;
-            busy=true;
-            int selected=choice;
-            try {
-                int seconds=windows[selected];
-                var data=training?TourHardware(seconds):await Api("trend",new {uid=io?"io:"+container.Substring(10):"visualizer:hardware",seconds});
-                seconds=Math.Min(seconds,3600*Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24));
-                if(form.IsDisposed) return;
-                var rows=data.Rows("points").ToArray();
-                double end=data.Num("end");
-                info.Text=rows.Length==0?(io?"No paired Docker samples in this range":"Waiting for a Windows scan"):
-                    "Last sample   "+When(rows.Last().Get("at"));
-                var scroll=area.AutoScrollPosition;
-                area.SuspendLayout();
-                foreach(var p in panels) p.Dispose();
-                panels.Clear();
-                var cursors=new System.Collections.Generic.List<Action<Obj>>();
-                Action<string,string,string[]> add=(name,unit,keys)=>{
-                    var p=HardwarePlot(name,unit,keys,rows,end,seconds,cursors);
-                    panels.Add(p); area.Controls.Add(p);
-                };
-                if(io) {
-                    add("Network","KiB/s",new[]{"receive","send"});
-                    add("Block I/O","KiB/s",new[]{"read","write"});
-                    add("Packets","per second",new[]{"rxPackets","txPackets"});
-                    add("Drops","per interval",new[]{"rxDropped","txDropped"});
-                    add("Errors","per interval",new[]{"rxErrors","txErrors"});
-                } else {
-                    add("GPU activity","%",new[]{"gpu","memoryBusy"});
-                    add("VRAM used","MiB",new[]{"vram"});
-                    add("GPU temperature","°C",new[]{"gpuTemp"});
-                    add("GPU power","W",new[]{"gpuPower"});
-                    foreach(string op in new[]{"read","write"})
-                        add(op=="read"?"Disk read":"Disk write","MiB/s",rows.SelectMany(r=>r.Keys)
-                            .Where(k=>k.StartsWith(op+" ")).Distinct().OrderBy(k=>k).ToArray());
-                    add("Network","MiB/s",new[]{"download","upload"});
-                    add("Host resources","%",new[]{"cpu","memory"});
-                    foreach(string key in new[]{"cpuTemp","cpuPower"})
-                        add(key=="cpuTemp"?"CPU temperature":"CPU power",key=="cpuTemp"?"°C":"W",new[]{key});
-                }
-                layout();
-                area.ResumeLayout();
-                area.AutoScrollPosition=new Point(-scroll.X,-scroll.Y);
-            } catch(Exception) {
-                if(!form.IsDisposed) { area.ResumeLayout(); info.Text="Refresh failed · previous readings may be stale"; }
-            } finally { busy=false; }
-            if(selected!=choice && !form.IsDisposed) buttons[choice].PerformClick();
-        };
-        for(int i=0;i<buttons.Length;i++) {
-            int index=i;
-            var b=buttons[i];
-            b.Enabled=ranges[i].Enabled;
-            b.Text=ranges[i].Text;
-            b.SetBounds(form.ClientSize.Width-D(188-i*44),D(10),D(43),D(31));
-            b.Anchor=AnchorStyles.Top|AnchorStyles.Right;
-            b.Click+=async delegate {
-                choice=index;
-                foreach(var item in buttons) { item.BackColor=item==b?Sea:Surface; item.ForeColor=item==b?Rail:Ink; }
-                await load();
+    readonly Panel chartScroll=new Panel {AutoScroll=true}, chartStack=new Panel();
+    readonly Label activityStatus=Caption("",Small,Hint);
+    readonly System.Collections.Generic.List<Panel> activityPlots=new System.Collections.Generic.List<Panel>();
+    bool expandedCharts,containerIO;
+    int activityRequest,activityRange;
+    string activityUid;
+    double activityScan;
+
+    readonly Button sensorButton=ActionButton("CPU sensors · 1h");
+    System.Threading.EventWaitHandle sensorStop;
+    bool sensorMissing;
+
+    void StopSensors() {
+        if(sensorStop==null) return;
+        sensorStop.Set(); sensorStop.Dispose(); sensorStop=null;
+    }
+
+    async void ToggleSensors() {
+        if(training) return;
+        if(sensorStop!=null) { StopSensors(); sensorButton.Text="CPU sensors · 1h"; return; }
+        string token=Guid.NewGuid().ToString("N");
+        var signal=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,@"Local\HomelabSensorStop-"+token);
+        sensorStop=signal;
+        sensorButton.Text="Stop sensors";
+        try {
+            string script;
+            using(var reader=new System.IO.StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("CpuSensors.ps1")))
+                script=reader.ReadToEnd().Replace("STOP_TOKEN",token).Replace("PARENT_PID",System.Diagnostics.Process.GetCurrentProcess().Id.ToString(Inv));
+            var info=new System.Diagnostics.ProcessStartInfo {
+                FileName=PowerShellPath,WorkingDirectory=System.IO.Path.GetDirectoryName(PowerShellPath),
+                UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,
+                Arguments="-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script))
             };
-            form.Controls.Add(b);
+            using(var process=System.Diagnostics.Process.Start(info)) {
+                await System.Threading.Tasks.Task.Run(()=>process.WaitForExit());
+                if(!IsDisposed && sensorStop==signal && process.ExitCode!=0)
+                    activityStatus.Text=process.ExitCode==2?"Sensor library changed. Check the FanControl installation.":"No CPU package readings available.";
+            }
+        } catch(System.ComponentModel.Win32Exception) {
+            if(!IsDisposed) activityStatus.Text="CPU sensor reader did not start.";
+        } finally {
+            if(sensorStop==signal) { StopSensors(); sensorButton.Text="CPU sensors · 1h"; }
         }
-        timer.Tick+=async delegate { await load(); };
-        form.Shown+=delegate { buttons[choice].PerformClick(); if(!training) timer.Start(); };
-        return form;
+    }
+
+    void ClearActivity() {
+        activityRequest++;
+        activityUid=null;
+        DisposeActivityPlots();
+    }
+
+    void DisposeActivityPlots() {
+        foreach(var panel in activityPlots) panel.Dispose();
+        activityPlots.Clear();
+    }
+
+    void ToggleActivity(bool io) {
+        bool open=!expandedCharts || containerIO!=io;
+        ClearActivity();
+        expandedCharts=open;
+        containerIO=open && io;
+        chartScroll.AutoScrollPosition=Point.Empty;
+        activityStatus.Text="";
+        Arrange();
+        if(open) LoadActivity();
+    }
+
+    async void LoadActivity() {
+        if(!expandedCharts || IsDisposed) return;
+        bool io=containerIO;
+        string uid=io?(Selected!=null && Selected.id.StartsWith("container:")?"io:"+Selected.id.Substring(10):""):"visualizer:hardware";
+        double scan=snapshot.Num("scannedAt");
+        if(uid==activityUid && activityRange==rangeIndex && activityScan==scan) return;
+        if(uid!=activityUid || activityRange!=rangeIndex) {
+            if(uid!=activityUid) { ClearActivity(); chartScroll.AutoScrollPosition=Point.Empty; }
+            activityStatus.Text=uid==""?"Select a container":"Loading activity…";
+            Arrange();
+        }
+        activityUid=uid; activityRange=rangeIndex; activityScan=scan;
+        if(uid=="") return;
+        int request=++activityRequest;
+        try {
+            int seconds=windows[rangeIndex];
+            var data=training?TourHardware(seconds):await Api("trend",new {uid,seconds});
+            if(IsDisposed || request!=activityRequest) return;
+            seconds=Math.Min(seconds,3600*Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24));
+            var rows=data.Rows("points").ToArray();
+            double end=data.Num("end");
+            activityStatus.Text=(io?"Container I/O":"Windows host")+"    ·    "+(rows.Length==0?
+                (io?"No paired Docker samples in this range":"Waiting for a Windows scan"):"Last sample "+When(rows.Last().Get("at")));
+            sensorMissing=!io && (rows.Length==0 || rows.Last().Get("cpuTemp")==null || rows.Last().Get("cpuPower")==null);
+            DisposeActivityPlots();
+            var cursors=new System.Collections.Generic.List<Action<Obj>>();
+            Action<string,string,string[]> add=(name,unit,keys)=>{
+                if(!io && !rows.Any(row=>keys.Any(k=>row.Get(k)!=null))) return;
+                var panel=HardwarePlot(name,unit,keys,rows,end,seconds,cursors);
+                activityPlots.Add(panel); chartStack.Controls.Add(panel);
+            };
+            if(io) {
+                add("Network","KiB/s",new[]{"receive","send"});
+                add("Block I/O","KiB/s",new[]{"read","write"});
+                add("Packets","per second",new[]{"rxPackets","txPackets"});
+                add("Drops","per interval",new[]{"rxDropped","txDropped"});
+                add("Errors","per interval",new[]{"rxErrors","txErrors"});
+            } else {
+                add("GPU activity","%",new[]{"gpu","memoryBusy"});
+                add("VRAM used","MiB",new[]{"vram"});
+                add("GPU temperature","°C",new[]{"gpuTemp"});
+                add("GPU power","W",new[]{"gpuPower"});
+                foreach(string op in new[]{"read","write"})
+                    add(op=="read"?"Disk read":"Disk write","MiB/s",rows.SelectMany(r=>r.Keys)
+                        .Where(k=>k.StartsWith(op+" ")).Distinct().OrderBy(k=>k).ToArray());
+                add("Network","MiB/s",new[]{"download","upload"});
+                if(page=="Containers") add("Host resources","%",new[]{"cpu","memory"});
+                foreach(string key in new[]{"cpuTemp","cpuPower"})
+                    add(key=="cpuTemp"?"CPU temperature":"CPU power",key=="cpuTemp"?"°C":"W",new[]{key});
+            }
+            Arrange();
+        } catch(Exception) {
+            if(!IsDisposed && request==activityRequest) {
+                ClearActivity();
+                activityStatus.Text="Activity unavailable. Refresh to retry.";
+                Arrange();
+            }
+        }
     }
 
     Panel HardwarePlot(string name,string unit,string[] keys,Obj[] rows,double end,int seconds,System.Collections.Generic.List<Action<Obj>> cursors) {
@@ -160,7 +181,11 @@ partial class Dashboard {
         var stamp=Caption("",Small,Hint);
         stamp.TextAlign=ContentAlignment.MiddleRight;
         stamp.SetBounds(D(238),D(3),D(170),D(29));
-        stamp.Anchor=AnchorStyles.Top|AnchorStyles.Right;
+        panel.Resize+=delegate {
+            int stampWidth=Math.Min(D(142),panel.Width/2-D(12));
+            stamp.SetBounds(panel.Width-stampWidth-D(12),D(3),stampWidth,D(29));
+            title.Width=panel.Width-stampWidth-D(26);
+        };
         panel.Controls.Add(stamp);
         if(!rows.Any(r=>keys.Any(k=>r.Get(k)!=null))) {
             stamp.Text=rows.Length==0?"Waiting for samples":"Unavailable";
@@ -181,7 +206,7 @@ partial class Dashboard {
         var colors=new[]{Sea,Blue,Amber,Color.FromArgb(235,150,192),Color.FromArgb(183,170,250),Color.FromArgb(194,222,116)};
         var labels=new Label[keys.Length];
         var names=new string[keys.Length];
-        int columns=keys.Length<2?1:keys.Length<=2?2:3;
+        int columns=keys.Length<2?1:2;
         int top=D(34+21*((keys.Length+columns-1)/columns));
         panel.Tag=top+D(103);
         for(int i=0;i<keys.Length;i++) {
@@ -242,14 +267,15 @@ partial class Dashboard {
 
     readonly Button hardware=ActionButton("Expand"),ioCharts=ActionButton("I/O");
     void CreateCharts() {
-        hardware.AccessibleName="Expand Windows host activity";
-        hardware.Click+=delegate { using(var form=HardwareSheet()) form.ShowDialog(this); };
+        hardware.Click+=delegate { ToggleActivity(containerIO); };
         ioCharts.AccessibleName="Container network and block I/O charts";
-        ioCharts.Click+=delegate {
-            if(Selected!=null && Selected.id.StartsWith("container:"))
-                using(var form=ActivitySheet(Selected.id)) form.ShowDialog(this);
-        };
-        metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings,ioCharts});
+        ioCharts.Click+=delegate { ToggleActivity(true); };
+        chartScroll.Controls.Add(chartStack);
+        chartStack.Controls.Add(activityStatus);
+        chartStack.Controls.Add(sensorButton);
+        sensorButton.AccessibleName="Read CPU package sensors as administrator for up to one hour";
+        sensorButton.Click+=delegate { ToggleSensors(); };
+        metrics.Controls.AddRange(new Control[]{chartScroll,hardware,chartSummary,scanSettings,ioCharts});
         scanSettings.Click+=async delegate {
             if(training) { TourNavigate("Settings"); return; }
             int view=generation;
@@ -264,7 +290,7 @@ partial class Dashboard {
         };
         for(int i=0;i<2;i++) {
             var half=halves[i]=new Panel {BackColor=Surface};
-            metrics.Controls.Add(half);
+            chartStack.Controls.Add(half);
             plotNames[i]=Caption("",Section,Ink);
             plotStats[i]=Caption("",Small,Hint);
             plotStats[i].TextAlign=ContentAlignment.MiddleRight;
@@ -290,10 +316,15 @@ partial class Dashboard {
     }
 
     int ArrangeCharts(int w,int h,int top) {
-        int head=Latency?0:D(54), width=Latency?w:(w-D(12))/2;
+        int head=Latency?0:D(54);
         int height=Math.Min(D(217),Math.Max(D(146),h/3-D(54)));
-        metrics.SetBounds(D(24),top,w,height+head);
-        int start=w-D(Latency?180:168);
+        if(expandedCharts) height=Math.Min(height,Math.Max(D(136),h-top-head-D(379)));
+        int viewport=expandedCharts?Math.Max(height,Math.Min(h-top-head-D(189),h*3/5)):height;
+        metrics.SetBounds(D(24),top,w,viewport+head);
+        chartScroll.SetBounds(0,head,w,viewport);
+        int available=w-(expandedCharts?SystemInformation.VerticalScrollBarWidth:0);
+        int width=Latency?available:(available-D(12))/2;
+        int start=w-D(Latency?180:expandedCharts?266:168);
         chartSummary.Visible=scanSettings.Visible=CollectorCharts || page=="Containers";
         scanSettings.Text=page=="Containers"?"Restart alert":"Scan settings";
         scanSettings.SetBounds(start-D(134),D(5),D(122),D(32));
@@ -308,15 +339,35 @@ partial class Dashboard {
         }
         halves[1].Visible=!Latency;
         hardware.Visible=!CollectorCharts && !Latency;
-        hardware.SetBounds(width-D(89),D(6),D(78),D(29));
+        hardware.Text=expandedCharts?"Collapse":"Expand";
+        hardware.AccessibleName=expandedCharts?"Collapse activity charts":"Expand Windows host activity";
+        var host=expandedCharts?metrics:halves[1];
+        if(hardware.Parent!=host) host.Controls.Add(hardware);
+        hardware.SetBounds(expandedCharts?w-D(92):width-D(89),D(expandedCharts?5:6),D(expandedCharts?92:78),D(expandedCharts?32:29));
+        activityStatus.Visible=expandedCharts;
+        sensorButton.Visible=expandedCharts && !containerIO && !training && (sensorStop!=null ||
+            sensorMissing && System.IO.File.Exists(@"C:\Program Files (x86)\FanControl\LibreHardwareMonitorLib.dll"));
+        int bottom=height;
+        if(expandedCharts) {
+            activityStatus.SetBounds(0,bottom,available-D(sensorButton.Visible?159:0),D(32));
+            sensorButton.SetBounds(available-D(150),bottom+D(2),D(150),D(28));
+            bottom+=D(32);
+            for(int i=0;i<activityPlots.Count;i+=2) {
+                int rowHeight=activityPlots.Skip(i).Take(2).Max(p=>(int)p.Tag);
+                for(int j=0;j<2 && i+j<activityPlots.Count;j++)
+                    activityPlots[i+j].SetBounds(j*(width+D(12)),bottom,i+1==activityPlots.Count?available:width,rowHeight);
+                bottom+=rowHeight+D(10);
+            }
+        }
+        chartStack.Size=new Size(available,bottom);
         for(int i=0;i<(Latency?1:2);i++) {
-            halves[i].SetBounds(i*(width+D(12)),head,width,height);
+            halves[i].SetBounds(i*(width+D(12)),0,width,height);
             int label=Latency?D(227):CollectorCharts?D(158):D(170);
             plotNames[i].SetBounds(D(14),D(5),label-D(14),D(34));
-            plotStats[i].SetBounds(label,D(7),width-label-D(Latency?195:i==1 && hardware.Visible?95:14),D(32));
+            plotStats[i].SetBounds(label,D(7),width-label-D(Latency?195:i==1 && hardware.Visible && !expandedCharts?95:14),D(32));
             plots[i].SetBounds(D(7),D(42),width-D(14),height-D(46));
         }
-        return height+head;
+        return viewport+head;
     }
 
     static string RecentRestarts(Obj window) {
@@ -351,6 +402,7 @@ partial class Dashboard {
         int historyHours=Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24);
         int lastRange=historyHours==1?1:historyHours<=6?2:3;
         rangeIndex=Math.Min(rangeIndex,lastRange);
+        if(expandedCharts) LoadActivity();
         var reading=Latency?nodes.Map(uid):src.Map("samples").Map(uid);
         int activeRange=rangeIndex;
         if(Latency && reading.Str("check")=="push" && uid!=manualRangeUid)

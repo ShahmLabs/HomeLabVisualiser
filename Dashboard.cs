@@ -690,7 +690,7 @@ partial class Dashboard : Form {
         };
         FormClosed+=delegate(object s,FormClosedEventArgs e) {
             keepOnClose=e.CloseReason==CloseReason.UserClosing;
-            tray.Dispose(); timer.Dispose(); connection.Dispose();
+            StopSensors(); tray.Dispose(); timer.Dispose(); connection.Dispose();
         };
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(tourHost!=null) return;
@@ -828,6 +828,7 @@ partial class Dashboard : Form {
     void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="",bool files=false,bool direct=false) {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
+        if(expandedCharts) { ClearActivity(); expandedCharts=containerIO=false; chartScroll.AutoScrollPosition=Point.Empty; }
         if(key=="Topology map") wholeMap=!direct;
         tours.Visible=!training && key=="Settings";
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj(); mappedEditors.Clear();
@@ -1546,7 +1547,7 @@ partial class Dashboard : Form {
         var open=snapshot.Rows("incidents").Where(i=>i.Get("ended")==null).ToArray();
         if(page=="Overview") {
             counters[0].Text=Fresh("Docker")?containers.Count(p=>State(p.Key)=="running")+" / "+containers.Length+" running":"Docker stale";
-            counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+" / "+monitors.Length+" monitors up":"Kuma stale";
+            counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+"/"+monitors.Length+" monitors up":"Kuma stale";
             counters[2].Text=open.Length+" open report"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
             counters[3].Text=Sources.Keys.Count(Fresh)+" / "+Sources.Count+" collectors";
         }

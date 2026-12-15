@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.215
+# Homelab Visualizer 0.216
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -516,6 +516,8 @@ In **Environment → By owner**, select **Service settings** in the Access colum
 Open the owner to compare saved overrides with Docker's creation values. The editor requires a current container matching the deployment receipt, service, image and Compose hash. MCP environment rows expose `stack`, `stackService` and `stackVersion` for `homelab_preview_stack_settings`.
 
 ### Deploy a managed Compose stack
+
+Docker previews can wait up to ten seconds for WUD’s managed update lock, then check all maintenance locks again. If the conflict persists, check **Operations → WUD updates** before retrying. Applying a change still requires immediate exclusive access.
 
 Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **Override** for a second services mapping and **Inputs (.env)** for referenced non-secret preferences. Select **Review deployment**. Review the exact images, container changes and network in **Plan details**, then type the project name to enable deployment. Use **Saved stacks** to edit the merged configuration. Original files stay untouched.
 

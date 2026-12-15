@@ -245,7 +245,7 @@ partial class Dashboard {
             if(variableOwner!="") request["disk"]=variableOwner;
             f.Enabled=false;
             try {
-                var approval=await Api("backups",request);
+                var approval=await PopupRead(f.Controls["Context"],"Checking selected preferences against this backup…","backups",request);
                 if(f.IsDisposed) return;
                 f.Enabled=true;
                 if(await Confirm(f,"Restore preferences","settings",approval,"Only selected visualizer preferences change. Existing backups stay in place.")) {

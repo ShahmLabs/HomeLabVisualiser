@@ -771,7 +771,7 @@ partial class Dashboard {
             ttl.Enabled=adopt.Enabled=stop.Enabled=false;
             status.Text="Checking CoreDNS over UDP and TCP…";
             try {
-                var approval=await Api("dns/preview",new {uid=id,sha256=node.Str("sha256"),ttl=old,action=sender==stop?"external":"adopt"});
+                var approval=await PopupRead(status,status.Text,"dns/preview",new {uid=id,sha256=node.Str("sha256"),ttl=old,action=sender==stop?"external":"adopt"});
                 if(!form.IsDisposed && await Confirm(form,"CoreDNS TTL","dns",approval,"Local tracking only.")) {
                     form.Close(); Reload(true);
                 } else if(!form.IsDisposed) reset(null,null);
@@ -800,7 +800,7 @@ partial class Dashboard {
         apply.Click+=async delegate {
             ttl.Enabled=review.Enabled=save.Enabled=apply.Enabled=false;
             try {
-                var approval=await Api("dns/preview",new {uid=id,sha256=node.Str("sha256"),ttl=(int)ttl.Value});
+                var approval=await PopupRead(status,"Rechecking CoreDNS before review…","dns/preview",new {uid=id,sha256=node.Str("sha256"),ttl=(int)ttl.Value});
                 if(!form.IsDisposed && await Confirm(form,"CoreDNS TTL","dns",approval,DnsImpact)) {
                     form.Close(); Reload(true);
                 }
@@ -952,7 +952,7 @@ partial class Dashboard {
                 else if(destination>0) { draft["moveFrom"]=position; draft["moveTo"]=destination; }
                 else if(position>0) draft[existing?"removeFolder":"removeMissing"]=position;
                 if(duplicates) draft["removeDuplicates"]=true;
-                var approval=await Api("windows/preview",draft);
+                var approval=await PopupRead(f.Controls["Context"],"Checking user PATH and folder order…","windows/preview",draft);
                 string caption=folder!=null?"Add folder to user PATH":existing?"Remove folder from user PATH":destination>0?"Reorder user PATH":duplicates?"Clean up user PATH":position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
                 if(!f.IsDisposed && await Confirm(f,caption,"path",approval,PathImpact,folder:folder)) {
                     f.Close(); Reload(true);
@@ -1296,7 +1296,7 @@ partial class Dashboard {
             bool remove=sender==stop;
             track.Enabled=stop.Enabled=false;
             try {
-                var review=await Api("media/preview",new {app="jellyfin",source=item.Str("source"),revision=item.Get("revision"),
+                var review=await PopupRead(f.Controls["Context"],"Checking Jellyfin preferences…","media/preview",new {app="jellyfin",source=item.Str("source"),revision=item.Get("revision"),
                     action=remove?"external":"adopt"});
                 if(f.IsDisposed || !f.Visible) return;
                 if(await Confirm(f,remove?"Stop tracking Jellyfin":"Track Jellyfin preferences","media",review,
@@ -1669,7 +1669,7 @@ partial class Dashboard {
             form.Enabled=false;
             try {
                 var body=changes.Count==1?changes[0]:new Obj{{"changes",changes.ToArray()}};
-                var approval=await Api(route+"/preview",body);
+                var approval=await PopupRead(status,"Checking "+caption+"…",route+"/preview",body);
                 if(form.IsDisposed || !form.Visible) return;
                 form.Enabled=true;
                 if(await Confirm(form,caption,route,approval,route=="watch"?WatchImpact:route=="latency"?LatencyImpact:route=="ram"?"Only local alerts change. Docker limits stay unchanged.":"Reload the app to see changes for all users.",
@@ -1726,48 +1726,64 @@ partial class Dashboard {
         var check=Command(form,"Check backup",22,463,145); Accent(check); check.Visible=false; check.BringToFront();
         var all=Command(form,"Check all",178,463,142); all.Visible=false; all.BringToFront();
         bool stop=false;
-        Func<DataGridViewRow,Task> verify=async selected=>{
+        Func<DataGridViewRow,Task<bool>> verify=async selected=>{
             var result=selected.Cells[2];
             result.Value="Checking…"; result.Style.ForeColor=Hint;
             try {
                 var data=await Api("media/check-backup",new {app=row.id,id=selected.Tag});
-                if(!form.Visible) return;
+                if(!form.Visible) return false;
                 result.Value=(data.Str("status")=="Passed"?"Passed":data.Str("status")+" · "+data.Str("detail"))+
                     "    ·    "+When(data.Get("checked"));
                 result.Style.ForeColor=data.Str("status")=="Passed"?Sea:Amber;
+                return data.Str("status")=="Passed";
             } catch(Exception ex) {
-                if(!form.Visible) return;
+                if(!form.Visible) return false;
                 result.Value=ex is ApiError?ex.Message:"Check unavailable. Refresh Media apps.";
                 result.Style.ForeColor=Amber;
+                return false;
             }
         };
-        check.Click+=async delegate {
-            var selected=backups.CurrentRow;
-            if(selected==null || selected.Tag==null) return;
-            all.Enabled=check.Enabled=false;
-            try { await verify(selected); }
-            finally { if(!form.IsDisposed) all.Enabled=check.Enabled=true; }
-        };
-        all.Click+=async delegate {
-            if(!check.Enabled) { stop=true; all.Enabled=false; all.Text="Stopping…"; return; }
-            check.Enabled=false; stop=false;
-            var list=backups.Rows.Cast<DataGridViewRow>().ToArray();
+        var context=form.Controls["Context"];
+        BusyLine progress=null;
+        string backupStatus="ZIP, XML and in-memory database restore    ·    App startup untested";
+        EventHandler runChecks=async (sender,e)=>{
+            if(progress!=null) {
+                stop=true; all.Enabled=false; all.Text="Stopping…";
+                return;
+            }
+            var list=sender==all?backups.Rows.Cast<DataGridViewRow>().ToArray():new[]{backups.CurrentRow};
+            if(list.Length==0 || list[0]==null || list[0].Tag==null) return;
+            check.Enabled=false; stop=false; all.Enabled=list.Length>1;
+            if(all.Enabled) all.Text="Stop after current";
+            int done=0,passed=0;
+            string stage="Checking "+AppName(row.id)+" backup";
+            progress=new BusyLine(context,stage+"…",context.ClientSize.Height);
             try {
-                for(int i=0;i<list.Length && !stop && form.Visible;i++) {
-                    all.Text="Stop   "+(i+1)+" / "+list.Length;
-                    await verify(list[i]);
+                foreach(var item in list) {
+                    if(stop || !form.Visible) break;
+                    if(list.Length>1) progress.Report(stage+"s",done,list.Length,"checked");
+                    if(await verify(item)) passed++;
+                    done++;
                 }
             } finally {
-                if(!form.IsDisposed) { all.Text="Check all"; all.Enabled=check.Enabled=true; }
+                progress.Dispose(); progress=null;
+                if(!form.IsDisposed && form.Visible) {
+                    all.Text="Check all"; all.Enabled=check.Enabled=true;
+                    backupStatus=(done<list.Length?"Stopped after "+done+" of "+list.Length+"    ·    ":"")+passed+" passed"+
+                        (done>passed?"    ·    Review "+(done-passed):"")+"    ·    App startup untested";
+                    if(backups.Visible) context.Text=backupStatus;
+                }
             }
         };
+        check.Click+=runChecks; all.Click+=runChecks;
         backups.VisibleChanged+=delegate {
+            if(progress!=null && !progress.IsDisposed) progress.Visible=backups.Visible;
             check.Visible=backups.Visible && copies.Length>0;
             all.Visible=backups.Visible && copies.Length>1;
             if(check.Visible && backups.SelectedRows.Count==0) {
                 backups.CurrentCell=backups[0,0]; backups.Rows[0].Selected=true;
             }
-            if(backups.Visible) form.Controls["Context"].Text="ZIP, XML and in-memory database restore    ·    App startup untested";
+            if(backups.Visible) context.Text=backupStatus;
         };
         var rss=row.record.Map("rss");
         if(rss.Yes("supported")) {
@@ -1878,7 +1894,7 @@ partial class Dashboard {
                 error.ForeColor=Hint; error.Text="Checking the local binding…";
                 string failure=null;
                 try {
-                    var pending=Api(app+"/preview",draft);
+                    var pending=PopupRead(error,remove?"Checking saved access for "+AppName(app)+"…":"Checking the "+AppName(app)+" connection…",app+"/preview",draft);
                     draft.Remove("key");
                     var approval=await pending;
                     if(form.IsDisposed || !form.Visible) return;
@@ -2652,7 +2668,7 @@ partial class Dashboard {
             int copies=(int)additional.Value;
             form.Enabled=false;
             try {
-                var space=await Api("backups",new {action="capacity",additional=copies});
+                var space=await PopupRead(error,"Checking backup space and limits…","backups",new {action="capacity",additional=copies});
                 if(form.IsDisposed) return;
                 if(space.Map("limits").Num("revision")!=n.Num("revision")) {
                     error.ForeColor=Amber; error.Text="Limits changed. Refresh Backups and try again."; return;
@@ -3058,7 +3074,7 @@ partial class Dashboard {
             form.Enabled=false; status.Text="Verifying the saved image and live service…";
             try {
                 var environmentPeers=changes.Keys.Any(choices.ContainsKey)?peers.OrderBy(k=>k).ToArray():new string[0];
-                var approval=await Api("deploy/preview",new {project=name,service,version=project.Get("version"),values=changes,environmentPeers});
+                var approval=await PopupRead(status,"Verifying image and service for "+name+" · "+service+"…","deploy/preview",new {project=name,service,version=project.Get("version"),values=changes,environmentPeers});
                 if(form.IsDisposed) return;
                 form.Enabled=true;
                 if(await Confirm(form,"Update "+name+(environmentPeers.Length==0?" · "+service:""),"deploy",approval,"")) form.DialogResult=DialogResult.OK;
@@ -3360,13 +3376,14 @@ partial class Dashboard {
                 fix.Enabled=guard=="Shared only";
                 fix.Click+=async delegate {
                     try {
-                        var approval=await Api("guard/preview",new Obj());
+                        managed.Enabled=false;
+                        var approval=await PopupRead(status,"Checking the Kuma network guard…","guard/preview",new Obj());
                         if(!form.IsDisposed && await Confirm(form,"Shared Network Guard","guard",approval,"")) {
                             form.Close(); Navigate("History");
                         }
                     } catch(Exception ex) {
                         if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Check the collector and refresh.";
-                    }
+                    } finally { if(!form.IsDisposed) managed.Enabled=true; }
                 };
                 menu.Show(managed,new Point(0,managed.Height));
             } catch(Exception) {
@@ -3951,7 +3968,7 @@ partial class Dashboard {
                     request=new {target=report.Str("target"),savedReceipt=report.Get("savedReceipt"),recreate=true,values=new {httpProbe="Enabled"}};
                 else if(report.Yes("probeEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
                     source=report.Str("source"),values=new {httpProbe="Enabled"}};
-                var approval=await Api("config/preview",request);
+                var approval=await PopupRead(sheet.Controls["Context"],"Checking Compose changes for "+report.Str("target")+"…","config/preview",request);
                 if(sheet.IsDisposed) return;
                 sheet.Enabled=true;
                 if(await Confirm(sheet,(approval.Map("plan").ContainsKey("recreate")?"Deploy saved probe · ":"Save Compose file · ")+approval.Map("plan").Str("name"),"config",approval,"")) {

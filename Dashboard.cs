@@ -1172,10 +1172,10 @@ partial class Dashboard : Form {
             using(var brush=new SolidBrush(Sea))
                 e.Graphics.FillRectangle(brush,total>0?0:(Width-w)*Math.Abs(tick-30)/30,0,w,Math.Max(2,Height/12));
         }
-        public void Report(Obj state) {
-            if(IsDisposed || state.Num("total")<=0) return;
-            total=(int)state.Num("total"); completed=(int)state.Num("completed");
-            string text=state.Str("stage")+"…    "+completed+" of "+total+" stages complete"+suffix;
+        public void Report(string stage,int done,int count,string units) {
+            if(IsDisposed || count<=0) return;
+            total=count; completed=done;
+            string text=stage+"…    "+completed+" of "+total+" "+units+suffix;
             if(text==AccessibleName) return;
             animation.Stop();
             message.Text=AccessibleName=text;
@@ -1207,7 +1207,10 @@ partial class Dashboard : Form {
         while(!run.IsCompleted && !progress.IsDisposed) {
             await Task.WhenAny(run,Task.Delay(400));
             if(run.IsCompleted || progress.IsDisposed) break;
-            try { progress.Report(await Api("verification/progress")); }
+            try {
+                var state=await Api("verification/progress");
+                progress.Report(state.Str("stage"),(int)state.Num("completed"),(int)state.Num("total"),"stages complete");
+            }
             catch(Exception) {
                 // Progress is optional. The original verification request owns the result or error.
                 break;

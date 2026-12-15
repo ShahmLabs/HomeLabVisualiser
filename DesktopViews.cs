@@ -39,7 +39,7 @@ partial class Dashboard {
         string original="",version="";
         Func<string> current=()=>Json.Encode(new {text=edit.Text,labels=labels.Select(t=>t.Text).ToArray()});
         Func<bool> empty=()=>String.IsNullOrWhiteSpace(edit.Text) && labels.All(t=>String.IsNullOrWhiteSpace(t.Text));
-        bool loaded=false,saving=false;
+        bool loaded=false,loadingNote=false,saving=false;
         Action state=delegate {
             save.Enabled=loaded && !saving && current()!=original;
             save.Text=empty() && version!=""?"Delete note":"Save note";
@@ -51,9 +51,10 @@ partial class Dashboard {
             edit.SetBounds(0,D(64),panel.Width,panel.Height-D(118));
             info.SetBounds(0,panel.Height-D(44),panel.Width-D(150),D(44));
             save.SetBounds(panel.Width-D(132),panel.Height-D(40),D(132),D(36));
-            if(loaded) return;
+            if(loaded || loadingNote) return;
+            loadingNote=true;
             try {
-                var row=(await Api("notes")).Map("notes").Map(id);
+                var row=(await PopupRead(info,"Reading private notes and topology labels…","notes")).Map("notes").Map(id);
                 if(f.IsDisposed || loaded) return;
                 version=row.Str("version");
                 var note=ReadNote(id,row);
@@ -66,7 +67,7 @@ partial class Dashboard {
                 if(tab.Visible) edit.Focus();
             } catch(Exception) {
                 if(!f.IsDisposed) { info.ForeColor=Amber; info.Text="Note unavailable. Check your Windows account and collector."; }
-            }
+            } finally { loadingNote=false; }
         };
         foreach(var box in labels) {
             box.TextChanged+=delegate { state(); };
@@ -96,7 +97,7 @@ partial class Dashboard {
                 string data=remove?"":Convert.ToBase64String(ProtectedData.Protect(
                     Encoding.UTF8.GetBytes(Json.Encode(note)),
                     Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser));
-                var result=await Api("notes",new {uid=id,version,@sealed=data});
+                var result=await PopupRead(info,remove?"Removing note and labels…":"Saving encrypted note and labels…","notes",new {uid=id,version,@sealed=data});
                 if(f.IsDisposed) return;
                 version=result.Str("version"); edit.Text=text;
                 foreach(var box in labels) box.Text=note.Str(box.AccessibleName);
@@ -516,9 +517,10 @@ partial class Dashboard {
                 MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
             list.Enabled=false; state();
             try {
-                if(sender==save) await Api("views",draft());
-                if(sender==remove) await Api("views",new {remove=true,name=selected().Str("name")});
-                var data=await Api("views");
+                if(sender==save) await PopupRead(info,"Saving inventory view…","views",draft());
+                if(sender==remove) await PopupRead(info,"Removing inventory view…","views",new {remove=true,name=selected().Str("name")});
+                if(!f.Visible) return;
+                var data=await PopupRead(info,"Reading saved inventory views…","views");
                 if(!f.Visible) return;
                 string added=sender==save?name.Text.Trim():sender==f?initial:"";
                 list.Items.Clear(); list.Items.Add("Current selection");

@@ -55,7 +55,7 @@ partial class Dashboard {
             string action=(string)((Button)sender).Tag;
             form.Enabled=false;
             try {
-                var approval=await Api("compose/preview",new {target=row.id,source=item.Get("source"),
+                var approval=await PopupRead(form.Controls["Context"],"Checking Compose values for "+title+"…","compose/preview",new {target=row.id,source=item.Get("source"),
                     trackingVersion=item.Get("trackingVersion")??0,action=action});
                 if(form.IsDisposed || !form.Visible) return;
                 form.Enabled=true;
@@ -561,7 +561,7 @@ partial class Dashboard {
                 list.Enabled=save.Enabled=apply.Enabled=remove.Enabled=name.Enabled=shared.Enabled=false;
                 error.Text=""; error.ForeColor=Amber;
                 try {
-                    var data=await Api("profiles",body);
+                    var data=await PopupRead(error,sender==remove?"Removing profile…":sender==save?"Saving profile…":"Reading profiles…","profiles",body);
                     if(!f.Visible) return;
                     if(removed!=null && sender==remove) removed(selected().Str("id"));
                     profiles=data.Rows("profiles").Where(p=>p.Str("project")=="" || p.Str("project")==project).ToArray();

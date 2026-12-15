@@ -200,10 +200,10 @@ partial class Dashboard {
                 working(true);
                 try {
                     var selected=models[model.SelectedIndex];
-                    var approval=await Api("assistant/preview",new {version=data.Map("preferences").Get("version"),
+                    var approval=await PopupRead(statusLine,"Verifying the selected model…","assistant/preview",new {version=data.Map("preferences").Get("version"),
                         modelDigest=selected.Str("digest"),values=new {model=selected.Str("name"),endpoint=endpoint.SelectedIndex==0?"loopback":"https"}});
                     if(f.Visible && await Confirm(f,"Save default selection","assistant",approval,AssistantImpact)) {
-                        var current=await Api("brief",new {id=uid});
+                        var current=await PopupRead(statusLine,"Reading saved model preferences…","brief",new {id=uid});
                         if(!f.Visible) return;
                         data["preferences"]=current.Get("preferences");
                         display(); statusLine.Text="Default selection saved.";
@@ -216,10 +216,10 @@ partial class Dashboard {
                 working(true);
                 try {
                     bool ram=keys[topic.SelectedIndex]=="ram";
-                    var current=await Api("brief",new {id=uid});
+                    var current=await PopupRead(statusLine,"Rechecking evidence before editing…","brief",new {id=uid});
                     if(!f.Visible) return;
                     var rule=current.Map("ram");
-                    var target=ram?nodes.Map(uid):await Api("settings");
+                    var target=ram?nodes.Map(uid):await PopupRead(statusLine,"Checking current settings…","settings");
                     if(!f.Visible) return;
                     int proposal=(int)result.Num("proposal");
                     if(!current.Yes("current") || (ram?

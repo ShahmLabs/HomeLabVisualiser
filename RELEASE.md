@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.214
+# Homelab Visualizer 0.215
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,11 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.215 preview
+
+- Compose projects now accept non-root numeric user and group IDs. **Add probe** inserts a loopback HTTP, Redis or PostgreSQL check for images without a built-in check. The review shows the command and timings.
+- An isolated Redis service reached healthy as 999:999 with a read-only root and no published ports. Reversal removed its container and network. HTTP and PostgreSQL runtime behavior depends on the selected image and was not exercised against live applications.
 
 ## 0.214 preview
 

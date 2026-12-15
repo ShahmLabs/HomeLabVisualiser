@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.214
+# Homelab Visualizer 0.215
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -519,10 +519,26 @@ Open the owner to compare saved overrides with Docker's creation values. The edi
 
 Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Use **Override** for a second services mapping and **Inputs (.env)** for referenced non-secret preferences. Select **Review deployment**. Review the exact images, container changes and network in **Plan details**, then type the project name to enable deployment. Use **Saved stacks** to edit the merged configuration. Original files stay untouched.
 
-- Use a unique project name starting with `hv-` and one to six services. Each needs a trusted local tagged image or repository digest with a built-in health check. The plan pins the local image ID. Only use images that can run with a read-only root, 32 MiB of temporary space at `/tmp`, dropped capabilities and 128 processes.
+- Use a unique project name starting with `hv-` and one to six services. Each needs a trusted local tagged image or repository digest. Preserve any built-in health check. For an image without one, supply a supported probe. The plan pins the local image ID. Only use images that can run with a read-only root, 32 MiB of temporary space at `/tmp`, dropped capabilities and 128 processes.
 - Use a mapping such as `TZ: UTC` or a list such as `- TZ=UTC` in either environment layer. Each key needs an explicit supported value and can appear once per layer. A value of `${TZ}` reads TZ from the Inputs editor. Keep credentials out of every editor. The override can replace image, individual environment keys, restart, mem_limit and cpus. Set dependencies in the base as a list of service names. Compose waits for healthy dependencies.
 - Memory options are 128m, 256m, 512m and 1024m. CPUs range from 0.1 to 2. Restart accepts `"no"`, `on-failure` or `unless-stopped`. Defaults are 256m, 0.5 CPU and no restart.
 - Without ports the network is internal. Publishing a TCP port such as `127.0.0.1:8080:80` allows outbound bridge access. Updates preserve the isolation mode. Builds, commands, host mounts, privileged settings and external projects are rejected.
+
+For YAML, place the cursor on the service’s image line and choose **Add probe**. Use a utility that the image includes. Docker checks inside the container every five seconds with a three-second timeout and three retries. A passing probe establishes only that the command succeeded. The optional `user` field takes a quoted non-root numeric UID and GID with one to six digits each. Check data directory permissions first.
+
+For example, this Redis service uses an internal network, publishes no ports and has no persistent volume. Recreating it discards its data.
+
+```yaml
+name: hv-cache
+services:
+  cache:
+    image: redis:8
+    user: "999:999"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-e", "-h", "127.0.0.1", "ping"]
+```
+
+For PostgreSQL use `["CMD","pg_isready","-h","127.0.0.1"]`. For HTTP use `["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"]`. Choose the internal port and one of `/`, `/health`, `/healthz`, `/ready`, `/readyz`, `/status` or `/api/health`. Put only `test` under `healthcheck` in the base document. The same arrays work in saved JSON and MCP.
 
 For persistent data, declare `volumes: {store: {}}` at the top level and `volumes: ["store:/data"]` under the service. Map every volume declared by the image. Each project supports up to eight active named volumes, with one service and one directory per volume. Supported paths are `/data`, `/config`, `/storage`, `/var/lib/<name>` and `/app/data`, `/app/save`, `/app/config` or `/app/storage`.
 

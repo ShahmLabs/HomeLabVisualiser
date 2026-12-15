@@ -219,7 +219,7 @@ partial class Dashboard {
     }
     void BuildOverview(Func<Obj,string> ratio,Obj[] edges) {
         healthAt=0;
-        visibleDots.Clear(); dots.Clear(); hover=moveGroup=null;
+        sharedPixel=false; visibleDots.Clear(); dots.Clear(); hover=moveGroup=null;
         var kinds=new Dictionary<string,MapDot>();
         var groups=GroupMembership(groupBy,mapLabels);
         if(mapLevels.Count>0) {
@@ -453,7 +453,7 @@ partial class Dashboard {
         };
         canvas.MouseMove+=delegate(object s,MouseEventArgs e) {
             if(e.Button==MouseButtons.Left && (dragged || Math.Abs(e.X-dragStart.X)+Math.Abs(e.Y-dragStart.Y)>D(4))) {
-                dragged=true;
+                sharedPixel=false; dragged=true;
                 if(moveGroup!=null) {
                     var target=HitGraph(e.Location);
                     if(hover!=target) { hover=target; canvas.Invalidate(); }
@@ -463,10 +463,11 @@ partial class Dashboard {
                 shift.X+=e.X-dragLast.X; shift.Y+=e.Y-dragLast.Y;
                 dragLast=e.Location; hover=null; canvas.Invalidate(); return;
             }
+            bool wasShared=sharedPixel;
             var hit=HitGraph(e.Location);
-            if(hit==hover && keyboardId=="") return;
+            if(hit==hover && keyboardId=="" && wasShared==sharedPixel) return;
             keyboardId="";
-            hover=hit; canvas.Cursor=hit==null?Cursors.Default:Cursors.Hand;
+            hover=hit; canvas.Cursor=hit==null && !sharedPixel?Cursors.Default:Cursors.Hand;
             canvas.Invalidate();
         };
         canvas.MouseUp+=delegate(object s,MouseEventArgs e) {
@@ -476,10 +477,11 @@ partial class Dashboard {
             if(dragged) SaveGroupLayout(source,HitGraph(e.Location));
             canvas.Invalidate();
         };
-        canvas.MouseLeave+=delegate { hover=null; canvas.Invalidate(); };
+        canvas.MouseLeave+=delegate { sharedPixel=false; hover=null; canvas.Invalidate(); };
         canvas.MouseClick+=delegate(object s,MouseEventArgs e) {
             if(dragged || e.Button!=MouseButtons.Left) return;
             var hit=HitGraph(e.Location);
+            if(sharedPixel) { ZoomGraph(3,e.Location); return; }
             if(hit==null) { FilterMapGroup(""); return; }
             SelectMapDot(hit);
         };
@@ -510,7 +512,7 @@ partial class Dashboard {
     }
     void SetGraphMode(bool nodesVisible,bool expanded) {
         if(spread!=expanded || !nodesVisible) { zoom=1; shift=PointF.Empty; }
-        visibleDots.Clear(); moveGroup=null; individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
+        sharedPixel=false; visibleDots.Clear(); moveGroup=null; individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
         detailMode.Text=individual?"Group nodes":"All nodes";
         spreadMode.Text=spread?"Compact":"Expand";
         Arrange(); canvas.Invalidate();
@@ -528,10 +530,12 @@ partial class Dashboard {
         var center=GraphCenter();
         shift=new PointF(shift.X*ratio+(anchor.X-center.X)*(1-ratio),shift.Y*ratio+(anchor.Y-center.Y)*(1-ratio));
         if(next==1) shift=PointF.Empty;
-        zoom=next; hover=null; canvas.Invalidate();
+        zoom=next; sharedPixel=false; hover=null; canvas.Invalidate();
     }
     readonly List<MapDot> visibleDots=new List<MapDot>();
+    bool sharedPixel;
     MapDot HitGraph(Point p) {
+        sharedPixel=false;
         if(!canvas.ClientRectangle.Contains(p) || p.Y<D(43) || p.Y>=canvas.Height-D(72) ||
             (minimap.Visible && minimap.Bounds.Contains(p))) return null;
         MapDot best=null;
@@ -539,7 +543,11 @@ partial class Dashboard {
         foreach(var dot in visibleDots) {
             float dx=p.X-dot.screen.X,dy=p.Y-dot.screen.Y,r=dot.radius;
             float d=dx*dx+dy*dy;
-            if(d<distance && d<=r*r) { best=dot; distance=d; }
+            if(d>r*r) continue;
+            if(individual && !spread && d<=.5f && Point.Round(dot.screen)==p) {
+                if(distance<0) { sharedPixel=true; return null; }
+                best=dot; distance=-1;
+            } else if(d<distance) { best=dot; distance=d; }
         }
         return best;
     }
@@ -1057,6 +1065,7 @@ partial class Dashboard {
         if(health && active!=null) hint+="    ·    "+(individual?
             (active.issues>0?"Needs review":active.healthy>0?"Healthy":"No current check"):
             active.issues+" to review    ·    "+active.healthy+" healthy    ·    "+(active.count-active.issues-active.healthy)+" unchecked");
+        if(sharedPixel) hint="Several nodes share this point. Click to zoom in.";
         if(moveGroup!=null && dragged) hint=hover==null || hover==moveGroup?"Drop on another group to swap positions":
             "Swap "+moveGroup.label+" with "+hover.label;
         TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(70),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);

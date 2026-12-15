@@ -368,7 +368,7 @@ partial class Dashboard {
                 if(x<-r || x>canvas.Width+r || y<-r || y>canvas.Height+r) continue;
                 bool match=filtered && (individual?matches:kinds).Contains(d.id);
                 bool dim=active!=null && d!=active && !near.Contains(d) || filtered && !match && active==null;
-                var color=d==active?Amber:match?Sea:dim?Color.FromArgb(77,98,116):d.color;
+                var color=d==active?Amber:match?Sea:dim?Color.FromArgb(104,104,104):d.color;
                 fill.Color=individual?color:Surface;
                 g.FillEllipse(fill,x-r,y-r,2*r,2*r);
                 if(individual) {
@@ -432,7 +432,7 @@ partial class Dashboard {
         map.Paint+=delegate(object sender,PaintEventArgs e) {
             var g=e.Graphics;
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using(var pen=new Pen(Color.FromArgb(93,141,155),D(2))) {
+            using(var pen=new Pen(Hint,D(2))) {
                 pen.EndCap=System.Drawing.Drawing2D.LineCap.ArrowAnchor;
                 int mid=mapCenter.Top+mapCenter.Height/2;
                 for(int i=0;i<2;i++) for(int j=0;j<3;j++) {

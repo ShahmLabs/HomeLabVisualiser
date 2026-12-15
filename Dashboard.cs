@@ -46,12 +46,12 @@ partial class Dashboard : Form {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr a, string b);
     static readonly string Folder = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Root = Directory.GetParent(Folder.TrimEnd('\\')).FullName;
-    static readonly Color Ink=Color.FromArgb(232,238,244), Hint=Color.FromArgb(167,182,198),
-        Rail=Color.FromArgb(14,19,26), Sea=Color.FromArgb(95,220,193),
-        Blue=Color.FromArgb(133,188,255), Amber=Color.FromArgb(255,187,111),
-        Paper=Color.FromArgb(20,26,34), Surface=Color.FromArgb(27,35,45),
-        Header=Color.FromArgb(36,46,59), Line=Color.FromArgb(53,67,82),
-        Selection=Color.FromArgb(32,74,81);
+    static readonly Color Ink=Color.FromArgb(242,242,242), Hint=Color.FromArgb(187,187,187),
+        Rail=Color.FromArgb(23,23,23), Sea=Color.FromArgb(95,214,172),
+        Blue=Color.FromArgb(140,193,255), Amber=Color.FromArgb(255,190,111),
+        Paper=Color.FromArgb(33,33,33), Surface=Color.FromArgb(39,39,39),
+        Header=Color.FromArgb(49,49,49), Line=Color.FromArgb(67,67,67),
+        Selection=Color.FromArgb(61,68,66), NavText=Color.FromArgb(216,216,216);
 
     sealed class MenuColors : ProfessionalColorTable {
         public override Color ToolStripDropDownBackground { get { return Surface; } }
@@ -192,7 +192,7 @@ partial class Dashboard : Form {
     }
     static Button ActionButton(string text) {
         var b=new Button { Text=text,Font=Strong,FlatStyle=FlatStyle.Flat,BackColor=Surface,
-            ForeColor=Sea,UseMnemonic=false,Cursor=Cursors.Hand,AutoEllipsis=true };
+            ForeColor=Ink,UseMnemonic=false,Cursor=Cursors.Hand,AutoEllipsis=true };
         b.FlatAppearance.BorderColor=Line;
         // WinForms draws disabled flat buttons with system text over the dark surface.
         b.Paint+=delegate(object sender,PaintEventArgs e) {
@@ -206,8 +206,9 @@ partial class Dashboard : Form {
         return b;
     }
     static void Accent(Button b) {
-        b.BackColor=Sea; b.ForeColor=Rail; b.FlatAppearance.BorderSize=0;
-        b.EnabledChanged+=delegate { b.BackColor=b.Enabled?Sea:Line; };
+        b.BackColor=Ink; b.ForeColor=Rail; b.FlatAppearance.BorderSize=0;
+        b.FlatAppearance.MouseOverBackColor=NavText;
+        b.EnabledChanged+=delegate { b.BackColor=b.Enabled?Ink:Line; };
     }
     static int ScaleBy(Control c, int value) {
         using (var g=c.CreateGraphics()) return (int)Math.Round(value*g.DpiX/96);
@@ -348,7 +349,7 @@ partial class Dashboard : Form {
         rail.Paint+=delegate(object s,PaintEventArgs e) {
             var g=e.Graphics;
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using(var pen=new Pen(Color.FromArgb(94,220,199),D(2))) {
+            using(var pen=new Pen(Sea,D(2))) {
                 g.DrawLines(pen,new[]{new Point(D(20),D(38)),new Point(D(30),D(25)),new Point(D(40),D(38))});
                 foreach(var p in new[]{new Point(20,38),new Point(30,25),new Point(40,38)}) {
                     g.FillEllipse(Brushes.White,D(p.X-3),D(p.Y-3),D(6),D(6));
@@ -359,13 +360,13 @@ partial class Dashboard : Form {
         foreach(string key in new[]{"Overview","Containers","Monitors","Incidents","Inventory","Topology map","Operations","",
             "Environment","Compose","Media apps","Windows","Startup","Settings","","Verification","Backups","History"}) {
             if (key=="") {
-                rail.Controls.Add(new Panel{Left=D(18),Top=D(y+8),Width=D(151),Height=1,BackColor=Color.FromArgb(51,68,89)});
+                rail.Controls.Add(new Panel{Left=D(18),Top=D(y+8),Width=D(151),Height=1,BackColor=Line});
                 y+=18; continue;
             }
             var b=ActionButton(key);
             b.TextAlign=ContentAlignment.MiddleLeft; b.Padding=new Padding(D(14),0,0,0);
             b.SetBounds(D(9),D(y),D(170),D(32));
-            b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Color.FromArgb(43,63,83);
+            b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Header;
             b.Click+=delegate { Navigate(key); };
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
@@ -807,8 +808,8 @@ partial class Dashboard : Form {
         review.Visible=alertsPage || key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
         review.Text=alertsPage?"Bulk alerts":key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
-            pair.Value.BackColor=pair.Key==page?Color.FromArgb(36,84,96):Rail;
-            pair.Value.ForeColor=pair.Key==page?Color.White:Color.FromArgb(202,216,230);
+            pair.Value.BackColor=pair.Key==page?Line:Rail;
+            pair.Value.ForeColor=pair.Key==page?Color.White:NavText;
         }
         BackupWarning();
         title.Text=CollectorCharts?"Collector performance":key;
@@ -992,7 +993,7 @@ partial class Dashboard : Form {
         bool full=reason=="Backup count limit reached." || reason=="Next backup exceeds the storage limit.";
         bool rotate=blocked && full && snapshot.Map("backupCapacity").Num("replaceCount")>0;
         button.Text=!blocked?"Backups":rotate?"Backups · Rotate":full?"Backups · Full":"Backups · Blocked";
-        button.ForeColor=page=="Backups"?Color.White:blocked && !rotate?Amber:Color.FromArgb(202,216,230);
+        button.ForeColor=page=="Backups"?Color.White:blocked && !rotate?Amber:NavText;
     }
     async void Reload(bool force) {
         if(training) return;

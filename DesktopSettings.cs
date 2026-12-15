@@ -2834,7 +2834,7 @@ partial class Dashboard {
             useInputs.Visible=index==0 && remove.Tag==null;
             for(int i=0;i<tabs.Count;i++) {
                 editors[i].Visible=i==index;
-                tabs[i].BackColor=i==index?Color.FromArgb(36,84,96):Paper;
+                tabs[i].BackColor=i==index?Selection:Paper;
             }
             editors[index].Focus();
         };

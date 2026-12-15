@@ -305,7 +305,7 @@ try {
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
         DockerStream=$stream.status; DockerEvents=$stream.events.Count; StreamNotices=$stream.notices.Count
         Monitors=$kuma.Count; ChartChecks=$chartChecks; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
-        WudReportEntries=@($wud.nodes.psobject.Properties.Value | Where-Object kind -eq update).Count
+        WudReportEntries=@($wud.nodes.psobject.Properties.Value | Where-Object { $_.kind -eq "update" -and $_.modified }).Count
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count
         ComposeTargets=$eligible.Count

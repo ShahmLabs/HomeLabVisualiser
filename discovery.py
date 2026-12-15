@@ -916,6 +916,11 @@ def update_report(modified, rows, reports=(), api=("Unavailable",{})):
         nodes[uid] = dict(kind="update", name=name, state=state, policy=mode, modified=modified,
                           apiUpdate=flags.get(name,"Unlisted" if status=="Connected" else "Unavailable"),
                           review=state != "Upstream unchanged" or mode == "Unknown policy")
+    if status=="Connected":
+        for name,available in flags.items():
+            if "update:"+name not in nodes:
+                nodes["update:"+name] = dict(kind="update",name=name,state="Not in report",
+                    apiUpdate=available,review=available!="None reported")
     if reports:
         last = reports[0]
         nodes["coordinator:wud-v19"] = dict(kind="coordinator",name="WUD automatic updates",**last,

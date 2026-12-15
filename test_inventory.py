@@ -364,7 +364,12 @@ class InventoryTests(unittest.TestCase):
         from discovery import update_report
         row = dict(Container="app", Status="DigestChangedReview", Mode="ManualRegistry", Source="private")
         source = update_report(123, [row,dict(row,Container="db",Status="private",Mode="private"),
-                                     dict(row,Container="web",Error="private")])
+                                     dict(row,Container="web",Error="private")],
+                               api=("Connected",{"app":"None reported","extra":"Available"}))
+        self.assertEqual(source["nodes"]["update:extra"]["apiUpdate"],"Available")
+        self.assertNotIn("modified",source["nodes"]["update:extra"])
+        self.assertNotIn("policy",source["nodes"]["update:extra"])
+        self.assertEqual(source["nodes"]["update:web"]["apiUpdate"],"Unlisted")
         self.assertTrue(source["nodes"]["update:app"]["review"])
         self.assertEqual(source["nodes"]["update:web"]["state"],"Check failed")
         self.assertEqual(source["reported"],123)

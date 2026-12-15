@@ -1538,12 +1538,12 @@ partial class Dashboard {
                     }
                 }
                 if(Board=="WUD updates" && kind=="update") {
-                    show("Registry report",When(n.Get("modified")));
+                    if(n.ContainsKey("modified")) show("Report time",When(n.Get("modified")));
                     var match=UpdateMatch(id);
                     if(match!=null) {
                         show("Docker start",DateLabel(nodes.Map(match.Str("b")).Str("started"),true));
                         if(match.Yes("startedAfterReport")) show("Timing","Started after the WUD report. Check the running image before acting.");
-                        show("Match","Current container with the same name. The report does not identify a container ID.");
+                        show("Match","Matched by name only. Verify the running image before updating.");
                     }
                 }
                 if(Board=="Collectors") {

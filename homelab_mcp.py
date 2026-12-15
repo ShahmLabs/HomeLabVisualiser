@@ -497,7 +497,7 @@ def inventory(snap):
             if n["kind"]=="model":
                 rows[uid].update(fields(n,"device epoch context"))
             if n["kind"]=="update":
-                rows[uid].update(fields(n,"policy modified"))
+                rows[uid].update(fields(n,"policy modified apiUpdate"))
     if freshness(snap,"WUD")=="Current" and freshness(snap,"Docker")=="Current":
         for edge in snap["sources"]["WUD"].get("edges",[]):
             if edge["relation"]=="same container name" and edge["a"] in rows and edge["b"] in rows:
@@ -663,7 +663,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
         result["latencyAlert"] = dict(target="latency/"+uid,**fields(
             snap["sources"]["Kuma"].get("latency",{}).get(uid,{}),"after count status version"))
     elif node["kind"] == "update":
-        result["observed"]["modified"] = node["modified"]
+        result["observed"].update(fields(node,"modified policy apiUpdate"))
     try:
         result["evidence"] = fields(api("brief",{"id":uid}),"facts checks provenance current")
     except ToolError:

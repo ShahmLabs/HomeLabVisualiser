@@ -145,7 +145,7 @@ const mediaApp = name => /^(local-(sonarr|radarr|lidarr|prowlarr)|seerr|qbittorr
 function updateSummary() {
   const source = snapshot.sources.WUD
   if (!source?.reported) return 'WUD report unavailable'
-  const rows = Object.values(source.nodes).filter(row => row.kind === 'update')
+  const rows = Object.values(source.nodes).filter(row => row.kind === 'update' && row.modified != null)
   const changes = rows.filter(r => ['Digest changed','Source changed'].includes(r.state)).length
   return 'WUD · ' + (stale(source) ? 'Stale · ' : '') + clock(source.reported) +
     ' · ' + changes + ' changes / ' + rows.length + ' entries'
@@ -346,7 +346,9 @@ function render() {
     if (details.sharedDrive) add($('status'),'small',details.sharedDrive).className = 'warn'
   }
   if (kind === 'update') {
-    add($('status'),'small','WUD coordinator · File modified ' + clock(details.modified) + ' · ' + details.policy)
+    add($('status'),'small',details.modified == null ? 'Not in registry report' :
+      'WUD coordinator · File modified ' + clock(details.modified) + ' · ' + details.policy)
+    add($('status'),'small','WUD API · ' + (details.apiUpdate || 'Unavailable'))
     add($('status'),'small','Container links match by name only. Check current image identity and policy with the coordinator before maintenance.')
   }
   if (kind === 'script') add($('status'),'small','Static references only. Commands, paths and branches may never execute.')
@@ -2389,7 +2391,7 @@ function dashboard() {
       n.sharedDrive ? 'Shared drive' : n.kind === 'container' && !n.health ? 'No health result' :
       n.kind === 'controller' ? n.transition : n.device || (n.pingMs != null ? n.pingMs + ' ms' : '')
     add(button,'small',[current,detail].filter(Boolean).join(' · '))
-    if (n.kind === 'update') add(button,'small',n.policy)
+    if (n.kind === 'update') add(button,'small',n.policy || 'Not in registry report')
     if (n.kind === 'coordinator') add(button,'small',clock(n.finished) + ' · ' + n.waitTimeouts + '/' + n.reportsChecked + ' waits expired')
     if (n.kind === 'execution') {
       add(button,'small',n.trigger + ' · ' + clock(n.lastEvent))

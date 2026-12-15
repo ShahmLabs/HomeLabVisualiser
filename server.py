@@ -272,7 +272,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
             edge = dict(a=update,relation="same container name",b=uid)
             try:
                 started = datetime.fromisoformat(node["started"])
-                if started.tzinfo and started.year>1970:
+                if started.tzinfo and started.year>1970 and "modified" in report["nodes"][update]:
                     edge["startedAfterReport"] = started.timestamp()>report["nodes"][update]["modified"]
             except (KeyError,TypeError,ValueError,OverflowError,OSError):
                 pass

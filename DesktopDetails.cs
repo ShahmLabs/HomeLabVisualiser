@@ -46,6 +46,8 @@ partial class Dashboard {
                     runtime.DropDownItems.Add(item); item.Enabled=!item.Checked;
                     item.Click+=delegate { leave(); PreviewRestartPolicy(id,policy); };
                 }
+            }
+            if(node.ContainsKey("restartTarget") && !node.Yes("runtimeOnly")) {
                 var file=new ToolStripMenuItem("Compose file");
                 menu.Items.Add(file);
                 file.DropDownItems.Add("Reading saved policy…").Enabled=false;
@@ -224,6 +226,7 @@ partial class Dashboard {
                     show("Idle cleanup",idle.Str("state","Off"));
                     if(idle.Get("lastTrim")!=null) show("Last cleanup",Capacity(idle.Get("beforeBytes"))+" → "+Capacity(idle.Get("afterBytes"))+"    ·    "+When(idle.Get("lastTrim")));
                 }
+                if(Fresh("Docker") && node.ContainsKey("runtimeBlocker")) show("Control",node.Str("runtimeBlocker"));
                 if(Fresh("Docker") && node.ContainsKey("powerBlocker")) show("Dependency",node.Map("powerBlocker").Str("reason"));
                 var endpoint=snapshot.Map("endpoints").Map(id);
                 if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",

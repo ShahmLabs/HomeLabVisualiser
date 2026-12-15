@@ -376,7 +376,7 @@ def inventory(snap):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
-                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions stack stackService"))
+                rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions runtimeOnly runtimeBlocker stack stackService"))
                 if blocker:=n.get("powerBlocker"):
                     rows[uid]["powerBlocker"] = dict(fields(blocker,"service reason"),componentId=reference(blocker["uid"]))
                 if status=="Current" and uid in samples:
@@ -980,6 +980,8 @@ def remember(adapter, approval):
     if adapter in ("restart","power","idle"):
         view["identity"] = plan["identity"]
     if adapter=="power":
+        if plan["action"] in ("stop","restart") and "interruption" in plan["identity"]:
+            view["impact"] = plan["identity"]["interruption"]+" "+view["impact"]
         view["rollback"] = "A separate start or stop can change availability. Interrupted work cannot be restored."
         if plan["action"]=="adopt":
             view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")

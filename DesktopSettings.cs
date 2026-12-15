@@ -2990,7 +2990,7 @@ partial class Dashboard {
             impact=route=="restart"?"Docker updates the running container without restarting it. Recreating it from Compose can replace this policy.":
                 plan.Str("action")=="adopt"?"Accept the observed state after an interrupted operation. Docker stays unchanged.":
                 plan.Str("action")=="start"?"Jobs may resume immediately. Docker health must pass before startup is verified.":
-                "Active connections and jobs may be interrupted. A later start cannot restore lost work. The restart policy stays unchanged.";
+                identity.Str("interruption","Active connections and jobs may be interrupted.")+" A later start cannot restore lost work. The restart policy stays unchanged.";
         } else if(route=="deploy") {
             var old=plan.Map("before"); var next=plan.Map("after");
             changes.Columns[0].FillWeight=110;

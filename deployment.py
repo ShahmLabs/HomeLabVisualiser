@@ -27,6 +27,16 @@ RESTART_SERVICES = {
     "unowned-services/prowlarr","unowned-services/sonarr","unowned-services/radarr","unowned-services/lidarr",
     "unowned-services/audiobookshelf","unowned-services/seerr","unowned-services/kavita",
 }
+MAPPED_RUNTIME = {
+    "local-monitoring/uptime-kuma": ("local-uptime-kuma","Kuma checks and notifications will pause."),
+    "private-dns/coredns": ("private-coredns","Clients using this DNS server may lose name resolution."),
+    "local-databases/postgres": ("databases-postgres-1","Database connections will close. In-flight transactions may roll back."),
+    "local-databases/redis": ("databases-redis-1","Clients will disconnect. Unsaved data may be lost."),
+    "rustdesk/hbbs": ("rustdesk-hbbs","Remote clients may lose rendezvous and reconnect access."),
+    "rustdesk/hbbr": ("rustdesk-hbbr","Relayed remote sessions may disconnect."),
+    "wud/wud": ("wud","Image checks and update triggers will pause."),
+    "wud-events/watcher": ("wud-test-discord-watcher","Update notifications may be missed."),
+}
 POLICIES = ("no","on-failure","unless-stopped","always")
 
 
@@ -751,13 +761,27 @@ def standard_policy(row):
     return row[22] in POLICIES and row[31]==0 and row[32] is False
 
 
+def runtime_owner(row,projects):
+    service = f"{row[6]}/{row[7]}"
+    if row[1]!="/"+MAPPED_RUNTIME[service][0] or not row[15] or row[8]:
+        return None
+    paths = [Path(p) for p in row[15].split(",")]
+    owner = mapping.owner_files(projects.get(row[6]),row[7],paths)
+    return owner.get("digest") if owner["state"]=="Same files" else None
+
+
 def service_state(uid,db=None,action=None):
     rows = docker()
     row = next((r for r in rows if "container:"+r[0]==uid),None)
     if not single_service(row,rows):
         raise ValueError("Select a supported, single-instance Compose service.")
     version = None
-    if f"{row[6]}/{row[7]}" not in RESTART_SERVICES:
+    service = f"{row[6]}/{row[7]}"
+    if service in MAPPED_RUNTIME:
+        owner = runtime_owner(row,mapping.deployment_map())
+        if not owner:
+            raise ValueError("Container name, dependencies or deployment files changed. Review the deployment map.")
+    elif service not in RESTART_SERVICES:
         if db is None or not re.fullmatch(NAME,row[6] or ""):
             raise ValueError("Choose a supported service or a verified visualizer deployment.")
         row,version = managed_service(db,row[6],row[7],uid,action)
@@ -765,6 +789,8 @@ def service_state(uid,db=None,action=None):
         raise ValueError("Custom retry limits and auto-removal require the Compose owner.")
     identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
                     restarts=row[13],target=f"restart/{row[6]}/{row[7]}")
+    if service in MAPPED_RUNTIME:
+        identity.update(ownerDigest=owner,interruption=MAPPED_RUNTIME[service][1])
     if version is not None:
         identity["deployment"] = version
     return identity,row[22],row[4],row[5]

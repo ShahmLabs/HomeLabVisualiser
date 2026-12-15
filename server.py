@@ -48,6 +48,22 @@ TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
 
+def inventory_graph(source,rows):
+    result = graph(source,rows)
+    if source=="Docker":
+        projects = compose.deployment_map()
+        for row in rows:
+            service = f"{row[6]}/{row[7]}"
+            if service in deployment.MAPPED_RUNTIME:
+                node = result["nodes"]["container:"+row[0]]
+                if (deployment.single_service(row,rows) and deployment.standard_policy(row)
+                        and deployment.runtime_owner(row,projects)):
+                    node["runtimeOnly"] = True
+                else:
+                    node["runtimeBlocker"] = "Check deployment files, container identity and restart settings."
+    return result
+
+
 def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signal=None):
     start = time.monotonic()
     config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
@@ -76,7 +92,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
         pending = {}
         for source, probe in probes.items():
             worker = inventory if source in ("Windows", "Network", "Events") else pool
-            pending[source] = worker.submit(observe, source, probe, time.monotonic(), graph, meter)
+            pending[source] = worker.submit(observe, source, probe, time.monotonic(), inventory_graph, meter)
     if prior is not None:
         for name, previous in prior["sources"].items():
             if name in probes:
@@ -169,8 +185,10 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
                                         ["start"] if node["state"]=="exited" else ["restart","stop"])
 
         for edge in sources["Docker"].get("edges",[]):
-            if edge["relation"]=="instantiated by" and edge["a"].removeprefix("compose:") in deployment.RESTART_SERVICES:
+            if edge["relation"]=="instantiated by":
                 node = containers[edge["b"]]
+                if edge["a"].removeprefix("compose:") not in deployment.RESTART_SERVICES and not node.get("runtimeOnly"):
+                    continue
                 if not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
                     if node.get("health")=="healthy" and node.get("state")=="running":
                         node["restartTarget"] = edge["a"][8:]

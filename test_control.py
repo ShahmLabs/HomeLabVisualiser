@@ -109,6 +109,34 @@ class ComposeDeployment(unittest.TestCase):
         for row[31],row[32] in ((5,False),(0,True)):
             self.assertEqual(settings(),[])
 
+    def test_mapped_runtime_rejects_changed_files_and_dependencies_before_command(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        row = [None]*33
+        row[:2] = ["a"*64,"/local-uptime-kuma"]
+        row[4:8] = ["running","healthy","local-monitoring","uptime-kuma"]
+        path = compose.ROOTS[0]/row[6]/"compose.yaml"
+        row[15],row[17],row[19],row[22],row[31],row[32] = str(path),False,"b"*64,"always",0,False
+        project = dict(Directory=str(path.parent),Files=[str(path)],Services=[row[7]])
+        request = dict(uid="container:"+row[0],action="restart")
+        self.enterContext(patch.object(deployment,"docker",return_value=[row]))
+        self.enterContext(patch.object(deployment,"check_locks"))
+        self.enterContext(patch.object(compose,"deployment_map",return_value={row[6]:project}))
+        read = self.enterContext(patch.object(compose,"read_config",return_value=("","original")))
+        command = self.enterContext(patch.object(deployment,"cli"))
+        approval = dict(deployment.power_preview(db,request),confirm="local-uptime-kuma")
+        read.return_value = ("","edited")
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            deployment.power_apply(db,approval)
+        row[8] = "db:service_healthy:false"
+        with self.assertRaisesRegex(ValueError,"deployment"):
+            deployment.restart_state(request["uid"])
+        row[8],row[15] = "",str(path)+",override.yaml"
+        with self.assertRaisesRegex(ValueError,"deployment"):
+            deployment.power_preview(db,request)
+        command.assert_not_called()
+
     def test_restart_policy_rolls_back_health_failure_and_blocks_uncertain_writes(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

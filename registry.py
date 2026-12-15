@@ -327,9 +327,17 @@ def dns_settings(db,snapshot,field):
 
 
 def restart_settings(db,containers,services,field):
+    projects = None
     for row in containers:
         service = f"{row[6]}/{row[7]}"
-        if service not in deployment.RESTART_SERVICES or not deployment.single_service(row,containers):
+        if not deployment.single_service(row,containers):
+            continue
+        if service in deployment.MAPPED_RUNTIME:
+            if projects is None:
+                projects = compose.deployment_map()
+            if not deployment.runtime_owner(row,projects):
+                continue
+        elif service not in deployment.RESTART_SERVICES:
             continue
         uid = "container:"+row[0]
         policy = row[22]

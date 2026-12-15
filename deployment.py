@@ -565,12 +565,12 @@ def preview(db,request):
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
-    ready(plan)
+    ready(plan,preview=True)
     check_storage(plan,live["containers"])
     return dict(plan=plan,fingerprint=sign({"deploy":plan}))
 
 
-def ready(plan):
+def ready(plan,*,preview=False):
     if plan.get("migration"):
         if plan["migration"]["checker"]!=CHECK_IMAGE or cli("image","inspect","--format","{{.Id}}",CHECK_IMAGE)!=CHECK_IMAGE:
             raise ValueError("The pinned local volume checker is unavailable.")
@@ -579,10 +579,10 @@ def ready(plan):
     for uid,targets in images:
         if image_id(uid,targets)!=uid:
             raise ValueError("An approved image is unavailable.")
-    check_locks()
+    check_locks(preview=preview)
 
 
-def check_locks(locks=None):
+def check_locks(locks=None,*,preview=False):
     for label,path in maintenance.LOCKS.items():
         if locks is not None:
             try:
@@ -592,8 +592,15 @@ def check_locks(locks=None):
             locks.callback(_winapi.CloseHandle,handle)
             continue
         status = maintenance.lock_status(path)
+        if status=="Sharing conflict" and preview:
+            # Repeat the entire read-only check once. Never wait while holding exclusive handles.
+            time.sleep(.4)
+            return check_locks()
         if status!="Readable":
-            raise ValueError(f"{label} lock · {status}. Review again when idle.")
+            advice = {"Sharing conflict":"Check WUD maintenance and preview again when idle.",
+                      "Access denied":"Check the file permissions with the WUD owner.",
+                      "Absent":"Check the WUD installation."}.get(status,"Check the WUD lock file.")
+            raise ValueError(f"WUD {label.lower()} lock · {status}. {advice}")
 
 
 COPY_SCRIPT = """
@@ -853,7 +860,7 @@ def power_plan(db,uid,action):
 def power_preview(db,request):
     if set(request)!={"uid","action"} or request["action"] not in ("start","stop","restart","adopt"):
         raise ValueError("Select a container and a supported operation.")
-    check_locks()
+    check_locks(preview=True)
     plan = power_plan(db,**request)
     plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
     return dict(plan=plan,fingerprint=sign({"power":plan}))
@@ -1822,7 +1829,7 @@ def reconcile_file(db,plan,fp):
 
 
 def file_preview(db,draft,restore=None):
-    check_locks()
+    check_locks(preview=True)
     plan = file_recovery(db,draft)[0] if draft and "recoveryReceipt" in draft else file_plan(db,draft,restore)[0]
     plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
     return dict(plan=plan,fingerprint=sign({"config":plan}))
@@ -1926,7 +1933,7 @@ def restart_preview(db,request,restore=None):
         raise ValueError("Choose a different policy on a running, healthy container.")
     if restore and (identity!=restore["identity"] or before!=restore["after"]):
         raise ValueError("The container or its policy changed since the receipt.")
-    check_locks()
+    check_locks(preview=True)
     plan = dict(target=identity["target"],scope="restart",name=identity["name"],identity=identity,
                 version=last[0] if last else 0,before=before,after=request["policy"],
                 expires=int(time.time())+300,nonce=secrets.token_hex(12))
@@ -1981,7 +1988,7 @@ def memory_usage(uid,current,desired=None):
 def memory_preview(db,request,restore=None):
     if set(request)!={"uid","values"} or not isinstance(request["values"],dict) or set(request["values"])!=set(MEMORY_KEYS):
         raise ValueError("Choose both Docker memory limits.")
-    check_locks()
+    check_locks(preview=True)
     after = memory_limits(request["values"])
     identity,before,healthy = memory_state(request["uid"])
     if not healthy or after==before:

@@ -531,6 +531,10 @@ partial class Dashboard {
                 }
                 Fact(table,"WUD attempt",When(data.Get("reportedAt"))+"    ·    "+
                     (data.Yes("runnerMatches")?"5 min wait limit":"Runner unverified"));
+                var locks=data.Map("locks");
+                var blocked=locks.Where(p=>Val(p.Value)!="Readable").Select(p=>p.Key+" · "+Val(p.Value)).ToArray();
+                if(locks.Count>0) Fact(table,"WUD locks",blocked.Length>0?String.Join(Environment.NewLine,blocked):
+                    locks.Count+" readable at "+When(data.Get("checked")));
                 foreach(var hold in data.Rows("holds"))
                     Fact(table,hold.Str("name"),hold.Str("state")+(hold.ContainsKey("label")?"    ·    "+hold.Str("label"):"")+
                         (hold.ContainsKey("modified")?"    ·    "+When(hold.Get("modified")):""));

@@ -17,6 +17,19 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_only_preview_rechecks_a_short_lock_conflict_from_the_start(self):
+        with patch.object(deployment.maintenance,"LOCKS",{"Coordinator":"first","Managed update":"second"}), \
+                patch.object(deployment.maintenance,"lock_status") as status, patch.object(deployment.time,"sleep") as sleep:
+            status.side_effect = ["Readable","Sharing conflict","Readable","Readable"]
+            deployment.check_locks(preview=True)
+            self.assertEqual([c.args[0] for c in status.call_args_list],["first","second","first","second"])
+            sleep.assert_called_once()
+            status.side_effect = ["Sharing conflict","Sharing conflict","Sharing conflict","Absent"]
+            for preview,reason in ((True,"Sharing conflict"),(False,"Sharing conflict"),(True,"Absent")):
+                with self.assertRaisesRegex(ValueError,reason):
+                    deployment.check_locks(preview=preview)
+            self.assertEqual(sleep.call_count,2)
+
     def test_base_file_comparison_filters_unrecognized_and_duplicate_preferences(self):
         target = "compose/unowned-services/kavita"
         path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"

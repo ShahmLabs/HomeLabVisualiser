@@ -578,7 +578,7 @@ def wait_check(snapshot):
                     rule = mode
                 others.append(dict(task,name=leaf[:120],rule=rule))
         return dict(checked=time.time(),reportedAt=reports[0]["finished"],runnerMatches=matched,
-                    mobileGuard=mode=="Mobile identity check",
+                    mobileGuard=mode=="Mobile identity check",locks={k:lock_status(p) for k,p in LOCKS.items()},
                     holds=[dict(name=k,**v) for k,v in markers().items() if v["state"]!="Absent"],
                     reportedWaits=waits,otherBusy=others,omitted=tasks["busyCount"]-len(tasks["busy"]),
                     windows=tasks["windows"],broker=tasks["broker"])

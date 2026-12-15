@@ -370,6 +370,15 @@ def brief(snapshot, uid):
             if timed_out:
                 add(f"Sync log pipe read timeouts overlapped {timed_out} retained runs.",
                     "Compare hold times with the scheduler actions. The log does not identify the pipe or cause.", "Events", "operations")
+    if available and key=="Windows" and kind=="process":
+        share = node.get("cpuPercent")
+        if type(share) in (float,int) and 0<=share<=100:
+            add(f"Process used {share:.2f}% of host CPU capacity over the last interval.",
+                "Compare with host queue readings before inferring contention.",area="resources")
+        peers = node.get("gpu",{}).get("busyPeers")
+        if type(peers) is int and peers>0:
+            add(f"Other observed processes sharing the busy GPU engine: {peers}.",
+                "Review GPU peers. A shared busy engine does not establish starvation.",area="resources")
     metrics = sources.get("Stats", {}) if kind == "container" else source
     ram = None
     sample = metrics.get("samples", {}).get(uid)
@@ -381,6 +390,10 @@ def brief(snapshot, uid):
                     "Compare the latest sample with the hour trend before inferring sustained pressure.",
                     "Stats" if kind == "container" else key, "resources")
         if kind=="host" and key=="Windows":
+            queued = node.get("queuedSamples")
+            if type(queued) is int and queued>=2:
+                add(f"CPU queue and multiple busy processes during {queued} consecutive high-load samples.",
+                    "Review Top CPU and compare workload timing before attributing delays.",area="resources")
             activity = source.get("activity",{})
             for labels,check in (
                 ({"gpu":"GPU load %","memoryBusy":"VRAM busy %","vram":"VRAM used MiB"},

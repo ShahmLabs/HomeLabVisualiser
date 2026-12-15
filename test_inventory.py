@@ -979,6 +979,9 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("writeBps",b)
         self.assertNotIn("cpuPercent",c)
         self.assertNotIn("busyPeers",c["gpu"])
+        nodes = second["nodes"]
+        self.assertEqual([nodes[k]["pid"] for k in nodes[a["activeEngine"]]["engineOwners"]],[1,2])
+        self.assertEqual([nodes[k]["pid"] for k in nodes[next(iter(second["samples"]))]["cpuLeaders"]],[1,2])
         self.assertEqual(len({e["b"] for e in second["edges"] if e["relation"]=="active on GPU engine"}),2)
         self.assertFalse(any("cpuPercent" in n for n in observe(300000,second)["nodes"].values()))
 

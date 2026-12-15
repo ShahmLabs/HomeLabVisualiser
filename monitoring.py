@@ -219,9 +219,8 @@ def process_activity(current,old,settings):
     for uid,node in current["nodes"].items():
         if node["kind"]!="process" or not node["pid"]:
             continue
-        gpu = node.get("gpu",{})
-        if gpu.get("enginePercent") and gpu.get("engineId"):
-            engines[gpu["engineId"]].append(node)
+        if node.get("activeEngine"):
+            engines[node["activeEngine"]].append(uid)
         before = old["nodes"].get(uid) if continuous else None
         if not before:
             continue
@@ -241,10 +240,14 @@ def process_activity(current,old,settings):
         pressure = machine["readyThreads"]>0 and sample["cpu"]>=90 and busy>=2
         machine["busyProcesses"] = busy if continuous else None
         machine["queuedSamples"] = (1+(prior.get("queuedSamples",0) if continuous else 0)) if pressure else 0
-    for owners in engines.values():
-        if len(owners)>1 and sum(n["gpu"]["enginePercent"] for n in owners)>=90:
-            for node in owners:
-                node["gpu"]["busyPeers"] = len(owners)-1
+    nodes = current["nodes"]
+    machine["cpuLeaders"] = sorted((uid for uid,n in nodes.items() if n["kind"]=="process" and n.get("cpuPercent",0)>0),
+                                   key=lambda uid:-nodes[uid]["cpuPercent"])[:10]
+    for engine,owners in engines.items():
+        nodes[engine]["engineOwners"] = sorted(owners,key=lambda uid:-nodes[uid]["gpu"]["enginePercent"])
+        if len(owners)>1 and sum(nodes[uid]["gpu"]["enginePercent"] for uid in owners)>=90:
+            for uid in owners:
+                nodes[uid]["gpu"]["busyPeers"] = len(owners)-1
 
 
 def host_alerts(db, current, old, settings, observations):

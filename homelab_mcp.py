@@ -580,7 +580,7 @@ def homelab_preview_dns(component_id: str, ttl: int) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600,21600,86400]=3600) -> dict[str,Any]:
-    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error. forecastResults compares estimates recorded in the last day with completed hourly means, in the metric's units. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Correlated relationships are inferred. A TCP peer is socket evidence only. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately. assessment.recovery lists isolated rehearsal steps, current image IDs and blockers where available. A measured backup gap is not a guaranteed recovery point."""
+    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error. forecastResults compares estimates recorded in the last day with completed hourly means, in the metric's units. Windows cpuLeaders lists up to ten active processes by host CPU percentage. engineOwners lists processes reporting this same busiest WDDM engine. Activity alone does not establish starvation. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Correlated relationships are inferred. A TCP peer is socket evidence only. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately. assessment.recovery lists isolated rehearsal steps, current image IDs and blockers where available. A measured backup gap is not a guaranteed recovery point."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
@@ -609,6 +609,12 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                            and freshness(snap,item["source"])=="Current"}
     if item["freshness"]=="Current":
         result["forecastResults"] = snap.get("summaries",{}).get(uid,{}).get("forecastResults",{})
+        if item["source"]=="Windows" and node["kind"] in ("host","gpuEngine","process"):
+            resource = snap["sources"]["Windows"]["nodes"].get(node.get("activeEngine"),node)
+            key = "cpuLeaders" if node["kind"]=="host" else "engineOwners"
+            if resource.get(key):
+                result[key] = [fields(rows[k],"id name pid created cpuPercent intervalSeconds gpu workingSet")
+                               for k in resource[key] if k in rows]
     if node["kind"]=="container":
         result["reliability"] = fields(snap.get("summaries",{}).get(uid,{}),"score reliability")
         if item["freshness"]=="Current":

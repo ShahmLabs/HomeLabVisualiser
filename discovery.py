@@ -1239,6 +1239,7 @@ def graph(source, rows):
                 device = adapter.split("_")[1][-4:]
                 label = f"GPU {device} · {gpu['engine']} engine {index}"
                 engine = node("gpuEngine",label,HOST+":"+gpu["engineId"],engine=gpu["engine"],adapter=adapter)
+                nodes[uid]["activeEngine"] = engine
                 edge(uid,"active on GPU engine",engine)
         for proc in rows.get("process", []):
             parent = processes.get(proc["parent"])

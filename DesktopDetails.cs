@@ -274,6 +274,35 @@ partial class Dashboard {
         if(seconds%3600==0) return seconds/3600+" h";
         return seconds%60==0?seconds/60+" min":seconds+" s";
     }
+    void ResourceOwners(Form f,Obj node) {
+        bool cpu=node.Str("kind")=="host";
+        var resource=node.ContainsKey("activeEngine")?nodes.Map(node.Str("activeEngine")):node;
+        var ids=resource.Items(cpu?"cpuLeaders":"engineOwners").OfType<string>().Where(nodes.ContainsKey).ToArray();
+        if(ids.Length==0) return;
+        var list=DetailPage(f,cpu?"Top CPU":"GPU peers","Process",cpu?"Host CPU":"Engine use",cpu?"Working set":"Dedicated","Started");
+        list.Columns[0].FillWeight=160;
+        list.Columns[1].FillWeight=80;
+        list.Columns[3].FillWeight=130;
+        list.Columns[1].ToolTipText=cpu?"Average share of all logical CPUs over the sample window.":"Only processes reporting this as their busiest WDDM engine.";
+        foreach(var uid in ids) {
+            var process=nodes.Map(uid);
+            var gpu=process.Map("gpu");
+            int i=list.Rows.Add(ComponentName(process),cpu?Percent(process,"cpuPercent"):Percent(gpu,"enginePercent"),
+                Capacity(cpu?process.Get("workingSet"):gpu.Get("dedicatedBytes")),DateLabel(process.Str("created")));
+            list.Rows[i].Tag=uid;
+            if(process==node) list.Rows[i].Cells[0].Style.ForeColor=Sea;
+            list.Rows[i].Cells[0].ToolTipText="Double-click or press Enter to locate this process in the topology.";
+        }
+        Action<int> locate=delegate(int i) {
+            if(i<0) return;
+            string target=(string)list.Rows[i].Tag;
+            f.Close(); FocusMap(target);
+        };
+        list.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { locate(e.RowIndex); };
+        list.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(e.KeyCode==Keys.Enter && list.CurrentCell!=null) { e.SuppressKeyPress=true; locate(list.CurrentCell.RowIndex); }
+        };
+    }
     void ComponentSummary(Table summary,string id,Obj node) {
         Action<string,string> show=(key,value)=>Fact(summary,key,value);
         var issue=snapshot.Rows("incidents").FirstOrDefault(r=>r.Str("uid")==id && r.Get("ended")==null);
@@ -1539,6 +1568,8 @@ partial class Dashboard {
                    String.Equals(node.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase))
                     SyncCheckPage(f);
                 if(kind=="coordinator" && (!incident || CurrentIncident(n))) CoordinatorDetails(f,node,show,action);
+                if(!disconnected && source=="Windows" && Fresh(source) && (kind=="host" || kind=="gpuEngine" || node.ContainsKey("activeEngine")))
+                    ResourceOwners(f,node);
                 var sockets=node.Map(kind=="service"?"processSockets":"sockets");
                 if(sockets.Count>0 && Fresh("Windows") && Fresh("Network")) {
                     var traffic=DetailPage(f,"Sockets");

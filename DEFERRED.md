@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.239 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:14:55 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.241 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -12,7 +12,7 @@ The installed release passed package integrity, shortcut and MCP checks. An offs
 - Verify relinking after an approved Seerr key rotation and removing a configured local connection through MCP. Version checks, failed replacement and offline disconnect passed isolated tests. Live media access remains disconnected.
 
 - Verify a policy write and restoration on Open WebUI or WhisperSubs during a planned change. Live verification uses previews to preserve the running configuration.
-- No managed stacks were deployed at the 0.206 check. Verify the Environment service link, override comparison and removal on the next managed deployment. The native editor and receipt comparisons passed isolated checks.
+- A disposable Redis stack verified profile inheritance, explicit input precedence, exclusion of unused keys, a time zone change and rollback, and stack and network removal. This trial used isolated History and substituted maintenance locks during apply. Verify the Environment service link and override comparison on the next production deployment with live locks.
 
 - Exercise full one-hour expiry during authorized Windows work. Short expiry and early termination were checked separately. Verify the new MCP shutdown acknowledgment during the next authorized session. The local offline path and isolated acknowledgment, rejection and session change checks passed.
 - Keep direct CPU limit editing for external stacks deferred. In a disposable Docker trial, setting CPU count to zero left the prior cap in place.

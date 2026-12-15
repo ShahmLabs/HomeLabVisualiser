@@ -1065,7 +1065,7 @@ def graph(source, rows):
             if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
                 edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind in ("resources", "process", "serviceObserved", "serviceLinks", "scripts", "environment", "storage", "taskRead"):
+            if kind in ("resources", "process", "serviceObserved", "serviceLinks", "scripts", "environment", "storage", "taskRead", "updateWatch"):
                 continue
             for item in items:
                 name = item["Name"]
@@ -1153,7 +1153,7 @@ def graph(source, rows):
                 for uid in matches:
                     nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
         return dict(nodes=nodes, edges=edges, samples={host: sample}, environment=environment, observed=time.time(),
-                    taskRead=rows.get("taskRead","Full"))
+                    taskRead=rows.get("taskRead","Full"),updateWatch=rows.get("updateWatch",{}))
     else:
         for row in rows:
             cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started = row[:15]

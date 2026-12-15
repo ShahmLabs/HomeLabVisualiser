@@ -216,6 +216,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
+        if(target=="policy/updates") return "Windows Update policy";
         if(target=="idle/flaresolverr") return "FlareSolverr · Idle cleanup";
         if(target=="dns/Corefile") return "CoreDNS TTL";
         if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
@@ -443,6 +444,58 @@ partial class Dashboard {
     const string BrokerHash="51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A";
     const string LegacyBrokerHash="FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
     const string PowerShellPath=@"C:\Program Files\PowerShell\7\pwsh.exe";
+    const string WatchPath=@"C:\Program Files\HomelabVisualizer\UpdateWatch.ps1";
+    static bool WatchInstalled() {
+        try {
+            if(!File.Exists(WatchPath)) return false;
+            for(string part=WatchPath;part!=null;part=Path.GetDirectoryName(part))
+                if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return false;
+            using(var file=File.OpenRead(WatchPath))
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")=="EC62F3D92EA280CD64D9DA34F01C9C974F354B4BD124E59816003A5357CF9849";
+        } catch(IOException) { return false; }
+        catch(UnauthorizedAccessException) { return false; }
+    }
+    async void ReviewUpdateWatch(string operation) {
+        if(!WatchInstalled() || !new[]{"Enable","Pause","Remove"}.Contains(operation)) return;
+        string args="-NoLogo -NoProfile -NonInteractive -File \""+WatchPath+"\" -Action "+operation;
+        try {
+            string output=await Task.Run(delegate {
+                using(var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                    FileName=PowerShellPath,Arguments=args,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
+                })) return p.StandardOutput.ReadToEnd();
+            });
+            if(IsDisposed) return;
+            var approval=Json.Parse(output);
+            var plan=approval.Map("plan");
+            string hash=approval.Str("fingerprint");
+            if(plan.Str("action")!=operation || !System.Text.RegularExpressions.Regex.IsMatch(hash,"^[0-9A-F]{64}$")) throw new InvalidDataException();
+            using(var f=Details("Review change",operation+" update watcher","Windows Update    ·    "+plan.Str("computer"),"Expires "+DateTimeOffset.FromUnixTimeSeconds((long)plan.Num("expires")).LocalDateTime.ToShortTimeString())) {
+                var summary=DetailPage(f,"Review");
+                Fact(summary,"Current mode",plan.Str("mode"));
+                Fact(summary,"Effect",operation=="Enable"?"Check at startup and every 10 minutes. Restore these three values after two matching observations.":operation=="Pause"?"Stop enforcement. Current update settings stay in place.":"Remove the task and watcher script. Keep update settings and History.");
+                if(operation=="Enable") foreach(var field in plan.Map("desired"))
+                    Fact(summary,field.Key,plan.Map("before").Str(field.Key)+" → "+field.Value);
+                Fact(summary,"Permission","Windows will ask for administrator access.");
+                var proof=DetailPage(f,"Plan details");
+                foreach(string field in new[]{"task","file","policy","sha256","rollback"}) Fact(proof,Sentence(field),plan.Str(field));
+                Fact(proof,"Fingerprint",hash);
+                var approve=Command(f,operation,22,463,142);
+                approve.BringToFront(); Accent(approve); approve.DialogResult=DialogResult.OK;
+                if(f.ShowDialog(this)!=DialogResult.OK || !WatchInstalled() || Now>=plan.Num("expires")) return;
+            }
+            using(var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(WatchPath),UseShellExecute=true,Verb="runas",
+                Arguments=args+" -ConfirmPlan "+hash+" -Expires "+(long)plan.Num("expires"),WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden
+            })) {
+                await Task.Run(()=>p.WaitForExit());
+                if(p.ExitCode!=0) throw new InvalidOperationException();
+            }
+            if(!IsDisposed) Reload(true);
+        } catch(System.ComponentModel.Win32Exception ex) {
+            if(!IsDisposed) footer.Text=ex.NativeErrorCode==1223?"Administrator request canceled.":"Windows could not launch the watcher.";
+        } catch(Exception) { if(!IsDisposed) footer.Text="Check the current Windows policy and refresh before retrying."; }
+    }
     static string BrokerPath(string hash) {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
@@ -1831,7 +1884,7 @@ partial class Dashboard {
                 break;
             case "Startup": Edit(row,"startup"); break;
             case "Windows":
-                if(row.record.Str("effectiveSource")=="Unverified") Inspect(row);
+                if(row.id=="policy/updates" || row.record.Str("effectiveSource")=="Unverified") Inspect(row);
                 else Edit(row,"windows");
                 break;
             case "Compose": Edit(row,"compose"); break;

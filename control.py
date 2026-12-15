@@ -705,7 +705,7 @@ def receipts(db, target=None, receipt_id=None):
                                        END
                                    END, c.target,
                                    CASE WHEN target LIKE 'latency/%' THEN json_extract(plan,'$.name') END,
-                                   json_extract(plan,'$.batchSize'),NULL,
+                                   json_extract(plan,'$.batchSize'),CASE WHEN target='policy/updates' THEN json_object('approval',json_extract(plan,'$.approval')) END,
                                    CASE WHEN target='user/PATH' AND json_extract(plan,'$.missingEntry')
                                         THEN json_extract(plan,'$.positions[0].position') END,
                                    json_extract(plan,'$.moveFrom'),json_extract(plan,'$.moveTo'),json_extract(plan,'$.folderPosition')
@@ -719,10 +719,10 @@ def receipts(db, target=None, receipt_id=None):
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
     return [dict(id=i, target=t, targetKey=key, approved=a, finished=f, fingerprint=h, actor=u, outcome=o,restore=route,
                  tracking=json.loads(tracking) if tracking else None,monitorName=monitor,batchSize=size,
-                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else old,
-                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH","wsl/resources") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else new)
+                 before=json.loads(old) if old and (t in ("Monitoring","assistant","user/PATH","wsl/resources","policy/updates") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else old,
+                 after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH","wsl/resources","policy/updates") or t.startswith(("memory/","media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/","taskage/"))) else new)
             | ({"recover":True} if t.startswith("config/") and o=="Recovery required" and latest(db,key)[0]==i else {})
-            | ({"archive":json.loads(source)} if source else {})
+            | (json.loads(source) if source and t=="policy/updates" else {"archive":json.loads(source)} if source else {})
             | ({"missingPosition":position} if position else {})
             | ({"moveFrom":start,"moveTo":end} if start else {})
             | ({"folderPosition":folder} if folder else {})

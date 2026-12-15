@@ -261,6 +261,24 @@ def record(db, source, current, settings, old, docker=None):
         readings = []
         if source == "Windows":
             host_alerts(db,current,old,settings,observations)
+            watch = current.get("updateWatch")
+            if watch:
+                mode = watch["mode"]
+                problem = watch.get("reason") if mode=="Suspended" else None
+                if mode in ("Suspended","Overdue","Unavailable","Unknown"):
+                    problem = problem or "Watcher "+mode.lower()
+                elif mode!="Paused":
+                    if watch.get("conflict"):
+                        problem = watch["conflict"]
+                    elif watch.get("drift"):
+                        problem = "Policy changed · "+", ".join(watch["drift"])
+                observations["policy:updates"] = ("Windows Update policy",problem)
+                for entry in watch.get("history",[]):
+                    body = json.dumps(entry,sort_keys=True)
+                    fingerprint = hashlib.sha256(body.encode()).hexdigest()
+                    db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+                                  VALUES('policy/updates',?,?,?,?,?,?) ON CONFLICT(fingerprint) DO NOTHING""",
+                               (entry["approved"],entry["at"],fingerprint,body,"Update watcher",entry["outcome"]))
             watches = current["serviceWatches"] = control.service_watches(db)
             for uid in old.get("serviceWatches",{}).keys()-watches.keys():
                 db.execute("""UPDATE incidents SET ended=?,outcome='Monitoring disabled'

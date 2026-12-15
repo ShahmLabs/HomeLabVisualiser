@@ -363,6 +363,20 @@ Use **homelab_components** with kind `dns` or `proxy`, then pass the ID to **hom
 
 Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 
+## Windows Update preferences
+
+Open **Windows → Windows Update → Inspect** to see stored policy values, pending restart evidence and watcher status. MCP exposes the same evidence in `homelab_status.updateWatch`. The collector reports drift even before enforcement is installed. A missing or restored MusNotification.exe is a separate scheduler issue.
+
+For one-time setup in PowerShell 7, run `.\UpdateWatch.ps1 -Action Enable` from the verified release. Review the computer, task, approved values, program hash and target path. In administrator PowerShell 7, use the exact fingerprint and Unix expiry from that preview within five minutes.
+
+```powershell
+.\UpdateWatch.ps1 -Action Enable -ConfirmPlan <fingerprint> -Expires <expires>
+```
+
+This installs a fixed protected task under SYSTEM with no stored password. It checks at startup and every ten minutes, waits for servicing to finish and requires two matching observations before restoring only NoAutoUpdate=0, AUOptions=3 and NoAutoRebootWithLoggedOnUsers=1. The last setting applies to scheduled installations with a user signed in. Local values cannot guarantee every future Windows restart will be prevented. The task never installs updates, restarts Windows or modifies system files.
+
+Inspect the Windows Update row to review **Pause**, **Enable** or **Remove** with UAC. The same preview and apply commands accept each action. Removal keeps the current Windows values and audit history. Remove the watcher separately before uninstalling the dashboard if enforcement should end. Repeated drift within 24 hours, detected management conflicts or failed verification suspend enforcement. The collector reports incidents and imports the last 32 protected correction records into History. Use `.\UpdateWatch.ps1 -Action Test` to test with a disposable current-user registry key.
+
 ## Windows automation and WSL
 
 For Nginx Proxy Manager, open **Containers → Manage → Compose file** to edit the saved time zone, restart policy or memory limits. **Preview Docker** changes only the running proxy’s memory limits. The reviewed installation uses different Docker and deployment-map overrides. Preview validates both lists. If the deployment map omits Docker’s port override, choose **Review port mismatch** to preview adding it while preserving the rename override. MCP accepts `{"portOverride":"Included"}` through `homelab_preview_compose_file`. The repair checks the running ports, aliases, image, volumes, supported environment values and limits. The current Compose hash still differs. The earlier memory limits reproduce the Docker hash with its runtime file list. The corrected map also needs the original container name and network aliases to reproduce that hash. Reversing this repair in History can widen HTTP exposure and narrow HTTPS access on a later deployment. File edits leave listeners, routes and the running container unchanged.

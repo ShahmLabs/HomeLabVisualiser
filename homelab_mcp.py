@@ -335,6 +335,8 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     activity = api("activity")
     result["dockerStream"] = dict(status=activity["status"],lastReceipt=next((r["received"] for r in activity["events"]),None),
                                   lastNotice=next(iter(activity.get("notices",[])),None))
+    if freshness(snap,"Windows")=="Current":
+        result["updateWatch"] = sources["Windows"].get("updateWatch",{})
     result["collectors"] = {}
     for name, source in sources.items():
         status = freshness(snap,name)
@@ -994,7 +996,7 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
 def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
-    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore recover before after tracking monitorName batchSize archive missingPosition folderPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
+    return page((fields(r,"id target targetKey fingerprint approved finished outcome restore recover before after tracking monitorName batchSize approval archive missingPosition folderPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
 
 def archive_summary(row, *, details=False):
     result = row.get("result",{})

@@ -190,7 +190,9 @@ try {
         @{consumer=$link.Dependent.Name; required=$link.Antecedent.Name}
     })
 } catch { $serviceLinks = $null }
+$watch = try { & (Join-Path $PSScriptRoot 'UpdateWatch.ps1') } catch { @{ mode='Unavailable' } }
 @{
+    updateWatch = $watch
     storage = $storage
     resources = @{cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')

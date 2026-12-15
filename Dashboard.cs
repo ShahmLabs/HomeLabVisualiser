@@ -1567,6 +1567,12 @@ partial class Dashboard : Form {
         } else if(page=="Windows") {
             Columns("","Preference","Scope","Stored","New session","Source","Desired");
             grid.Columns[3].MinimumWidth=D(111); grid.Columns[4].MinimumWidth=D(94); grid.Columns[5].MinimumWidth=D(97);
+            var watch=Sources.Map("Windows").Map("updateWatch");
+            if(watch.Count>0) {
+                string policy=!Fresh("Windows")?"Stale":watch.Str("mode")=="Unavailable"?"Unavailable":
+                    watch.Str("conflict")!=""?"Conflict":watch.Items("drift").Length>0?"Drift":"Matches";
+                Row("policy/updates",watch,"Windows Update","Machine",policy,"—","Watcher "+watch.Str("mode").ToLowerInvariant(),"Manual install");
+            }
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
                 WindowsValue(n.Get(n.Str("scope")),n.Str("key")),WindowsValue(n.Get("effective"),n.Str("key")),n.Str("effectiveSource"),
                 n.ContainsKey("desired")?WindowsValue(n.Get("desired"),n.Str("key")):"Untracked");
@@ -1711,7 +1717,7 @@ partial class Dashboard : Form {
         bool rotate=page=="Backups" && extra.Items("replace").Length>0;
         bool increase=page=="Backups" && !rotate && extra.Get("suggestedLimits")!=null;
         primary.Text=OverviewMap?"Direct links":page=="Topology map"?"Focus":page=="Settings"?(variableOwner=="settings" || variableOwner=="assistant" || variableOwner=="latency"?"Edit":"Open"):page=="Verification"?"Run checks":page=="Backups"?(increase?"Preview increase":"Create backup"):
-            page=="Windows" && r!=null && r.record.Str("effectiveSource")=="Unverified"?"Inspect":
+            page=="Windows" && r!=null && (r.id=="policy/updates" || r.record.Str("effectiveSource")=="Unverified")?"Inspect":
             page=="Windows" && r!=null && r.record.Str("scope")=="machine"?"Preview":
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         if(rotate) primary.Text="Review rotation";

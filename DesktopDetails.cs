@@ -891,6 +891,7 @@ partial class Dashboard {
             context=(variableOwner==""?"Local backup":extra.Map("disk").Str("drive")+" recovery copy")+"    ·    "+row.cells[1]+"    ·    "+Capacity(n.Get("size"));
             state=n.Map("result").Map("startup").Str("status")=="Failed"?"Startup failed":row.cells[3];
         }
+        else if(id=="policy/updates") { context="Windows    ·    Machine policy"; state=row.cells[2]; }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+SettingAccess(n); state=row.cells.Length==7?row.cells[5]:row.cells.Last(); }
         else if(page=="Settings") {
@@ -913,8 +914,28 @@ partial class Dashboard {
                 button.Click+=delegate { f.Close(); click(); };
                 left+=width+10;
             };
-            if(incident) {
+            if(!incident && id=="policy/updates") {
+                string mode=n.Str("mode");
+                show("Watcher",mode+(n.Num("checked")>0?"    ·    Last check "+When(n.Get("checked")):""));
+                if(mode!="Unavailable") {
+                    show("Download",n.Items("drift").Contains("NoAutoUpdate") || n.Items("drift").Contains("AUOptions")?"Review policy values":"Automatic download, manual installation");
+                    show("Restart",n.Yes("restartPending")?"Windows Update requests a restart":"No Windows Update restart request detected");
+                    show("Protection","The signed-in user policy covers scheduled installations only. It cannot rule out every restart.");
+                    if(n.Str("reason")!="" || n.Str("conflict")!="") show("Review",n.Str("conflict")!=""?n.Str("conflict"):n.Str("reason"));
+                    if(!WatchInstalled()) show("Setup","Enable UpdateWatch.ps1 once from the reviewed package with administrator access.");
+                    else {
+                        if(mode=="Enabled" || mode=="Overdue") action("Review pause",140,()=>ReviewUpdateWatch("Pause"));
+                        else if(n.Str("conflict")=="") action("Review enable",142,()=>ReviewUpdateWatch("Enable"));
+                        action("Review removal",154,()=>ReviewUpdateWatch("Remove"));
+                    }
+                    var policy=DetailPage(f,"Policy values","Setting","Current","Desired");
+                    foreach(string key in new[]{"NoAutoUpdate","AUOptions","NoAutoRebootWithLoggedOnUsers"})
+                        policy.Rows.Add(key,n.Map("values").Str(key),key=="AUOptions"?"3":key=="NoAutoUpdate"?"0":"1");
+                }
+                action("History",100,()=>Navigate("History",ownerId:"policy/updates"));
+            } else if(incident) {
                 show("Issue",n.Str("symptom"));
+                if(id=="policy:updates") action("Windows Update",148,()=>Navigate("Windows",selectId:"policy/updates"));
                 show("Opened",When(n.Get("opened")));
                 double until=notifications.Until(AlertSession.Check(n));
                 if(until>Now) show("Notifications","Check muted until "+When(until));
@@ -1269,7 +1290,9 @@ partial class Dashboard {
                     bool tracking=n.Map("tracking").Count>0;
                     var diff=DetailPage(f,tracking?"Tracking":"Changes","Setting","Before","After");
                     var before=n.Map("before"); var after=n.Map("after");
-                    if(tracking) TrackingDiff(diff,n);
+                    if(n.Str("target")=="policy/updates") {
+                        foreach(string key in before.Keys) diff.Rows.Add(key,before.Str(key),after.Str(key));
+                    } else if(tracking) TrackingDiff(diff,n);
                     else if(n.Str("target")=="user/PATH") {
                         if(n.ContainsKey("moveFrom")) diff.Rows.Add("User position",n.Str("moveFrom"),n.Str("moveTo"));
                         else diff.Rows.Add("User PATH entries",before.Str("count"),after.Str("count"));
@@ -1294,6 +1317,7 @@ partial class Dashboard {
                     var receipt=DetailPage(f,"Approval");
                     Fact(receipt,"Target",n.Str("targetKey",n.Str("target")));
                     Fact(receipt,"Fingerprint",n.Str("fingerprint"));
+                    if(n.Str("target")=="policy/updates") Fact(receipt,"Setup fingerprint",n.Str("approval"));
                     Fact(receipt,"Archive",n.Map("archive").Str("name"));
                     Fact(receipt,"Recovery folder",n.Map("archive").Str("folder"));
                     Fact(receipt,"SHA-256",n.Map("archive").Str("sha256"));

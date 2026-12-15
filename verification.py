@@ -2208,7 +2208,7 @@ def report(db, root, snapshot):
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
                 source.get("error") or not -5<=now-source.get("observed",0)<=freshness):
             row["invalid"] = "Collector unavailable"
-        elif uid.startswith("backup:") and current.get(uid,{}).get("fingerprint")!=row["fingerprint"]:
+        elif row["source"]=="Backups" and current.get(uid,{}).get("fingerprint")!=row["fingerprint"]:
             row["invalid"] = "Backup pair changed"
         elif uid.startswith("wsl:") and row["fingerprint"]!=wsl_fingerprint(source.get("nodes",{}).get(uid,{})):
             row["invalid"] = "WSL registration, state or settings changed"

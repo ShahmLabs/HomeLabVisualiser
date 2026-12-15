@@ -29,6 +29,7 @@ import media
 import maintenance
 import network
 import probe
+import seerr
 import settings
 
 VERSION = 11
@@ -348,7 +349,7 @@ import hashlib,io,json,os,shutil,signal,stat,sys,tarfile
 from pathlib import Path
 signal.alarm(35)
 roots=json.loads(sys.argv[1])
-restore=sys.argv[2]!="save"
+restore=sys.argv[2] not in ("save","seerr")
 persistent=sys.argv[2]=="restore"
 postgres=sys.argv[2]=="postgres"
 base=Path("/work") if restore else Path("/")
@@ -398,6 +399,9 @@ buf=io.BytesIO()
 def add(path,name,depth):
     global files,total,count
     st=path.lstat()
+    if sys.argv[2]=="seerr" and stat.S_ISLNK(st.st_mode) and str(path) in (
+            "/app/config/logs/seerr.log","/app/config/logs/.machinelogs.json"):
+        return
     count+=1
     if (depth>20 or count>10000 or st.st_mode & 0o6000 or os.listxattr(path,follow_symlinks=False)
             or not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode) and st.st_nlink==1)):
@@ -431,7 +435,7 @@ else:
 """
 
 
-def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False):
+def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False,seerr_logs=False):
     args = compose.isolated_checker()+["--cap-add=DAC_OVERRIDE"]
     if uid:
         args += ["--volumes-from",uid+":ro"]
@@ -441,7 +445,7 @@ def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False
         for key in roots:
             args += ["--mount",f"type=volume,volume-nocopy,src={destination}_{key},dst=/work/{key}"]
     args += [compose.CHECK_IMAGE,"python","-IB","-c",VOLUME_ARCHIVE,json.dumps(roots),
-             "save" if uid else "restore" if destination else "postgres" if postgres else "check"]
+             ("seerr" if seerr_logs else "save") if uid else "restore" if destination else "postgres" if postgres else "check"]
     run = subprocess.run(args,input=archive or b"",capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode:
         raise ValueError("Volume check failed. Check size, file types and Docker availability.")
@@ -492,6 +496,50 @@ exit 1
     if run.returncode or run.stdout.strip()!=b"Verified":
         raise ValueError("Redis could not load the saved database in isolation.")
     return True
+
+
+def seerr_startup(archive):
+    # volume_archive has already rejected links, traversal and unexpected roots.
+    script = """
+cd /app/config
+tar -xf - --strip-components=1 2>/dev/null
+test -s settings.json && test -s db/db.sqlite3 || exit 1
+node -e '
+const fs=require("node:fs");
+const {DatabaseSync}=require("node:sqlite");
+JSON.parse(fs.readFileSync("settings.json","utf8"));
+const db=new DatabaseSync("db/db.sqlite3",{readOnly:true});
+const rows=db.prepare("PRAGMA integrity_check").all();
+if(rows.length!==1 || rows[0].integrity_check!=="ok") process.exit(1);
+db.prepare("SELECT 1 FROM media LIMIT 1").get();
+db.close();'
+cd /app
+NODE_ENV=production node dist/index.js >/dev/null 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+node -e '
+const check = async () => {
+ for(let i=0;i<90;i++){
+ try {
+ const r=await fetch("http://127.0.0.1:5055/api/v1/status/appdata",{signal:AbortSignal.timeout(1000)});
+ if(r.status===200){ await r.json();process.exit(0) }
+ }catch{}
+ await new Promise(resolve=>setTimeout(resolve,350));
+ }
+ process.exit(1)
+}
+check()'
+kill "$pid"
+wait "$pid" || true
+echo Verified
+"""
+    args = compose.isolated_checker()+["--user","1000:1000",
+        "--tmpfs","/app/config:rw,noexec,nosuid,nodev,size=128m,uid=1000,gid=1000",
+        "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000",
+        "--entrypoint","sh",seerr.LOCAL_IMAGE,"-ec",script]
+    run = subprocess.run(args,input=archive,capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode or run.stdout.strip()!=b"Verified":
+        raise ValueError("Seerr could not verify the saved SQLite database and start offline.")
 
 
 def postgres_startup(archive):
@@ -556,7 +604,9 @@ def stack_snapshot(db,project,service):
     if row[4]!="exited" or deployment.cli("inspect","--type","container","--format",
             "{{.State.ExitCode}} {{.State.OOMKilled}}",cid)!="0 false":
         raise ValueError("Stop the service cleanly before backing up its volumes.")
-    details,data = volume_archive(roots,uid=cid)
+    if row[2]==seerr.LOCAL_IMAGE and list(roots.values())==["/app/config"]:
+        info["seerrLogs"] = "Skip generated log symlinks only. Keep log files."
+    details,data = volume_archive(roots,uid=cid,seerr_logs="seerrLogs" in info)
     if deployment.managed_service(db,project,service,"container:"+cid,"backup")[0]!=row:
         raise ValueError("The service changed during backup.")
     return dict(info,**details),data
@@ -678,6 +728,9 @@ def workload_backup(db,root,request,docker,*,stack=False):
             if hashlib.sha256(archive).hexdigest()!=record["manifest"]:
                 raise ValueError("The volume manifest changed.")
             volume_archive(record["volumes"],archive=archive)
+            if record.get("image")==seerr.LOCAL_IMAGE and list(record["volumes"].values())==["/app/config"]:
+                seerr_startup(archive)
+                return "Seerr passed"
             if (record.get("image")==REDIS_IMAGE and list(record["volumes"].values())==["/data"]
                     and redis_startup(archive,record["volumes"])):
                 return "Redis passed"

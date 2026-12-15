@@ -742,9 +742,10 @@ partial class Dashboard {
             Fact(details,"Archive limit",Capacity(plan.Get("maxBytes")));
             Fact(details,"Impact","A fast checkpoint may briefly increase disk activity.");
         } else Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
-        Fact(details,"Check after creation",stack?"Restore files offline. Test supported Redis and PostgreSQL snapshots.":pocket?"Decrypt and start offline without the live volume. Sign-in remains untested.":
+        Fact(details,"Check after creation",stack?"Restore files offline. Test supported Redis, PostgreSQL and Seerr copies.":pocket?"Decrypt and start offline without the live volume. Sign-in remains untested.":
             "SHA-256, decryption and database startup in memory");
         Fact(details,"Approval expires",When(plan.Get("expires")));
+        if(plan.ContainsKey("seerrLogs")) Fact(details,"Seerr logs",plan.Str("seerrLogs"));
         var evidence=DetailPage(form,"Plan details");
         evidence.Columns[0].FillWeight=27;
         evidence.Columns[1].DefaultCellStyle.Font=Small;
@@ -3212,7 +3213,7 @@ partial class Dashboard {
                 if(result.Str("outcome")!="Verified") { context.Text="Recovery required. Check History and the recovery folder."; return; }
             }
             if(!check && saved!=null) saved();
-            context.Text=stack?"Files restored · "+(result.Str("startup")=="Redis passed"?"Redis started offline":result.Str("startup")=="PostgreSQL passed"?"PostgreSQL query passed offline":"Startup untested")+" · "+result.Str("name"):check?"Offline startup: "+result.Str("startup")+"   ·   Docker probe: "+result.Str("dockerProbe"):
+            context.Text=stack?"Files restored · "+(result.Str("startup")=="Redis passed"?"Redis started offline":result.Str("startup")=="PostgreSQL passed"?"PostgreSQL query passed offline":result.Str("startup")=="Seerr passed"?"Seerr database and startup passed":"Startup untested")+" · "+result.Str("name"):check?"Offline startup: "+result.Str("startup")+"   ·   Docker probe: "+result.Str("dockerProbe"):
                 "Offline restore passed   ·   "+result.Str("name");
         } catch(Exception ex) {
             if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Check History and the recovery disk before retrying.";

@@ -181,8 +181,31 @@ class FlareIdle:
             state["state"] = "Deferred"
 
 
+STACK_TIMING = dict(interval=("5s","10s","15s","30s","45s","60s","90s","120s","180s","300s"),
+                    timeout=("3s","5s","10s","15s"),retries=tuple(range(1,11)),
+                    start_period=("15s","30s","45s","60s"))
+
+
+def stack_health(check):
+    if (not isinstance(check,dict) or set(check)-STACK_TIMING.keys()-{"test"}
+            or any(check[k] not in choices for k,choices in STACK_TIMING.items() if k in check)
+            or type(check.get("retries",3)) is not int):
+        raise ValueError("Use supported health check timings and a whole retry count.")
+    result = {"interval":"5s","timeout":"3s","retries":3,**check}
+    interval = int(result["interval"][:-1])
+    if int(result["timeout"][:-1])>interval:
+        raise ValueError("Health timeout cannot exceed the check interval.")
+    if interval>15:
+        # Docker checks frequently during startup even with a long steady-state interval.
+        result.setdefault("start_period","15s")
+    return result
+
+
 def service_probe(check):
-    test = check.get("test") if isinstance(check,dict) and set(check)=={"test"} else None
+    stack_health(check)
+    if "test" not in check:
+        return ()
+    test = check["test"]
     if test in (["CMD","redis-cli","-e","-h","127.0.0.1","ping"],
                 ["CMD","pg_isready","-h","127.0.0.1"]):
         return tuple(test)
@@ -309,7 +332,12 @@ def parse(text,override="",inputs=""):
         spec.update(patch)
         spec["environment"] = env
         deps,ports = spec.get("depends_on",[]),spec.get("ports",[])
+        if isinstance(deps,dict):
+            if any(rule!={"condition":"service_healthy"} for rule in deps.values()):
+                raise ValueError("Managed dependencies must wait for service_healthy.")
+            spec["depends_on"] = deps = list(deps)
         if (not isinstance(deps,list) or not all(isinstance(d,str) and d!=name and d in services for d in deps)
+                or len(deps)!=len(set(deps))
                 or not isinstance(ports,list) or len(ports)>4 or not all(isinstance(p,str) and
                 re.fullmatch(r"127\.0\.0\.1:[1-9]\d{3,4}:[1-9]\d{0,4}",p) and
                 1024<=int(p.split(":")[1])<=65535 and int(p.split(":")[2])<=65535 for p in ports)):
@@ -335,7 +363,7 @@ def model(name,owner,services):
         spec.update(image=item["id"],labels={OWNER:owner},read_only=True,cap_drop=["ALL"],
                     security_opt=["no-new-privileges:true"],pids_limit=128,pull_policy="never",
                     tmpfs=["/tmp:rw,noexec,nosuid,nodev,size=32m"],
-                    healthcheck={"interval":"5s","timeout":"3s","retries":3,**item.get("healthcheck",{})},
+                    healthcheck=stack_health(item.get("healthcheck",{})),
                     depends_on={d:{"condition":"service_healthy"} for d in item.get("depends_on",[])})
         specs[key] = spec
     network = {"labels":{OWNER:owner},"internal":not any(v.get("ports") for v in services.values())}
@@ -399,6 +427,12 @@ def verify_services(name,rows,specs,expected):
         spec = specs[row[7]]
         ports = [binding["HostIp"]+":"+binding["HostPort"]+":"+target.split("/")[0]
                  for target,bindings in (row[10] or {}).items() for binding in bindings or []]
+        if spec.get("healthcheck",{}).keys() & STACK_TIMING.keys():
+            timing = stack_health(spec["healthcheck"])
+            live = row[33] if len(row)>33 else None
+            if (not live or live[3]!=timing["retries"] or any(
+                    live[i]!=int(timing[k][:-1])*1000000000 for i,k in enumerate(("interval","timeout","start_period")) if k in timing)):
+                raise ValueError("Docker health check timings differ from the approved settings.")
         if sorted(ports)!=sorted(spec.get("ports",[])) or set(row[9])!={name+"_default"}:
             raise ValueError("Port bindings or network membership changed.")
     if any(r[2]!=specs[r[7]]["id"] or r[19]!=expected[r[7]] or
@@ -451,7 +485,7 @@ def projects(db):
                     spec["image"] = specs[key]["id"]
             item["text"] = json.dumps(document(item["name"],services),indent=2)
         rows.append(item)
-    return dict(projects=rows,preferences=PREFERENCES)
+    return dict(projects=rows,preferences=PREFERENCES,healthChoices=STACK_TIMING)
 
 
 def edit_service(before,request,version):
@@ -465,14 +499,26 @@ def edit_service(before,request,version):
     env = current["environment"].copy()
     updated = dict(current,environment=env)
     for key,value in changes.items():
-        if key in ("cpus","mem_limit","restart"):
+        if key in ("cpus","mem_limit","restart","depends_on"):
             updated[key] = value
+        elif key in STACK_TIMING:
+            check = dict(updated.get("healthcheck",{}))
+            if value is None:
+                check.pop(key,None)
+            else:
+                check[key] = value
+            if check:
+                updated["healthcheck"] = check
+            else:
+                updated.pop("healthcheck",None)
         elif key in PREFERENCES and value is None:
             env.pop(key,None)
         elif key in PREFERENCES and value in PREFERENCES[key]:
             env[key] = value
         else:
             raise ValueError("Use supported service settings and environment choices.")
+    if "healthcheck" in updated:
+        service_probe(updated["healthcheck"])
     return {**before,service:updated}
 
 
@@ -615,6 +661,10 @@ def preview(db,request):
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    plan["healthTimings"] = {}
+    for side in ("before","after"):
+        plan["healthTimings"][side] = {key:{k:v for k,v in stack_health(spec.get("healthcheck",{})).items() if k in STACK_TIMING}
+                                       for key,spec in plan[side].items()}
     ready(plan,preview=True)
     check_storage(plan,live["containers"])
     return dict(plan=plan,fingerprint=sign({"deploy":plan}))
@@ -741,7 +791,12 @@ def transition(plan,reverse=False):
         body = model(name,owner,specs)
         if hashes(name,body)!=expected:
             raise ValueError("Compose model changed.")
-        compose(name,body,"up","-d","--wait","--wait-timeout","25","--timeout","4","--no-build","--pull","never",timeout=36)
+        wait = 25
+        for spec in specs.values():
+            timing = stack_health(spec.get("healthcheck",{}))
+            startup = timing.get("start_period",timing["interval"])
+            wait = max(wait,int(startup[:-1])+int(timing["timeout"][:-1])+5)
+        compose(name,body,"up","-d","--wait","--wait-timeout",str(wait),"--timeout","4","--no-build","--pull","never",timeout=wait+11)
         if retiring:
             rows,updated,network = current(name,owner,allowed)
             if network!=net or {k:i for k,i in updated.items() if k not in specs}!=retiring:
@@ -938,7 +993,7 @@ def run_power(db,plan):
     options = [] if action=="start" else ["--timeout","-1"]
     cli("container",action,*options,uid[10:],timeout=35)
     if action!="stop":
-        deadline = time.monotonic()+45
+        deadline = time.monotonic()+(80 if "deployment" in identity else 45)
         while cli("container","inspect","--format","{{.State.Health.Status}}",uid[10:])=="starting":
             if time.monotonic()>=deadline:
                 return "Recovery required"

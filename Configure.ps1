@@ -75,6 +75,7 @@ $base = 'http://127.0.0.1:' + [int]$instance.port + '/api/'
 $auth = @{Authorization='Bearer ' + (ConvertTo-SecureString $instance.protected | ConvertFrom-SecureString -AsPlainText)}
 function Invoke-VisualizerApi([string]$Route, $Request) {
     $options = @{Uri=$base+$Route; Headers=$auth; NoProxy=$true; MaximumRedirection=0; TimeoutSec=110}
+    if ($Route -eq 'deploy/apply') { $options.TimeoutSec=240 }
     if ($null -ne $Request) {
         $options.Method = 'POST'
         $options.ContentType = 'application/json'

@@ -43,7 +43,7 @@ def api(route, body=None):
         finally:
             process.Close()
         token = win32crypt.CryptUnprotectData(bytes.fromhex(info["protected"]),None,None,None,0)[1].decode("utf-16-le")
-        conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=240 if route=="config/apply" else 105)
+        conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=240 if route in ("config/apply","deploy/apply") else 105)
     except Exception:
         raise ToolError("Collector session unavailable. Check the installation or call homelab_start.") from None
     try:
@@ -1129,7 +1129,7 @@ def remember(adapter, approval):
         if plan["action"]=="adopt":
             view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")
     if adapter=="deploy":
-        view.update(fields(plan,"live oldHashes newHashes added removed"))
+        view.update(fields(plan,"live oldHashes newHashes added removed healthTimings"))
         if plan["removed"]:
             view["impact"] += " Removed services lose all transient data."
         if not plan["after"]:
@@ -1815,8 +1815,8 @@ def homelab_deployments() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_stack_settings(project: str, service: str, version: int,
-                                   values: dict[str,str | int | float | None]) -> dict[str,Any]:
-    """Preview selected settings of a deployed service without changing its image ID. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart or environment keys like TZ. Null removes an environment override. Recreation loses temporary data."""
+                                   values: dict[str,str | int | float | list[str] | None]) -> dict[str,Any]:
+    """Preview selected settings of a deployed service without changing its image ID. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart, depends_on (list of services to wait for), environment keys like TZ or interval, timeout, retries and start_period from healthChoices. Null resets an environment or timing override. Intervals above 15s use at least 15s of startup grace. Recreation loses temporary data."""
     return remember("deploy",api("deploy/preview",dict(project=project,service=service,version=version,values=values)))
 
 

@@ -2462,9 +2462,10 @@ partial class Dashboard {
     static string EarlierFields(Obj history) {
         return String.Join(", ",history.Items("fields").Cast<string>().Select(LabelFor));
     }
-    Form StackSettings(Obj project,string service,Obj choices) {
+    Form StackSettings(Obj project,string service,Obj choices,Obj timings) {
         string name=project.Str("name");
-        var spec=Json.Parse(project.Str("text")).Map("services").Map(service);
+        var services=Json.Parse(project.Str("text")).Map("services");
+        var spec=services.Map(service);
         var env=spec.Map("environment");
         var form=Sheet(name+" · Service settings",506);
         form.ClientSize=new Size(D(674),D(506));
@@ -2472,16 +2473,17 @@ partial class Dashboard {
             var l=Caption(text,font,Ink);
             l.SetBounds(D(x),D(y),D(width),D(29)); form.Controls.Add(l);
         };
-        label(service,20,12,630,Section);
+        label(service,20,12,425,Section);
         label(spec.Str("image"),20,39,630,TextFont);
         var changes=new Obj();
         var review=Command(form,"Review changes",20,451,178); Accent(review); review.Enabled=false;
         var cancel=Command(form,"Cancel",542,451,112); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
-        var status=Caption("Changes recreate this service using the saved image ID. Temporary data will be lost.",TextFont,Hint);
+        var status=Caption("Recreation uses the saved image ID and discards temporary data.",TextFont,Hint);
         status.SetBounds(D(20),D(392),D(634),D(54)); form.Controls.Add(status);
         Action<Control,string,int,int,int,object[],object> field=delegate(Control parent,string key,int x,int y,int w,object[] options,object current) {
             var combo=new ComboBox {AccessibleName=key,DropDownStyle=ComboBoxStyle.DropDownList};
-            foreach(var v in options) combo.Items.Add(v==null?"Use image default":
+            foreach(var v in options) combo.Items.Add(v==null?
+                (key=="interval"?"Default · 5s":key=="timeout"?"Default · 3s":key=="retries"?"Default · 3":key=="start_period"?"Automatic":"Use image default"):
                 key=="mem_limit"?v.ToString().TrimEnd('m')+" MiB":key=="restart" && v.ToString()=="no"?"Never":v.ToString());
             combo.SelectedIndex=Array.IndexOf(options,current);
             combo.SetBounds(D(x),D(y),D(w),D(29)); parent.Controls.Add(combo);
@@ -2496,17 +2498,47 @@ partial class Dashboard {
         field(form,"cpus",20,109,174,Enumerable.Range(1,20).Select(i=>i/10.0).Concat(new[]{cpu}).Distinct().OrderBy(v=>v).Cast<object>().ToArray(),cpu);
         field(form,"mem_limit",216,109,178,new object[]{"128m","256m","512m","1024m"},spec.Get("mem_limit"));
         field(form,"restart",416,109,238,new object[]{"no","on-failure","unless-stopped"},spec.Get("restart"));
-        label("Environment overrides",20,163,295,Strong);
+        if(services.Count>1) {
+            var current=spec.Items("depends_on").Select(Convert.ToString).ToArray();
+            var selected=new HashSet<string>(current);
+            Func<string> waitLabel=()=>"Wait for "+(selected.Count==0?"none":selected.Count==1 && selected.First().Length<=13?selected.First():selected.Count+" services")+" ▾";
+            var wait=Command(form,waitLabel(),436,10,218);
+            wait.Click+=delegate {
+                var menu=new ContextMenuStrip {Font=TextFont,AutoClose=true};
+                foreach(string peer in services.Keys.Where(k=>k!=service).OrderBy(k=>k)) {
+                    var option=new ToolStripMenuItem(peer) {Checked=selected.Contains(peer),CheckOnClick=true};
+                    option.Click+=delegate {
+                        if(option.Checked) selected.Add(peer); else selected.Remove(peer);
+                        if(selected.SetEquals(current)) changes.Remove("depends_on");
+                        else changes["depends_on"]=selected.OrderBy(k=>k).ToArray();
+                        wait.Text=waitLabel();
+                        review.Enabled=changes.Count>0;
+                    };
+                    menu.Items.Add(option);
+                }
+                menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
+                menu.Show(wait,new Point(0,wait.Height));
+            };
+        }
+        var health=spec.Map("healthcheck");
+        string[] keys={"interval","timeout","retries","start_period"};
+        string[] labels={"Check interval","Timeout","Retries","Startup grace"};
+        for(int i=0;i<keys.Length;i++) {
+            string key=keys[i];
+            label(labels[i],20+162*i,151,148,TextFont);
+            field(form,key,20+162*i,181,148,new object[]{null}.Concat(timings.Items(key)).ToArray(),health.Get(key));
+        }
+        label("Environment overrides",20,235,295,Strong);
         var list=new Panel {AutoScroll=true};
-        list.SetBounds(D(20),D(206),D(634),D(183)); form.Controls.Add(list);
-        var add=Command(form,"Add variable…",495,160,159);
+        list.SetBounds(D(20),D(278),D(634),D(183)); form.Controls.Add(list);
+        var add=Command(form,"Add variable…",495,232,159);
         var available=choices.Keys.OrderBy(k=>k).ToList();
         Action fit=delegate {
             int height=Math.Max(1,Math.Min(4,list.Controls.Count/2))*41;
             list.Height=D(height);
-            status.Top=D(211+height);
-            review.Top=cancel.Top=D(270+height);
-            form.ClientSize=new Size(D(674),D(325+height));
+            status.Top=D(283+height);
+            review.Top=cancel.Top=D(342+height);
+            form.ClientSize=new Size(D(674),D(397+height));
         };
         Action<string> variable=delegate(string key) {
             int y=list.Controls.Count/2*41;
@@ -2549,7 +2581,7 @@ partial class Dashboard {
             var project=list.Rows("projects").FirstOrDefault(p=>p.Str("name")==node.Str("stack") &&
                 "container:"+p.Map("containers").Str(service)==id);
             if(project==null) { footer.Text="No matching managed service. Refresh inventory and check stack ownership."; return; }
-            using(var editor=StackSettings(project,service,list.Map("preferences")))
+            using(var editor=StackSettings(project,service,list.Map("preferences"),list.Map("healthChoices")))
                 if(editor.ShowDialog(this)==DialogResult.OK) Navigate("History");
         } catch(Exception) { if(!IsDisposed) footer.Text="Unable to load saved service settings."; }
     }
@@ -3500,17 +3532,30 @@ partial class Dashboard {
                         continue;
                     }
                     if(key=="healthcheck") {
-                        Func<Obj,string> probeText=row=>row.ContainsKey(key)?String.Join(" ",row.Map(key).Items("test").Skip(1)):"Image default";
-                        changes.Rows.Add(service+" · Health check",a.Count==0?"—":probeText(a),probeText(b));
-                        Fact(exact,service+" probe",probeText(b)+"    ·    Every 5 s, 3 s timeout, 3 retries");
+                        var timings=plan.Map("healthTimings");
+                        var left=timings.Map("before").Map(service);
+                        var right=timings.Map("after").Map(service);
+                        Func<Obj,string> probeText=row=>row.Map(key).ContainsKey("test")?String.Join(" ",row.Map(key).Items("test").Skip(1)):"Image default";
+                        if(a.Count==0 || probeText(a)!=probeText(b))
+                            changes.Rows.Add(service+" · Health check",a.Count==0?"—":probeText(a),probeText(b));
+                        foreach(string timing in new[]{"interval","timeout","retries","start_period"}) {
+                            string from=left.Str(timing,"Image default"),to=right.Str(timing,"Image default");
+                            if(from==to && a.Count>0 && a.Map(key).ContainsKey(timing)!=b.Map(key).ContainsKey(timing)) {
+                                if(!a.Map(key).ContainsKey(timing)) from+=" (default)"; else to+=" (default)";
+                            }
+                            if(from!=to || a.Count==0 && right.ContainsKey(timing))
+                                changes.Rows.Add(service+" · "+(timing=="start_period"?"Startup grace":Sentence(timing)),a.Count==0?"—":from,to);
+                        }
+                        Fact(exact,service+" probe",probeText(b)+"    ·    Every "+right.Str("interval")+", "+right.Str("timeout")+" timeout, "+right.Str("retries")+" retries");
                         continue;
                     }
-                    string label=service+" · "+(key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"Memory":Sentence(key.Replace('_',' ')));
+                    string label=service+" · "+(key=="depends_on"?"Wait for":key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"Memory":Sentence(key.Replace('_',' ')));
                     Func<Obj,string> display=row=>!row.ContainsKey(key)?"—":key=="id"?row.Str(key).Substring(7,12):
                         key=="image" && row.Str(key)==row.Str("id")?"Pinned image":
                         key=="mem_limit"?row.Str(key).TrimEnd('m')+" MiB":key=="restart" && row.Str(key)=="no"?"Never":
                         row.Get(key) is object[]?String.Join(", ",row.Items(key)):row.Str(key);
-                    changes.Rows.Add(label,display(a),display(b));
+                    if(key=="depends_on") changes.Rows.Add(label,a.Items(key).Length==0?"None":display(a),b.Items(key).Length==0?"None":display(b));
+                    else changes.Rows.Add(label,display(a),display(b));
                 }
                 Fact(exact,service,plan.Map("live").Map("containers").Str(service,"New container"));
                 Fact(exact,"Compose hash",plan.Map("newHashes").Str(service,"Remove"));

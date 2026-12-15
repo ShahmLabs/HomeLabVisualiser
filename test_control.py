@@ -431,6 +431,28 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Keep the image"):
                 parse()
 
+    def test_managed_timing_edits_keep_probe_and_health_dependencies(self):
+        command = ["CMD","redis-cli","-e","-h","127.0.0.1","ping"]
+        cache = dict(image="redis:8",healthcheck={"test":command})
+        worker = dict(image="local/web:1",depends_on={"cache":{"condition":"service_healthy"}})
+        def parse():
+            return deployment.parse(json.dumps(dict(name="hv-test",services=dict(cache=cache,worker=worker))))
+        with patch.object(deployment,"image_id",return_value="sha256:"+"b"*64):
+            name,specs = parse()
+            self.assertEqual(specs["worker"]["depends_on"],["cache"])
+            request = dict(service="cache",version=1,values={"interval":"60s","timeout":"5s","retries":4})
+            after = deployment.edit_service(specs,request,1)
+            deployment.validate_saved(name,after)
+            actual = json.loads(deployment.model(name,"owner",after))["services"]["cache"]["healthcheck"]
+            self.assertEqual(actual,dict(test=command,start_period="15s",**request["values"]))
+            self.assertEqual(specs["cache"]["healthcheck"],{"test":command})
+            for invalid in ({"interval":"1s"},{"timeout":"10s"},{"retries":True},{"test":[]},{"start_period":"0s"}):
+                with self.assertRaises(ValueError):
+                    deployment.edit_service(specs,dict(request,values=invalid),1)
+            worker["depends_on"]["cache"]["condition"] = "service_started"
+            with self.assertRaises(ValueError):
+                parse()
+
     def test_storage_is_explicit_private_and_bound_to_its_image(self):
         doc = dict(name="hv-test",services={"web":dict(image="local/web:1",volumes=["store:/data"])},
                    volumes={"store":{}})

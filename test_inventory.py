@@ -773,6 +773,24 @@ class InventoryTests(unittest.TestCase):
             discovery.update_failures([run])
             self.assertEqual(run["upgradeFailures"],[dict(package="Tool.Example",code="0x8A15007D")])
 
+    def test_cleanup_window_requires_fixed_registered_schedules_and_handles_midnight(self):
+        from datetime import datetime,timedelta
+        import discovery
+        day = datetime.now().replace(hour=23,minute=30,second=0,microsecond=0)
+        cleanup = dict(registration="current",state="Ready",timeout="PT2H",nextRun=(day+timedelta(days=1)).isoformat())
+        nodes = {"task:"+discovery.VHDX_TASK:cleanup}
+        for name in discovery.CLEANUP_PEERS:
+            nodes["task:"+name] = dict(registration="current",state="Ready",dailyFixed=True,
+                                       schedule=[dict(start="2025-01-01T01:30:00")])
+        worker = nodes["task:"+discovery.HEVC_TASK]
+        worker.update(dailyFixed=False,schedule=[dict(start="2025-01-01T00:00:00")])
+        discovery.cleanup_window(nodes)
+        self.assertNotIn("cleanupWindow",cleanup)
+        worker["dailyFixed"] = True
+        discovery.cleanup_window(nodes)
+        self.assertEqual(cleanup["cleanupWindow"]["overlaps"],[dict(task="HEVC",time="00:00")])
+        self.assertIn("candidate",cleanup["cleanupWindow"])
+
     def test_task_overlap_replay_and_gap(self):
         def event(record, run, code, result=None):
             return dict(task="Example", run=run, record=record, at=record * 1000, event=code, result=result)

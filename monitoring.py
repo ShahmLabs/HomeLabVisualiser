@@ -520,6 +520,11 @@ def incident_context(snapshot):
             run = next((r for r in source.get("runs",{}).get(node.get("name"),[])
                         if r["correlation"]==node.get("correlation")),None)
             if run and (failure:=task_failure(run)):
+                windows = sources.get("Windows",{})
+                if "compaction" in failure and fresh(snapshot,windows):
+                    task = windows.get("nodes",{}).get("task:"+VHDX_TASK,{})
+                    if task.get("cleanupWindow"):
+                        failure["cleanupWindow"] = task["cleanupWindow"]
                 row["taskFailure"] = failure
         elif node.get("kind") == "coordinator":
             row.update(evidenceAt=node["finished"],evidenceKind="Report finished")

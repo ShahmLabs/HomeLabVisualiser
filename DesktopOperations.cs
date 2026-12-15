@@ -300,9 +300,19 @@ partial class Dashboard {
         } catch(FormatException) { return raw; }
         catch(OverflowException) { return raw; }
     }
+    void CleanupWindow(Table table,Obj window) {
+        if(!Fresh("Windows") || window.Count==0) return;
+        Fact(table,"Cleanup start",DateLabel(window.Str("nextRun"),true)+"    ·    2 h limit");
+        foreach(var job in window.Rows("overlaps")) Fact(table,"Also scheduled",job.Str("time")+"    "+job.Str("task"));
+        if(window.ContainsKey("candidate")) {
+            Fact(table,"Possible window",window.Str("candidate")+" local time    ·    "+window.Str("marginMinutes")+" min minimum gap");
+            Fact(table,"Before rescheduling","Check for running HEVC, update and backup jobs. Start times alone cannot confirm availability.");
+        }
+    }
     void TaskSchedule(Form f,Obj task) {
-        var schedule=DetailPage(f,"Current schedule");
+        var schedule=DetailPage(f,Fresh("Windows") && task.ContainsKey("cleanupWindow")?"Conflicts":"Current schedule");
         Fact(schedule,"Windows scan",Fresh("Windows")?When(Sources.Map("Windows").Get("observed")):"Stale");
+        CleanupWindow(schedule,task.Map("cleanupWindow"));
         foreach(var trigger in task.Rows("schedule")) {
             string kind=Words(trigger.Str("kind"));
             string enabled=trigger.Get("enabled")==null?"Unknown":trigger.Yes("enabled")?"Enabled":"Disabled";

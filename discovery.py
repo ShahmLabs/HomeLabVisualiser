@@ -739,6 +739,61 @@ def tailscale():
             for p in data["Peer"].values()]
 
 
+
+CLEANUP_PEERS = {
+    HEVC_TASK: "HEVC",
+    WUD_TASK: "WUD V19",
+    r"\Custom - WUD - Managed Update Coordinator": "Managed updates",
+    r"\Custom - Media - HEVC Torrent Cleanup": "Torrent cleanup",
+    r"\Custom - Nextcloud Originals - External Verified Backup": "Nextcloud backup",
+    r"\Custom - PhotoPrism Backup - External Verified Snapshot": "PhotoPrism backup",
+}
+
+
+def cleanup_window(nodes):
+    cleanup = nodes.get("task:"+VHDX_TASK,{})
+    if not cleanup.get("registration") or cleanup.get("state")!="Ready" or cleanup.get("timeout")!="PT2H":
+        return
+    try:
+        now = datetime.now().astimezone()
+        next_run = datetime.fromisoformat(cleanup["nextRun"]).astimezone()
+        if next_run<=now or next_run.second or next_run.microsecond or next_run.utcoffset()!=now.utcoffset():
+            return
+        starts = []
+        for name,label in CLEANUP_PEERS.items():
+            peer = nodes["task:"+name]
+            if (not peer.get("registration") or not peer.get("dailyFixed") or not peer.get("schedule")
+                    or peer["state"] not in ("Ready","Running","Queued")):
+                return
+            for trigger in peer["schedule"]:
+                start = datetime.fromisoformat(trigger["start"]).astimezone()
+                if start>now or start.second or start.microsecond:
+                    return
+                starts.append((start.hour*60+start.minute,label))
+    except (KeyError,ValueError,TypeError,OverflowError,OSError):
+        return
+    minute = next_run.hour*60+next_run.minute
+    overlaps = sorted(((at-minute)%1440,label,at) for at,label in starts if (at-minute)%1440<120)
+    if not overlaps:
+        return
+    # Compare trigger times only. An earlier coordinator can still be running.
+    review = dict(nextRun=cleanup["nextRun"],durationMinutes=120,
+                  overlaps=[dict(task=label,time=f"{at//60:02}:{at%60:02}") for _,label,at in overlaps],
+                  basis="Local scheduled starts only. Recheck running jobs before maintenance.")
+    slots = []
+    for hour in range(22):
+        point = hour*60
+        if next_run.replace(hour=hour,minute=0)<=now:
+            continue
+        margin = min(min((point-at)%1440,(at-point)%1440-120) for at,_ in starts)
+        if margin>0:
+            slots.append((margin,hour))
+    if slots:
+        margin,hour = max(slots,key=lambda slot:slot[0])
+        review.update(candidate=f"{hour:02}:00–{hour+2:02}:00",marginMinutes=margin)
+    cleanup["cleanupWindow"] = review
+
+
 def task_trigger(text):
     # The scheduler can omit start boundaries and return an unnamed trigger class.
     match = re.fullmatch(r"([A-Za-z]{0,48}) enabled=(True|False|) start=([0-9T.Z:+-]{0,48}) repeat=([P0-9DTHMS.]{0,32})",text)
@@ -908,6 +963,9 @@ def graph(source, rows):
             if uid in nodes:
                 nodes[uid].update(readBytesPerSecond=item["DiskReadBytesPersec"],
                                   writeBytesPerSecond=item["DiskWriteBytesPersec"])
+        cleanup_window(nodes)
+        for item in nodes.values():
+            item.pop("dailyFixed",None)
         nodes[host]["storageMapping"] = "Windows CIM" if storage else "Unavailable"
         for uid, script in list(nodes.items()):
             for path in script.pop("references", []):

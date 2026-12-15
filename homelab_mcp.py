@@ -615,7 +615,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
                        and n["name"].casefold()==task.casefold()),None)
     if definition:
         key,node = definition
-        result["schedule"] = dict(fields(node,"state lastRun nextRun lastResult missed runDetails timeout overlap retryCount catchUp networkRequired idleRequired actionTypes"),
+        result["schedule"] = dict(fields(node,"state lastRun nextRun lastResult missed runDetails timeout overlap retryCount catchUp networkRequired idleRequired actionTypes cleanupWindow"),
                                   componentId=reference(key),freshness=freshness(snap,"Windows"),observed=windows.get("observed"),
                                   fingerprintAvailable=bool(node.get("registration")),triggers=node.get("schedule"))
     rows = []

@@ -88,6 +88,10 @@ function Get-TaskDefinitions {
             networkRequired = $task.Settings.RunOnlyIfNetworkAvailable
             idleRequired = $task.Settings.RunOnlyIfIdle
             retryCount = $task.Settings.RestartCount
+            dailyFixed = !($task.Triggers | Where-Object {
+                $_.CimClass.CimClassName -ne 'MSFT_TaskDailyTrigger' -or $_.DaysInterval -ne 1 -or
+                !$_.Enabled -or $_.EndBoundary -or $_.RandomDelay -or $_.Repetition.Interval
+            })
             triggers = @(foreach ($trigger in $task.Triggers) {
                 $kind = $trigger.CimClass.CimClassName -replace '^MSFT_Task','' -replace 'Trigger$',''
                 "$kind enabled=$($trigger.Enabled) start=$($trigger.StartBoundary) repeat=$($trigger.Repetition.Interval)"

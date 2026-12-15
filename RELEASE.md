@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.329
+# Homelab Visualizer 0.330
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.330 preview
+
+In Monitors, press F6 to inspect individual heartbeats using Left and Right. Ctrl and arrows jump to failures. Home and End go to the oldest and newest readings. Focused checks expose the time, state and available latency to accessibility tools. Down pills have a central gap and the selected position survives history refresh while the sample remains available.
 
 ## 0.329 preview
 

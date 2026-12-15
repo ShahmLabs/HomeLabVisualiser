@@ -1084,9 +1084,10 @@ def compare_project(row,item,values,cache=None):
             check_probe(result,row,base,paths[:2],["python","-I","-B","-c",test])
     if runtime:
         notes.append("Compared with the running project's file. No deployment map entry.")
-        if (not row[5] and service=="pocketrisu" and services[service].get("healthcheck")==POCKET_CHECK):
-            result["probeSaved"] = True
-            notes.append("The HTTP check is saved. Docker needs recreation before it can run.")
+        if service=="pocketrisu" and services[service].get("healthcheck")==POCKET_CHECK:
+            if not row[5]:
+                result["probeSaved"] = True
+                notes.append("The HTTP check is saved. Docker needs recreation before it can run.")
             if cache is None and row[4]=="running":
                 checks["Mounted scripts"] = pocketrisu_scripts(row)
                 result["backupStorage"] = pocketrisu_backups(row)
@@ -1379,11 +1380,16 @@ def review(db,draft,docker):
     if report["linksCompared"] and any(link["docker"]!=link["mapped"] for link in links):
         report["restrictions"].append("Review differences in direct Compose dependencies.")
     if model.get("relayHashReproduced"):
+        report["restrictions"].append("AWAC checks the Docker probe against its pinned image. A Compose-only probe fails that check.")
         report["steps"] = [
             "Confirm the live file chain with AWAC. The reconstructed hash does not verify the protected file on disk.",
-            "Have the owner preserve the relay image, original configuration and mount bindings. Do not edit generated files.",
+            "Have AWAC build and pin a relay image with the probe. Preserve the original image, configuration and mounts for rollback.",
             "Schedule a gateway interruption only after checking active clients and AWAC maintenance clearance.",
             "After approved deployment, verify Docker health, the model list and AWAC routing. On failure restore the original relay through AWAC."]
+    elif "backupStorage" in model and row[5]:
+        report["steps"] = [
+            "Check the live save against the encrypted copy before using History to remove the probe.",
+            "If the save differs, create and verify a fresh encrypted copy. Close clients before replacement."]
     elif "backupStorage" in model:
         storage = model["backupStorage"]
         if storage["storage"]=="Container only":

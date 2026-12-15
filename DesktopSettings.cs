@@ -3542,7 +3542,7 @@ partial class Dashboard {
                 var history=model.Map("historical");
                 var last=report.Map("maintenance");
                 var storage=model.Map("backupStorage");
-                string health=storage.Count>0 || model.ContainsKey("probeCheck")?"No health check":Sentence(report.Str("health"));
+                string health=report.Str("health")=="Unknown"?"No health check":Sentence(report.Str("health"));
                 sheet.Controls["Context"].Text="Docker    ·    "+health+"    ·    Checked "+When(report.Get("checked"));
                 sheet.Controls["State"].Text="Deployment blocked"; sheet.Controls["State"].ForeColor=Amber;
                 Action<string,string> show=(label,value)=>Fact(summary,label,value);
@@ -3550,13 +3550,21 @@ partial class Dashboard {
                     show("Probe test",model.Str("probeCheck")+"    ·    "+
                         (model.Yes("relayHashReproduced")?"Gateway model list":"PocketRisu home page"));
                     if(report.Get("probeDraft")!=null) show("HTTP probe",report.Yes("probeEditable")?
-                        "Save the check now. It runs every 60 s after recreation.":"Every 60 s after deployment. Export for owner review. Requires recreation.");
+                        "Save the check now. It runs every 60 s after recreation.":model.Yes("relayHashReproduced")?
+                        "AWAC must include the probe in its pinned image. Export for review.":"Export for owner review. Requires recreation.");
                 }
                 if(model.Yes("probeSaved")) {
                     show("HTTP probe","Saved · Requires container replacement");
                     if(report.ContainsKey("savedReceipt")) sheet.Controls["State"].Text="Probe saved";
                 }
-                if(storage.Count>0) show("Backup coverage","Select Save data → Check live copy");
+                if(storage.Count>0) {
+                    if(report.Str("health")!="Unknown") {
+                        sheet.Controls["State"].Text="Probe · "+health;
+                        sheet.Controls["Context"].Text="Docker    ·    Checked "+When(report.Get("checked"));
+                        if(report.Str("health")=="healthy") sheet.Controls["State"].ForeColor=Sea;
+                    }
+                    show("Backup coverage","Select Save data → Check live copy");
+                }
                 if(!report.Yes("readOnly") && model.Get("changed")!=null) {
                     var changed=model.Items("changed");
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");

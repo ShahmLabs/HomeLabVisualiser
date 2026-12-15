@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.171
+# Homelab Visualizer 0.172
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -683,6 +683,8 @@ Choose **Windows → Compare scopes** to see one row per variable. Machine and U
 **Windows → PATH** shows findings first. User and Machine show search order within each scope. Linked folders are reported without following the link. The dashboard reads names locally after checking each scope's fingerprint. Use `homelab_environment(view="path")` or `.\Configure.ps1 -Windows -SearchPath` for positions, counts and folder status without names.
 
 **Tools** puts executables with multiple matches first. Read each group from top to bottom in stored order. Hover over a shortened folder or a skipped count for the details. Linked and unreadable locations can hide other matches. A file match alone cannot establish what a shell will run. Use `homelab_environment(view="tools", query="ffmpeg.exe")` or `.\Configure.ps1 -Windows -PathTools` for the same check. Omit the MCP query for all 18 tools.
+
+Choose **User → Add folder** to append a trusted local folder after your existing entries. Review the exact folder and detected tools before applying. The picker rejects duplicate paths across both scopes, missing folders and links. The signed plan protects the name with Windows DPAPI. Use History to remove the appended entry while both PATH values still match and the folder remains available. Adding folders is available in the native dashboard only.
 
 To reorder your PATH, open **User**, select a local folder, set **Move to** to its final position and choose **Review move**. Plan details shows the folder. Tool rows compare first confirmed user matches using the original entry numbers. Machine entries come first. Unchecked folders and other commands may affect resolution. History can reverse the move while the PATH values still match and the folder remains available.
 

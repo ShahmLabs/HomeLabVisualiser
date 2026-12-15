@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.207 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 06:13 Amman time, 79 were up. Monitors 89 and 94 both reported the same failed monthly Docker task. The host collector configuration confirmed the shared target.
+Handoff for 0.208 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 06:13 Amman time, 79 were up. Monitors 89 and 94 both reported the same failed monthly Docker task. The host collector configuration confirmed the shared target.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -8,7 +8,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 
 - No managed stacks were deployed at the 0.206 check. Verify the Environment service link, override comparison and removal on the next managed deployment. The native editor and receipt comparisons passed isolated checks.
 
-- Exercise full one-hour expiry during authorized Windows work. Short expiry and early termination were checked separately.
+- Exercise full one-hour expiry during authorized Windows work. Short expiry and early termination were checked separately. Verify the new MCP shutdown acknowledgment during the next authorized session. The local offline path and isolated acknowledgment, rejection and session change checks passed.
 - Keep direct CPU limit editing for external stacks deferred. In a disposable Docker trial, setting CPU count to zero left the prior cap in place.
 
 ## Open operational work

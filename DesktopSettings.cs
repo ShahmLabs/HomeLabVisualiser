@@ -3016,7 +3016,7 @@ partial class Dashboard {
             editors[0].Select(seed.IndexOf("6380",StringComparison.Ordinal),4);
             preview.Click+=delegate {
                 if(editors[0].Text.Trim()!=seed.Replace("6380","6381")) {
-                    status.Text="Keep the example intact. Change only the port between 127.0.0.1 and 6379 to 6381.";
+                    tourHint.Text=status.Text="Change only the host port between 127.0.0.1 and 6379 to 6381. Then choose Review deployment.";
                     editors[0].Focus(); return;
                 }
                 form.Dispose(); TourAction();

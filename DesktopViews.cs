@@ -120,7 +120,7 @@ partial class Dashboard {
             add(0,"Admin session","Windows","broker permissions",AdminSession);
             add(0,"Saved views","Inventory","bookmarks",ViewPicker);
             foreach(string name in board.Items) add(0,name,"Operations","",()=>{ board.SelectedItem=name; Navigate("Operations"); });
-            foreach(string key in nav.Keys) add(0,key,"Page","",()=>Navigate(key));
+            foreach(string key in nav.Keys) add(0,PageName(key),"Page","",()=>Navigate(key));
             var keys=new HashSet<string>(StringComparer.Ordinal);
             foreach(var p in nodes) {
                 string id=p.Key;

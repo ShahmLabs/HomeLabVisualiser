@@ -39,7 +39,8 @@ History|Check the receipt, current values and rollback scope. Restoring configur
 AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|The sample summary suggests database contention.|Inspect evidence|No database timing was collected. The cause remains unconfirmed.
 Alerts|Choose which incidents generate notifications. Muting affects alerts only. Enable tray alerts explicitly to keep them active after closing.|Cedar warning|Repeated notifications|Mute for one hour|Notifications are suppressed. Incident tracking continues.|Resume alerts|Future alerts can appear again.
 Saved views|Filter by owner or component and save the selection. A saved view keeps the filter and uses the latest inventory when reopened.|Cedar services|Four matching rows|Save view|The filter was saved as Cedar services.|Open view|Five services now match the same filter.
-Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|The example grants only supported actions for one hour.|End session|The simulated session ended. No Windows prompt was opened.".Split('\n').Select(l=>l.Trim().Split('|')).ToArray();
+Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|The example grants only supported actions for one hour.|End session|The simulated session ended. No Windows prompt was opened.
+Preferences|Choose how this app looks and behaves. Infrastructure values are under Configuration.|Cedar workstation|Charts collapsed|Expand Overview charts|This changes only the default view for this profile.|Save|Overview will start expanded in this example. No live preferences changed.".Split('\n').Select(l=>l.Trim().Split('|')).ToArray();
     string GuideFile { get { return Path.Combine(DataFolder,"tour-progress.txt"); } }
     string Topic {
         get {
@@ -76,8 +77,8 @@ Administrator session|Request elevation for one supported change or up to one ho
             var title=Caption("Choose a section",Section,Ink);
             title.SetBounds(D(22),D(15),D(540),D(37));
             var select=new ComboBox {AccessibleName="Tour section",DropDownStyle=ComboBoxStyle.DropDownList,MaxDropDownItems=12};
-            select.Items.AddRange(Lessons.Select(l=>l[0]).ToArray());
-            select.SelectedItem=resume>=0?Lessons[resume][0]:Topic;
+            select.Items.AddRange(Lessons.Select(l=>PageName(l[0])).ToArray());
+            select.SelectedItem=PageName(resume>=0?Lessons[resume][0]:Topic);
             if(select.SelectedIndex<0) select.SelectedIndex=0;
             select.SetBounds(D(22),D(62),D(360),D(32));
             var detail=Caption("",TextFont,Hint); detail.SetBounds(D(22),D(98),D(542),D(73));
@@ -115,7 +116,7 @@ Administrator session|Request elevation for one supported change or up to one ho
         if(index<0) index=0;
         var lesson=Lessons[index];
         string text=String.IsNullOrWhiteSpace(explanation)?lesson[1]:explanation;
-        using(var f=Sheet(lesson[0]+" help",184,false)) {
+        using(var f=Sheet(PageName(lesson[0])+" help",184,false)) {
             var body=Caption(text,TextFont,Ink);
             body.SetBounds(D(22),D(14),D(542),D(98));
             f.Controls.Add(body);
@@ -208,6 +209,71 @@ Administrator session|Request elevation for one supported change or up to one ho
             default: return new Obj();
         }
     }
+    sealed class TourShade : Control {
+        public TourShade() { DoubleBuffered=true; TabStop=false; }
+        protected override void Dispose(bool disposing) {
+            if(disposing && BackgroundImage!=null) BackgroundImage.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+    TourShade shade;
+    Panel coach;
+    Control tourTarget;
+    bool tourLayoutPending;
+    void PositionCoach() {
+        if(shade==null || IsDisposed || tourLayoutPending || !IsHandleCreated) return;
+        tourLayoutPending=true;
+        BeginInvoke(new Action(delegate {
+            tourLayoutPending=false;
+            if(IsDisposed || shade.IsDisposed || tourTarget==null || Width<1 || Height<1) return;
+            var editor=practiceCompose!=null && !practiceCompose.IsDisposed?practiceCompose:null;
+            var target=editor==null?tourTarget:editor.Controls.OfType<Button>().First(b=>b.Text=="Review deployment");
+            if(target.IsDisposed) return;
+            if(editor!=null) editor.ScrollControlIntoView(target);
+            var editBox=editor==null?null:editor.Controls.OfType<TextBox>().First(c=>c.Visible);
+            var queue=new System.Collections.Generic.Queue<Control>();
+            queue.Enqueue(this);
+            while(queue.Count>0) {
+                var parent=queue.Dequeue();
+                foreach(Control child in parent.Controls) {
+                    child.TabStop=child==target || child==editBox;
+                    if(child.HasChildren) queue.Enqueue(child);
+                }
+            }
+            shade.Bounds=Bounds;
+            var focus=RectangleToClient(target.RectangleToScreen(target.ClientRectangle));
+            var mask=new Region(ClientRectangle);
+            var image=new Bitmap(Width,Height);
+            DrawToBitmap(image,ClientRectangle);
+            using(var g=Graphics.FromImage(image))
+            using(var tint=new SolidBrush(Color.FromArgb(lessonStep==2?118:172,0,0,0)))
+            using(var border=new Pen(Amber,D(2))) {
+                g.FillRectangle(tint,ClientRectangle);
+                foreach(var control in new[]{target,editBox}) {
+                    if(control==null || control==tourNext) continue;
+                    var bounds=RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+                    bounds.Inflate(D(2),D(2));
+                    mask.Exclude(bounds); g.DrawRectangle(border,bounds);
+                }
+            }
+            var old=shade.BackgroundImage;
+            shade.BackgroundImage=image;
+            if(old!=null) old.Dispose();
+            shade.Region=mask;
+            int w=Math.Min(D(358),Width-D(28));
+            int h=TextRenderer.MeasureText(tourHint.Text,TextFont,new Size(w-D(34),0),TextFormatFlags.WordBreak).Height+D(32);
+            if(tourInput.Visible) h+=D(38);
+            int x=Math.Max(D(12),Math.Min(Width-w-D(12),focus.Left+(focus.Width-w)/2));
+            int y=focus.Bottom+D(12)+h<=Height?focus.Bottom+D(12):focus.Top-D(12)-h;
+            if(editor!=null) { x=focus.Right+D(12); y=focus.Bottom-h; }
+            coach.SetBounds(Math.Min(Width-w-D(10),x),Math.Max(D(8),Math.Min(Height-h-D(8),y)),w,h);
+            tourHint.SetBounds(D(15),D(10),w-D(30),h-D(tourInput.Visible?56:20));
+            tourInput.SetBounds(D(16),h-D(39),w-D(32),D(29));
+            shade.BringToFront(); coach.BringToFront();
+            if(tourInput.Visible) tourInput.Focus();
+        }));
+    }
+
     Panel tourHost;
     Form practiceCompose;
     int lessonIndex,lessonStep;
@@ -228,10 +294,10 @@ Administrator session|Request elevation for one supported change or up to one ho
         var sample=new Dashboard(true) {TopLevel=false,FormBorderStyle=FormBorderStyle.None,MinimumSize=Size.Empty,
             Dock=DockStyle.Fill,wholeTour=full,lessonIndex=index};
         var frame=tourHost=new Panel {BackColor=Paper,Bounds=owner.ClientRectangle,Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
-        var strip=new Panel {BackColor=Header,Dock=DockStyle.Bottom,Height=D(94)};
+        var strip=new Panel {BackColor=Header,Dock=DockStyle.Bottom,Height=D(50)};
         var badge=Caption("Training · Sample data",Strong,Amber);
         var sections=sample.tourSection=new ComboBox{AccessibleName="Tour section",DropDownStyle=ComboBoxStyle.DropDownList,MaxDropDownItems=12};
-        sections.Items.AddRange(Lessons.Select(l=>l[0]).ToArray());
+        sections.Items.AddRange(Lessons.Select(l=>PageName(l[0])).ToArray());
         sections.SelectionChangeCommitted+=delegate { sample.StartLesson(sections.SelectedIndex); };
         var hint=sample.tourHint=Caption("",TextFont,Ink);
         var entry=sample.tourInput=new TextBox{AccessibleName="Practice value",BackColor=Paper,ForeColor=Ink,Visible=false};
@@ -240,7 +306,15 @@ Administrator session|Request elevation for one supported change or up to one ho
         var pause=ActionButton("Pause"); pause.Visible=full;
         var skip=ActionButton("Skip"); skip.Visible=full;
         var exit=ActionButton("Exit tour");
-        strip.Controls.AddRange(new Control[]{badge,sections,hint,entry,back,next,pause,skip,exit});
+        strip.Controls.AddRange(new Control[]{badge,sections,back,next,pause,skip,exit});
+        sample.shade=new TourShade();
+        sample.coach=new Panel {BackColor=Header};
+        sample.coach.Paint+=delegate(object sender,PaintEventArgs args) {
+            using(var edge=new Pen(Amber,D(2))) args.Graphics.DrawLine(edge,1,0,1,sample.coach.Height);
+        };
+        sample.coach.Controls.AddRange(new Control[]{hint,entry});
+        sample.Resize+=delegate { sample.PositionCoach(); };
+        hint.TextChanged+=delegate { sample.PositionCoach(); };
         strip.Resize+=delegate {
             int w=strip.ClientSize.Width;
             badge.SetBounds(D(20),D(8),D(171),D(34));
@@ -250,10 +324,7 @@ Administrator session|Request elevation for one supported change or up to one ho
             back.SetBounds(w-D(295),D(8),D(79),D(34));
             skip.SetBounds(w-D(376),D(8),D(73),D(34));
             pause.SetBounds(w-D(463),D(8),D(79),D(34));
-            hint.SetBounds(D(20),D(45),w-D(entry.Visible?226:40),D(45));
-            entry.SetBounds(w-D(192),D(53),D(172),D(28));
         };
-        entry.VisibleChanged+=delegate { hint.Width=strip.ClientSize.Width-D(entry.Visible?226:40); };
         entry.KeyDown+=delegate(object s,KeyEventArgs e){ if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true; sample.TourAction();} };
         FormClosingEventHandler closing=null;
         sample.endTour=finished=>{
@@ -294,7 +365,7 @@ Administrator session|Request elevation for one supported change or up to one ho
         foreach(var c in background) c.Hide();
         if(owner!=this) { owner.Bounds=Bounds; frame.Bounds=owner.ClientRectangle; }
         owner.Controls.Add(frame); frame.BringToFront();
-        frame.Controls.Add(sample); frame.Controls.Add(strip);
+        frame.Controls.Add(sample); frame.Controls.Add(strip); frame.Controls.Add(sample.shade); frame.Controls.Add(sample.coach);
         sample.Show(); sample.StartLesson(index);
     }
     void TourNavigate(string key) {
@@ -345,17 +416,21 @@ Administrator session|Request elevation for one supported change or up to one ho
             if((page=="Overview" || page=="Compose") && lessonStep==1) prompt=Lesson[5];
             else if(page=="Overview" && lessonStep==0) prompt="Choose 15m above the charts to check recent CPU usage.";
             else if(page=="Topology map" && lessonStep==0) prompt="Select Cedar API on the right to follow the proxy’s outgoing connection.";
+            else if(tourInput.Visible) prompt+=" Then choose "+action+".";
             else prompt="Choose "+action+".  "+prompt;
         }
         tourHint.Text=prompt;
         Arrange();
-        Button target=lessonStep==2?tourNext:page=="Compose"?inputs:page=="Overview"?ranges[lessonStep]:
+        Control target=lessonStep==2?tourNext:page=="Preferences"?preferences.Controls.Cast<Control>().First(c=>c.Text==Lesson[lessonStep==0?4:6]):page=="Compose"?inputs:page=="Overview"?ranges[lessonStep]:
             page=="Topology map"?(lessonStep==0?links[1,0]:trace):refresh.Enabled?refresh:primary;
         foreach(var b in ranges.Concat(new[]{refresh,trace,links[1,0],primary,inputs})) {
-            b.FlatAppearance.BorderSize=b==target?2:ranges.Contains(b) || b==primary?0:1;
+            b.FlatAppearance.BorderSize=ranges.Contains(b) || b==primary?0:1;
             b.FlatAppearance.BorderColor=b==target?Amber:Line;
         }
+        tourTarget=target;
+        if(page=="Preferences" && target!=tourNext) preferences.ScrollControlIntoView(target);
         if(!tourInput.Visible) target.Focus();
+        PositionCoach();
     }
     string TourAnswer() {
         switch(Lesson[0]) {
@@ -385,7 +460,7 @@ Administrator session|Request elevation for one supported change or up to one ho
             practiceCompose.Disposed+=delegate {
                 if(!Disposing && !IsDisposed) foreach(var c in previous) if(!c.IsDisposed) c.Show();
             };
-            content.Controls.Add(practiceCompose); practiceCompose.BringToFront(); practiceCompose.Show();
+            content.Controls.Add(practiceCompose); practiceCompose.BringToFront(); practiceCompose.Show(); PositionCoach();
             return;
         }
         if(Lesson[0]=="Incidents") {

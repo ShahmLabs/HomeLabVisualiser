@@ -333,7 +333,8 @@ partial class Dashboard : Form {
         }
     }
 
-    readonly Button displayButton=ActionButton("Display");
+    Panel preferences;
+    static string PageName(string key) { return key=="Settings"?"Configuration":key=="Preferences"?"Settings":key; }
     Obj display=new Obj();
     string DisplayFile { get { return Path.Combine(DataFolder,"display.json"); } }
     void InitDisplay() {
@@ -342,10 +343,13 @@ partial class Dashboard : Form {
         catch(Exception ex) {
             if(!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException)) throw;
         }
-        displayButton.Click+=delegate { using(var sheet=DisplaySheet()) sheet.ShowDialog(this); };
     }
-    Form DisplaySheet() {
-        var f=Sheet("Display preferences",432,true,"Settings",()=>"Changes apply to this Windows profile. Acceleration uses WPF when available. The software renderer remains available on remote sessions and unsupported devices.");
+    Panel AppSettings() {
+        var f=new Panel {BackColor=Surface,AutoScroll=true};
+        Func<string,int,int,int,Button> command=(text,x,y,width)=>{
+            var b=ActionButton(text);
+            b.SetBounds(D(x),D(y),D(width),D(35)); f.Controls.Add(b); return b;
+        };
         var options=new Dictionary<string,CheckBox>();
         Action<string,string,int,int,bool> add=(key,text,x,y,invert)=>{
             var c=new CheckBox {Text=text,ForeColor=Ink,Checked=display.Yes(key)!=invert,Tag=invert};
@@ -377,10 +381,24 @@ partial class Dashboard : Form {
             "Hardware rendering unavailable. The map will use software.":
             "WPF graphics tier "+(System.Windows.Media.RenderCapability.Tier>>16)+". Hardware acceleration is requested only while the map is open.";
         options["accelerate"].CheckedChanged+=delegate { explain(); }; explain();
-        var defaults=Command(f,"Restore defaults",22,382,164);
+        var defaults=command("Restore defaults",22,382,164);
         defaults.Click+=delegate { foreach(var c in options.Values) c.Checked=(bool)c.Tag; };
-        var cancel=Command(f,"Cancel",346,382,104); cancel.DialogResult=DialogResult.Cancel; f.CancelButton=cancel;
-        var save=Command(f,"Save",462,382,104); Accent(save); f.AcceptButton=save;
+        var cancel=command("Revert",346,382,104);
+        cancel.Click+=delegate { foreach(var pair in options) pair.Value.Checked=display.Yes(pair.Key)!=(bool)pair.Value.Tag; explain(); };
+        var save=command("Save",462,382,104); Accent(save);
+        var notice=command("Alerts",22,442,99);
+        var monitor=command("Monitoring",131,442,144);
+        var ai=command("Local AI",285,442,109);
+        var admin=command("Admin session",404,442,162);
+        if(training) {
+            options["expandOverview"].Click+=delegate { if(lessonStep==0) TourAction(); };
+            save.Click+=delegate { if(lessonStep==1) TourAction(); };
+            return f;
+        }
+        notice.Click+=delegate { AlertMenu().Show(notice,0,notice.Height); };
+        monitor.Click+=delegate { Navigate("Settings",ownerId:"settings"); };
+        ai.Click+=delegate { Navigate("Settings",ownerId:"assistant"); };
+        admin.Click+=delegate { AdminSession(); };
         save.Click+=delegate {
             var next=options.ToDictionary(x=>x.Key,x=>(object)(x.Value.Checked!=(bool)x.Value.Tag));
             try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
@@ -396,7 +414,7 @@ partial class Dashboard : Form {
             }
             display=next; graphFallback=false;
             if(!display.Yes("accelerate")) ReleaseGraphLayer();
-            f.DialogResult=DialogResult.OK;
+            note.Text="Display preferences saved for this Windows profile.";
         };
         return f;
     }
@@ -429,20 +447,32 @@ partial class Dashboard : Form {
         };
         int y=64;
         foreach(string key in new[]{"Overview","Containers","Monitors","Incidents","Inventory","Topology map","Operations","",
-            "Environment","Compose","Media apps","Windows","Startup","Settings","","Verification","Backups","History"}) {
+            "Environment","Compose","Media apps","Windows","Startup","Settings","","Verification","Backups","History","Preferences"}) {
             if (key=="") {
                 rail.Controls.Add(new Panel{Left=D(18),Top=D(y+8),Width=D(151),Height=1,BackColor=Line});
                 y+=18; continue;
             }
-            var b=ActionButton(key);
+            var b=ActionButton(PageName(key));
             b.TextAlign=ContentAlignment.MiddleLeft; b.Padding=new Padding(D(14),0,0,0);
             b.SetBounds(D(9),D(y),D(170),D(32));
             b.FlatAppearance.BorderSize=0; b.FlatAppearance.MouseOverBackColor=Header;
             b.Click+=delegate { if(training) TourNavigate(key); else Navigate(key); };
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
+        rail.Resize+=delegate {
+            int pitch=Math.Max(D(27),Math.Min(D(33),(rail.Height-D(106))/nav.Count));
+            int pos=D(64);
+            rail.SuspendLayout();
+            foreach(Control item in rail.Controls) {
+                if(item is Button) {
+                    item.SetBounds(D(9),pos,rail.ClientSize.Width-D(18),pitch-1);
+                    pos+=pitch;
+                } else if(item is Panel) { item.Top=pos+D(8); pos+=D(18); }
+            }
+            rail.ResumeLayout();
+        };
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
-        content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,displayButton,metrics,toolbar,grid,footer,priorPage,nextPage});
+        content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,metrics,toolbar,grid,footer,priorPage,nextPage});
         guide.AccessibleName="Help for this section (F1)";
         guide.Click+=delegate { if(training) tourHint.Text=Lessons[lessonIndex][1]; else ContextHelp(this,Topic); };
         tours.Click+=delegate { if(!training) TourPicker(); };
@@ -765,7 +795,7 @@ partial class Dashboard : Form {
             if(tourHost!=null) return;
             if(training) {
                 if(e.KeyCode==Keys.F1) guide.PerformClick();
-                else if(e.Control && (e.KeyCode==Keys.F || e.KeyCode==Keys.P)) search.Focus();
+                else if(e.Control && (e.KeyCode==Keys.F || e.KeyCode==Keys.P)) return;
                 else if(e.KeyCode==Keys.F5) refresh.PerformClick();
                 else return;
                 e.SuppressKeyPress=true; return;
@@ -775,6 +805,7 @@ partial class Dashboard : Form {
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.Control && e.KeyCode==Keys.P) QuickFind();
+            else if(e.Control && e.KeyCode==Keys.Oemcomma) Navigate("Preferences");
             else if(e.Control && e.KeyCode==Keys.I && page=="Containers" && Selected!=null) ComponentBrief(Selected.id);
             else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
             else if(e.Alt && e.KeyCode==Keys.Left && map.Visible) mapBack.PerformClick();
@@ -797,14 +828,15 @@ partial class Dashboard : Form {
     void Arrange() {
         int w=content.ClientSize.Width-D(48), h=content.ClientSize.Height;
         if(w<D(440)) return;
-        int guideWidth=D(tours.Visible?219:44);
+        int guideWidth=D(tours.Visible?27:44);
         int titleWidth=Math.Max(D(112),Math.Min(D(420),w-D(446)-guideWidth));
         title.SetBounds(D(24),D(12),titleWidth,D(43));
         refresh.SetBounds(D(24)+w-D(88),D(18),D(88),D(32));
         find.SetBounds(D(24)+w-D(205),D(18),D(109),D(32));
         guide.SetBounds(D(24)+w-D(247),D(18),D(34),D(32));
         tours.SetBounds(D(24)+w-D(326),D(18),D(71),D(32));
-        displayButton.SetBounds(D(24)+w-D(422),D(18),D(88),D(32));
+        if(preferences!=null) preferences.SetBounds(D(24),D(66),w,h-D(82));
+        if(tours.Visible) { find.Left+=D(96); guide.Left+=D(96); tours.Left+=D(96); }
         status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(217)-guideWidth,D(34)); status.TextAlign=ContentAlignment.MiddleRight;
         int top=D(66);
         if(metrics.Visible) {
@@ -900,7 +932,9 @@ partial class Dashboard : Form {
         search.Focus();
         if(expandedCharts) { ClearActivity(); expandedCharts=containerIO=false; chartScroll.AutoScrollPosition=Point.Empty; }
         if(key=="Topology map") wholeMap=!direct;
-        displayButton.Visible=tours.Visible=!training && key=="Settings";
+        if(preferences!=null) { preferences.Dispose(); preferences=null; }
+        tours.Visible=!training && key=="Preferences";
+        toolbar.Visible=grid.Visible=footer.Visible=refresh.Visible=key!="Preferences";
         expandedCharts=key=="Overview" && display.Yes("expandOverview") || key=="Containers" && display.Yes("expandContainers");
         if(key=="Topology map" && wholeMap && display.Yes("spread") && !spread) {
             individual=spread=true; shift=PointF.Empty; zoom=1; spreadMode.Text="Compact"; detailMode.Text="Group by kind";
@@ -923,7 +957,7 @@ partial class Dashboard : Form {
             pair.Value.ForeColor=pair.Key==page?Color.White:NavText;
         }
         BackupWarning();
-        title.Text=CollectorCharts?"Collector performance":key;
+        title.Text=CollectorCharts?"Collector performance":PageName(key);
         metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors" || CollectorCharts;
         chartRequest++; chartUid=null;
         map.Visible=page=="Topology map" && !wholeMap;
@@ -935,6 +969,10 @@ partial class Dashboard : Form {
         rows.Clear(); visible.Clear(); grid.RowCount=0; grid.Columns.Clear(); search.Text=filter;
         updatingRows=false;
         search.SelectAll();
+        if(key=="Preferences") {
+            preferences=AppSettings(); content.Controls.Add(preferences); preferences.BringToFront();
+            Arrange(); preferences.SelectNextControl(null,true,true,true,false); return;
+        }
         subtitle.Text="Loading…"; footer.Text=""; Actions(); Arrange();
         if(training) { extra=TourSection(); Populate(); return; }
         if(Board=="Service reliability") ReadOperation("verification");
@@ -1539,7 +1577,7 @@ partial class Dashboard : Form {
     void SettingRows() {
         var entries=extra.Rows("rows").Where(n=>variableOwner=="" || SettingOwner(n)==variableOwner).ToArray();
         bool monitoring=variableOwner=="settings",assistant=variableOwner=="assistant",latency=variableOwner=="latency";
-        title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":latency?"Latency alerts":variableOwner==""?"Settings":"Settings   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
+        title.Text=monitoring?"Visualizer settings":assistant?"Local assistant":latency?"Latency alerts":variableOwner==""?"Configuration":"Configuration   ·   "+OwnerTitle(variableOwner,entries.FirstOrDefault());
         showOwners=GroupSettings;
         if(showOwners) { SettingOwners(entries); return; }
         if(variableOwner=="dns") {
@@ -1614,6 +1652,7 @@ partial class Dashboard : Form {
         return endpoint.Str("status");
     }
     void Populate() {
+        if(page=="Preferences") return;
         rows.Clear();
         var docker=Sources.Map("Docker");
         var containers=docker.Map("nodes").Where(p=>(p.Value as Obj).Str("kind")=="container").ToArray();
@@ -1954,7 +1993,7 @@ partial class Dashboard : Form {
                 secondary.Text="Edit times"; secondary.Enabled=!disconnected && Fresh("Windows");
             }
             if(Board=="WUD updates" && r!=null && r.record.Str("kind")=="update") {
-                secondary.Text="Settings"; secondary.Enabled=UpdateMatch(r.id)!=null;
+                secondary.Text="Configuration"; secondary.Enabled=UpdateMatch(r.id)!=null;
             }
         }
         if(page=="Environment") {

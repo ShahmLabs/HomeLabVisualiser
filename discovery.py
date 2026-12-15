@@ -1469,7 +1469,7 @@ def graph(source, rows):
                             nodes[target].update(rows.get("scripts", {}).get(path, {"analysis": "Not indexed"}))
                         edge(uid, "configured to launch" if role == "program" else "references script",
                              target, action=index)
-        services = {n["name"].casefold():uid for uid,n in nodes.items() if n["kind"]=="service"}
+        services = {n["name"].casefold():uid for uid,n in nodes.items() if n["kind"] in ("service","driver")}
         links = rows.get("serviceLinks")
         for uid in services.values():
             nodes[uid]["serviceCoverage"] = "Unavailable" if links is None else "Observed"
@@ -1478,13 +1478,13 @@ def graph(source, rows):
         for consumer,required in sorted({(r["consumer"].casefold(),r["required"].casefold()) for r in links or []}):
             a,b = services.get(consumer),services.get(required)
             if a and b:
-                edge(a,"requires service",b)
+                edge(a,"requires "+nodes[b]["kind"],b)
                 nodes[a]["requires"] += 1
                 nodes[b]["dependents"] += 1
                 if nodes[a].get("state")=="Running":
                     nodes[b]["runningDependents"] += 1
             elif a or b:
-                # CIM can also return driver endpoints outside Win32_Service.
+                # A failed driver read must leave the affected service partial.
                 nodes[a or b]["serviceCoverage"] = "Partial"
                 nodes[a or b]["otherRequirements" if a else "otherDependents"] += 1
         storage = rows.get("storage") or {}

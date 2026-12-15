@@ -224,7 +224,7 @@ STATES.update({"action returned zero", "action needs review", "start failed", "t
                "trial failed or withheld", "no deployment performed", "route trial passed"})
 RELATIONS = {
     "runs on", "mounts", "joins", "publishes", "depends on", "instantiated by", "uses image", "located on",
-    "proxies to", "hosted by", "requires service", "opened by", "configured on", "configured to launch", "references script",
+    "proxies to", "hosted by", "requires service", "requires driver", "opened by", "configured on", "configured to launch", "references script",
     "path on", "matches A template", "configured certificate", "managed by", "placed on", "mentions script",
 }
 

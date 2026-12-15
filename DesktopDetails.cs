@@ -480,14 +480,15 @@ partial class Dashboard {
                 if(gpu.Num("busyPeers")>0) show("Possible contention",gpu.Str("busyPeers")+" other processes sharing this busy engine");
                 if(gpu.Count>0) show("WDDM coverage","Shared allocations may overlap. VM activity can appear under the host process.");
                 break;
+            case "driver":
             case "service":
-                show("Service name",node.Str("name"));
-                show("Outage alert",Watched(id)?"On":"Off");
+                show(node.Str("kind")=="driver"?"Driver name":"Service name",node.Str("name"));
+                if(node.Str("kind")=="service") show("Outage alert",Watched(id)?"On":"Off");
                 show("Startup",StartupMode(node));
                 if(node.Num("pid")>0) show("Process ID",node.Str("pid"));
                 if(node.Get("requires")!=null) {
-                    show("Required services",node.Str("requires"));
-                    show("Dependent services",node.Str("dependents")+" total    ·    "+node.Str("runningDependents")+" running");
+                    show("Requirements",node.Str("requires"));
+                    show("Dependents",node.Str("dependents")+" total    ·    "+node.Str("runningDependents")+" running");
                     if(node.Num("otherRequirements")+node.Num("otherDependents")>0)
                         show("Unresolved links","Required  "+node.Str("otherRequirements")+"    ·    Dependent  "+node.Str("otherDependents"));
                 } else show("Dependencies","Unavailable");

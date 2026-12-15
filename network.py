@@ -365,7 +365,7 @@ _RELATIONS = {
                    "possible monitor target","path on","same binding","matching publication",
                    "proxies to","matches A template","mentions script","possible backup of",
                    "managed by","collector checks"},
-    "configured": {"depends on","requires service","configured on","configured certificate",
+    "configured": {"depends on","requires service","requires driver","configured on","configured certificate",
                    "references script","configured to launch","uses image","configured data disk",
                    "grouped under","registered on"},
     "observed": {"runs on","attached to","located on","hosted by","started by","active on GPU engine",
@@ -554,7 +554,7 @@ def dependencies(sources):
     """Group shared resources and upstreams by distinct direct consumers."""
     resources = {"joins","mounts","uses image","path on","configured on","matches A template",
                  "configured certificate","references script","configured to launch","placed on"}
-    upstreams = {"depends on","proxies to","requires service"}
+    upstreams = {"depends on","proxies to","requires service","requires driver"}
     consumers = defaultdict(set)
     relations = defaultdict(set)
     collectors = defaultdict(set)

@@ -989,6 +989,12 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(store["serviceCoverage"],"Partial")
         self.assertEqual(result["nodes"]["service:Worker"]["otherDependents"],1)
         self.assertNotIn("service:driver",result["nodes"])
+        rows["driver"] = [dict(Name="Driver",state="Running")]
+        result = windows()
+        self.assertIn(dict(a="service:Store",b="driver:Driver",relation="requires driver"),result["edges"])
+        self.assertEqual(result["nodes"]["service:Store"]["serviceCoverage"],"Observed")
+        self.assertEqual(result["nodes"]["driver:Driver"]["dependents"],1)
+        self.assertEqual(result["nodes"]["service:Worker"]["serviceCoverage"],"Partial")
 
     def test_pid_reuse_and_service_timing(self):
         def process(pid, parent, created):

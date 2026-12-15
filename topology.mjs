@@ -9,6 +9,7 @@ const observations = new Map([
 const conditional = new Map([
   ['uses image', 'Needed on recreation'],
   ['depends on', 'Compose startup condition'],
+  ['requires driver', 'Windows driver dependency reported by the Service Control Manager.'],
   ['requires service', 'Windows startup dependency. A running service may respond differently.'],
   ['proxies to', 'Upstream inferred from a shared network alias'],
   ['managed by', 'Controller association does not prove a runtime requirement'],
@@ -26,7 +27,7 @@ export function evidence(edge) {
   if (['same container name','reported wait','coordinator task','execution of','managed by','collector checks','possible monitor target'].includes(edge.relation)) return 'correlated'
   if (['path on','same binding','matching publication','proxies to','matches A template','mentions script','possible backup of'].includes(edge.relation))
     return 'correlated'
-  if (['depends on','requires service','configured on','configured certificate','references script','configured to launch','uses image','configured data disk','grouped under','registered on'].includes(edge.relation))
+  if (['depends on','requires service','requires driver','configured on','configured certificate','references script','configured to launch','uses image','configured data disk','grouped under','registered on'].includes(edge.relation))
     return 'configured'
   return 'observed'
 }
@@ -105,7 +106,7 @@ export function simulate(nodes, edges, root, scenario, stale) {
   }
   const relatedCounts = Object.fromEntries(Object.entries(context).map(([key,ids]) => [key,ids.size]))
   const incompleteServices = queue.filter(id =>
-    nodes[id].kind === 'service' && nodes[id].serviceCoverage !== 'Observed').length
+    ['service','driver'].includes(nodes[id].kind) && nodes[id].serviceCoverage !== 'Observed').length
   paths.delete(root)
   const direct = [...paths.values()].filter(path => path.depth === 1).length
   return {paths, direct, layers, blocked:[...pending.keys()], unknown:[...unknown], relatedCounts, incompleteServices}

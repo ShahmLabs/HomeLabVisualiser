@@ -353,9 +353,13 @@ $storage = try {
     }
 } catch { $null }
 $serviceLinks = $null
+$linkedDrivers = @{}
 try {
     $serviceLinks = @(foreach ($link in Get-CimInstance Win32_DependentService -Property Antecedent,Dependent) {
         if (!$link.Dependent.Name -or !$link.Antecedent.Name) { throw 'Incomplete service dependency' }
+        foreach ($endpoint in $link.Dependent,$link.Antecedent) {
+            if ($endpoint.CimClass.CimClassName -eq 'Win32_SystemDriver') { $linkedDrivers[$endpoint.Name] = $true }
+        }
         @{consumer=$link.Dependent.Name; required=$link.Antecedent.Name}
     })
 } catch { $serviceLinks = $null }
@@ -437,6 +441,15 @@ if ($os.LastBootUpTime -gt (Get-Date).AddDays(-1)) {
     resources = @{offline=$offline; memoryCounters=$memory; logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
+    driver = @(if ($serviceLinks -and $linkedDrivers.Count) {
+        try {
+            foreach ($driver in Get-CimInstance Win32_SystemDriver -Property Name,DisplayName,State,StartMode -ErrorAction Stop) {
+                if ($linkedDrivers.ContainsKey($driver.Name)) {
+                    @{Name=$driver.Name; display=$driver.DisplayName; state=$driver.State; start=$driver.StartMode}
+                }
+            }
+        } catch { }
+    })
     service = @(foreach ($service in Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop) {
         @{Name=$service.Name; display=$service.DisplayName; state=$service.State; start=$service.StartMode
           delayed=$service.DelayedAutoStart; pid=$service.ProcessId; acceptsStop=$service.AcceptStop}

@@ -321,6 +321,7 @@ partial class Dashboard {
             case "udp": Columns(name,"Local address","Process","PID","Ports","Port numbers"); break;
             case "listener": Columns(name,"Local address","Process","Port","PID","Scope"); break;
             case "firewall": Columns(name,"Profile","Active","Firewall","Default in","Default out","Allow rules","Block rules"); break;
+            case "driver": Columns(name,"Driver",status,"Startup","Needs","Used by","Links"); break;
             case "service": Columns(name,"Service",status,"Startup","PID","Needs","Used by","Links"); break;
             case "task": Columns(name,"Task",status,"Last result","Next run"); break;
             case "container": Columns(name,"Container","State","Health","Restarts"); break;
@@ -375,6 +376,10 @@ partial class Dashboard {
                     Func<Obj,string,int,string> amount=(item,key,unit)=>item.Get(key)==null?"—":(item.Num(key)/unit).ToString("0.0");
                     Row(id,n,label,n.Str("pid","—"),Percent(n,"cpuPercent"),amount(n,"workingSet",1048576),
                         Percent(gpu,"enginePercent"),amount(gpu,"dedicatedBytes",1048576),amount(n,"readBps",1024),amount(n,"writeBps",1024));
+                    break;
+                case "driver":
+                    Row(id,n,label,state,StartupMode(n),n.Str("requires","—"),n.Str("dependents","—"),
+                        !Fresh("Windows")?"Stale":n.Str("serviceCoverage")=="Observed"?"—":n.Str("serviceCoverage","Unknown"));
                     break;
                 case "service":
                     Row(id,n,Watched(id)?label+" · Watched":label,state,StartupMode(n),n.Num("pid")>0?n.Str("pid"):"—",n.Str("requires","—"),n.Str("dependents","—"),

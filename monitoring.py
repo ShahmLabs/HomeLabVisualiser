@@ -807,7 +807,7 @@ def incident_findings(snapshot, active, db):
                     for uid in instances[service]:
                         paths[uid].add(instances[dep][0])
         for edge in windows.get("edges",[]):
-            if edge["relation"]=="requires service":
+            if edge["relation"] in ("requires service","requires driver"):
                 paths[edge["a"]].add(edge["b"])
     inserts = []
     for row in pending:

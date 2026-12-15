@@ -467,8 +467,9 @@ def inventory(snap):
             if n["kind"]=="vhdx":
                 rows[uid].update(fields(n,"role hostVolume fileBytes allocatedBytes"))
                 rows[uid].update(fields(snap.get("summaries",{}).get(uid,{}),"allocationDelta24h"))
-            if n["kind"]=="service":
+            if n["kind"] in ("service","driver"):
                 rows[uid].update(fields(n,"display start delayed serviceCoverage requires dependents runningDependents otherRequirements otherDependents"))
+            if n["kind"]=="service":
                 rows[uid].update(watchTarget="watch/"+n["name"],watched=uid in source.get("serviceWatches",{}))
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions mappedRuntime runtimeBlocker stack stackService"))
@@ -748,7 +749,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
     rows = [dict(hop,name=nodes[hop["id"]]["name"],kind=nodes[hop["id"]]["kind"],
                  parentName=nodes[hop["parent"]]["name"]) for hop in selected]
     for row in rows:
-        if row["kind"]=="service":
+        if row["kind"] in ("service","driver"):
             row.update(fields(nodes[row["id"]],"display state serviceCoverage"))
     return dict(page(rows,query,offset,limit),root=nodes[component_id],scenario=scenario,
                 direct=trace["direct"],indirect=len(steps)-trace["direct"],excluded=trace["unknown"],

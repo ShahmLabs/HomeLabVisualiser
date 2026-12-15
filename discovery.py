@@ -968,7 +968,16 @@ def graph(source, rows):
                     nodes[ids[row["id"]]]["latencyKey"] = row["latencyKey"]
         for row in rows:
             if row["parent"] in ids:
-                edge(ids[row["id"]], "grouped under", ids[row["parent"]])
+                child,parent = ids[row["id"]],ids[row["parent"]]
+                edge(child,"grouped under",parent)
+                group = nodes[parent]
+                if group["kind"]=="group" and child!=parent:
+                    nodes[child]["groupName"] = group["name"]
+                    counts = group.setdefault("childStates",{})
+                    state = nodes[child]["state"]
+                    counts[state] = counts.get(state,0)+1
+                    if state=="down":
+                        group.setdefault("downChildren",[]).append(nodes[child]["name"])
         return dict(nodes=nodes, edges=edges, observed=now, assignmentsAvailable=assignments is not None, cursor=batch.get("cursor"),
                     history=batch.get("history",[]), limited=batch.get("limited",False))
 

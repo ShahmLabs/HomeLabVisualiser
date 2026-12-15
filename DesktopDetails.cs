@@ -301,7 +301,16 @@ partial class Dashboard {
                 }
                 if(node.Yes("oomKilled")) show("Last stop","Out of memory");
                 break;
+            case "group":
+                if(node.ContainsKey("groupName")) show("Parent group",node.Str("groupName").Replace(" | "," · "));
+                if(!Fresh("Kuma")) { show("Members","Kuma data stale"); break; }
+                var counts=node.Map("childStates");
+                if(counts.Count>0) show("Direct members",String.Join("    ·    ",counts.Select(p=>p.Value+" "+p.Key)));
+                foreach(var child in node.Items("downChildren")) show("Down",child.ToString().Replace(" | "," · "));
+                show("Last heartbeat",When(node.Get("heartbeat")));
+                break;
             case "monitor":
+                if(node.ContainsKey("groupName")) show("Group",node.Str("groupName").Replace(" | "," · "));
                 show("Check",node.Str("check").ToUpperInvariant());
                 show("Interval",MonitorInterval(node));
                 show("Last heartbeat",When(node.Get("heartbeat")));
@@ -869,7 +878,8 @@ partial class Dashboard {
                         show("Cleanup log","Stopped before compaction while waiting for "+recovery.Str("blocker"));
                         show("Recovery log",recovery.Str("restored")+" of "+recovery.Str("paused")+" tasks restored    ·    "+
                             (recovery.Yes("engineResponded")?"Engine responded":"Engine recovery unconfirmed"));
-                        action("Review repair",140,PreviewCleanupRepair);
+                        if(failure.Map("cleanupCheck").Str("coordinator")=="Original" && Fresh("Windows"))
+                            action("Review repair",140,PreviewCleanupRepair);
                         const string host=@"task:\Docker Desktop Autostart";
                         if(nodes.ContainsKey(host)) action("Autostart task",138,()=>{
                             board.SelectedItem="Scheduled tasks";
@@ -1244,7 +1254,10 @@ partial class Dashboard {
                         var resource=nodes.Map(linked);
                         string type=resource.Str("kind");
                         show("Collector checks",ComponentName(resource));
-                        if(type=="task") show("Last task result",SchedulerResult(resource,true));
+                        if(type=="task") {
+                            show("Last task result",SchedulerResult(resource,true));
+                            if(resource.ContainsKey("cleanupCheck")) CleanupCheck(summary,resource.Map("cleanupCheck"));
+                        }
                         action(Sentence(type),102,()=>{
                             if(type=="task" || type=="disk") {
                                 board.SelectedItem=type=="task"?"Scheduled tasks":"Storage and backups";

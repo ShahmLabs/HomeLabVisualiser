@@ -536,6 +536,9 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(json.loads(alert_feed(cached_snapshot(self.db)))["effective"])
         self.assertIsNone(json.loads(alert_feed(json.dumps(dict(first,collectorError="Timeout")).encode()))["effective"])
         self.assertEqual(first["sources"]["Kuma"]["edges"][0]["b"], "group:3")
+        nodes = first["sources"]["Kuma"]["nodes"]
+        self.assertEqual(nodes["group:3"]["downChildren"],["Proxy"])
+        self.assertEqual(nodes["monitor:4"]["groupName"],"Web")
         for status, active, heartbeat, state in [
             (1, 1, now - 180, "stale"), (1, 1, now + 180, "stale"),
             (1, 1, None, "unknown"), (3, 1, now, "maintenance"),
@@ -544,6 +547,7 @@ class InventoryTests(unittest.TestCase):
             row.update(status=status, active=active, heartbeat=heartbeat)
             result = collect()
             self.assertEqual(result["sources"]["Kuma"]["nodes"]["monitor:4"]["state"], state)
+            self.assertNotIn("downChildren",result["sources"]["Kuma"]["nodes"]["group:3"])
             self.assertIsNone(result["incidents"][0]["ended"])
             feed = json.loads(alert_feed(json.dumps(result).encode()))
             self.assertEqual(feed["sources"]["Kuma"]["nodes"],{"monitor:4":dict(state=state,heartbeat=heartbeat)})

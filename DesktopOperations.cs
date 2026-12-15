@@ -315,6 +315,8 @@ partial class Dashboard {
     }
     void CleanupCheck(Table table,Obj check) {
         if(!Fresh("Windows") || check.Count==0) return;
+        if(check.ContainsKey("coordinator"))
+            Fact(table,"Coordinator file",check.Str("coordinator")=="Repaired"?"Repair installed    ·    Run result tracked separately":check.Str("coordinator"));
         if(check.Items("blockers").Length==0)
             Fact(table,"Next 2 hours","No conflict seen among "+check.Str("checked")+" jobs. Recheck before stopping Docker.");
         foreach(var job in check.Rows("blockers")) {

@@ -729,6 +729,17 @@ VHDX_ORIGINAL = "ac7879c2b76ef9be2f33728e73c374ea958393525084523e574b0fbd6a2f825
 VHDX_REPAIRED = "dc49a1898824763d677995cb4fbf8c7221b0dc58fd657ee51e984bc0e707a03c"
 
 
+def cleanup_coordinator(nodes):
+    check = nodes.get("task:"+discovery.VHDX_TASK,{}).get("cleanupCheck")
+    if check is None:
+        return
+    try:
+        stamp = network.read_config(VHDX_SCRIPT)[1]
+        check["coordinator"] = {VHDX_ORIGINAL:"Original",VHDX_REPAIRED:"Repaired"}.get(stamp,"Changed")
+    except (OSError,ValueError):
+        check["coordinator"] = "Unavailable"
+
+
 def vhdx_plan(db,restore=False):
     target = "maintenance/vhdx"
     last = control.latest(db,target)

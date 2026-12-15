@@ -352,7 +352,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
         issues = [(uid,n) for uid,n in sources["Kuma"]["nodes"].items()
                   if n["kind"] in ("monitor","group") and n.get("state")!="up"]
         result["kumaAllUp"] = not issues
-        result["kumaReview"] = [dict(fields(n,"kind state heartbeat intervalSeconds"),componentId=reference(uid),name=component_label(n))
+        result["kumaReview"] = [dict(fields(n,"kind state heartbeat intervalSeconds groupName childStates downChildren"),componentId=reference(uid),name=component_label(n))
                                 for uid,n in sorted(issues,key=lambda x:x[1]["kind"]=="group")[:10]]
     incidents = snap.get("incidents",[])
     opened = [i for i in incidents if i.get("ended") is None]
@@ -431,7 +431,7 @@ def inventory(snap):
                         memoryPercent=sample.get("memory"),usedBytes=sample.get("usedBytes"),pids=sample.get("pids"),
                         capBytes=n.get("limits",{}).get("memory"),reservedBytes=n.get("limits",{}).get("reservation"))
             if n["kind"] in ("monitor","group"):
-                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping"))
+                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping groupName childStates downChildren"))
                 if n.get("pushTarget"):
                     rows[uid]["pushTargetId"] = reference(n["pushTarget"])
                 if n.get("pushExecution"):

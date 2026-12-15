@@ -1064,6 +1064,8 @@ partial class Dashboard : Form {
             if(name==@"\Microsoft\Windows\UpdateOrchestrator\USO_UxBroker") cells[0]="Windows Update notification";
             string reason=row.record.Map("taskFailure").Str("reason");
             if(group && reason!="" && cells[1].Length>32) cells[1]=reason;
+            if(Fresh("Windows") && row.record.Map("taskFailure").Map("cleanupCheck").Str("coordinator")=="Repaired")
+                cells[1]="Repair installed · Last run failed";
             int count;
             counts.TryGetValue(row.id,out count);
             yield return new Entry{id=row.id,record=row.record,cells=cells,reports=count};
@@ -1460,12 +1462,16 @@ partial class Dashboard : Form {
         } else if(page=="Monitors") {
             bool available=Fresh("Kuma") && Sources.Map("Kuma").Yes("assignmentsAvailable");
             if(!available) reviewOnly=false;
-            Columns(reviewOnly?"Direct assignments":"Uptime Kuma","Monitor","State",reviewOnly?"Maintenance rule":"Check / interval","Latency","Last heartbeat","Alert");
+            Columns(reviewOnly?"Direct assignments":"Uptime Kuma","Monitor","State",reviewOnly?"Maintenance rule":"Check / interval","Latency","Last heartbeat","Alert","Group");
             var rules=Sources.Map("Kuma").Map("latency");
             grid.Columns[5].Visible=rules.Values.OfType<Obj>().Any(v=>v.Get("after")!=null);
-            grid.Columns[0].FillWeight=200;
-            grid.Columns[2].FillWeight=reviewOnly?164:126;
+            grid.Columns[0].FillWeight=264;
+            grid.Columns[1].FillWeight=70;
+            grid.Columns[2].FillWeight=reviewOnly?164:122;
+            grid.Columns[3].FillWeight=68;
             grid.Columns[4].FillWeight=139;
+            grid.Columns[6].FillWeight=151;
+            grid.Columns[6].Visible=monitors.Any(p=>nodes.Map(p.Key).ContainsKey("groupName"));
             foreach(var p in monitors.OrderBy(p=>State(p.Key)=="up").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;
                 var policy=rules.Map(p.Key);
@@ -1476,7 +1482,7 @@ partial class Dashboard : Form {
                 string check=n.Str("check").ToUpperInvariant();
                 if(check=="PUSH" || check=="PORT") check=Sentence(check.ToLowerInvariant());
                 string detail=reviewOnly?(assignments.Length==1?MaintenanceRule(assignments[0]):assignments.Length+" rules"):check+" · "+MonitorInterval(n);
-                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),detail,State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert);
+                Row(p.Key,n,ComponentName(n),Sentence(State(p.Key)),detail,State(p.Key)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat")),alert,n.Str("groupName","—").Replace(" | "," · "));
             }
         } else if(page=="Incidents" || page=="Overview") {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last evidence");

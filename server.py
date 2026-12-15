@@ -127,6 +127,8 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
         old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
         try:
             current = future.result()
+            if source=="Windows":
+                verification.cleanup_coordinator(current["nodes"])
             if source == "Network" and previous:
                 network.rates(current, old)
             if source == "Events":

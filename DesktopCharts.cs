@@ -18,8 +18,8 @@ partial class Dashboard {
     readonly Button[] ranges = new Button[4];
     static readonly int[] windows = {900,3600,21600,86400};
     static readonly string[] checkStates = {"up","maintenance","pending","down"};
-    static double CheckRadius(string state,bool statusOnly) {
-        return statusOnly?(state=="down"?7:5):state=="down"?4:state=="up"?2.4:3;
+    static double CheckRadius(string state) {
+        return state=="down"?4:state=="up"?2.4:3;
     }
     int rangeIndex=1, chartRequest, cursorRow=-1;
     string chartUid,manualRangeUid;
@@ -197,6 +197,12 @@ partial class Dashboard {
         }
         chartRows=rows.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])>=end-seconds).ToArray();
         if(Latency && chartRows.All(r=>r[1]==null) && (chartRows.Length>0 || reading.Str("check")=="push")) {
+            // Push monitors may report less frequently than their configured timeout.
+            if(reading.Str("check")=="push" && chartRows.Length>=4) {
+                var times=chartRows.Select(r=>Convert.ToDouble(r[0])).ToArray();
+                var steps=times.Skip(1).Zip(times,(b,a)=>b-a).OrderBy(t=>t).ToArray();
+                chartGap=Math.Max(chartGap,1.6*steps[steps.Length/2]+5);
+            }
             plots[0].AccessibleName="Status";
             plotNames[0].Text=latestReading[0]="Status   "+(fresh?Sentence(reading.Str("state")):"Stale");
         }
@@ -252,7 +258,7 @@ partial class Dashboard {
         bool statusOnly=latency && rows.All(r=>r[1]==null);
         var model=new PlotModel {
             PlotAreaBorderThickness=new OxyThickness(0),Background=ChartColor(Surface),
-            PlotMargins=new OxyThickness((collector && column==2?70:latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
+            PlotMargins=new OxyThickness((statusOnly?92:collector && column==2?70:latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
             Padding=new OxyThickness(0),DefaultFont="Segoe UI",DefaultFontSize=12*dpi,TextColor=ChartColor(Hint)
         };
         double peak=rows.Where(r=>r[column]!=null).Select(r=>Convert.ToDouble(r[column])).DefaultIfEmpty().Max();
@@ -271,6 +277,35 @@ partial class Dashboard {
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=7*dpi,
             MajorGridlineStyle=LineStyle.Solid,MajorGridlineColor=ChartColor(Line),MajorGridlineThickness=dpi
         });
+        if(statusOnly) {
+            var states=checkStates.Reverse().Where(s=>s=="up" || s=="down" || rows.Any(r=>Equals(r[2],s))).ToArray();
+            var axis=(LinearAxis)model.Axes[1];
+            axis.IsAxisVisible=true;
+            axis.StartPosition=0;
+            axis.Minimum=-.25;
+            axis.Maximum=states.Length-.75;
+            axis.MajorStep=1;
+            axis.LabelFormatter=y=>y>=0 && y<states.Length?Sentence(states[(int)y]):"";
+            var path=new AreaSeries {Color=color,Color2=OxyColors.Transparent,StrokeThickness=1.8*dpi,
+                Fill=OxyColor.FromAColor(27,color),ConstantY2=-.25,MinimumSegmentLength=0};
+            model.Series.Add(path);
+            var markers=new ScatterSeries {MarkerType=MarkerType.Circle,MarkerSize=2.8*dpi,MarkerFill=color};
+            var failures=new ScatterSeries {MarkerType=MarkerType.Diamond,MarkerSize=4*dpi,MarkerFill=ChartColor(Amber)};
+            foreach(var row in rows) {
+                double at=Convert.ToDouble(row[0]);
+                int level=Array.IndexOf(states,Convert.ToString(row[2]));
+                if(level<0) { path.Points.Add(DataPoint.Undefined); continue; }
+                if(path.Points.Count>0) {
+                    var prev=path.Points.Last();
+                    path.Points.Add(at-prev.X<=gap?new DataPoint(at,prev.Y):DataPoint.Undefined);
+                }
+                path.Points.Add(new DataPoint(at,level));
+                (level==0?failures:markers).Points.Add(new ScatterPoint(at,level));
+            }
+            model.Series.Add(markers);
+            model.Series.Add(failures);
+            return model;
+        }
         var endpoints=new ScatterSeries {MarkerType=MarkerType.Circle,MarkerSize=2.9*dpi,MarkerFill=color};
         AreaSeries line=null;
         double last=0;
@@ -294,12 +329,12 @@ partial class Dashboard {
         model.Series.Add(endpoints);
         if(latency) {
             model.Axes.Add(new LinearAxis {Key="checks",Position=AxisPosition.Left,IsAxisVisible=false,
-                Minimum=0,Maximum=1,EndPosition=statusOnly?1:0.18,IsPanEnabled=false,IsZoomEnabled=false});
+                Minimum=0,Maximum=1,EndPosition=0.18,IsPanEnabled=false,IsZoomEnabled=false});
             // Draw failures last so a nearby successful check cannot cover them at 24h.
             foreach(string state in checkStates) {
                 var checks=new ScatterSeries {YAxisKey="checks",BinSize=0,
                     MarkerType=state=="down"?MarkerType.Diamond:state=="pending"?MarkerType.Triangle:MarkerType.Square,
-                    MarkerSize=CheckRadius(state,statusOnly)*dpi,
+                    MarkerSize=CheckRadius(state)*dpi,
                     MarkerFill=ChartColor(state=="up"?Sea:state=="down"?Amber:state=="pending"?Hint:Blue)};
                 foreach(var row in rows)
                     if(Equals(row[2],state)) checks.Points.Add(new ScatterPoint(Convert.ToDouble(row[0]),0.5));
@@ -329,8 +364,7 @@ partial class Dashboard {
         if(lo>0 && at-Convert.ToDouble(chartRows[lo-1][0])<Convert.ToDouble(chartRows[lo][0])-at) lo--;
         if(model.Axes.Count>2 && model.Axes[2].InverseTransform(y)<=1) {
             // Resolve overlapping markers in the same order they were painted.
-            bool statusOnly=!model.Axes[1].IsAxisVisible;
-            double span=CheckRadius("down",statusOnly)*pixel;
+            double span=CheckRadius("down")*pixel;
             int start=lo;
             while(start>0 && Convert.ToDouble(chartRows[start-1][0])>=at-span) start--;
             int best=-1,priority=-1;
@@ -340,7 +374,7 @@ partial class Dashboard {
                 if(delta>span) break;
                 string state=Convert.ToString(chartRows[i][2]);
                 int rank=Array.IndexOf(checkStates,state);
-                if(delta<=pixel*CheckRadius(state,statusOnly) && (rank>priority || (rank==priority && delta<nearest))) {
+                if(delta<=pixel*CheckRadius(state) && (rank>priority || (rank==priority && delta<nearest))) {
                     best=i; priority=rank; nearest=delta;
                 }
             }

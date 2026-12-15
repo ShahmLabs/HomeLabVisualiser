@@ -93,9 +93,17 @@ async def check(entry):
                     assert source["status"]=="Current" and source["cpuMs"]>=0 and "durationMs" in source
             assert "dockerStream" in status
             reports = await call("update_reports")
-            assert len(reports["rows"])<=8 and all(set(row)-{"scheduler"}=={"started","finished","state","timeout","waits"}
-                                                   for row in reports["rows"])
-            for item in reports["rows"]:
+            assert len(reports["rows"])<=8 and all(
+                set(row)-{"scheduler","stageRemoved","deploymentAttempts","dockerCheck"}==
+                {"started","finished","state","timeout","waits"} for row in reports["rows"])
+            for index,item in enumerate(reports["rows"]):
+                if "stageRemoved" in item:
+                    assert type(item["stageRemoved"]) is bool
+                if "deploymentAttempts" in item:
+                    assert type(item["deploymentAttempts"]) is int and item["deploymentAttempts"] in (0,1)
+                if "dockerCheck" in item:
+                    assert index==0 and "deploymentAttempts" in item
+                    assert item["dockerCheck"] in ("Reported container absent","Image unconfirmed","Health unconfirmed","Healthy match")
                 if "scheduler" in item:
                     run = item["scheduler"]
                     assert run["start"]<=item["started"]<item["finished"]<=run["end"]

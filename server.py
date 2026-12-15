@@ -425,6 +425,7 @@ def collect():
             DATA.mkdir(exist_ok=True)
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db, closing(TaskSignal()) as tasks:
                 initialize(db)
+                audit.writer(db,collector=True)
                 publish(cached_snapshot(db))
                 meter = CollectorMeter()
                 def publish_failure():
@@ -696,6 +697,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = local_ai.explain(snapshot, request, admission)
                 return self.respond(json.dumps(result).encode())
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
+                if self.path.endswith(("/apply","/preview","/backup","/save-backup")) or self.path=="/api/backups":
+                    audit.writer(db)
                 if self.path == "/api/trend":
                     result = trend(db, request)
                 elif self.path == "/api/verification":
@@ -716,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
                     target = request.get("target")
                     if set(request)!={"target"} or not isinstance(target,str) or not 1 <= len(target) <= 512:
                         raise ValueError("Choose one settings target.")
-                    result = dict(receipts=control.receipts(db,target=target))
+                    result = audit.history(db,target)
                 elif self.path == "/api/history/preview":
                     result = restore_preview(db,request,PROBES["Docker"])
                 elif self.path == "/api/assistant/preview":
@@ -915,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/api/windows":
                         return self.respond(json.dumps(control.registry(db)).encode())
                     if self.path == "/api/history":
-                        return self.respond(json.dumps(dict(receipts=control.receipts(db))).encode())
+                        return self.respond(json.dumps(audit.history(db)).encode())
                     if self.path == "/api/profiles":
                         return self.respond(json.dumps(dict(profiles=profiles(db))).encode())
                     if self.path == "/api/views":
@@ -977,7 +980,11 @@ def serve(session, background):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db:
             initialize(db)
-            control.reconcile(db)
+            global audit
+            audit = control.ReceiptAudit(db)
+            if audit.valid(db):
+                audit.writer(db)
+                control.reconcile(db)
         watcher = threading.Thread(target=watch_docker, daemon=True)
         watcher.start()
         worker = threading.Thread(target=collect, daemon=True)

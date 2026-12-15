@@ -2,6 +2,8 @@
 import ctypes
 from ctypes import wintypes
 import hashlib
+import hmac
+import sqlite3
 import json
 import os
 from pathlib import Path
@@ -67,6 +69,94 @@ def initialize(db):
     db.execute("CREATE INDEX IF NOT EXISTS control_target ON control_changes(target,id)")
     db.execute("""CREATE TABLE IF NOT EXISTS connections(
         target TEXT PRIMARY KEY, version INTEGER NOT NULL, deadline INTEGER, binding TEXT, sealed TEXT)""")
+
+
+class ReceiptAudit:
+    """Detect changes to the local journal between trusted transactions."""
+    tables = ("control_changes","settings","alert_settings","scan_settings","backup_settings",
+              "retention_settings","restart_settings","archive_restores")
+    warning = "History integrity check failed. Changes are disabled. Verify an encrypted backup before recovery."
+
+    def __init__(self,db):
+        self.key = self.protected = None
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_audit'").fetchone():
+                    if db.execute("PRAGMA user_version").fetchone()[0]!=0:
+                        return
+                    key = secrets.token_hex(32)
+                    protected = protect_token(key)
+                    if protect_token(protected,decrypt=True)!=key:
+                        return
+                    self.key,self.protected = bytes.fromhex(key),protected
+                    db.execute("CREATE TABLE receipt_audit(id INTEGER PRIMARY KEY CHECK(id=1), protected TEXT, seal TEXT)")
+                    db.execute("INSERT INTO receipt_audit VALUES(1,?,?)",(protected,self.digest(db)))
+                    db.execute("PRAGMA user_version=1")
+                else:
+                    row = db.execute("SELECT protected FROM receipt_audit WHERE id=1").fetchone()
+                    if row and isinstance(row[0],str) and re.fullmatch("[0-9a-fA-F]{128,4096}",row[0]):
+                        self.protected = row[0]
+                        key = protect_token(row[0],decrypt=True)
+                        if re.fullmatch("[0-9a-f]{64}",key):
+                            self.key = bytes.fromhex(key)
+        except (sqlite3.Error,OSError,ValueError,TypeError,subprocess.SubprocessError):
+            self.key = None
+
+    def digest(self,db):
+        mac = hmac.new(self.key,digestmod="sha256")
+        for table in self.tables:
+            mac.update(table.encode())
+            for row in db.execute(f"SELECT * FROM {table} ORDER BY 1"):
+                mac.update(json.dumps(row,separators=(",",":")).encode())
+        return mac.hexdigest()
+
+    def valid(self,db):
+        if not self.key:
+            return False
+        try:
+            own = not db.in_transaction
+            if own:
+                db.execute("SAVEPOINT audit_read")
+            try:
+                row = db.execute("SELECT seal,protected FROM receipt_audit WHERE id=1").fetchone()
+                return bool(row and row[1]==self.protected and db.execute("PRAGMA user_version").fetchone()[0]==1
+                            and hmac.compare_digest(row[0],self.digest(db)))
+            finally:
+                if own:
+                    db.execute("RELEASE audit_read")
+        except (sqlite3.Error,ValueError,TypeError):
+            return False
+
+    def writer(self,db,*,collector=False):
+        # TEMP triggers apply only to this collector connection and roll back with its writes.
+        if not self.valid(db):
+            if not collector:
+                raise ValueError(self.warning)
+            db.execute("""CREATE TEMP TRIGGER skip_watcher BEFORE INSERT ON main.control_changes
+                          BEGIN SELECT RAISE(IGNORE); END""")
+            return
+        db.create_function("receipt_valid",0,lambda:self.valid(db))
+        db.create_function("receipt_digest",0,lambda:self.digest(db))
+        for table in self.tables[:1] if collector else self.tables:
+            for action in (("INSERT","UPDATE") if table=="control_changes" and not collector else ("INSERT",)):
+                reject = "IGNORE" if collector else "ABORT,'History integrity check failed'"
+                locked = ("OLD.outcome IS NOT 'Pending' OR OLD.id IS NOT NEW.id OR OLD.target IS NOT NEW.target OR "
+                          "OLD.approved IS NOT NEW.approved OR OLD.actor IS NOT NEW.actor OR OLD.fingerprint IS NOT NEW.fingerprint OR "
+                          if action=="UPDATE" else "")
+                db.execute(f"""CREATE TEMP TRIGGER IF NOT EXISTS guard_{table}_{action} BEFORE {action} ON main.{table}
+                               WHEN {locked} NOT receipt_valid() BEGIN SELECT RAISE({reject}); END""")
+                db.execute(f"""CREATE TEMP TRIGGER IF NOT EXISTS seal_{table}_{action} AFTER {action} ON main.{table}
+                               BEGIN UPDATE receipt_audit SET seal=receipt_digest() WHERE id=1; END""")
+
+    def history(self,db,target=None):
+        db.execute("SAVEPOINT audit_history")
+        try:
+            if not self.valid(db):
+                return dict(integrity="Failed",warning=self.warning,receipts=[])
+            return dict(integrity="Verified",receipts=receipts(db,target=target))
+        finally:
+            db.execute("RELEASE audit_history")
 
 
 def safe_value(key, value):

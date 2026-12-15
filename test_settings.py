@@ -4,6 +4,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
+import control
 import settings
 from server import initialize, scan, restore_preview
 
@@ -14,6 +15,34 @@ class SettingsTests(unittest.TestCase):
         self.addCleanup(self.db.close)
         initialize(self.db)
         self.draft = dict(revision=0, values=dict(settings.read(self.db)["values"], pollSeconds=90, diskFreePercent=20))
+
+    def test_history_detects_external_edits_and_rejects_rollback_from_altered_receipts(self):
+        import verification
+        db = self.db
+        audit = control.ReceiptAudit(db)
+        audit.writer(db)
+        settings.apply(db,settings.preview(db,self.draft))
+        with db:
+            db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                          VALUES('assistant',1,'first','{}','operator','Pending')""")
+        control.reconcile(db)
+        self.assertEqual(audit.history(db)["integrity"],"Verified")
+        with self.assertRaises(sqlite3.IntegrityError), db:
+            db.execute("UPDATE control_changes SET outcome='Verified'")
+        copy = sqlite3.connect(":memory:")
+        self.addCleanup(copy.close)
+        db.backup(copy)
+        self.assertTrue(control.ReceiptAudit(copy).valid(copy))
+        for sql in ("UPDATE control_changes SET actor='other'", "DELETE FROM control_changes",
+                    "UPDATE scan_settings SET previous='{}'", "DELETE FROM receipt_audit"):
+            with self.subTest(sql=sql):
+                with copy:
+                    copy.execute(sql)
+                self.assertEqual(audit.history(copy)["receipts"],[])
+                with self.assertRaises(ValueError):
+                    audit.writer(copy)
+                self.assertEqual(verification.rehearse(copy),dict(status="Failed",stage="Recovery journal"))
+                db.backup(copy)
 
     def test_reject_invalid_expired_modified_and_replayed_plans(self):
         for value in [True, 30.5, "30", 29, 601]:

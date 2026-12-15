@@ -1271,8 +1271,14 @@ partial class Dashboard : Form {
         if(page=="Verification") footer.Text=rows.Count==0?"Choose Run checks to verify the current inventory.":
             "Checked "+When(extra.Get("checked"))+"    ·    v"+extra.Str("version")+"    ·    "+
             (total>PageSize?(offset+1)+"–"+(offset+visible.Count):total.ToString())+" of "+rows.Count;
-        if(page=="History") footer.Text=rows.Count==0?(variableOwner==""?"No changes recorded.":"No receipts for this target."):
-            total+" of "+rows.Count+" recent changes"+(rows.Count==50?"    ·    Latest 50":"")+"    ·    Enter for details";
+        if(page=="History") {
+            bool failed=extra.Str("integrity")=="Failed";
+            footer.ForeColor=failed?Amber:Hint;
+            footer.Text=failed?"History check failed. Changes disabled. Verify a backup.":
+                (rows.Count==0?(variableOwner==""?"No changes recorded.":"No receipts for this target."):
+                total+" of "+rows.Count+" recent changes"+(rows.Count==50?"    ·    Latest 50":"")+"    ·    Enter for details")+
+                (extra.Str("integrity")=="Verified"?"    ·    Integrity checked":"");
+        }
         if(page=="Backups") {
             footer.ForeColor=extra.Get("blocked")==null?Hint:Amber;
             var limits=extra.Map("limits").Map("values");

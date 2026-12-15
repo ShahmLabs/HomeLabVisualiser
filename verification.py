@@ -154,6 +154,9 @@ def rehearse(db):
     try:
         initialize(db)
         stage = "Recovery journal"
+        if db.execute("PRAGMA user_version").fetchone()[0] or db.execute("SELECT 1 FROM sqlite_master WHERE name='receipt_audit'").fetchone():
+            audit = control.ReceiptAudit(db)
+            audit.writer(db)
         control.reconcile(db)
         if db.execute("SELECT 1 FROM control_changes WHERE outcome='Pending' LIMIT 1").fetchone():
             raise ValueError

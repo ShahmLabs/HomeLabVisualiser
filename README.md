@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.262
+# Homelab Visualizer 0.263
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -639,7 +639,11 @@ Use the ID of a current `homelab_components(kind="container")` row with `restart
 
 ### Managed volume recovery
 
-In **Containers → Manage → Service settings → Volume backup**, choose **Back up stopped service**. Stop the service cleanly through Manage first. Restart it yourself after the check. Use an initialized recovery disk separate from Docker. The app never stops a service to take this backup. It reads all of that service’s named volumes together, up to 96 MiB including tar metadata, 10,000 entries and 20 directory levels. Empty sets, links, special files, extended attributes and set-ID bits are rejected.
+In **Containers → Manage → Service settings → Volume backup**, choose **Back up volumes**. Use an initialized recovery disk separate from Docker. The app never stops a service to take this backup.
+
+A healthy managed PostgreSQL 19 service initialized with `x-homelab-init: postgres` can stay online. The standard single-volume layout and matching Windows credential are required. After approval, `pg_basebackup` requests a fast checkpoint and includes the required write-ahead log. This can briefly increase disk activity. The backup captures the database cluster, not arbitrary files. The receipt records the size and digest after capture. Extra tablespaces are unsupported.
+
+For other services or a full volume copy, stop the service cleanly through Manage first and restart it after the check. The app reads all of that service’s named volumes together, up to 96 MiB including tar metadata, 10,000 entries and 20 directory levels. Empty sets, links, special files, extended attributes and set-ID bits are rejected.
 
 The Windows account encrypts the tar archive with DPAPI and the application entropy `Homelab/Stack/1`. Keep the original Windows profile, inventory backup, pinned checker and service image. Each top-level directory in the tar is the logical volume name. **Verify saved copy** decrypts the latest verified `.hvvol` into an isolated Docker memory filesystem with networking disabled. The checker compares file bytes, names, timestamps, modes and ownership by rebuilding the archive. A supported Redis 8 image with a single `/data` volume containing only `dump.rdb` also starts offline and answers PING. For the reviewed PostgreSQL 19 image with a single `/var/lib/postgresql` volume, the checker verifies database page checksums, starts a temporary copy without network access, runs `SELECT 1` and shuts down cleanly. This uses peer authentication on a private Unix socket. It does not test the saved password or application queries. A failed check prevents rotation of the prior verified backup. Other services report startup untested. No live data is replaced. A new verified copy rotates only the previously verified copy for this project, service and disk.
 

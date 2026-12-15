@@ -350,6 +350,7 @@ signal.alarm(35)
 roots=json.loads(sys.argv[1])
 restore=sys.argv[2]!="save"
 persistent=sys.argv[2]=="restore"
+postgres=sys.argv[2]=="postgres"
 base=Path("/work") if restore else Path("/")
 limit=96*1024**2
 files=total=count=0
@@ -357,13 +358,23 @@ if restore:
     raw=sys.stdin.buffer.read(limit+1)
     if len(raw)>limit: raise ValueError()
     metadata=[]
+    if postgres:
+        prefix=[next(iter(roots)),"19","docker"]
+        path=base
+        for part in prefix:
+            path=path/part
+            path.mkdir(mode=0o700)
+            os.chown(path,999,999)
     with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as archive:
         for item in archive:
             parts=item.name.split("/")
+            if postgres:
+                if (item.uid,item.gid)!=(999,999): raise ValueError()
+                parts=prefix+item.name.removeprefix("./").split("/")
             if (parts[0] not in roots or any(p in ("",".","..") for p in parts)
                     or len(parts)>21 or len(metadata)>=10000 or item.mode & 0o6000):
                 raise ValueError()
-            path=base/item.name
+            path=base.joinpath(*parts)
             if item.isdir():
                 if persistent and len(parts)==1:
                     if not path.is_mount() or any(path.iterdir()): raise ValueError()
@@ -378,7 +389,7 @@ if restore:
     for path,item in reversed(metadata):
         os.chown(path,item.uid,item.gid)
         os.chmod(path,item.mode)
-        ns=int(item.pax_headers["homelab.mtime_ns"])
+        ns=int(item.mtime)*10**9 if postgres else int(item.pax_headers["homelab.mtime_ns"])
         os.utime(path,ns=(ns,ns))
     expected=hashlib.sha256(raw).digest()
     del raw,archive,metadata
@@ -411,7 +422,7 @@ with tarfile.open(fileobj=buf,mode="w:") as out:
         if not restore and not os.statvfs(source).f_flag & os.ST_RDONLY: raise ValueError()
         add(source,key,0)
 if buf.tell()>limit: raise ValueError()
-if restore:
+if restore and not postgres:
     if hashlib.sha256(buf.getbuffer()).digest()!=expected: raise ValueError()
     print("Verified")
 else:
@@ -420,7 +431,7 @@ else:
 """
 
 
-def volume_archive(roots,*,uid=None,archive=None,destination=None):
+def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False):
     args = compose.isolated_checker()+["--cap-add=DAC_OVERRIDE"]
     if uid:
         args += ["--volumes-from",uid+":ro"]
@@ -430,11 +441,11 @@ def volume_archive(roots,*,uid=None,archive=None,destination=None):
         for key in roots:
             args += ["--mount",f"type=volume,volume-nocopy,src={destination}_{key},dst=/work/{key}"]
     args += [compose.CHECK_IMAGE,"python","-IB","-c",VOLUME_ARCHIVE,json.dumps(roots),
-             "save" if uid else "restore" if destination else "check"]
+             "save" if uid else "restore" if destination else "postgres" if postgres else "check"]
     run = subprocess.run(args,input=archive or b"",capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode:
         raise ValueError("Volume check failed. Check size, file types and Docker availability.")
-    if not uid:
+    if not uid and not postgres:
         if run.stdout.strip()!=b"Verified":
             raise ValueError("The detached restore did not match the archive.")
         return
@@ -491,13 +502,14 @@ cd /var/lib/postgresql
 tar --warning=no-unknown-keyword --strip-components=1 --no-same-owner -xf -
 test "$(cat "$PGDATA/PG_VERSION")" = 19
 test ! -e "$PGDATA/postmaster.pid"
-pg_checksums --check -D "$PGDATA" >/dev/null
+if [ ! -f "$PGDATA/backup_label" ]; then pg_checksums --check -D "$PGDATA" >/dev/null; fi
 echo 'local postgres postgres peer' > /tmp/pg_hba.conf
 pg_ctl -s -w -t 15 -l /tmp/start.log -o "-h '' -k /tmp -c hba_file=/tmp/pg_hba.conf" start
 trap 'pg_ctl -s -m immediate stop || true' EXIT
 test "$(psql -X -w -h /tmp -U postgres -d postgres -Atqc 'SELECT 1')" = 1
 pg_ctl -s -w -t 10 -m fast stop
 trap - EXIT
+pg_checksums --check -D "$PGDATA" >/dev/null
 echo Verified
 """
     args = compose.isolated_checker()+["--user","999:999","--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=8m,uid=999,gid=999",
@@ -508,6 +520,23 @@ echo Verified
         raise ValueError("PostgreSQL failed offline checksums, startup, local query or shutdown.")
 
 
+def postgres_snapshot(cid,password,roots):
+    script = """
+test "$PGDATA" = /var/lib/postgresql/19/docker
+test "$(ls -A /var/lib/postgresql)" = 19
+test "$(ls -A /var/lib/postgresql/19)" = docker
+test -z "$(ls -A "$PGDATA/pg_tblspc")"
+IFS= read -r password
+PGPASSWORD="$password" timeout 55 pg_basebackup -w -h 127.0.0.1 -U postgres -D - -Ft -X fetch --checkpoint=fast --no-manifest | head -c 100663297
+"""
+    args = [deployment.DOCKER,"--context","desktop-linux","exec","-i","--user","999:999",cid,
+            "bash","-eo","pipefail","-c",script]
+    run = subprocess.run(args,input=password.encode()+b"\n",capture_output=True,timeout=65,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode or not 0<len(run.stdout)<=96*1024**2:
+        raise ValueError("PostgreSQL online backup failed. Check credentials, replication access and the 96 MiB limit.")
+    return volume_archive(roots,archive=run.stdout,postgres=True)
+
+
 def stack_snapshot(db,project,service):
     version,specs,plan = deployment.state(db,project)
     spec = specs.get(service,{})
@@ -515,16 +544,22 @@ def stack_snapshot(db,project,service):
         raise ValueError("Choose an active managed service with named volumes.")
     cid = plan["verified"]["containers"][service]
     row,_ = deployment.managed_service(db,project,service,"container:"+cid,"backup")
+    roots = dict(entry.split(":") for entry in spec["volumes"])
+    info = dict(volumes=roots,project=project,service=service,stackVersion=version,
+                stackOwner=hashlib.sha256(plan["owner"].encode()).hexdigest(),
+                uid="container:"+cid,image=row[2],started=row[14])
+    if (row[4:6]==["running","healthy"] and row[2]==deployment.POSTGRES19
+            and spec.get("x-homelab-init")=="postgres" and list(roots.values())==["/var/lib/postgresql"]):
+        target = f"HomelabVisualizer/{project}/{service}/{next(iter(roots))}"
+        written,_ = deployment.postgres_credential(target)
+        return dict(info,online="pg_basebackup",credential=target,credentialVersion=written,maxBytes=96*1024**2),None
     if row[4]!="exited" or deployment.cli("inspect","--type","container","--format",
             "{{.State.ExitCode}} {{.State.OOMKilled}}",cid)!="0 false":
         raise ValueError("Stop the service cleanly before backing up its volumes.")
-    roots = dict(entry.split(":") for entry in spec["volumes"])
-    info,data = volume_archive(roots,uid=cid)
+    details,data = volume_archive(roots,uid=cid)
     if deployment.managed_service(db,project,service,"container:"+cid,"backup")[0]!=row:
         raise ValueError("The service changed during backup.")
-    return dict(info,volumes=roots,project=project,service=service,stackVersion=version,
-                stackOwner=hashlib.sha256(plan["owner"].encode()).hexdigest(),
-                uid="container:"+cid,image=row[2],started=row[14]),data
+    return dict(info,**details),data
 
 
 def workload_crypt(data,*,decrypt=False,stack=False):
@@ -712,10 +747,27 @@ def workload_backup(db,root,request,docker,*,stack=False):
                      size=len(sealed))] if old else [],**info)
         if action=="plan":
             name = time.strftime(prefix+"-%Y%m%dT%H%M%SZ."+suffix,time.gmtime())
-            plan = dict(state,after=name,name=name,estimatedBytes=len(archive)+1024,expires=int(time.time())+300)
+            size = info["maxBytes"] if info.get("online") else len(archive)
+            plan = dict(state,after=name,name=name,estimatedBytes=size+1024,expires=int(time.time())+300)
             return dict(plan=plan,fingerprint=settings.sign({scope:plan}))
-        if any(plan[k]!=v for k,v in state.items()):
+        if plan.get("online")!=info.get("online") or any(plan.get(k)!=v for k,v in state.items()):
             raise ValueError("Save data, disk or container changed. Review the new copy.")
+        if info.get("online"):
+            # Only an approved write may request a checkpoint. Bind the source at
+            # review time and record the actual archive digest after capture.
+            if not compose.VOLUME_CHECK.acquire(blocking=False):
+                raise ValueError("A save check is already running.")
+            try:
+                written,password = deployment.postgres_credential(info["credential"])
+                if written!=info["credentialVersion"] or time.time()>=plan["expires"]:
+                    raise ValueError("Credential changed or approval expired. Review again.")
+                deployment.check_locks()
+                details,archive = postgres_snapshot(info["uid"][10:],password,info["volumes"])
+                if stack_snapshot(db,project,service)[0]!=info:
+                    raise ValueError("PostgreSQL changed during backup.")
+                plan = dict(plan,**details)
+            finally:
+                compose.VOLUME_CHECK.release()
         path = folder/plan["after"]
         encrypted = workload_crypt(archive,stack=stack)
         sha = hashlib.sha256(encrypted).hexdigest()

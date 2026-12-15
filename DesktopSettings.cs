@@ -733,10 +733,14 @@ partial class Dashboard {
         Fact(details,"New file",plan.Str("name"));
         foreach(var row in old) Fact(details,"Replace after check",row.Str("name")+"    ·    "+Capacity(row.Get("size")));
         int count=plan.Map("volumes").Count;
-        Fact(details,"Source",stack?count+(count==1?" volume":" volumes")+" · "+plan.Str("files")+
+        bool online=plan.Str("online")=="pg_basebackup";
+        Fact(details,"Source",online?"PostgreSQL 19 · Online backup after approval":stack?count+(count==1?" volume":" volumes")+" · "+plan.Str("files")+
             (plan.Num("files")==1?" file":" files")+" · "+(plan.Num("bytes")<1048576?plan.Num("bytes").ToString("N0")+" bytes":Capacity(plan.Get("bytes"))):pocket?plan.Str("files")+" save files · "+plan.Str("databases")+" databases · Requires this Windows profile":
             "Live inventory and settings at creation · revision "+plan.Str("revision"));
-        Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
+        if(online) {
+            Fact(details,"Archive limit",Capacity(plan.Get("maxBytes")));
+            Fact(details,"Impact","A fast checkpoint may briefly increase disk activity.");
+        } else Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
         Fact(details,"Check after creation",stack?"Restore files offline. Test supported Redis and PostgreSQL snapshots.":pocket?"Decrypt and start offline without the live volume. Sign-in remains untested.":
             "SHA-256, decryption and database startup in memory");
         Fact(details,"Approval expires",When(plan.Get("expires")));
@@ -746,7 +750,10 @@ partial class Dashboard {
         Fact(evidence,"Fingerprint",approval.Str("fingerprint"));
         if(plan.Str("disk")!="") Fact(evidence,"Destination ID",plan.Str("disk"));
         foreach(var row in old) Fact(evidence,row.Str("name"),row.Str("sha256"));
-        Fact(evidence,pocket || stack?"Manifest":"Settings digest",plan.Str(pocket || stack?"manifest":"settings"));
+        if(online) {
+            Fact(evidence,"Method","pg_basebackup · Archive hash recorded after capture");
+            Fact(evidence,"Windows credential",plan.Str("credential"));
+        } else Fact(evidence,pocket || stack?"Manifest":"Settings digest",plan.Str(pocket || stack?"manifest":"settings"));
         Fact(evidence,pocket || stack?"Image":"Version",plan.Str(pocket || stack?"image":"release"));
         foreach(var volume in plan.Map("volumes")) Fact(evidence,volume.Key,Convert.ToString(volume.Value));
         var save=Command(form,old.Length>0?"Create and replace":"Create and check",22,463,175);
@@ -2576,7 +2583,7 @@ partial class Dashboard {
             backups=Command(form,"Volume backup ▾",216,451,180);
             backups.Click+=delegate {
                 var menu=new ContextMenuStrip {Font=TextFont};
-                menu.Items.Add("Back up stopped service…").Click+=delegate { WorkloadBackup(form,"",false,project:name,service:service); };
+                menu.Items.Add("Back up volumes…").Click+=delegate { WorkloadBackup(form,"",false,project:name,service:service); };
                 menu.Items.Add("Verify saved copy…").Click+=delegate { WorkloadBackup(form,"",true,project:name,service:service); };
                 menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
                 menu.Show(backups,new Point(0,backups.Height));
@@ -3173,7 +3180,7 @@ partial class Dashboard {
                 disk=disks[0].Str("id");
             }
             string route=stack?"deploy/backup":"compose/save-backup";
-            context.Text=stack?(check?"Restoring the saved files offline…":"Checking the stopped service and its volumes…"):check?"Checking offline startup and Docker health…":"Checking the live save and estimating backup size…";
+            context.Text=stack?(check?"Restoring the saved files offline…":"Checking the service and its volumes…"):check?"Checking offline startup and Docker health…":"Checking the live save and estimating backup size…";
             var result=await Api(route,stack?(object)new {action=check?"check":"plan",disk,project,service}:new {action=check?"check":"plan",disk,uid});
             if(sheet.IsDisposed) return;
             if(!check) {

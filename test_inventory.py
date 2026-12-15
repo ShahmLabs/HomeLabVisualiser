@@ -1167,6 +1167,24 @@ class InventoryTests(unittest.TestCase):
             backup("plan")
         self.assertTrue(saved.exists())
 
+    def test_online_backup_requires_approved_source_before_checkpoint(self):
+        from unittest.mock import patch
+        import verification
+        disk = dict(folder="unused",disk=1,dockerDisk=0,id="test",free=1024**3)
+        info = dict(project="hv-test",service="db",uid="container:trial",volumes={"data":"/var/lib/postgresql"},
+                    credential="trial",credentialVersion="v1",maxBytes=96*1024**2,online="pg_basebackup")
+        self.enterContext(patch("verification.pocket_disk",return_value=disk))
+        self.enterContext(patch("deployment.check_locks"))
+        self.enterContext(patch("verification.stack_snapshot",return_value=(info,None)))
+        capture = self.enterContext(patch("verification.postgres_snapshot"))
+        request = dict(project="hv-test",service="db",disk="test")
+        approval = verification.workload_backup(self.db,None,dict(request,action="plan"),None,stack=True)
+        capture.assert_not_called()
+        with patch("deployment.postgres_credential",return_value=("v2","test")):
+            with self.assertRaisesRegex(ValueError,"Credential changed"):
+                verification.workload_backup(self.db,None,dict(request,action="store",**approval),None,stack=True)
+        capture.assert_not_called()
+
     def test_pocketrisu_rotation_needs_unchanged_source_and_detached_startup(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory

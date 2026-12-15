@@ -1,10 +1,12 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.262 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.263 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Remaining verification
+
+- A managed PostgreSQL 19 online backup passed with a disposable Windows session credential and real maintenance locks. A restored private stack contained a transaction committed after preview and excluded a subsequent write after capture. The source stayed online. Larger clusters, additional tablespaces and production recovery remain open.
 
 - A Sonarr deployment preview combined three saves across an intervening Radarr edit, using live service checks with a file and History held in memory. The rollback hash matched the original file with only Radarr changed. Production deployment and rollback still require a maintenance window.
 
@@ -28,6 +30,8 @@ The installed release passed package integrity, shortcut and MCP checks. An offs
 
 - Exercise full one-hour expiry during authorized Windows work. Short expiry and early termination were checked separately. Verify the new MCP shutdown acknowledgment during the next authorized session. The local offline path and isolated acknowledgment, rejection and session change checks passed.
 - Keep direct CPU limit editing for external stacks deferred. In a disposable Docker trial, setting CPU count to zero left the prior cap in place.
+
+- The external Shared Network Guard collector expected local-ai-network on a private PostgreSQL trial. Kuma reported pending at 14:14 and recovered at 14:16:25 after cleanup. Before sustained private deployments, reconcile the collector with verified isolated stack ownership and network membership. Keep the stacks isolated and preserve checks for other containers.
 
 ## Open operational work
 

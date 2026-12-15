@@ -632,7 +632,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
 @mcp.tool(annotations=READ)
 def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
                       offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. Completion alone cannot verify application success. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome."""
+    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. Completion alone cannot verify application success. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome. mediaTime and speed are one FFmpeg pass position and playback multiple, not job completion."""
     snap = api("topology")
     events = snap["sources"].get("Events",{})
     task = next((n["name"] for source in ("Events","Windows")
@@ -662,7 +662,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
         row = dict(runId=identity,review=review,selectedForCheck=run["correlation"]==check.get("correlation"),
                    holds=dict(Counter(h["category"] for h in holds)),**fields(run,"outcome trigger durationMs upgradeFailures compaction"))
         if log:=run.get("hevc"):
-            row["hevcLog"] = dict(at=log["at"]/1000,label=log["label"])
+            row["hevcLog"] = dict(at=log["at"]/1000,**fields(log,"label mediaTime speed"))
         if run.get("syncPasses"):
             row["syncPassAt"] = max(e["at"] for e in run["syncPasses"])/1000
         for key in ("start","end"):
@@ -879,7 +879,7 @@ def homelab_sync_check() -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_only: bool=False) -> dict[str,Any]:
-    """Read the last maintenance review or request a fresh one. Use waits_only=true alone for current lock access, reportedWaits and otherBusy tasks matching the scheduled WUD rule. observed is the sample time. Other busy tasks are not attributed to the earlier report. Missing coverage and zero busyCount cannot establish readiness. Lock access cannot identify a holder. Recovery evidence never authorizes deployments."""
+    """Read the last maintenance review or request a fresh one. Use waits_only=true alone for current lock access, reportedWaits and otherBusy tasks matching the scheduled WUD rule. observed is the sample time. syncLog and hevcLog are separate timestamped observations, not task state. Other busy tasks are not attributed to the earlier report. Missing coverage and zero busyCount cannot establish readiness. Lock access cannot identify a holder. Recovery evidence never authorizes deployments."""
     if waits_only:
         if run or query or offset:
             raise ToolError("Use waits_only alone to check the latest reported tasks.")

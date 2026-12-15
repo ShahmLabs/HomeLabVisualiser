@@ -561,7 +561,16 @@ def wait_check(snapshot):
         mode = runner_matches()
         matched = bool(mode)
         waits = tasks["reportedWaits"]
+        events = snapshot["sources"].get("Events",{})
         for wait in waits:
+            if wait["name"]==discovery.SYNC_TASK[1:]:
+                records = discovery.sync_records()
+                if records and records[-1]["at"]<=time.time()*1000:
+                    wait["syncLog"] = dict(at=records[-1]["at"]/1000,result=records[-1]["category"])
+            if wait["name"]==discovery.HEVC_TASK[1:] and fresh(snapshot,events):
+                runs = events.get("runs",{}).get(discovery.HEVC_TASK,[])
+                if runs and (log:=runs[0].get("hevc")):
+                    wait["hevcLog"] = dict(log,at=log["at"]/1000)
             if not matched or "observed" not in wait or wait["state"] not in ("Running","Queued","Ready","Disabled"):
                 wait["rule"] = "Unknown"
             elif mode=="Mobile identity check" and wait.get("skipNew") and wait.get("unlimited") and wait["state"]=="Running":

@@ -395,7 +395,7 @@ partial class Dashboard {
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
         var latestLog=runs[0].Map("hevc");
-        if(latestLog.Count>0) add("HEVC log",latestLog.Str("label")+"    ·    "+When(latestLog.Num("at")/1000));
+        if(latestLog.Count>0) add("HEVC log",WorkerReading(latestLog,latestLog.Num("at")/1000));
         var events=DetailPage(f,"Timeline","Time","Event","Record","Result");
         events.SetBounds(D(22),D(170),D(682),D(267));
         events.Columns[0].FillWeight=128; events.Columns[1].FillWeight=165;

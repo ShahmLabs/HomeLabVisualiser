@@ -770,6 +770,15 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn("hevc",run)
             discovery.hevc_evidence([run],at/1000+1)
             self.assertEqual(run["hevc"],dict(label="Maintenance pause",at=at))
+            lines = ["out_time=00:10:09.123456","dup_frames=0","drop_frames=0","speed=4.61x","progress=continue"]
+            with path.open("a",encoding="utf-8") as stream:
+                stream.writelines(f"[{stamp}] {line}\n" for line in lines)
+            discovery.hevc_evidence([run],at/1000+1)
+            self.assertEqual(run.pop("hevc"),dict(at=at,label="FFmpeg sample",mediaTime="00:10:09",speed=4.61))
+            with path.open("a",encoding="utf-8") as stream:
+                stream.write(f"[{stamp}] speed=private\n[{stamp}] progress=continue\n")
+            discovery.hevc_evidence([run],at/1000+1)
+            self.assertNotIn("hevc",run)
 
     def test_upgrade_report_requires_one_enclosing_run_and_matching_total(self):
         from datetime import datetime
@@ -1405,7 +1414,8 @@ class InventoryTests(unittest.TestCase):
         windows = dict(observed=now-15,nodes={"mobile":task})
         wud = dict(observed=now,automatic=[dict(finished=now-3600,waitingFor=[mobile,sync])])
         snapshot = dict(sources={"Windows":windows,"WUD":wud})
-        with patch("control.maintenance_schedules",side_effect=ValueError), patch("discovery.run",
+        with patch("control.maintenance_schedules",side_effect=ValueError), patch("discovery.sync_records",
+                return_value=[dict(at=now*1000,category="Pipe busy")]), patch("discovery.run",
                 return_value=json.dumps(dict(skipped=2,first=now-120,latest=now-60,instanceId="private"))):
             first,second = maintenance.task_evidence(snapshot)["reportedWaits"]
             self.assertEqual(first["instance"],dict(skipped=2,first=now-120,latest=now-60))
@@ -1419,6 +1429,7 @@ class InventoryTests(unittest.TestCase):
                                                           observed=now-15,rule="Would wait")])
                 waits = check["reportedWaits"]
                 self.assertEqual([w["rule"] for w in waits],["Would wait","Unknown"])
+                self.assertEqual(waits[1]["syncLog"]["result"],"Pipe busy")
                 task["state"] = "Ready"
                 self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Idle at check")
             with patch("maintenance.runner_matches",return_value="Mobile identity check"), patch("maintenance.markers",

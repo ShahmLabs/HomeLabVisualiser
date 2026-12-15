@@ -461,12 +461,25 @@ def hevc_evidence(runs,observed):
                 size = stream.seek(0,2)
                 stream.seek(max(0,size-65536))
                 lines = stream.read(65536).decode("utf-8",errors="replace").splitlines()
-            for line in reversed(lines):
+            for i in range(len(lines)-1,-1,-1):
+                line = lines[i]
                 entry = re.fullmatch(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.+)",line)
                 if not entry:
                     continue
                 at = int(datetime.fromisoformat(entry[1]).timestamp())*1000
                 if at<first.timestamp()*1000 or at>run.get("end",observed*1000):
+                    break
+                if entry[2] in ("progress=continue","progress=end"):
+                    # Only join consecutive fields from the same FFmpeg report.
+                    prefix = "["+entry[1]+"] "
+                    block = lines[i-4:i]
+                    if len(block)!=4 or not all(s.startswith(prefix) for s in block):
+                        break
+                    sample = re.fullmatch(r"out_time=(\d{2,3}:[0-5]\d:[0-5]\d)\.\d{6} dup_frames=\d+ drop_frames=\d+ speed=(\d{1,5}(?:\.\d{1,4})?)x",
+                                          " ".join(s[len(prefix):] for s in block))
+                    if sample:
+                        run["hevc"] = dict(at=at,label="FFmpeg sample" if entry[2]=="progress=continue" else "FFmpeg pass ended",
+                                           mediaTime=sample[1],speed=float(sample[2]))
                     break
                 label = next((label for prefix,label in (
                     ("DRAINED: ","Maintenance pause"),("SKIPPED: ","Run skipped"),("FAILED: ","Worker failed"),

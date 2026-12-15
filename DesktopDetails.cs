@@ -513,6 +513,10 @@ partial class Dashboard {
             Navigate("Operations",selectId:tasks[0]);
         });
     }
+    static string WorkerReading(Obj log,double at) {
+        string sample=log.ContainsKey("mediaTime")?"    ·    "+log.Str("mediaTime")+" at "+log.Num("speed").ToString("0.##")+"×":"";
+        return log.Str("label")+sample+"    ·    "+When(at);
+    }
     void WaitCheckPage(Form form,Obj node) {
         var table=DetailPage(form,"Check waits");
         bool running=false;
@@ -545,6 +549,11 @@ partial class Dashboard {
                     string reading=wait.ContainsKey("observed")?state+"    ·    "+wait.Str("source")+" "+When(wait.Get("observed")):
                         state=="Ambiguous"?"Several tasks share this name":"No current task reading";
                     Fact(table,WaitName(wait.Str("name")),reading+"    ·    "+wait.Str("rule"));
+                    var worker=wait.Map("hevcLog");
+                    if(worker.Count>0) Fact(table,"HEVC log",WorkerReading(worker,worker.Num("at")));
+                    var sync=wait.Map("syncLog");
+                    if(sync.Count>0) Fact(table,"Last sync log",(sync.Str("result")=="Maintenance verified by sync log"?
+                        "Maintenance verified":sync.Str("result"))+"    ·    "+When(sync.Get("at")));
                     if(mobile && wait.Yes("skipNew") && wait.Yes("unlimited"))
                         Fact(table,"Launch policy","No time limit. New starts are skipped while running.");
                     var sample=wait.Map("instance");

@@ -37,11 +37,99 @@ static class Json {
     public static string Encode(object data) { return new JavaScriptSerializer().Serialize(data); }
 }
 
-sealed class Table : DataGridView {
-    public Table() { DoubleBuffered = true; }
-}
-
 partial class Dashboard : Form {
+    sealed class Table : DataGridView {
+        public Table() { DoubleBuffered=true; }
+        public Func<int,ContextMenuStrip> RowMenu;
+        public Func<int,string> Address;
+        public Func<int,string> BaseFile;
+
+        protected override void OnCellFormatting(DataGridViewCellFormattingEventArgs e) {
+            base.OnCellFormatting(e);
+            if(e.RowIndex<0 || e.ColumnIndex<0) return;
+            string column=Columns[e.ColumnIndex].HeaderText;
+            if(column=="Value" && e.ColumnIndex==1 && Columns[0].Name=="Field")
+                column=Convert.ToString(Rows[e.RowIndex].Cells[0].Value);
+            string value=(Convert.ToString(e.Value)??"").Trim().ToLowerInvariant();
+            Color color;
+            switch(column.ToLowerInvariant()) {
+                case "scope": case "source":
+                    switch(value) {
+                        case "user": case "session": case "windows": case "local": color=Blue; break;
+                        case "machine": case "system": case "docker": case "compose": color=Sea; break;
+                        case "unknown": case "unset": case "absent": color=Hint; break;
+                        default: return;
+                    }
+                    break;
+                case "state": case "status": case "last result": case "stored": case "desired":
+                case "new session": case "probe": case "docker now": case "wud update": case "health":
+                    switch(value) {
+                        case "ready": case "healthy": case "passed": case "up": case "enabled":
+                        case "exit 0": case "ok": case "on": case "true": case "yes": color=Sea; break;
+                        case "running": case "active": case "available": color=Blue; break;
+                        case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
+                        case "idle": case "stale": case "unlisted": case "none reported": case "absent": color=Hint; break;
+                        case "failed": case "down": case "unhealthy": case "error": case "refused": color=Color.FromArgb(255,132,132); break;
+                        default: return;
+                    }
+                    break;
+                default: return;
+            }
+            e.CellStyle.ForeColor=color;
+            e.CellStyle.SelectionForeColor=color;
+        }
+
+        protected override void OnCellMouseClick(DataGridViewCellMouseEventArgs e) {
+            base.OnCellMouseClick(e);
+            if(e.Button!=MouseButtons.Right || e.RowIndex<0 || e.ColumnIndex<0) return;
+            var menu=CellMenu(e.RowIndex,e.ColumnIndex);
+            if(menu!=null) menu.Show(this,PointToClient(System.Windows.Forms.Cursor.Position));
+        }
+
+        public ContextMenuStrip CellMenu(int row,int column) {
+            var cell=Rows[row].Cells[column];
+            string text=Columns[column].Name=="Address" && Address!=null?
+                Address(row):Convert.ToString(cell.FormattedValue);
+            var menu=RowMenu==null?null:RowMenu(row);
+            if(menu==null) {
+                if(String.IsNullOrWhiteSpace(text)) return null;
+                menu=new ContextMenuStrip {Font=TextFont};
+                menu.Closed+=delegate { if(!IsDisposed) BeginInvoke(new Action(menu.Dispose)); };
+            }
+            if(!String.IsNullOrWhiteSpace(text)) {
+                if(menu.Items.Count>0) menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add("Copy value").Click+=delegate {
+                    try { Clipboard.SetText(text); }
+                    catch(ExternalException) { MessageBox.Show(this,"Clipboard busy. Try again.","Copy value"); }
+                };
+                string target=text.Trim();
+                Uri url;
+                bool web=Uri.TryCreate(target,UriKind.Absolute,out url) && (url.Scheme=="http" || url.Scheme=="https") &&
+                    url.UserInfo=="" && url.Host!="" && !target.Any(Char.IsWhiteSpace);
+                if(!web && Regex.IsMatch(target,@"^\.\.?[\\/]") && BaseFile!=null) {
+                    var file=BaseFile(row);
+                    if(!String.IsNullOrEmpty(file) && Regex.IsMatch(file,@"^[A-Za-z]:[\\/]"))
+                        try { target=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file),target)); }
+                        catch(ArgumentException) { target=""; }
+                        catch(NotSupportedException) { target=""; }
+                        catch(IOException) { target=""; }
+                }
+                if(Application.OpenForms.OfType<Dashboard>().Any(f=>!f.training) && (web || Regex.IsMatch(target,@"^[A-Za-z]:[\\/][^""<>:|?*\x00-\x1f]*\z"))) {
+                    menu.Items.Add(web?"Open "+url.Host:"Show in Explorer").Click+=delegate {
+                        try {
+                            var info=web?new System.Diagnostics.ProcessStartInfo(url.AbsoluteUri){UseShellExecute=true}:
+                                new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
+                                    (File.Exists(target)?"/select,":"")+"\""+target+"\""){UseShellExecute=false};
+                            if(!web && !File.Exists(target) && !Directory.Exists(target)) throw new IOException();
+                            using(System.Diagnostics.Process.Start(info)) {}
+                        } catch(Exception) { MessageBox.Show(this,"The target could not be opened.","Open"); }
+                    };
+                }
+            }
+            return menu;
+        }
+    }
+
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr a, string b);
     static readonly string Folder = AppDomain.CurrentDomain.BaseDirectory;
@@ -657,16 +745,15 @@ partial class Dashboard : Form {
             if(page=="Containers" && e.Button==MouseButtons.Right && e.RowIndex>=0 && e.RowIndex<visible.Count)
                 grid.CurrentCell=grid.Rows[e.RowIndex].Cells[0];
         };
-        grid.CellContextMenuStripNeeded+=delegate(object s,DataGridViewCellContextMenuStripNeededEventArgs e) {
-            if(page!="Containers" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;
-            var row=visible[e.RowIndex];
-            e.ContextMenuStrip=ContainerMenu(row.id,row.record,row:row);
-        };
+        grid.Address=i=>Service(visible[i].id);
+        grid.BaseFile=i=>visible[i].record==null?"":visible[i].record.Str("path");
+        grid.RowMenu=i=>page=="Containers"?ContainerMenu(visible[i].id,visible[i].record,row:visible[i]):null;
         grid.KeyDown+=delegate(object s,KeyEventArgs e) {
-            if(page=="Containers" && e.KeyData==(Keys.Shift|Keys.F10) && Selected!=null) {
+            if(e.KeyData==(Keys.Shift|Keys.F10) && Selected!=null) {
                 e.SuppressKeyPress=true;
                 var bounds=grid.GetCellDisplayRectangle(0,grid.CurrentCell.RowIndex,true);
-                ContainerMenu(Selected.id,Selected.record,row:Selected).Show(grid,new Point(bounds.Left,bounds.Bottom));
+                var menu=grid.CellMenu(grid.CurrentCell.RowIndex,grid.CurrentCell.ColumnIndex);
+                if(menu!=null) menu.Show(grid,new Point(bounds.Left,bounds.Bottom));
                 return;
             }
             if(e.KeyCode!=Keys.Enter) return;

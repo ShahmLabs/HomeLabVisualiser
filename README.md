@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.172
+# Homelab Visualizer 0.173
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -859,7 +859,9 @@ Open a supported container and choose **Manage**. The Docker restart policy chan
 
 FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker still references an older migration snapshot. The writer reconstructs the service creation hash before accepting edits to TZ, LANG or the restart policy. The Docker-only alias `local-flaresolverr` needs separate review before recreation.
 
-For Dashboarr, **Manage → Compose file** edits only the restart line in the reviewed runtime YAML. The deployment map does not list this service. A change elsewhere in the YAML blocks editing. Secret references stay unresolved. For both services, the restart policy row in MCP settings includes `fileTarget` when a base policy is available.
+**Manage → Compose file** also supports the saved restart policy for the eight deployment-map services listed above. A later layer that sets the same policy blocks editing, even if its value matches. The preview compares the complete merged model with interpolation and environment-file resolution disabled. Unresolved references leave the creation hash comparison unavailable. No service is restarted. Use History before making another file edit in the same project, because restoring a previous revision requires the exact file and layer fingerprints.
+
+For Dashboarr, **Manage → Compose file** edits only the restart line in the reviewed runtime YAML. The deployment map does not list this service. A change elsewhere in the YAML blocks editing. Secret references stay unresolved. For supported services, the restart policy row in MCP settings includes `fileTarget` when a base policy is available.
 
 For MCP, preview a file change with `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"restart":"on-failure"})`. Send the restart policy separately from environment edits. The preview checks the merged Compose model and shows the current Docker policy alongside the file value.
 

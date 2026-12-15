@@ -657,17 +657,19 @@ def validate_saved(name,services):
             raise ValueError("Cannot validate the saved configuration.")
 
 
-def check_storage(plan,ids,create=False):
+def check_storage(plan,ids,create=False,*,recover=False):
     for key in plan["volumeActions"]:
         record = plan["storage"][key]
         volume = plan["name"]+"_"+key
         if not record.get("created"):
             if cli("volume","ls","--filter","name=^"+volume+"$","--format","{{.Name}}"):
-                raise IdentityConflict("The planned volume name is already in use. Choose another volume.")
-            if not create:
+                if not recover:
+                    raise IdentityConflict("The planned volume name is already in use. Choose another volume.")
+            elif create:
+                cli("volume","create","--driver","local","--label",OWNER+"="+plan["owner"],
+                    "--label",OWNER+".binding="+record["binding"],volume)
+            else:
                 continue
-            cli("volume","create","--driver","local","--label",OWNER+"="+plan["owner"],
-                "--label",OWNER+".binding="+record["binding"],volume)
         try:
             details = cli("volume","inspect","--format",
                 '[{{json .Driver}},{{json .Options}},{{json .CreatedAt}},{{json .Labels}}]',volume)
@@ -714,7 +716,48 @@ def migration(before,after,storage):
     return {}
 
 
+def stack_recovery(db,request):
+    name,rid = request.get("recover"),request.get("version")
+    if (set(request)!={"recover","version"} or not isinstance(name,str) or not re.fullmatch(NAME,name)
+            or type(rid) is not int):
+        raise ValueError("Select the interrupted stack and its version.")
+    last = control.latest(db,"deploy/"+name)
+    if not last or last[0]!=rid or last[2]!="Recovery required":
+        raise ValueError("Refresh saved stacks and select the current interrupted deployment.")
+    control.check_recovery(last,"adopt")
+    prior = json.loads(last[1])
+    for key in prior["before"].keys()|prior["after"].keys():
+        control.check_recovery(control.latest(db,f"power/{name}/{key}"),"set")
+    sides = [(prior["before"],prior["oldHashes"]),(prior["after"],prior["newHashes"])]
+    rows,ids,net = current(name,prior["owner"],sides)
+    observed = {r[7]:r[19] for r in rows}
+    matches = [(specs,expected,result) for (specs,expected),result in zip(sides,("Rolled back","Verified"))
+               if observed==expected and bool(specs)==bool(net)]
+    if len(matches)!=1:
+        raise ValueError("Docker must match exactly one complete deployment. Check partial or ambiguous changes.")
+    specs,expected,result = matches[0]
+    original = prior["live"]
+    if net and original["network"] and net!=original["network"] or any(
+            original["containers"].get(k)!=uid for k,uid in ids.items()
+            if prior["oldHashes"].get(k)==prior["newHashes"].get(k)):
+        raise IdentityConflict("The network or an unchanged container was replaced.")
+    validate_saved(name,specs)
+    if specs and hashes(name,model(name,prior["owner"],specs))!=expected:
+        raise ValueError("Compose model changed.")
+    verify_services(name,rows,specs,expected)
+    check_storage(prior,ids,recover=True)
+    for key in mounts(specs):
+        volume = prior["storage"][key]
+        if not volume.get("created") or volume.get("incomplete"):
+            raise ValueError("Missing volume or incomplete initialization or migration. Inspect storage first.")
+    return dict(prior,action="reconcile",resolution=result,recoveryReceipt=rid,
+                verified=dict(containers=ids,network=net),expires=int(time.time())+300,nonce=secrets.token_hex(12))
+
+
 def preview(db,request):
+    if "recover" in request:
+        plan = stack_recovery(db,request)
+        return dict(plan=plan,fingerprint=sign({"deploy":plan}))
     profile = None
     consumers = {}
     origins = {}
@@ -1003,6 +1046,18 @@ def apply(db,approval):
         raise ValueError("Change in progress.")
     try:
         name = plan["name"]
+        if plan["action"]=="reconcile":
+            with ExitStack() as locks,db:
+                check_locks(locks)
+                checked = stack_recovery(db,dict(recover=name,version=plan["recoveryReceipt"]))
+                db.execute("BEGIN IMMEDIATE")
+                if (dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan or time.time()>=plan["expires"]
+                        or control.latest(db,plan["target"])[0]!=plan["recoveryReceipt"]):
+                    raise ValueError("Recovery evidence changed or expired. Review again.")
+                now = time.time()
+                uid = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+                    VALUES(?,?,?,?,?,?,?)""",(plan["target"],now,now,fp,json.dumps(plan),os.getlogin(),plan["resolution"])).lastrowid
+            return dict(id=uid,target=plan["target"],fingerprint=fp,outcome=plan["resolution"])
         ready(plan)
         with ExitStack() as locks:
             check_locks(locks)

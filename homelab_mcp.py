@@ -1156,7 +1156,10 @@ def remember(adapter, approval):
         view["rollback"] = "A separate start or stop can change availability. Interrupted work cannot be restored."
         if plan["action"]=="adopt":
             view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")
-    if adapter=="deploy":
+    if adapter=="deploy" and plan["action"]=="reconcile":
+        view.update(fields(plan,"resolution recoveryReceipt verified oldHashes newHashes"))
+        view["impact"] = "Append a recovery receipt for the matching Docker state. No deployment or volume writes."
+    elif adapter=="deploy":
         view.update(fields(plan,"live oldHashes newHashes added removed stopOrder startupSeconds healthTimings profile postgresInit origins"))
         if plan["removed"]:
             view["impact"] += " Removed services lose all transient data."
@@ -1849,6 +1852,12 @@ def homelab_preview_stack_settings(project: str, service: str, version: int,
                                    values: dict[str,str | int | float | list[str] | None]) -> dict[str,Any]:
     """Preview selected settings of a deployed service without changing its image ID. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart, ports (up to four 127.0.0.1:host:container bindings, preserving stack isolation), depends_on (list of services to wait for), environment keys like TZ or interval, timeout, retries and start_period from healthChoices. Null resets an environment or timing override. Intervals above 15s use at least 15s of startup grace. Recreation loses temporary data."""
     return remember("deploy",api("deploy/preview",dict(project=project,service=service,version=version,values=values)))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_stack_recovery(project: str, version: int) -> dict[str,Any]:
+    """Check a Recovery required stack from homelab_deployments after expiry. Approval records the matching state in History only."""
+    return remember("deploy",api("deploy/preview",dict(recover=project,version=version)))
 
 
 @mcp.tool(annotations=READ)

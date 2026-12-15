@@ -2815,6 +2815,7 @@ partial class Dashboard {
         foreach(var editor in editors) editor.TextChanged+=delegate {
             remove.Visible=false; remove.Tag=null; useInputs.Visible=selected==0;
         };
+        EventHandler review=null;
         managed.Click+=async delegate {
             managed.Enabled=false;
             try {
@@ -2827,6 +2828,11 @@ partial class Dashboard {
                 foreach(var project in projects) {
                     bool retained=project.Str("status")=="Storage retained";
                     var item=menu.Items.Add(project.Str("name")+(project.ContainsKey("text") && !retained?"":" · "+project.Str("status")));
+                    if(project.Str("status")=="Recovery required") {
+                        item.Text=project.Str("name")+" · Review recovery…";
+                        item.Click+=delegate { review(project,EventArgs.Empty); };
+                        continue;
+                    }
                     item.Enabled=project.ContainsKey("text");
                     item.Click+=delegate {
                         if(editors.Any(e=>e.TextLength>0) && MessageBox.Show(form,"Replace all three editor contents?",project.Str("name"),
@@ -2863,16 +2869,17 @@ partial class Dashboard {
         };
         var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
         var cancel=Command(form,"Cancel",584,458,116); form.CancelButton=cancel; cancel.DialogResult=DialogResult.Cancel;
-        EventHandler review=async delegate(object sender,EventArgs args) {
+        review=async delegate(object sender,EventArgs args) {
             form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
             try {
-                object request=sender==remove?(object)new {remove=remove.Tag}:
+                var recovery=sender as Obj;
+                object request=recovery!=null?(object)new {recover=recovery.Str("name"),version=recovery.Get("version")}:sender==remove?(object)new {remove=remove.Tag}:
                     new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text,profileId=selectedProfile.Get("id")};
                 var approval=await Api("deploy/preview",request);
                 if(form.IsDisposed) return;
                 form.Enabled=true;
                 var plan=approval.Map("plan");
-                if(await Confirm(form,plan.Str("action")+" "+plan.Str("name"),"deploy",approval,"")) {
+                if(await Confirm(form,(recovery!=null?"Review recovery · ":plan.Str("action")+" ")+plan.Str("name"),"deploy",approval,"")) {
                     form.Close(); Navigate("History");
                 } else status.Text="No changes submitted.";
             } catch(Exception ex) {
@@ -3436,7 +3443,7 @@ partial class Dashboard {
         bool latencyGroup=route=="latency" && plan.ContainsKey("changes");
         bool watchGroup=route=="watch" && plan.ContainsKey("changes");
         bool ramGroup=route=="ram" && plan.ContainsKey("changes");
-        bool reconcile=route=="config" && plan.Str("action")=="reconcile";
+        bool reconcile=(route=="config" || route=="deploy") && plan.Str("action")=="reconcile";
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
         if(route=="deploy") target="Compose    ·    "+plan.Str("name");
@@ -3480,6 +3487,7 @@ partial class Dashboard {
             ramGroup?new[]{"Container","RAM cap","Before","After"}:
             mediaGroup?new[]{"Application","Setting","Before","After"}:
             userGroup?new[]{"Preference","Before","After","New session"}:
+            reconcile && route=="deploy"?new[]{"Receipt","Recorded","Verified state"}:
             reconcile?new[]{"Setting","Original","Requested","Docker"}:
             route=="config" && plan.ContainsKey("savedReceipt")?new[]{"Setting","Rollback","Saved file","Docker"}:
             route=="config"?new[]{"Setting","File","Proposed","Docker"}:
@@ -3635,6 +3643,17 @@ partial class Dashboard {
                 plan.Str("action")=="adopt"?"Accept the observed state after an interrupted operation. Docker stays unchanged.":
                 plan.Str("action")=="start"?"Jobs may resume immediately. Docker health must pass before startup is verified.":
                 identity.Str("interruption","Active connections and jobs may be interrupted.")+" A later start cannot restore lost work. The restart policy stays unchanged.";
+        } else if(route=="deploy" && reconcile) {
+            impact="Append a History entry only. Containers, networks and volumes stay unchanged.";
+            var live=plan.Map("verified");
+            changes.Rows.Add("#"+plan.Str("recoveryReceipt"),"Recovery required",
+                plan.Str("resolution")=="Verified"?"Requested configuration":"Original configuration");
+            Fact(exact,"Outcome",plan.Str("resolution"));
+            Fact(exact,"Network",live.Str("network")==""?"Absent":live.Str("network"));
+            foreach(var service in live.Map("containers").Keys)
+                Fact(exact,service,live.Map("containers").Str(service));
+            foreach(var volume in plan.Map("storage").Keys)
+                if(plan.Map("storage").Map(volume).ContainsKey("created")) Fact(exact,"Volume",plan.Str("name")+"_"+volume);
         } else if(route=="deploy") {
             var old=plan.Map("before"); var next=plan.Map("after");
             changes.Columns[0].FillWeight=110;

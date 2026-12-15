@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.252
+# Homelab Visualizer 0.253
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -648,6 +648,8 @@ To upgrade a managed service with named volumes, open the saved stack and change
 The full set shares a 512 MiB limit, 10,000 entries including volume roots, 20 levels of depth and 25 seconds for copying and verification. Use ordinary files and directories without links, extended attributes or set-ID bits. If one copy fails, the entire set remains incomplete. All volumes are on the same Docker host. Keep an independent backup.
 
 To add or remove services, open **Saved stacks** and edit the services mapping. Review lists additions and removals. Existing host ports cannot transfer between services in the same change. The collector verifies the new service set and its health before stopping removed containers by ID. An unexpected network member or changed ownership blocks the operation.
+
+After an interrupted deployment expires, open the saved stack marked **Review recovery…** or pass its project name and version to `homelab_preview_stack_recovery`. The review compares Docker with both recorded configurations. Confirming appends a History entry and leaves Docker unchanged. **Verified** means the requested configuration matches. **Rolled back** means the original configuration matches. Mixed or ambiguous states and active volumes with incomplete migrations or initialization require inspection.
 
 To remove a whole stack, select the saved stack and choose **Review removal…** before editing, or call `homelab_preview_remove_stack(project)`. Check the listed services and confirm the exact name. History can recreate the approved configuration while its pinned images remain available. Temporary data is lost.
 

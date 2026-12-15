@@ -734,6 +734,31 @@ class ComposeDeployment(unittest.TestCase):
                 deployment.transition(plan)
             self.assertEqual([call.args[0] for call in cli.call_args_list],["compose","compose"])
 
+    def test_recover_removed_stack_rechecks_network_and_preserves_interrupted_receipt(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        prior = dict(name="hv-test",target="deploy/hv-test",expires=0,owner="owner",volumeActions={},
+                     before={"cache":{}},after={},oldHashes={"cache":"old"},newHashes={},
+                     live=dict(network="old",containers={"cache":"id"}))
+        db.execute("INSERT INTO control_changes(target,plan,outcome) VALUES(?,?,'Recovery required')",
+                   (prior["target"],json.dumps(prior)))
+        db.commit()
+        request = dict(recover="hv-test",version=1)
+        with patch.object(deployment,"current",return_value=([],{},"")) as current, patch.object(
+                deployment,"check_locks"), patch.object(deployment,"transition") as transition:
+            approval = dict(deployment.preview(db,request),confirm="hv-test")
+            current.return_value = ([],{},"old")
+            with self.assertRaises(ValueError):
+                deployment.apply(db,approval)
+            current.return_value = ([],{},"")
+            self.assertEqual(deployment.apply(db,approval)["outcome"],"Verified")
+            with self.assertRaises(ValueError):
+                deployment.apply(db,approval)
+            transition.assert_not_called()
+        self.assertEqual(db.execute("SELECT outcome FROM control_changes ORDER BY id").fetchall(),
+                         [("Recovery required",),("Verified",)])
+
     def test_deployment_requires_project_confirmation_and_rejects_altered_plans(self):
         plan = dict(name="hv-test",after={})
         approval = dict(plan=plan,fingerprint=settings.sign({"deploy":plan}))

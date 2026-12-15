@@ -1,10 +1,12 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.252 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.253 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Remaining verification
+
+- Interrupted managed stack recovery passed against a disposable Redis container using isolated History with staged interruptions and real maintenance locks. The original and requested states both matched in separate trials without a restart. Wrong owner, changed network and replay were rejected. Verify a naturally interrupted production deployment if one occurs. Mixed states still require manual inspection.
 
 - PhotoPrism thumbnail overrides passed live configuration comparison and signed preview. An isolated options.yml copy passed save, rollback, stale approval rejection and exact History restore with the application check substituted. Verify the production save and process behavior on the next requested thumbnail change.
 - Prowlarr, Sonarr, Radarr and Lidarr passed combined environment and health timing deployment previews. Sonarr also passed a saved deployment preview with an in-memory file and receipt. Verify replacement and restoration on an approved service change. No production service was recreated.

@@ -24,7 +24,7 @@ partial class Dashboard {
                 } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Refresh FlareSolverr and retry."; }
             };
         }
-        menu.Items.Add("All settings").Click+=delegate { leave(); Navigate("Settings",ownerId:id); };
+        menu.Items.Add(PageName("Settings")).Click+=delegate { leave(); Navigate("Settings",ownerId:id); };
         if(row!=null) {
             menu.Items.Add("Environment").Click+=delegate { Navigate("Environment",ownerId:id); };
             menu.Items.Add("RAM alert...").Click+=delegate { Edit(row,"ram"); };
@@ -1630,7 +1630,7 @@ partial class Dashboard {
                         var button=Command(f,"Manage ▾",left,463,110); button.BringToFront(); left+=120;
                         button.Click+=delegate { ContainerMenu(id,node,f).Show(button,new Point(0,button.Height)); };
                     } else if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));
-                    else if(!incident) action("Settings",94,()=>Navigate("Settings",ownerId:id));
+                    else if(!incident) action(PageName("Settings"),132,()=>Navigate("Settings",ownerId:id));
                     action("Environment",124,()=>Navigate("Environment",ownerId:id));
                 }
                 action("Topology",96,()=>FocusMap(id));

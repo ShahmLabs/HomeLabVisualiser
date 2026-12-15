@@ -128,7 +128,7 @@ partial class Dashboard {
                 string name=ComponentName(node).Replace(" | "," · "),kind=node.Str("kind");
                 if(kind=="container") {
                     add(2,name,"Environment",node.Str("name")+" variables",()=>Navigate("Environment",ownerId:id));
-                    add(2,name,"Settings",node.Str("name")+" preferences",()=>Navigate("Settings",ownerId:id));
+                    add(2,name,PageName("Settings"),node.Str("name")+" settings",()=>Navigate("Settings",ownerId:id));
                     foreach(string key in node.Items("environment").OfType<string>()) keys.Add(key);
                 }
                 string source=owners.Str(id);
@@ -142,7 +142,7 @@ partial class Dashboard {
             foreach(var scope in Sources.Map("Windows").Map("environment").Keys)
                 foreach(string key in Sources.Map("Windows").Map("environment").Items(scope).OfType<string>()) keys.Add(key);
             foreach(string key in keys.OrderBy(k=>k)) add(3,key,"Environment · Variable","",()=>Navigate("Environment","="+key));
-            string availability="";
+            string availability="",notesStatus="";
             bool requested=false;
             Action render=delegate {
                 string term=query.Text.Trim();
@@ -159,11 +159,19 @@ partial class Dashboard {
                 }
                 open.Enabled=list.RowCount>0;
                 info.Text=term==""?"Type to search across the dashboard":(list.RowCount==0?"No matches":list.RowCount==60?"First 60 matches · Refine your search":
-                    list.RowCount==1?"1 result":list.RowCount+" results")+availability;
+                    list.RowCount==1?"1 result":list.RowCount+" results")+availability+notesStatus;
+            };
+            Action updateResults=delegate {
+                var selected=list.CurrentRow==null?null:list.CurrentRow.Tag;
+                bool preserve=list.CurrentCell!=null && (list.Focused || list.CurrentCell.RowIndex>0);
+                render();
+                if(preserve) foreach(DataGridViewRow row in list.Rows) if(row.Tag==selected) list.CurrentCell=row.Cells[0];
             };
             query.TextChanged+=async delegate {
                 if(requested || query.Text.Trim()=="") { render(); return; }
-                requested=true; availability="    ·    Reading setting names…"; render();
+                requested=true; render();
+                var progress=new BusyLine(f,"Reading configuration fields…",info.Height);
+                progress.Bounds=info.Bounds;
                 try {
                     var data=page=="Settings" && extra.ContainsKey("rows")?extra:await Api("registry");
                     if(!f.Visible) return;
@@ -173,16 +181,13 @@ partial class Dashboard {
                         if(row.Str("adapter")=="ram") owner=ServiceName(owner);
                         if(row.Str("adapter")=="windows") owner+=" · "+row.Str("scope");
                         string label=LabelFor(key);
-                        add(3,label,"Setting · "+Sentence(owner),target+" "+key+" "+row.Str("scope"),
+                        add(3,label,"Configuration · "+Sentence(owner),target+" "+key+" "+row.Str("scope"),
                             ()=>Navigate("Settings",label,selectId:target+"/"+key));
                     }
-                    availability=data.Items("missing").Length>0?"    ·    Some settings unavailable":"";
-                } catch(Exception) { availability="    ·    Settings unavailable"; }
-                if(!f.Visible || list.Focused) return;
-                var selected=list.CurrentRow==null?null:list.CurrentRow.Tag;
-                bool moved=list.CurrentCell!=null && list.CurrentCell.RowIndex>0;
-                render();
-                if(moved) foreach(DataGridViewRow row in list.Rows) if(row.Tag==selected) list.CurrentCell=row.Cells[0];
+                    availability=data.Items("missing").Length>0?"    ·    Some fields unavailable":"";
+                } catch(Exception) { availability="    ·    Configuration unavailable"; }
+                finally { progress.Dispose(); }
+                if(f.Visible) updateResults();
             };
             open.Click+=delegate {
                 if(list.CurrentRow==null) return;
@@ -220,10 +225,10 @@ partial class Dashboard {
                         string title=view.Str("name");
                         add(2,title,"Saved view","notes "+view.Str("note"),()=>ViewPicker(title));
                     }
-                    if(!list.Focused && query.Text!="" && (list.CurrentCell==null || list.CurrentCell.RowIndex==0)) render();
                 } catch(Exception) {
-                    if(f.Visible) info.Text="Notes unavailable. Other results are still searchable.";
+                    notesStatus="    ·    Notes or views unavailable";
                 }
+                if(f.Visible) updateResults();
             };
             f.ShowDialog(this);
         }

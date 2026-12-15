@@ -502,6 +502,8 @@ def read(db, docker, snapshot, variables_only=False):
                 "media": ("app","section","supported","source","revision","values","formats","customFormats","trackingOnly","version","sourceChanged"),
             }[adapter]
             editors[target] = {k:editor[k] for k in (*keys,"outcome","desired","drift","restore") if k in editor}
+            if adapter in ("compose","config") and editor.get("deployProbe") and not target.startswith("limits/"):
+                editors[target].update({k:editor[k] for k in ("fileValues","observed","fileProbe","probeChoices","runningProbe","deployProbe") if k in editor})
             if target=="media/jellyfin" and "runtime" in editor:
                 editors[target].update({k:editor[k] for k in ("runtime","sessions","playback","checked")})
         rows.append(row)

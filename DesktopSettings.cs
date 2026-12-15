@@ -976,8 +976,9 @@ partial class Dashboard {
                         Edit(new Entry{id=target,record=settings,cells=new[]{"PhotoPrism"}},"config","ThumbSize");
                     } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check PhotoPrism settings."; }
                 });
+            bool combined=editor.Yes("deployProbe") && editor.Map("fileValues").Count>0;
             if(editor.Map("fileValues").Count>0)
-                file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit environment…",null,delegate {
+                file.DropDownItems.Insert(1,new ToolStripMenuItem(combined?"Environment and health check…":"Edit environment…",null,delegate {
                     if(details!=this) details.Close();
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
                 }));
@@ -999,7 +1000,7 @@ partial class Dashboard {
                         if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Cannot verify the Compose configuration.";
                     }
                 }));
-            if(editor.ContainsKey("fileProbe"))
+            if(editor.ContainsKey("fileProbe") && !combined)
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit health check…",null,delegate {
                     if(details!=this) details.Close();
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config","interval");
@@ -1955,6 +1956,8 @@ partial class Dashboard {
         Obj values=new Obj(), previous=new Obj(), draft=new Obj();
         bool userGroup=route=="windows" && r.id=="user";
         string caption=r.cells[0], impact="";
+        bool combined=route=="config" && MediaDeployment(r.id) && n.Yes("deployProbe") && n.Map("fileValues").Count>0 &&
+            focus!="mem_limit" && focus!="memswap_limit";
         bool omitNull=false;
         if(route=="settings") {
             bool backups=focus.StartsWith("backup"), history=focus.StartsWith("history"), restarts=focus=="restartCount";
@@ -2077,15 +2080,10 @@ partial class Dashboard {
                 values[p.Key]=p.Value;
             }
             draft["target"]=r.id; draft["version"]=n.Get("version"); draft["source"]=n.Str("source");
-        } else if(route=="config" && n.Map("fileProbe").ContainsKey(focus)) {
+        } else if(route=="config" && !combined && n.Map("fileProbe").ContainsKey(focus)) {
             caption=ComposeName(r.id)+" · Health check";
             impact=n.Yes("deployProbe")?"Preview deployment replaces this service now. Preview file saves for later. Longer intervals can delay detection.":
                 "Changes apply on recreation. Longer intervals or more retries can delay detection. The probe command stays unchanged.";
-            foreach(var p in n.Map("fileProbe")) {
-                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("runningProbe").Str(p.Key);
-                options[p.Key]=n.Map("probeChoices").Items(p.Key);
-                values[p.Key]=p.Value;
-            }
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
         } else if(route=="config" && (focus=="mem_limit" || focus=="memswap_limit")) {
             caption=ComposeName(r.id)+" · Memory limits";
@@ -2108,6 +2106,10 @@ partial class Dashboard {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
                 options[p.Key]=Sources.Map("Docker").Map("choices").Items(p.Key);
                 values[p.Key]=p.Value;
+            }
+            if(combined) {
+                caption=ServiceName(r.id.Split('/').Last())+" · Environment and health check";
+                impact="Save for later or deploy both changes in one restart. Longer check intervals can delay failure detection.";
             }
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
         } else if(route=="compose") {
@@ -2166,6 +2168,13 @@ partial class Dashboard {
                 n.Map("formats").Count>0?"Applies to all users. Examples show 4 March 2025 at 17:30.":
                 "Applies to all application users. Reload the application to see changes.";
             if(n.Items("customFormats").Length>0) impact+=" Custom formats stay unchanged.";
+        }
+        if(combined || route=="config" && n.Map("fileProbe").ContainsKey(focus)) {
+            foreach(var p in n.Map("fileProbe")) {
+                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("runningProbe").Str(p.Key);
+                options[p.Key]=n.Map("probeChoices").Items(p.Key);
+                values[p.Key]=p.Value;
+            }
         }
         bool track=draft.ContainsKey("action");
         if(n.Str("outcome")=="Pending") { footer.Text="Change in progress. Check History and refresh."; return null; }
@@ -2415,6 +2424,13 @@ partial class Dashboard {
                 object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
                 if(route=="config" && !values.ContainsKey("interval") && !values.ContainsKey("mem_limit") && Object.Equals(v,values[p.Key])) continue;
                 if(v!=null || !omitNull) result[p.Key]=v;
+            }
+            if(combined) {
+                var timings=n.Map("fileProbe");
+                if(timings.All(p=>Object.Equals(result[p.Key],p.Value)))
+                    foreach(string key in timings.Keys) result.Remove(key);
+                foreach(string key in n.Map("fileValues").Keys)
+                    if(Object.Equals(result[key],values[key])) result.Remove(key);
             }
             if(route=="config" && result.ContainsKey("interval")) {
                 if(result.All(p=>Object.Equals(p.Value,values[p.Key]))) { error.Text="Change a health setting to preview it."; return; }
@@ -3338,7 +3354,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
+                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
         if(plan.Str("target")=="config/photoprism/options")
             target=(reconcile?"Review recovery":"Thumbnail sizes")+"    ·    options.yml";

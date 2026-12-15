@@ -1119,6 +1119,22 @@ def flare_alias(row,rows):
     return {"flareAlias":"Included"}
 
 
+MEDIA_ENV = {"TZ","S6_VERBOSITY"}
+
+
+def probe_part(values):
+    return {k:v for k,v in values.items() if k in PROBE_CHOICES}
+
+
+def media_fields(keys):
+    return bool(keys) and (keys<=MEDIA_ENV or PROBE_CHOICES.keys()<=keys<=PROBE_CHOICES.keys()|MEDIA_ENV)
+
+
+def current_probe(row,item,keys):
+    return {**probe_schedule(row,allow_no_grace="start_period" not in keys),
+            **{k:item["observed"][k] for k in keys & MEDIA_ENV}}
+
+
 def patch_preferences(original,service,values):
     data = json.loads(original)
     def encode():
@@ -1136,10 +1152,17 @@ def patch_preferences(original,service,values):
     if values.keys() & PROBE_CHOICES.keys():
         check = spec["healthcheck"]
         before = probe_values(check)
-        if before==values:
+        timings = probe_part(values)
+        if before==timings:
             raise ValueError("Health timings already match the file.")
-        set_probe(check,values)
-        return before,encode()
+        set_probe(check,timings)
+        if timings==values:
+            return before,encode()
+        if service not in MEDIA_MODELS or not media_fields(values.keys()):
+            raise ValueError("Unsupported combined health check and environment edit.")
+        env = {k:v for k,v in values.items() if k in MEDIA_ENV}
+        prior,candidate = patch_preferences(encode(),service,env)
+        return {**prior,**before},candidate
     if values.keys()==set(MEMORY_KEYS):
         before = memory_limits(spec)
         if before==memory_limits(values):
@@ -1506,7 +1529,7 @@ def compose_settings(db,rows):
                 item["flareAlias"] = "Omitted"
             if target in pending:
                 receipt,plan,current = pending[target]
-                running = probe_schedule(row) if "interval" in plan["after"] else item["observed"]
+                running = current_probe(row,item,plan["after"].keys()) if "interval" in plan["after"] else item["observed"]
                 if (plan["uid"]==item["uid"] and current==network.read_config(path)[1]
                         and all(running.get(k)==v for k,v in plan["before"].items())):
                     item.update(savedReceipt=receipt,savedValues=plan["after"])
@@ -1592,10 +1615,9 @@ def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
     import media
     from verification import check_zip
     app = plan["name"]
-    probe = plan["after"].keys()==PROBE_CHOICES.keys()
     if (app not in MEDIA_MODELS or plan["serviceTarget"]!="compose/unowned-services/"+app
             or plan["fileChain"] not in ("Same files","Map has additional layers")
-            or not (probe or plan["after"].keys()<={"TZ","S6_VERBOSITY"}) or plan["before"]!=plan["running"]):
+            or not media_fields(plan["after"].keys()) or plan["before"]!=plan["running"]):
         raise ValueError("Recreation requires matching media service files and current Docker settings.")
     for prefix in ("power","memory","restart"):
         control.check_recovery(control.latest(db,prefix+"/unowned-services/"+app),"set")
@@ -1607,8 +1629,9 @@ def media_plan(db,plan,rows,paths,model,candidate,previous,prior_file=None):
     if media.digest(dict(service=normalized,networks=model["networks"]))!=MEDIA_MODELS[app]:
         raise ValueError("The reviewed application model changed. Use file preview only.")
     original = dict(service)
-    field = "healthcheck" if probe else "environment"
-    original[field] = {**service[field],**(compose_probe(plan["before"]) if probe else plan["before"])}
+    if "interval" in plan["before"]:
+        original["healthcheck"] = {**service["healthcheck"],**compose_probe(probe_part(plan["before"]))}
+    original["environment"] = {**service["environment"],**{k:v for k,v in plan["before"].items() if k in MEDIA_ENV}}
     base = dict(model,services={**model["services"],app:original})
     row = next(r for r in rows if "container:"+r[0]==plan["uid"])
     if plan["fileChain"]!="Same files":
@@ -1679,7 +1702,7 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
             if (binding["uid"]!=plan["uid"] or targets[0][19]!=proof["creation"]
                     or targets[0][20:22]!=[mapping.memory_bytes(service[k]) for k in MEMORY_KEYS]
                     or targets[0][22]!=service.get("restart","no")
-                    or ("interval" in plan["before"] and probe_schedule(targets[0])!=plan["before"])):
+                    or ("interval" in plan["before"] and probe_schedule(targets[0])!=probe_part(plan["before"]))):
                 raise ValueError("Service changed before recreation.")
             media_idle(app,binding)
             if time.time()>=plan["expires"]:
@@ -1796,7 +1819,7 @@ def saved_media(db):
                     break
             keys = plan["after"].keys()
             if (name not in seen and "recreate" not in plan and name in MEDIA_MODELS and plan["before"]==plan["running"]
-                    and (keys==PROBE_CHOICES.keys() or keys<={"TZ","S6_VERBOSITY"})):
+                    and media_fields(keys)):
                 pending[plan["serviceTarget"]] = rid,plan,current
             seen.add(name)
             if seen.issuperset(MEDIA_MODELS):
@@ -1988,7 +2011,11 @@ def file_plan(db,draft,restore=None):
             raise ValueError("Save the health timings for the next owner-managed recreation.")
         values = draft["values"]
         if values.keys()!=(item["probeChoices"] if mapped_probe else PROBE_CHOICES).keys():
-            raise ValueError("Choose all configured health timings.")
+            env = {k:v for k,v in values.items() if k in MEDIA_ENV}
+            if (mapped_probe or target not in {"compose/unowned-services/"+app for app in MEDIA_MODELS}
+                    or not media_fields(values.keys())):
+                raise ValueError("Choose all configured health timings.")
+            mapping.checked_service(dict(draft,values=env),services)
     if memory:
         values = memory_limits(draft["values"],target)
     _,project,service = target.split("/")
@@ -2080,7 +2107,7 @@ def file_plan(db,draft,restore=None):
             if mapped_probe:
                 return dict(entries,retries=int(entries["retries"]))
             if probe:
-                return compose_probe(entries)
+                return compose_probe(probe_part(entries))
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory and not mapped_memory_edit else entries
         if alias:
             networks = {"Omitted":{"local-ai-network":None},"Included":FLARE_NETWORKS["Included"]}
@@ -2093,6 +2120,11 @@ def file_plan(db,draft,restore=None):
             if (unresolved and not mapped_edit) or any(settings.get(k)!=v for k,v in normalized(before).items()):
                 raise ValueError
             settings.update(normalized(values))
+            if probe:
+                for k in values.keys() & MEDIA_ENV:
+                    if spec["environment"].get(k)!=before[k]:
+                        raise ValueError
+                    spec["environment"][k] = values[k]
         runtime = paths[:3] if proxy else paths
         if mapping.project_config(project,runtime,replacement=candidate.decode(),replacement_index=index)!=model:
             raise ValueError
@@ -2112,7 +2144,7 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
-                running=(flare_alias(row,rows) if alias else probe_schedule(row,allow_no_grace=mapped_probe) if probe else
+                running=(flare_alias(row,rows) if alias else current_probe(row,item,values.keys()) if probe else
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if mapped_edit and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
@@ -2208,7 +2240,7 @@ def file_recovery(db,request):
     keys = prior["after"].keys()
     running = ({k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
                {"httpProbe":"Absent"} if pocket else flare_alias(row,rows) if "flareAlias" in keys else
-               probe_schedule(row,allow_no_grace="start_period" not in keys) if "interval" in keys else
+               current_probe(row,item,keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
                {k:item["observed"].get(k) for k in keys})

@@ -55,12 +55,18 @@ class ComposeDeployment(unittest.TestCase):
         control.initialize(db)
         path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
         services = {app:dict(environment=dict(TZ="UTC")) for app in ("sonarr","radarr")}
+        services["sonarr"]["healthcheck"] = dict(test=["CMD","check"],interval="60s",timeout="10s",start_period="90s",retries=3)
         data = json.dumps(dict(services=services),indent=2).replace("\n","\r\n").encode()
         def digest(content):
             return hashlib.sha256(content).hexdigest()
         for app in services:
             after = dict(TZ="Asia/Amman")
+            if app=="sonarr":
+                after.update(interval="45s",timeout="10s",start_period="90s",retries="3")
+                with self.assertRaises(ValueError):
+                    deployment.patch_preferences(data,app,dict(after,restart="no"))
             before,changed = deployment.patch_preferences(data,app,after)
+            self.assertEqual(deployment.patch_preferences(changed,app,before)[1],data)
             plan = dict(name=app,path=str(path),serviceTarget="compose/unowned-services/"+app,
                         sha256=digest(data),proposed=digest(changed),after=after,before=before,running=before)
             db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)

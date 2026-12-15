@@ -1850,6 +1850,7 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "processors":return "Logical processors";
             case "memory":return "Memory limit";
             case "swap":return "Swap size";
             case "maxAgeMinutes":return "Maximum task age";

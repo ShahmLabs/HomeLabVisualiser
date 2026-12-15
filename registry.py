@@ -347,6 +347,8 @@ def file_tracking(db,target,last,editor):
     tracked = control.tracked_plan(db,target)
     if tracked:
         desired = tracked["after"]
+        if target==verification.WSL_TARGET and "processors" in editor["values"] and "processors" not in desired:
+            desired = dict(desired,processors="Default")
         editor.update(desired=desired,drift=editor["values"]!=desired)
         if desired.keys()!=editor["values"].keys():
             editor["sourceChanged"] = True

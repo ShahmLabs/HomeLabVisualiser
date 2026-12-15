@@ -1364,13 +1364,15 @@ def taskage_preview(db,request):
 
 WSL_CONFIG = Path.home()/".wslconfig"
 WSL_TARGET = "wsl/resources"
-WSL_CHOICES = {"memory":[f"{n}GB" for n in range(2,33)],
+WSL_CHOICES = {"processors":["Default"]+[str(n) for n in range(1,(os.cpu_count() or 1)+1)],
+               "memory":[f"{n}GB" for n in range(2,33)],
                "swap":[f"{n}GB" for n in range(17)],
                "autoMemoryReclaim":["disabled","gradual","dropCache"]}
 
 
 def wsl_layout(text):
     section,seen,positions,values = "",set(),{},{}
+    insert = None
     lines = text.splitlines(keepends=True)
     for i,line in enumerate(lines):
         item = line.partition("#")[0].strip()
@@ -1381,6 +1383,8 @@ def wsl_layout(text):
             if section in seen:
                 raise ValueError("Duplicate WSL section")
             seen.add(section)
+            if section=="[wsl2]" and line.endswith("\n"):
+                insert = i+1
             continue
         match = re.fullmatch(r"[ \t]*([\w.-]+)[ \t]*=[ \t]*([^#\r\n]*?)[ \t]*(?:#[^\r\n]*)?\r?\n?",line)
         if not match or not section:
@@ -1389,10 +1393,13 @@ def wsl_layout(text):
             if match[1].lower()!=key.lower():
                 continue
             expected = "[experimental]" if key=="autoMemoryReclaim" else "[wsl2]"
-            if section!=expected or key in positions or match[2] not in choices:
+            if section!=expected or key in positions or match[2] not in choices or match[2]=="Default":
                 raise ValueError("Unsupported or duplicate WSL resource setting")
             positions[key] = (i,*match.span(2))
             values[key] = match[2]
+    if insert is not None and "processors" not in values:
+        values["processors"] = "Default"
+        positions["processors"] = (insert,None,None)
     if not values:
         raise ValueError("No supported resource limits")
     return values,lines,positions
@@ -1413,16 +1420,38 @@ def wsl_plan(db,request):
         return file_tracking(db,last,dict(target=WSL_TARGET,scope="wsl",action=action,version=version,
                                           before=before,after=after,sha256=stamp,path=str(WSL_CONFIG)))
     tracked = control.tracked_plan(db,WSL_TARGET)
-    if tracked and tracked["after"].keys()!=before.keys():
+    if isinstance(after,dict) and before.get("processors")=="Default" and "processors" not in after:
+        after = dict(after,processors="Default")
+    if tracked and tracked["after"].keys()-{"processors"}!=before.keys()-{"processors"}:
         raise ValueError("WSL resource keys changed. Adopt the current settings or stop tracking before editing.")
     if (not isinstance(after,dict) or after.keys()!=before.keys() or after==before or
             any(v not in WSL_CHOICES[k] for k,v in after.items())):
         raise ValueError("Choose a different supported WSL resource setting.")
     for key,(i,start,end) in positions.items():
-        lines[i] = lines[i][:start]+after[key]+lines[i][end:]
+        if start is None:
+            continue
+        if key=="processors" and after[key]=="Default":
+            if "#" in lines[i]:
+                raise ValueError("Keep the commented processor entry or edit it in .wslconfig.")
+            lines[i] = ""
+        else:
+            lines[i] = lines[i][:start]+after[key]+lines[i][end:]
+    if before.get("processors")=="Default" and after["processors"]!="Default":
+        index = positions["processors"][0]
+        newline = "\r\n" if lines[index-1].endswith("\r\n") else "\n"
+        lines.insert(index,"processors="+after["processors"]+newline)
+    if wsl_layout("".join(lines))[0]!=after:
+        raise ValueError("Cannot preserve the WSL section layout.")
     encoding = "utf-8" if hashlib.sha256(text.encode()).hexdigest()==stamp else "utf-8-sig"
     original = text.encode(encoding)
     candidate = "".join(lines).encode(encoding)
+    prior = json.loads(last[1]) if last and last[2]=="Verified" else {}
+    if (prior.get("proposedSha256")==stamp and prior.get("before")==after and prior.get("recovery")
+            and before.get("processors")=="Default" and after.get("processors","Default")!="Default"):
+        # Restore the exact position, casing and spacing of a removed processor entry.
+        candidate = bytes.fromhex(control.protect_token(prior["recovery"],decrypt=True))
+        if hashlib.sha256(candidate).hexdigest()!=prior["sha256"] or wsl_layout(candidate.decode("utf-8-sig"))[0]!=after:
+            raise ValueError("WSL backup does not match the requested configuration.")
     if hashlib.sha256(original).hexdigest()!=stamp or max(len(original),len(candidate))>16383:
         raise ValueError("Cannot safely back up this WSL configuration.")
     plan = dict(target=WSL_TARGET,scope="wsl",action="set",version=version,before=before,after=after,
@@ -1920,6 +1949,8 @@ def wsl_resources(snapshot):
                 row.update(status="Review",detail="Docker and guest memory totals differ")
             elif modified>=int(boot):
                 row.update(status="Review",detail="Settings file changed since guest startup")
+            elif saved.get("processors","Default")!="Default" and int(saved["processors"])!=processors:
+                row.update(status="Review",detail="Guest processor count differs from the saved limit")
             elif "swap" in saved and int(saved["swap"][:-2])*2**30!=memory["SwapTotal"]:
                 row.update(status="Review",detail="Guest swap differs from the saved limit")
             else:

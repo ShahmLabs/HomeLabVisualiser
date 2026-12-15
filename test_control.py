@@ -1688,9 +1688,32 @@ class WindowsPreferences(unittest.TestCase):
         with self.assertRaises(ValueError):
             verification.wsl_apply(self.db,release)
         self.assertTrue(editor()["drift"])
-        self.assertEqual(editor()["desired"],dict(memory="8GB"))
+        self.assertEqual(editor()["desired"],dict(memory="8GB",processors="Default"))
         self.assertEqual(verification.wsl_apply(self.db,preview("external"))["outcome"],"External")
         self.assertNotIn("desired",editor())
+
+    def test_wsl_processor_reset_and_restore(self):
+        import tempfile
+        from pathlib import Path
+        import verification
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()))/".wslconfig"
+        self.enterContext(patch.object(verification,"WSL_CONFIG",path))
+        settings.initialize_settings(self.db)
+        original = b"[wsl2]\nmemory=8GB\n  Processors = 1"
+        path.write_bytes(original)
+        def preview(value):
+            rows = []
+            registry.wsl_settings(self.db,lambda *args,**kw: rows.append(args[7]))
+            editor = rows[0]
+            return verification.wsl_preview(self.db,dict(version=0,sha256=editor["sha256"],
+                                                         values=dict(editor["values"],processors=value)))
+        with self.assertRaises(ValueError):
+            preview("0")
+        saved = verification.wsl_apply(self.db,preview("Default"))
+        self.assertEqual(path.read_bytes(),b"[wsl2]\nmemory=8GB\n")
+        restore = restore_preview(self.db,dict(id=saved["id"],fingerprint=saved["fingerprint"]),None)
+        self.assertEqual(verification.wsl_apply(self.db,restore)["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original)
 
     def test_wsl_resources_preserve_private_lines_and_restore_exact_bytes(self):
         import tempfile
@@ -1706,7 +1729,7 @@ class WindowsPreferences(unittest.TestCase):
         rows = []
         registry.wsl_settings(self.db,lambda *args,**kw: rows.append(args[7]))
         editor = rows[0]
-        draft = dict(version=0,sha256=editor["sha256"],values=dict(editor["values"],memory="8GB"))
+        draft = dict(version=0,sha256=editor["sha256"],values=dict(editor["values"],memory="8GB",processors="1"))
         with self.assertRaises(ValueError):
             verification.wsl_preview(self.db,dict(draft,values=dict(draft["values"],kernel="other")))
         with self.assertRaises(ValueError):
@@ -1719,7 +1742,7 @@ class WindowsPreferences(unittest.TestCase):
         path.write_bytes(original)
         saved = verification.wsl_apply(self.db,approval)
         self.assertEqual(saved["outcome"],"Verified")
-        self.assertEqual(path.read_bytes(),original.replace(b"10GB",b"8GB"))
+        self.assertEqual(path.read_bytes(),original.replace(b"10GB",b"8GB").replace(b"kernel=",b"processors=1\r\nkernel="))
         receipt, = control.receipts(self.db)
         self.assertNotIn("private",str(receipt))
         self.assertEqual(receipt["after"],draft["values"])

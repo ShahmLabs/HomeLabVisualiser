@@ -8,6 +8,8 @@ The December 15 build passed all 32 guided sections. In a 15-minute routine wind
 
 ## Remaining verification
 
+- On 0.292 the installed process table and MCP agreed on the leading CPU reading of 2.39%. Two scans matched 340 process identities. The desktop sorted dedicated GPU memory at 960 × 675, and all seven MCP rankings returned ordered values. The first full interval used 0.2804% host CPU and 66.31 MiB of collector memory. This single sample excludes the UI and external services. Verify sustained load, adapter power transitions and concurrent workloads. WDDM identifies each process’s busiest reported engine. Shared memory and VM ownership remain uncertain. Transfer rates include all devices. Attribution to individual files, network flows, locks and reservations remains open.
+
 - The normal AWAC profile passed live 4B placement verification. Verify the 12B profile on its next natural load. The gateway catalog matches the reviewed Q5 digest. AWAC was left running.
 - The proxy map and FlareSolverr alias reviews expired without approval. PocketRisu receipts 12–14 verified encrypted rotation, the Compose save and live deployment. At 18:46 Amman all 81 monitors and 30 groups were up. Verification settled at 152 passed and one unknown after the post-start AWAC sample.
 

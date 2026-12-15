@@ -41,7 +41,7 @@ CONFIG = Path("D:/Docker/Volumes")
 RSS_APPS = ("sonarr","radarr","lidarr")
 RSS_FIELDS = {"rssSyncInterval": tuple(range(10,121))}
 RETRY_FIELDS = {"autoRedownloadFailed":(True,False),"autoRedownloadFailedFromInteractiveSearch":(True,False)}
-IMPORT_FIELDS = {"minimumFreeSpaceWhenImporting": range(1,2**31)}
+IMPORT_FIELDS = {"minimumFreeSpaceWhenImporting": range(1,2**31), "copyUsingHardlinks": (True,False)}
 CONFIG_SECTIONS = {"retries":"downloadclient","imports":"mediamanagement"}
 INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "retention": range(2**31),
                                                "maximumSize": range(2**31)}}
@@ -212,7 +212,7 @@ def import_settings(app,binding,version):
     config = request(app,binding,"config/mediamanagement")
     expected = {"id","recycleBin","recycleBinCleanupDays","downloadPropersAndRepacks","deleteEmptyFolders",
                 "fileDate","rescanAfterRefresh","setPermissionsLinux","chmodFolder","chownGroup",
-                "skipFreeSpaceCheckWhenImporting","copyUsingHardlinks","useScriptImport","scriptImportPath",
+                "skipFreeSpaceCheckWhenImporting","useScriptImport","scriptImportPath",
                 "importExtraFiles","extraFileExtensions","enableMediaInfo",*IMPORT_FIELDS}
     expected.update({
         "sonarr": {"autoUnmonitorPreviouslyDownloadedEpisodes","createEmptySeriesFolders","episodeTitleRequired"},
@@ -670,7 +670,11 @@ def preview(db, draft, docker, *, group_member=False):
         previous = INDEXER_FIELDS.get(section) if section else {**FIELDS,**current["formats"]}
         if previous and isinstance(values,dict) and (values.keys()==previous.keys() or (not section and values.keys()==FIELDS.keys())):
             values = {**before,**values}
+        if section=="imports" and isinstance(values,dict) and values.keys()=={"minimumFreeSpaceWhenImporting"}:
+            values = {**before,**values}
     after = validate(values,fields) if action == "set" else before
+    if section=="imports" and after["copyUsingHardlinks"]!=before["copyUsingHardlinks"] and config["useScriptImport"] is not False:
+        raise ValueError("Custom import scripts control the copy method.")
     if action == "set" and before == after:
         raise ValueError("No settings change to preview")
     if "connection" in current and current["connection"]["deadline"] <= time.time()+420:

@@ -1222,9 +1222,9 @@ partial class Dashboard {
         BindGroupReview(form,preview,status,changes,"RSS schedules","media");
         return form;
     }
-    const string ImportImpact="Higher reserves can block imports. Lower reserves leave less free space. Restoring this setting cannot undo imports.";
+    const string ImportImpact="Higher reserves can block imports. Hard links share file contents. Copies can use more space. Restoring settings cannot undo imports.";
     Form ReleaseLimitsSheet(bool imports=false) {
-        string section=imports?"imports":"limits",title=imports?"Import reserve":"Release limits";
+        string section=imports?"imports":"limits",title=imports?"Imports":"Release limits";
         var form=Sheet("Media apps · "+title,361);
         Action<string,int,int,int> label=(text,x,y,w)=>{
             var field=Caption(text,TextFont,Hint);
@@ -1232,7 +1232,7 @@ partial class Dashboard {
         };
         string[] keys=imports?new[]{"minimumFreeSpaceWhenImporting"}:new[]{"minimumAge","retention","maximumSize"};
         label("Application",22,13,138); label(imports?"Reserve (MB)":"Min age (min)",164,13,128);
-        if(imports) label("Least free across library folders",301,13,270);
+        if(imports) { label("Hard links",301,13,130); label("Least free",438,13,134); }
         else { label("Retention (days)",301,13,135); label("Max size (MB)",438,13,134); }
         var apps=new List<CheckBox>();
         foreach(var item in extra.Rows("apps").Where(a=>new[]{"sonarr","radarr","lidarr"}.Contains(a.Str("app")))) {
@@ -1241,16 +1241,26 @@ partial class Dashboard {
             var select=new CheckBox {Text=AppName(item.Str("app")),Tag=limits,Enabled=MediaGroupReady(item,limits)};
             select.SetBounds(D(22),D(y),D(138),D(32)); apps.Add(select); form.Controls.Add(select);
             for(int i=0;i<keys.Length;i++) label(LimitValue(keys[i],limits.Map("values").Get(keys[i])),164+i*137,y,128);
-            if(imports) label(limits.ContainsKey("leastFreeBytes")?Capacity(limits.Get("leastFreeBytes")):"Unknown",301,y,270);
+            if(imports) {
+                label(limits.Map("values").ContainsKey("copyUsingHardlinks")?Val(limits.Map("values").Get("copyUsingHardlinks")):"Unknown",301,y,130);
+                label(limits.ContainsKey("leastFreeBytes")?Capacity(limits.Get("leastFreeBytes")):"Unknown",438,y,134);
+            }
         }
-        label(imports?"New reserve":"New limits",22,180,138);
+        label(imports?"New values":"New limits",22,180,138);
         var inputs=new Dictionary<string,TextBox>();
         for(int i=0;i<keys.Length;i++) {
             var input=new TextBox {AccessibleName=LabelFor(keys[i])};
             input.SetBounds(D(164+i*137),D(182),D(124),D(30)); form.Controls.Add(input);
             inputs[keys[i]]=input;
         }
-        label(imports?"Enter MB to keep free. Library folders may share a disk.":"Blank keeps each value. Zero disables a limit.",22,215,546);
+        ComboBox links=null;
+        if(imports) {
+            links=new ComboBox {AccessibleName="Prefer hard links",DropDownStyle=ComboBoxStyle.DropDownList};
+            links.Items.AddRange(new object[]{"Keep current","Prefer links","Use copies"});
+            links.SelectedIndex=0;
+            links.SetBounds(D(301),D(182),D(132),D(30)); form.Controls.Add(links);
+        }
+        label(imports?"Blank keeps the reserve. Hard links require the same file system.":"Blank keeps each value. Zero disables a limit.",22,215,546);
         var status=Caption("",TextFont,Hint);
         status.SetBounds(D(22),D(249),D(546),D(48)); form.Controls.Add(status);
         var preview=Command(form,"Review changes",22,305,171); Accent(preview);
@@ -1259,6 +1269,7 @@ partial class Dashboard {
             preview.Enabled=false;
             changes.Clear();
             var edits=new Obj();
+            if(imports && links.SelectedIndex>0) edits["copyUsingHardlinks"]=links.SelectedIndex==1;
             foreach(var p in inputs) {
                 string text=p.Value.Text.Trim();
                 if(text=="") continue;
@@ -1279,11 +1290,12 @@ partial class Dashboard {
             }
             preview.Enabled=changes.Count>0;
             status.Text=!apps.Any(b=>b.Checked)?(apps.Any(b=>!b.Enabled)?"Review health and settings for unavailable apps.":"Choose the apps to update."):
-                edits.Count==0?(imports?"Enter a reserve in MB.":"Enter one or more limits."):changes.Count==0?"The selected apps already use these limits.":
+                edits.Count==0?(imports?"Enter a reserve or choose a copy method.":"Enter one or more limits."):changes.Count==0?"The selected apps already use these settings.":
                 "Changing "+String.Join(", ",changes.Select(c=>AppName(c.Str("app"))))+".";
         };
         foreach(var b in apps) b.CheckedChanged+=refresh;
         foreach(var input in inputs.Values) input.TextChanged+=refresh;
+        if(imports) links.SelectedIndexChanged+=refresh;
         refresh(null,EventArgs.Empty);
         BindGroupReview(form,preview,status,changes,title,"media");
         return form;
@@ -1746,6 +1758,7 @@ partial class Dashboard {
             case "autoRedownloadFailed":return "Retry failed downloads";
             case "autoRedownloadFailedFromInteractiveSearch":return "Retry interactive search selections";
             case "minimumAge":return "Minimum Usenet age (min)";
+            case "copyUsingHardlinks":return "Prefer hard links";
             case "minimumFreeSpaceWhenImporting":return "Import reserve (MB)";
             case "retention":return "Usenet retention (days)";
             case "maximumSize":return "Max release size (MB)";
@@ -1948,7 +1961,7 @@ partial class Dashboard {
             if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="resume") caption="Jellyfin · Playback progress";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
-            if(n.Str("section")=="imports") caption=AppName(n.Str("app"))+" · Import reserve";
+            if(n.Str("section")=="imports") caption=AppName(n.Str("app"))+" · Imports";
             if(n.Str("section")=="retries") caption=AppName(n.Str("app"))+" · Failed downloads";
             values=n.Map("values"); previous=n.Map("restore");
             foreach(var p in values) {

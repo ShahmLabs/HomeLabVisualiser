@@ -560,7 +560,7 @@ partial class Dashboard : Form {
                 menu.Items.Add("Failed downloads",null,delegate { using(var sheet=MediaGroupSheet(true)) sheet.ShowDialog(this); });
                 menu.Items.Add("RSS schedules",null,delegate { using(var sheet=RssGroupSheet()) sheet.ShowDialog(this); });
                 menu.Items.Add("Release limits",null,delegate { using(var sheet=ReleaseLimitsSheet()) sheet.ShowDialog(this); });
-                menu.Items.Add("Import reserve",null,delegate { using(var sheet=ReleaseLimitsSheet(true)) sheet.ShowDialog(this); });
+                menu.Items.Add("Imports",null,delegate { using(var sheet=ReleaseLimitsSheet(true)) sheet.ShowDialog(this); });
                 menu.Show(review,0,review.Height);
                 return;
             }

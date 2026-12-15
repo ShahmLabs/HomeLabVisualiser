@@ -1040,7 +1040,7 @@ def remember(adapter, approval):
     if adapter=="media" and plan.get("section")=="resume" and plan.get("action")=="set":
         view["impact"] = "Change Jellyfin playback progress rules for all users. Restoring settings cannot reverse playback history."
     if adapter=="media" and plan.get("section")=="imports":
-        view["impact"] = "Import reserve in MB. Raising it can block imports. Lowering it leaves less free space. Restoring cannot undo imports."
+        view["impact"] = "Higher reserves may block imports. Hard links share file contents. Copies may use more space. Restoring settings cannot undo imports."
     if adapter=="media" and plan.get("section")=="retries":
         view["impact"] = "Failed downloads for all users. Enabling retries can trigger searches and replacement downloads. Restoring settings cannot undo those actions."
     if adapter=="media" and plan.get("section")=="rss":
@@ -1362,14 +1362,14 @@ def tracked_draft(adapter, editor, action):
 
 @mcp.tool(annotations=READ)
 def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str,Any]:
-    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/imports for minimumFreeSpaceWhenImporting (positive whole MB), media/sonarr/retries for autoRedownloadFailed and autoRedownloadFailedFromInteractiveSearch (booleans), media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a release limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
+    """Preview shared display settings for 2-4 apps, or one section across 2-3 of Sonarr, Radarr and Lidarr. Use media/sonarr/imports for minimumFreeSpaceWhenImporting (positive whole MB) or copyUsingHardlinks (boolean), media/sonarr/retries for autoRedownloadFailed and autoRedownloadFailedFromInteractiveSearch (booleans), media/sonarr/rss for rssSyncInterval (10-120 minutes) or media/sonarr/limits for minimumAge (minutes), retention (days) and maximumSize (MB). Zero disables a release limit. Omitted fields keep each app's value. Do not mix sections. Each target must change. When WUD cannot clear the group, previewOnly returns the comparison without a fingerprint. Preview again after maintenance. No writes."""
     if not 2<=len(targets)<=4 or len(set(targets))!=len(targets) or not values:
         raise ToolError("Choose two to four different apps and at least one shared setting.")
     indexer = any(all(t in (f"media/sonarr/{s}",f"media/radarr/{s}",f"media/lidarr/{s}") for t in targets)
                   for s in ("rss","limits","imports"))
     retries = all(t in ("media/sonarr/retries","media/radarr/retries","media/lidarr/retries") for t in targets)
     if not indexer and not retries and any(t not in ("media/sonarr","media/radarr","media/lidarr","media/prowlarr") for t in targets):
-        raise ToolError("Choose one section across supported apps. Use display, retries, RSS, import reserve or release limits.")
+        raise ToolError("Choose one section across supported apps. Use display, retries, RSS, imports or release limits.")
     index = api("registry")
     changes = []
     for target in targets:
@@ -1377,11 +1377,13 @@ def homelab_preview_media(targets: list[str], values: dict[str,Any]) -> dict[str
         if not editor or editor.get("sourceChanged"):
             raise ToolError(f"Refresh the settings for {target}.")
         rules = {r["key"]:r for r in index["rows"] if r["target"]==target and r["access"]=="Edit"}
-        if indexer:
-            if any(k not in rules or "min" not in rules[k] or type(v) is not int or not rules[k]["min"]<=v<=rules[k]["max"] for k,v in values.items()):
-                raise ToolError(f"Review the editable keys and whole-number ranges for {target}.")
-        elif any(not any(type(v)==type(x) and v==x for x in rules.get(k,{}).get("choices",[])) for k,v in values.items()):
-            raise ToolError(f"Review editable choices for {target}.")
+        for k,v in values.items():
+            rule = rules.get(k,{})
+            if "min" in rule:
+                if type(v) is not int or not rule["min"]<=v<=rule["max"]:
+                    raise ToolError(f"Review the whole-number ranges for {target}.")
+            elif not any(type(v)==type(x) and v==x for x in rule.get("choices",[])):
+                raise ToolError(f"Review editable choices for {target}.")
         after = {**editor["values"],**values}
         if after==editor["values"]:
             raise ToolError(f"No changes for {target}. Omit it and preview again.")

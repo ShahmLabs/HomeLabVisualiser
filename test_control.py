@@ -2127,8 +2127,17 @@ class MediaSettings(unittest.TestCase):
         result = media.apply(self.db,approval,self.docker)
         self.assertEqual(self.imports,{**original,**draft["values"]})
         undo = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),self.docker)
-        media.apply(self.db,undo,self.docker)
+        restored = media.apply(self.db,undo,self.docker)
         self.assertEqual(self.imports,original)
+        draft.update(revision=restored["id"],values=dict(row["values"],copyUsingHardlinks=False))
+        change = media.preview(self.db,draft,self.docker)
+        media.apply(self.db,change,self.docker)
+        self.assertEqual(self.imports,{**original,"copyUsingHardlinks":False})
+        self.imports["useScriptImport"] = True
+        current,_ = media.verified_read(self.db,"sonarr",self.docker,"imports")
+        with self.assertRaisesRegex(ValueError,"Custom import"):
+            media.preview(self.db,dict(draft,revision=control.latest(self.db,"media/sonarr/imports")[0],
+                source=current["source"],values=row["values"]),self.docker)
 
     def test_download_retries_preserve_unrelated_fields_and_reject_changed_source(self):
         self.download = dict(id=1,downloadClientWorkingFolders="private",enableCompletedDownloadHandling=True,

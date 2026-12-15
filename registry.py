@@ -690,8 +690,9 @@ def read(db, docker, snapshot, variables_only=False):
                         if key not in rules and not (name == "qbittorrent" and key in ("downloads","uploads","active","queue")):
                             continue
                         edit = item["supported"] and key in rules
-                        scope = {"rss":"RSS","limits":"Release limits","retries":"Failed downloads","imports":"Import reserve"}.get(section,"Application")
+                        scope = {"rss":"RSS","limits":"Release limits","retries":"Failed downloads","imports":"Imports"}.get(section,"Application")
                         impact = {"minimumAge":"Delay new Usenet releases. Zero disables the delay.",
+                                  "copyUsingHardlinks":"Prefer hard links for eligible imports. Copies use more space. Linked files share content.",
                                   "minimumFreeSpaceWhenImporting":"Free space to keep in MB. A higher reserve can block imports.",
                                   "autoRedownloadFailed":"Search for replacements after failed downloads.",
                                   "autoRedownloadFailedFromInteractiveSearch":"Retry failed downloads selected through interactive search.",

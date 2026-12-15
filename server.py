@@ -55,6 +55,10 @@ def inventory_graph(source,rows):
         projects = compose.deployment_map()
         for row in rows:
             service = f"{row[6]}/{row[7]}"
+            if service in (deployment.PHOTO_APP,deployment.PHOTO_DB):
+                peer = deployment.photo_peer(row,rows,"start" if row[4]=="exited" else "restart")
+                if peer and "reason" in peer:
+                    result["nodes"]["container:"+row[0]]["powerBlocker"] = peer
             if service in deployment.MAPPED_RUNTIME:
                 node = result["nodes"]["container:"+row[0]]
                 if (deployment.single_service(row,rows) and deployment.standard_policy(row)
@@ -197,7 +201,8 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     containers = sources.get("Docker",{}).get("nodes",{})
     if containers:
         def add_power(node,target):
-            node.pop("powerBlocker",None)
+            if target not in (deployment.PHOTO_DB,deployment.PHOTO_APP):
+                node.pop("powerBlocker",None)
             if node.get("state") in ("running","exited") and node.get("health") and not node.get("privileged"):
                 last = control.latest(db,"power/"+target)
                 node["powerActions"] = (["adopt"] if last and last[2]=="Recovery required" else
@@ -214,6 +219,9 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
                     service = edge["a"][8:]
                     if service in deployment.RESTART_SERVICES or deployment.MAPPED_RUNTIME[service][1] is not None:
                         add_power(node,service)
+                        if node.get("powerBlocker") and service in (deployment.PHOTO_APP,deployment.PHOTO_DB):
+                            node["powerActions"] = [a for a in node.get("powerActions",[]) if a=="adopt"
+                                                    or service==deployment.PHOTO_APP and a=="stop"]
         for _,target,body,status in deployment.latest_projects(db):
             if status in ("Verified","Rolled back"):
                 plan = json.loads(body)

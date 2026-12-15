@@ -22,13 +22,16 @@ from settings import sign
 
 OWNER = "io.homelab.visualizer.owner"
 NAME = r"hv-[a-z][a-z0-9-]{0,31}"
+PHOTO_APP = "standalone-migration/photoprism"
+PHOTO_DB = "standalone-migration/photoprism-mariadb"
 RESTART_SERVICES = {
     "dashboarr/dashboarr-backend",
-    "standalone-migration/qbittorrent","standalone-migration/photoprism","standalone-migration/flaresolverr",
+    "standalone-migration/qbittorrent",PHOTO_APP,"standalone-migration/flaresolverr",
     "unowned-services/prowlarr","unowned-services/sonarr","unowned-services/radarr","unowned-services/lidarr",
     "unowned-services/audiobookshelf","unowned-services/seerr","unowned-services/kavita",
 }
 MAPPED_RUNTIME = {
+    PHOTO_DB: ("photoprism-mariadb","PhotoPrism will lose database access. Active transactions may roll back."),
     # No interruption notice means policy changes only. The workload owner controls power.
     "local-webui/open-webui": ("open-webui",None),
     "whispersubs-worker/whisper-subs-worker": ("local-whispersubs-gpu-worker",None),
@@ -1070,12 +1073,53 @@ def standard_policy(row):
     return row[22] in POLICIES and row[31]==0 and row[32] is False
 
 
+def photo_peer(row,rows,action):
+    service = f"{row[6]}/{row[7]}"
+    if service==PHOTO_DB and action in ("stop","restart"):
+        peer,reason = "photoprism","Stop PhotoPrism before interrupting its database."
+    elif service==PHOTO_APP and action in ("start","restart"):
+        peer,reason = "photoprism-mariadb","Start MariaDB and wait for a healthy check before starting PhotoPrism."
+    else:
+        return None
+    other = next((r for r in rows if r[6:8]==[row[6],peer]),None)
+    if not single_service(other,rows) or other[1]!="/"+peer:
+        return dict(service=peer,reason=f"Verify the identity of {peer} before continuing.")
+    result = dict(service=peer,uid="container:"+other[0])
+    ready = other[4]=="exited" if service==PHOTO_DB else other[4:6]==["running","healthy"]
+    if not ready:
+        result["reason"] = reason
+    return result
+
+
 def runtime_owner(row,projects):
     service = f"{row[6]}/{row[7]}"
     if row[1]!="/"+MAPPED_RUNTIME[service][0] or not row[15] or row[8]:
         return None
     paths = [Path(p) for p in row[15].split(",")]
     owner = mapping.owner_files(projects.get(row[6]),row[7],paths)
+    if service==PHOTO_DB:
+        # Docker still labels this instance with the pre-rename migration document.
+        folder = mapping.ROOTS[0]/row[6]
+        if (paths!=[folder/"stage-20261123-155616"/"compose.generated.json"]
+                or row[19]!="7ed3569dea1240aee47b01ea554465493637e74e7b4365dea5c96a8db68dcdc3"
+                or row[2]!="sha256:f4054da26e3a9dd6c8b5cc97363e544408b15c0fb369d7359c25dc04826eb6e1"
+                or owner["state"]!="Different file chain" or len(row[11] or [])!=1):
+            return None
+        try:
+            mapped = list(map(Path,owner["files"]))
+            mount = row[11][0]
+            if (mapped[0]!=folder/"compose.canonical.json" or mount["Type"]!="volume" or not mount["RW"]
+                    or network.read_config(paths[0])[1]!="00cf7513a89ca38b0e6fa0fff3c4e224bc9b54a56d26ffab50245353a47f52fd"):
+                return None
+            spec = json.loads(network.read_config(mapped[0])[0])["services"][row[7]]
+            if (spec["image"]!=row[3] or spec["container_name"]!=row[7] or spec.get("depends_on")
+                    or mount["Destination"]!="/var/lib/mysql" or not mount.get("Name")
+                    or spec["volumes"]!=[dict(type="volume",source=mount["Name"],target="/var/lib/mysql",read_only=False)]
+                    or any(row[7] in json.loads(network.read_config(p)[0])["services"] for p in mapped[1:])):
+                return None
+            return owner["digest"]
+        except maintenance.READ_ERRORS:
+            return None
     if "compose/"+service==PROXY:
         # This container was renamed in place. Docker still records its original three files.
         if (row[2]!="sha256:04a9d0835560b9719ab577275f84fe1f713298a1c1e2bdefa034b87f10e062e1"
@@ -1114,6 +1158,10 @@ def service_state(uid,db=None,action=None,rows=None):
         raise ValueError("Custom retry limits and auto-removal require the Compose owner.")
     identity = dict(uid=uid,name=row[1].lstrip("/"),image=row[2],config=row[19],started=row[14],
                     restarts=row[13],target=f"restart/{row[6]}/{row[7]}")
+    if peer:=photo_peer(row,rows,action):
+        if "reason" in peer:
+            raise ValueError(peer["reason"])
+        identity["peer"] = peer["uid"]
     if service in MAPPED_RUNTIME:
         identity.update(ownerDigest=owner,interruption=MAPPED_RUNTIME[service][1])
     if version is not None:
@@ -2059,7 +2107,7 @@ def pocket_probe_plan(db,rows,draft,restore):
     return plan,original,candidate.encode(),[path],model,[stamp]
 
 
-PHOTO_SERVICE = "compose/standalone-migration/photoprism"
+PHOTO_SERVICE = "compose/"+PHOTO_APP
 PHOTO_TARGET = "config/photoprism/options"
 PHOTO_PATH = Path("D:/Docker/Volumes/photoprism/config/options.yml")
 PHOTO_FIELDS = {"ThumbSize":"PHOTOPRISM_THUMB_SIZE","ThumbSizeUncached":"PHOTOPRISM_THUMB_SIZE_UNCACHED"}

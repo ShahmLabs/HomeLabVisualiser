@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.249
+# Homelab Visualizer 0.250
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -611,9 +611,9 @@ Use `homelab_preview(target="idle/flaresolverr", values={"enabled":true})` and a
 
 ### Start, stop and restart
 
-Open **Containers → Manage** on a visualizer-deployed service or one of the twenty existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
+Open **Containers → Manage** on a visualizer-deployed service or one of the 21 existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
 
-On a saved stack, **Service settings** keeps the original CPU, memory, restart policy and environment editor. For a service with dependencies, start its dependencies first and wait for Docker health. Stop dependent services before stopping or restarting their dependency. The detail view names the next service. Use **Manage → Open** to select it. MCP supplies the reason and component ID in `powerBlocker`. This covers declared Compose dependencies only.
+On a saved stack, **Service settings** keeps the original CPU, memory, restart policy and environment editor. For a service with dependencies, start its dependencies first and wait for Docker health. Stop dependent services before stopping or restarting their dependency. The detail view names the next service. Use **Manage → Open** to select it. MCP supplies the reason and component ID in `powerBlocker`. Saved stacks use declared Compose dependencies. The existing PhotoPrism installation has a separate check for MariaDB.
 
 The collector rechecks Docker identity, Compose hash, start time, health and policy under maintenance locks. Stop and restart request graceful shutdown without a forced kill. A timeout can leave Docker processing the operation. Check History and Docker before retrying. After an uncertain result, wait for the approval to expire and the operation to settle, then use **Manage → Accept current state**. This records the observed state without sending another Docker command. Start and restart require a new start time and healthy Docker status for verification. A separate inverse operation can change availability but cannot recover interrupted work.
 
@@ -623,9 +623,11 @@ MCP lists `powerActions` on eligible containers. Use `homelab_preview_container_
 
 Open **Containers**, inspect a healthy service, then choose **Manage → Restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
 
-Nine services have runtime controls tied to the deployment map. These are Nginx Proxy Manager, Uptime Kuma, CoreDNS, PostgreSQL and Redis in local-databases, both RustDesk servers, WUD and its event watcher. Check the interruption warning before stopping or restarting them. Keep independent access when working on DNS or remote access. Other clients and jobs are not stopped automatically.
+Ten services have runtime controls tied to the deployment map. These are Nginx Proxy Manager, Uptime Kuma, CoreDNS, PostgreSQL and Redis in local-databases, PhotoPrism’s MariaDB, both RustDesk servers, WUD and its event watcher. Check the interruption warning before stopping or restarting them. Keep independent access when working on DNS or remote access. Other clients and jobs are not stopped automatically.
 
-The dashboard checks the container name, project, service, single instance, policy and ordered file list. It requires no declared upstream Compose dependencies on these nine containers. A changed file or map entry invalidates the signed preview. Docker labels supply comparison data only. These controls leave the saved files unchanged.
+The dashboard checks the container name, project, service, single instance, policy and ordered file list. It requires no declared upstream Compose dependencies on these ten containers. A changed file or map entry invalidates the signed preview. Docker labels supply comparison data only. These controls leave the saved files unchanged.
+
+Stop PhotoPrism before stopping or restarting its MariaDB container. Start MariaDB and wait for a healthy check before starting or restarting PhotoPrism. The app rechecks the other container’s identity and state before running the command. The database still references an earlier migration file. Controls require the reviewed migration hash, image and creation hash, matching canonical name and data volume, and no database settings in later overrides. These runtime actions never recreate the database.
 
 Nginx Proxy Manager was renamed after creation. Its runtime controls require the reviewed image and creation hash, Docker’s three original files, and the mapped rename override. Restart and stop can interrupt every proxied site. Runtime commands address the existing container ID. Recreation remains unavailable.
 

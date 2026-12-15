@@ -306,6 +306,41 @@ class InventoryTests(unittest.TestCase):
         removed = self.collect(lambda: [])
         self.assertEqual(removed["incidents"][0]["outcome"], "No longer observed")
 
+    def test_photo_power_requires_order_and_rechecks_peer_when_applying(self):
+        from unittest.mock import patch
+        import deployment
+        def member(key):
+            return [key,"/"+key,"image","tag","running","healthy","standalone-migration",key,"",{}, {},[],[],0,
+                    "start","compose.json",[],False,[None],"b"*64,0,0,"unless-stopped"]+[None]*7+[[None],0,False]
+        app,db = member("photoprism"),member("photoprism-mariadb")
+        rows = [app,db]
+        def nodes():
+            result = self.collect(lambda:rows)["sources"]["Docker"]["nodes"]
+            return result["container:photoprism"],result["container:photoprism-mariadb"]
+        self.enterContext(patch.object(deployment,"runtime_owner",return_value="verified"))
+        self.enterContext(patch.object(deployment,"docker",return_value=rows))
+        self.enterContext(patch.object(deployment,"check_locks"))
+        command = self.enterContext(patch.object(deployment,"run_power"))
+        uid = "container:photoprism-mariadb"
+        self.assertEqual(nodes()[1]["powerActions"],[])
+        self.assertEqual(nodes()[1]["powerBlocker"]["uid"],"container:photoprism")
+        with self.assertRaisesRegex(ValueError,"Stop PhotoPrism"):
+            deployment.power_plan(self.db,uid,"restart")
+        app[4] = "exited"
+        self.assertIn("restart",nodes()[1]["powerActions"])
+        approval = deployment.power_preview(self.db,dict(uid=uid,action="restart"))
+        app[0] = "replacement"
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            deployment.power_apply(self.db,dict(approval,confirm=db[7]))
+        command.assert_not_called()
+        app[0],db[5] = "photoprism","starting"
+        self.assertEqual(nodes()[0]["powerActions"],[])
+        db[5] = "healthy"
+        self.assertEqual(nodes()[0]["powerActions"],["start"])
+        rows.pop()
+        with self.assertRaisesRegex(ValueError,"Verify the identity"):
+            deployment.power_plan(self.db,"container:photoprism","start")
+
     def test_managed_power_follows_receipt_ids_and_dependency_health(self):
         plan = dict(after={"web":{"depends_on":["db"]},"db":{}},verified={"containers":{"web":"a","db":"b"}})
         self.db.execute("INSERT INTO control_changes(target,plan,outcome) VALUES('deploy/hv-demo',?,'Verified')",

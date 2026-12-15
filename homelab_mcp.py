@@ -427,7 +427,9 @@ def inventory(snap):
             if n["kind"]=="container":
                 rows[uid].update(fields(n,"restarts restartWindow gpuRequest restartPolicy restartTarget powerActions mappedRuntime runtimeBlocker stack stackService"))
                 if blocker:=n.get("powerBlocker"):
-                    rows[uid]["powerBlocker"] = dict(fields(blocker,"service reason"),componentId=reference(blocker["uid"]))
+                    rows[uid]["powerBlocker"] = fields(blocker,"service reason")
+                    if blocker.get("uid"):
+                        rows[uid]["powerBlocker"]["componentId"] = reference(blocker["uid"])
                 if status=="Current" and uid in samples:
                     sample = samples[uid]
                     rows[uid]["resources"] = dict(observed=stats["observed"],cpuPercent=sample.get("cpu"),

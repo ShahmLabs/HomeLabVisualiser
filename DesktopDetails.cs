@@ -841,6 +841,17 @@ partial class Dashboard {
                     var failure=n.Map("taskFailure");
                     if(error!="") show(failure.Str("event","Task result"),TaskResult(error,true));
                     else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
+                    if(failure.ContainsKey("compaction")) {
+                        var recovery=failure.Map("compaction");
+                        show("Cleanup log","Stopped before compaction while waiting for "+recovery.Str("blocker"));
+                        show("Recovery log",recovery.Str("restored")+" of "+recovery.Str("paused")+" tasks restored    ·    "+
+                            (recovery.Yes("engineResponded")?"Engine responded":"Engine recovery unconfirmed"));
+                        const string host=@"task:\Docker Desktop Autostart";
+                        if(nodes.ContainsKey(host)) action("Autostart task",138,()=>{
+                            board.SelectedItem="Scheduled tasks";
+                            Navigate("Operations",selectId:host);
+                        });
+                    }
                     if(failure.ContainsKey("check")) show("Check next",failure.Str("check"));
                 }
             } else if(page=="Verification") {

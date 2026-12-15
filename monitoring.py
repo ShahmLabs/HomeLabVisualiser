@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, scheduler_records, update_failures
+from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, vhdx_evidence, scheduler_records, update_failures
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -450,6 +450,9 @@ def task_failure(run):
                 failure["reason"] = message
             if code in (0x80070002,0x80070003) and event["label"] in ("Start failed","Action launch failed"):
                 failure["check"] = "Check the scheduled executable and working folder under the task account."
+        if evidence:=run.get("compaction"):
+            failure.update(reason="Docker Autostart blocked cleanup",compaction=evidence,
+                           check="Check the Autostart action and HEVC and WUD schedules before compaction.")
         return failure
 
 
@@ -728,7 +731,7 @@ def task_runs(current, old, windows=None):
     current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
     timeline = current["records"]
     known = {n["name"] for n in (windows or {}).get("nodes",{}).values() if n.get("kind")=="task"}
-    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc")):
+    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx")):
         if name not in known:
             continue
         # Keep nightly evidence separate so frequent tasks cannot evict it or move the event cursor.
@@ -794,6 +797,7 @@ def task_runs(current, old, windows=None):
         current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),passes=len(records)-len(holds),
             timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
             latest=max((h["at"] for h in holds),default=None))
+    vhdx_evidence(current["runs"].get(VHDX_TASK,[]))
     hevc_evidence(current["runs"].get(HEVC_TASK,[]),current["observed"])
     if upgrades:=current["runs"].get(UPDATE_TASK):
         previous = old.get("runs",{}).get(UPDATE_TASK,[])

@@ -345,6 +345,40 @@ def user_package_versions(runs):
                 item["userVersion"] = registrations[package]
 
 
+VHDX_TASK = r"\Custom - Docker VHDX - Monthly Cleanup & Compaction"
+VHDX_LOG = Path("D:/Docker/Maintenance/VHDX/coordination.log")
+
+
+def vhdx_evidence(runs):
+    failed = [r for r in runs if r.get("outcome")=="Action needs review" and "durationMs" in r]
+    if not failed:
+        return
+    try:
+        if not VHDX_LOG.is_file() or VHDX_LOG.resolve(strict=True)!=VHDX_LOG:
+            return
+        with VHDX_LOG.open("rb") as stream:
+            size = stream.seek(0,2)
+            stream.seek(max(0,size-131072))
+            lines = stream.read(131072).decode("utf-8-sig",errors="replace").splitlines()
+        entries = [(int(datetime.strptime(line[:19],"%Y-%m-%d %H:%M:%S").timestamp()),line[22:])
+                   for line in lines if line[19:22]==" | "]
+    except (OSError,ValueError,OverflowError):
+        return
+    for run in failed:
+        start,end = run["start"]//1000,run["end"]//1000
+        messages = [message for at,message in entries if start<=at<=end]
+        if (not messages or messages[0]!="=== COORDINATED MAINTENANCE START ===" or
+                messages[-1]!="=== COORDINATED MAINTENANCE FINISHED ===" or
+                messages.count(messages[0])!=1 or messages.count(messages[-1])!=1 or
+                "FAILED: Watchdogs did not drain: PIDs=; tasks=Docker Desktop Autostart" not in messages or
+                "Recovery tasks paused. Starting core maintenance." in messages):
+            continue
+        paused = {m[8:] for m in messages if m.startswith("Paused: ")}
+        restored = {m[10:] for m in messages if m.startswith("Restored: ")}
+        run["compaction"] = dict(blocker="Docker Desktop Autostart",paused=len(paused),
+                                 restored=len(paused & restored),engineResponded="Docker Engine is responding." in messages)
+
+
 HEVC_TASK = r"\Custom - Media - HEVC Unattended Coordinator"
 HEVC_LOGS = Path("D:/Docker/Automation/Media-HEVC-Worker/Logs/Unattended")
 
@@ -1080,7 +1114,7 @@ def scheduler_records(anchor,*,task=None):
     api.EvtQuery.restype = wintypes.HANDLE
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
-    if task in (UPDATE_TASK,HEVC_TASK):
+    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK):
         query += f"[EventData[Data[@Name='TaskName']='{task}']]"
     handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
     if not handle:

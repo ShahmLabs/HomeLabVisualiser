@@ -474,10 +474,12 @@ class Jellyfin:
             """,timeout=5)
             if owner.strip()!="Verified" or Jellyfin.endpoint(None)!=binding:
                 raise ValueError
+            headers = {"Authorization": 'MediaBrowser Client="Homelab Visualizer", Device="Windows", '
+                       'DeviceId="HomelabVisualizer", Version="1.0", Token="'+key+'"'}
             def fetch(path):
-                conn.request("GET",path,headers={"X-Emby-Token":key})
+                conn.request("GET",path,headers=headers)
                 reply = conn.getresponse()
-                if reply.status!=200 or reply.headers.get_content_type()!="application/json":
+                if reply.status!=200:
                     raise ValueError
                 body = reply.read(1048577)
                 if len(body)>1048576:
@@ -500,8 +502,8 @@ class Jellyfin:
                         or expires and time.time()>=expires):
                     raise ValueError
                 conn.request("POST","/System/Configuration",json.dumps(after,allow_nan=False).encode(),
-                             {"X-Emby-Token":key,"Content-Type":"application/json"})
-                if conn.getresponse().status!=204:
+                             {**headers,"Content-Type":"application/json"})
+                if conn.getresponse().status not in (200,204):
                     raise ValueError
             return (live,config) if internal else live
         finally:

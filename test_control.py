@@ -2649,6 +2649,13 @@ class NativeMediaRequest(unittest.TestCase):
             self.assertEqual(result["runtime"],stored)
             self.assertEqual((result["sessions"],result["playback"]),(1,1))
             self.assertNotIn("private",str(result))
+            self.assertIn('Token="private"',conn.request.call_args.kwargs["headers"]["Authorization"])
+            payload = json.dumps(stored).encode()
+            for status in (200,204):
+                reply.read.side_effect = [payload,b'[]',payload]
+                conn.getresponse.side_effect = [reply,reply,reply,type("Write",(),{"status":status})()]
+                media.Jellyfin.authenticate(binding,stored,"private",change=(stored,stored,None))
+                self.assertIn('Token="private"',conn.request.call_args.args[-1]["Authorization"])
 
     def test_jellyfin_resume_rechecks_playback_preserves_other_settings_and_restores(self):
         import time

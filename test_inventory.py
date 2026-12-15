@@ -478,6 +478,24 @@ class InventoryTests(unittest.TestCase):
         sources["Backups"]["pending"] = True
         self.assertIsNone(guide())
 
+    def test_dependency_lead_survives_recovery_and_expires_with_incident(self):
+        app = ["id","/web","image","web:v1","running","healthy","demo","web","db:service_healthy",{}, {},[],[],0,"a"]
+        db = ["data","/db","image","db:v1","running","unhealthy","demo","db","",{}, {},[],[],0,"a"]
+        def incidents():
+            return {r["uid"]:r for r in self.collect(lambda:[app,db])["incidents"]}
+        incidents()
+        app[5] = "unhealthy"
+        rows = incidents()
+        lead = rows["container:id"]["finding"]
+        self.assertEqual((lead["confidence"],lead["incident"]),("Possible",rows["container:data"]["id"]))
+        app[5] = db[5] = "healthy"
+        app[8] = ""
+        recovered = incidents()["container:id"]
+        self.assertEqual(recovered["outcome"],"Recovered")
+        self.assertEqual(recovered["finding"],lead)
+        self.db.execute("DELETE FROM incidents WHERE id=?",(recovered["id"],))
+        self.assertIsNone(self.db.execute("SELECT 1 FROM incident_findings").fetchone())
+
     def test_service_reliability_separates_missing_checks_and_restarts(self):
         app = ["id", "/web","image","web:v1","running",None,"demo","web","db:service_healthy",{}, {},[],[],0,"a"]
         db = ["data","/db","image","db:v1","running","healthy","demo","db","",{}, {},[],[],0,"a"]
@@ -784,7 +802,7 @@ class InventoryTests(unittest.TestCase):
         pressure = dict(monitor,id=3,source="Stats",uid="container:c")
         proxy = dict(observed=now,nodes={"p":dict(kind="proxy")},
                      edges=[dict(a="p",b="container:c",relation="proxies to")])
-        kuma = dict(observed=now,nodes={"monitor:1":dict(kind="monitor",state="down")},
+        kuma = dict(observed=now,nodes={"monitor:1":dict(kind="monitor",state="down",heartbeat=now,intervalSeconds=30)},
                     edges=[dict(a="monitor:1",b="p",relation="possible monitor target")])
         docker = dict(observed=now,nodes={"container:c":dict(kind="container",health="healthy")})
         events = [dict(uid="monitor:1",change="configuration changed",observed=t) for t in [now-15,now-5]]
@@ -799,6 +817,8 @@ class InventoryTests(unittest.TestCase):
         current, closed, other = report()
         self.assertEqual([e["action"] for e in current["dockerEvents"]],["health_status: healthy","start","oom"])
         self.assertEqual(current["dockerEvents"],other["dockerEvents"])
+        self.assertIn("healthy",current["finding"]["contradiction"])
+        self.assertEqual(current["finding"]["confidence"],"Possible")
         self.assertEqual(current["possibleTarget"],dict(uid="container:c",via="proxy",probe="healthy"))
         self.assertEqual(current["priorOpenings"],1)
         self.assertEqual(current["changeAt"],now-15)

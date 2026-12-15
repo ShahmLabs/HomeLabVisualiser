@@ -40,6 +40,11 @@ def initialize(db):
             symptom TEXT, opened REAL, last_seen REAL, ended REAL, outcome TEXT
         );
         CREATE UNIQUE INDEX IF NOT EXISTS active ON incidents(source, uid) WHERE ended IS NULL;
+        CREATE TABLE IF NOT EXISTS incident_findings(
+            incident INTEGER PRIMARY KEY, opened REAL NOT NULL, body TEXT NOT NULL
+        );
+        CREATE TRIGGER IF NOT EXISTS expire_finding AFTER DELETE ON incidents
+        BEGIN DELETE FROM incident_findings WHERE incident=OLD.id; END;
         CREATE TABLE IF NOT EXISTS hourly(
             hour INTEGER, uid TEXT, metric TEXT, total REAL, count INTEGER, PRIMARY KEY(hour,uid,metric)
         );
@@ -661,6 +666,89 @@ def notification_evidence(runs, failure):
         failure.update(programState="Unknown",check="Verify access to the Windows notification executable.")
 
 
+def incident_findings(snapshot, active, db):
+    """Keep the first supported lead, including disagreement, without reinterpreting closed cases."""
+    sources = snapshot["sources"]
+    docker = sources.get("Docker",{})
+    windows = sources.get("Windows",{})
+    pending = [r for r in active if "finding" not in r]
+    if not pending:
+        return
+    failures = {}
+    for row in active:
+        source = sources.get(row["source"],{})
+        if (row["source"] in ("Docker","Windows") and not source.get("reused")
+                and fresh(snapshot,source) and source["observed"]==row["last_seen"]):
+            failures[row["uid"]] = row
+    paths = defaultdict(set)
+    if failures:
+        instances, required = compose_dependencies(docker)
+        for service,deps in required.items():
+            for dep in deps:
+                if len(instances[dep])==1:
+                    for uid in instances[service]:
+                        paths[uid].add(instances[dep][0])
+        for edge in windows.get("edges",[]):
+            if edge["relation"]=="requires service":
+                paths[edge["a"]].add(edge["b"])
+    inserts = []
+    for row in pending:
+        uid,source = row["uid"],row["source"]
+        owner = sources.get({"Restarts":"Docker","Latency":"Kuma"}.get(source,source),{})
+        if not fresh(snapshot,owner) or owner.get("reused"):
+            continue
+        if row["last_seen"]!=owner["observed"] and not (source=="Latency" and row.get("evidenceAt")):
+            continue
+        node = owner.get("nodes",{}).get(uid,{})
+        target = row.get("possibleTarget",{})
+        if target and (docker.get("reused") or target["via"]=="proxy" and sources["Proxy"].get("reused")):
+            continue
+        if source=="Kuma" and (not node.get("heartbeat") or not 0<=owner["observed"]-node["heartbeat"]<=2*node.get("intervalSeconds",0)):
+            continue
+        finding = dict(captured=time.time(),confidence="Possible")
+        failure = row.get("taskFailure",{})
+        oom = next((e for e in row.get("dockerEvents",[]) if e["action"]=="oom"),None)
+        if source=="WUD" and node.get("timeout") and node.get("waitingFor"):
+            labels = {HEVC_TASK[1:]:"HEVC coordinator",SYNC_TASK[1:]:"WhisperSubs Kuma sync","AWAC-Mobile-Web":"AWAC Mobile Web"}
+            waits = [labels[k] for k in node["waitingFor"] if k in labels]
+            if not waits:
+                continue
+            finding.update(candidate="Readiness timeout",confidence="Reported",at=node["finished"],
+                basis="The update report named "+", ".join(waits)+".",
+                check="Compare the reported wait window with task runs. A named task may have finished since then.")
+        elif failure.get("reason"):
+            finding.update(candidate=failure["reason"],confidence="Reported",at=row["evidenceAt"],
+                basis=f"Task event {failure['record']} returned {failure['result']}.",
+                check=failure.get("check","Review the task action and account before retrying."))
+        elif oom and not docker.get("reused"):
+            finding.update(candidate="Container memory pressure",at=oom["observed"],
+                basis=f"Docker recorded an out-of-memory event before onset (event {oom['sequence']}).",
+                check="Compare RAM usage, memory limits and restart times around this event.")
+        else:
+            affected = target.get("uid",uid)
+            if not target and affected not in failures:
+                continue
+            deps = [failures[k] for k in paths.get(affected,()) if k in failures
+                    and k!=affected and 0<=row["opened"]-failures[k]["opened"]<=900]
+            if not deps:
+                continue
+            dep = max(deps,key=lambda r:(r["opened"],r["id"]))
+            finding.update(candidate="Dependency failure",at=dep["opened"],incident=dep["id"],
+                basis=f"{dep['name'][:100]} had a failure at onset or up to 15 minutes earlier.",
+                check="Verify the dependency path and compare logs. A startup requirement may differ from runtime use.")
+        if target:
+            finding["route"] = "Possible target via "+target["via"]
+            if target["probe"]=="healthy":
+                finding["contradiction"] = "Docker reported a healthy container. The monitor may check a different path."
+        row["finding"] = finding
+        inserts.append((row["id"],row["opened"],json.dumps(finding,separators=(",",":"))))
+    if db is not None and inserts:
+        with db:
+            db.executemany("""INSERT OR IGNORE INTO incident_findings
+                SELECT id,opened,? FROM incidents WHERE id=? AND opened=? AND ended IS NULL""",
+                ((body,key,opened) for key,opened,body in inserts))
+
+
 def incident_context(snapshot,db=None):
     """Link open observations at scan time. Never project today's route onto closed incidents."""
     sources = snapshot["sources"]
@@ -763,6 +851,7 @@ def incident_context(snapshot,db=None):
                     # Preserve a memory kill even when subsequent start and health events fill the list.
                     oom = next((e for e in nearby if e["action"]=="oom"),None)
                     incident["dockerEvents"] = nearby[:2]+[oom] if oom and oom not in nearby[:3] else nearby[:3]
+    incident_findings(snapshot,active,db)
     for members in groups.values():
         if len(members)>1:
             for row in members:
@@ -783,6 +872,17 @@ def acknowledge(db, request):
     return dict(acknowledged=now)
 
 
+def compose_dependencies(current):
+    instances = defaultdict(list)
+    dependencies = defaultdict(set)
+    for edge in current.get("edges",[]):
+        if edge["relation"] == "instantiated by":
+            instances[edge["a"]].append(edge["b"])
+        elif edge["relation"] == "depends on":
+            dependencies[edge["a"]].add(edge["b"])
+    return instances,dependencies
+
+
 def service_readings(db, current, old, settings, readings):
     contiguous = (0 < current["observed"]-old.get("observed",0) <= 2*settings["pollSeconds"]+30
                   and not db.execute("""SELECT 1 FROM incidents WHERE source='Docker'
@@ -797,13 +897,7 @@ def service_readings(db, current, old, settings, readings):
         db.execute("UPDATE incidents SET ended=?,outcome=? WHERE source='Restarts' AND ended IS NULL",(now,outcome))
     prior_windows = old.get("restartWindows",{})
     windows = current["restartWindows"] = {}
-    instances = defaultdict(list)
-    dependencies = defaultdict(set)
-    for edge in current["edges"]:
-        if edge["relation"] == "instantiated by":
-            instances[edge["a"]].append(edge["b"])
-        elif edge["relation"] == "depends on":
-            dependencies[edge["a"]].add(edge["b"])
+    instances,dependencies = compose_dependencies(current)
     for uid,node in current["nodes"].items():
         if node["kind"] != "container":
             continue
@@ -1021,11 +1115,18 @@ def history(db, snapshot=None):
             "SELECT uid, observed, cpu, memory FROM samples WHERE observed >= ? ORDER BY observed",
             (now - 3600,)):
         trends.setdefault(uid, []).append([observed, cpu, memory])
-    rows = db.execute("""SELECT incidents.*, acknowledged FROM incidents LEFT JOIN acknowledgments a
+    rows = db.execute("""SELECT incidents.*, acknowledged, f.body FROM incidents LEFT JOIN acknowledgments a
                          ON incidents.id=a.incident AND incidents.opened=a.opened
+                         LEFT JOIN incident_findings f ON incidents.id=f.incident AND incidents.opened=f.opened
                          ORDER BY ended IS NULL DESC, coalesce(ended, last_seen) DESC""")
     keys = [c[0] for c in rows.description]
-    return dict(trends=trends, summaries=estimates, incidents=[dict(zip(keys, row)) for row in rows])
+    incidents = []
+    for row in rows:
+        item = dict(zip(keys,row))
+        if body:=item.pop("body"):
+            item["finding"] = json.loads(body)
+        incidents.append(item)
+    return dict(trends=trends,summaries=estimates,incidents=incidents)
 
 
 TRIGGERS = {107:"Time trigger", 110:"User launch", 118:"System startup", 119:"User logon"}

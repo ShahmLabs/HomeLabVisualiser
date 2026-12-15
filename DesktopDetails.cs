@@ -871,6 +871,16 @@ partial class Dashboard {
     }
 
     void IncidentEvidence(Form f,Obj incident,Action<string,string> show,Action<string,int,Action> action) {
+        var finding=incident.Map("finding");
+        if(finding.Count>0) {
+            var evidence=DetailPage(f,"First finding");
+            Fact(evidence,finding.Str("confidence"),finding.Str("candidate"));
+            Fact(evidence,"Evidence",finding.Str("basis")+"\n"+When(finding.Get("at")));
+            if(finding.Get("route")!=null) Fact(evidence,"Route",finding.Str("route"));
+            if(finding.Get("contradiction")!=null) Fact(evidence,"Also observed",finding.Str("contradiction"));
+            Fact(evidence,"Check",finding.Str("check"));
+            Fact(evidence,"Captured",When(finding.Get("captured")));
+        }
         if(incident.Get("ended")!=null) return;
         if(incident.Num("priorOpenings")>0)
             show("Prior openings",incident.Str("priorOpenings")+" in the 24 hours before this incident");

@@ -310,7 +310,7 @@ def scheduler_window(snap, report):
 @mcp.tool(annotations=READ)
 def homelab_status(include_closed: bool=False, incident_offset: int=0,
                    resource_minutes: Literal[15,60,360,1440]=60) -> dict[str,Any]:
-    """Collector freshness, resource costs and 20 incidents per page. For Kuma use kumaAllUp (null without a current monitor inventory), monitors and groups. kumaReview lists the first 10 exceptions. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. Use scheduler.componentId and runId with homelab_task_runs."""
+    """Collector freshness, resource costs and 20 incidents per page. For Kuma use kumaAllUp (null without a current monitor inventory), monitors and groups. kumaReview lists the first 10 exceptions. CPU is the backend plus direct probe children as a percentage of host capacity per scan interval. Working set is backend only. Statistics cover available samples. Unix seconds. evidenceAt dates the event or report. updateWindow indicates timing only. finding is the first captured lead, retained after recovery. A possible cause is unconfirmed. Use scheduler.componentId and runId with homelab_task_runs."""
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
@@ -370,7 +370,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     opened = [i for i in incidents if i.get("ended") is None]
     rows = []
     for incident in incidents if include_closed else opened:
-        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt updateWindow dockerEvents")
+        row = fields(incident,"id source name symptom opened last_seen evidenceAt evidenceKind acknowledged ended outcome related priorOpenings changeAt updateWindow dockerEvents finding")
         row["componentId"] = reference(incident["uid"])
         if "updateWindow" in row:
             timing = scheduler_window(snap,sources["WUD"]["automatic"][0])

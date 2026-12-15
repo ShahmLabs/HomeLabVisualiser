@@ -517,7 +517,7 @@ partial class Dashboard {
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var source=Sources.Map("Events");
         var runs=source.Map("runs").Rows(n.Str("name")).ToArray();
-        var packages=page!="Incidents" && page!="Overview" && runs.Any(r=>r.Items("upgradeFailures").Length>0)?UpgradeTable(f):null;
+        var packages=page!="Incidents" && page!="Overview" && runs.Any(r=>r.Items("upgradeFailures").Length>0 || r.Items("upgradeChecks").Length>0)?UpgradeTable(f):null;
         add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;

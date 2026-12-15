@@ -1073,6 +1073,10 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(second["records"][0]["record"],6000)
         self.assertEqual(second["runs"][UPDATE_TASK][0]["start"],1000)
         self.assertNotIn(entry,second["records"])
+        rotated = dict(batch(6100),observed=3700)
+        with patch("monitoring.scheduler_records",return_value=[]):
+            task_runs(rotated,second,task)
+        self.assertEqual(rotated["runs"][UPDATE_TASK][0]["start"],1000)
 
     def test_upgrade_versions_keep_live_registration_separate_from_report(self):
         import discovery
@@ -1142,6 +1146,13 @@ class InventoryTests(unittest.TestCase):
                 self.assertNotIn("upgradeFailures",run)
             discovery.update_failures([run])
             self.assertEqual(run["upgradeFailures"],[dict(package="Tool.Example",code="0x8A15007D")])
+            clean = dict(start=start,end=start+800,durationMs=800,outcome="Scheduler completed")
+            report = "\n".join(stamp.isoformat()+" "+line for line in (
+                "Starting Updates","Package Tool.Example exit=0","Package Tool.Other exit=0",
+                "Verification Tool.Example: installed=1.2 target=1.2"))
+            with patch.object(Path,"open",mock_open(read_data=report.encode())):
+                discovery.update_failures([clean])
+            self.assertEqual([p["result"] for p in clean["upgradeChecks"]],["Target matched","Exit 0 only"])
 
     def test_cleanup_check_tracks_running_jobs_and_unverified_or_imminent_starts(self):
         from datetime import datetime,timedelta

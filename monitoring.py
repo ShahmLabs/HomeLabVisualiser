@@ -1304,7 +1304,12 @@ def task_runs(current, old, windows=None):
             except (OSError,ValueError):
                 backfill = []
                 retry = current["observed"]+300
-        updates = {e["record"]:e for e in backfill}
+        updates = {}
+        if name==UPDATE_TASK and current.get("gap")!=current["observed"]:
+            # The scheduler log may rotate before the next nightly run.
+            cutoff = (current["observed"]-7*86400)*1000
+            updates.update((e["record"],e) for e in old.get("upgradeRecords",[]) if e["at"]>=cutoff)
+        updates.update((e["record"],e) for e in backfill)
         updates.update((e["record"],e) for e in timeline if e["task"]==name and
                        not updates.get(e["record"],{}).get("notificationLaunch"))
         current[prefix+"Records"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
@@ -1377,9 +1382,10 @@ def task_runs(current, old, windows=None):
         previous = old.get("runs",{}).get(UPDATE_TASK,[])
         if [r["events"] for r in previous]==[r["events"] for r in upgrades]:
             for prior,run in zip(previous,upgrades):
-                if prior.get("upgradeFailures"):
-                    run["upgradeFailures"] = [dict(item) for item in prior["upgradeFailures"]]
-                    run["versionsChecked"] = prior.get("versionsChecked",False)
+                for field in ("upgradeFailures","upgradeChecks"):
+                    if prior.get(field):
+                        run[field] = [dict(item) for item in prior[field]]
+                run["packageEvidence"] = prior.get("packageEvidence",False)
         update_failures(upgrades)
     execution_evidence(current,old,windows or {})
 

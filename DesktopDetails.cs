@@ -936,11 +936,12 @@ partial class Dashboard {
 
     void UpgradeRows(Table table,Obj run) {
         table.Rows.Clear();
-        var failures=run.Rows("upgradeFailures").ToArray();
-        if(failures.Length==0) table.Rows.Add("No matched failure report");
-        foreach(var p in failures) {
+        var packages=run.Rows("upgradeFailures").Concat(run.Rows("upgradeChecks")).ToArray();
+        if(packages.Length==0) table.Rows.Add("No matched package report");
+        foreach(var p in packages) {
             string current=Fresh("Events")?p.Str("userVersion","—"):"Stale";
-            int i=table.Rows.Add(p.Str("package"),current,p.Str("target","—"),p.Str("code"));
+            int i=table.Rows.Add(p.Str("package"),current,p.Str("target","—"),p.Str("result",p.Str("code")));
+            table.Rows[i].Cells[3].ToolTipText="Exit "+p.Str("code")+(p.Get("installed")==null?"":"    ·    Verified version at run   "+p.Str("installed"));
             var cell=table.Rows[i].Cells[1];
             cell.ToolTipText="User install   "+current+"   ·   "+When(Sources.Map("Events").Get("observed"))+"\nBefore run   "+p.Str("previous","—");
             table.Rows[i].Cells[2].ToolTipText=p.Str("target","—");
@@ -1227,9 +1228,9 @@ partial class Dashboard {
                 if(id.StartsWith("service:") && Watched(id)) action("Unwatch",106,()=>PreviewServiceWatch(id));
                 var last=IncidentRun(n,node);
                 if(last!=null) {
-                    if(last.Items("upgradeFailures").Length>0) {
+                    if(last.Items("upgradeFailures").Length>0 || last.Items("upgradeChecks").Length>0) {
                         UpgradeRows(UpgradeTable(f),last);
-                        if(last.Rows("upgradeFailures").All(p=>p.Str("code")=="0x8A15007D")) {
+                        if(last.Items("upgradeFailures").Length>0 && last.Rows("upgradeFailures").All(p=>p.Str("code")=="0x8A15007D")) {
                             show("Next step","Run user portable upgrades without elevation. Keep machine updates elevated.");
                             action("Review repair",140,PreviewWinGetRepair);
                         }

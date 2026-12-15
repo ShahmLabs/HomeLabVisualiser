@@ -100,7 +100,7 @@ partial class Dashboard : Form {
                         default: return;
                     }
                     break;
-                case "result": case "last outcome": case "scheduler result": case "last task result":
+                case "winget result": case "result": case "last outcome": case "scheduler result": case "last task result":
                 case "enabled": case "active": case "readiness": case "definition": case "restore test":
                 case "comparison": case "staged": case "access": case "alert": case "tracking": case "outcome": case "evidence status":
                 case "state": case "status": case "last result": case "stored": case "desired":
@@ -109,9 +109,9 @@ partial class Dashboard : Form {
                         case "ready": case "healthy": case "passed": case "up": case "enabled":
                         case "exit 0": case "ok": case "on": case "true": case "yes": color=Sea; break;
                         case "matches": case "matches file": case "matches image": case "matched": case "current":
-                        case "action returned zero": case "restored": case "clear": case "resolved": color=Sea; break;
+                        case "action returned zero": case "target matched": case "restored": case "clear": case "resolved": color=Sea; break;
                         case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
-                        case "exit 1": case "other result": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
+                        case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
                         case "no sample": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;

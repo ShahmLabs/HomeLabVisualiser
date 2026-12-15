@@ -464,7 +464,7 @@ def user_package_versions(runs):
     # The WinGet portable-package registration is current evidence, separate from the run.
     registrations = {}
     for run in runs:
-        for item in run.get("upgradeFailures",[]):
+        for item in run.get("upgradeFailures",[])+run.get("upgradeChecks",[]):
             package = item["package"]
             item.pop("userVersion",None)
             if package not in registrations:
@@ -593,7 +593,7 @@ def hevc_evidence(runs,observed):
 
 def update_failures(runs):
     for run in runs:
-        if run["outcome"]!="Action needs review" or "durationMs" not in run or run.get("versionsChecked"):
+        if run["outcome"] not in ("Action needs review","Scheduler completed") or "durationMs" not in run or run.get("packageEvidence"):
             continue
         matches = []
         for second in range(run["start"]//1000,min(run["start"]//1000+6,run["end"]//1000+1)):
@@ -608,7 +608,9 @@ def update_failures(runs):
                 lines = data.decode("utf-8-sig").splitlines()
                 first,_,begin = lines[0].partition(" ")
                 last,_,end = lines[-1].partition(" ")
-                if begin!="Starting Updates" or not re.fullmatch(r"Upgrade failures: [1-9]\d?",end):
+                total = re.fullmatch(r"Upgrade failures: ([1-9]\d?)",end)
+                if begin!="Starting Updates" or (not total and run["outcome"]!="Scheduler completed" and
+                        not re.fullmatch(r"Verification incomplete: [1-9]\d?",end)):
                     continue
                 a,b = datetime.fromisoformat(first),datetime.fromisoformat(last)
                 if not a.tzinfo or not b.tzinfo or int(a.timestamp())!=second:
@@ -617,24 +619,42 @@ def update_failures(runs):
                 if not run["start"]<=start<=finish<=run["end"] or sum(
                         other["start"]<=start<=other["end"] for other in runs if "durationMs" in other)!=1:
                     continue
-                failures = []
+                failures,checks = [],{}
                 for line in lines:
+                    verified = re.fullmatch(r"(\S+) Verification ([A-Za-z0-9][A-Za-z0-9._-]{0,99}): installed=(\S+) target=(\S+)",line)
+                    if verified and verified[2] in checks:
+                        stamp = datetime.fromisoformat(verified[1])
+                        if not stamp.tzinfo or not a<=stamp<=b or not all(PACKAGE_VERSION.fullmatch(v) for v in verified.groups()[2:]):
+                            break
+                        checks[verified[2]].update(installed=verified[3],target=verified[4],
+                            result="Target matched" if verified[3]==verified[4] else "Target differs")
                     match = re.fullmatch(r"(\S+) Package ([A-Za-z0-9][A-Za-z0-9._-]{0,99}) exit=(-?\d{1,10})",line)
-                    if match and int(match[3]):
+                    if match:
                         stamp = datetime.fromisoformat(match[1])
                         if not stamp.tzinfo or not a<=stamp<=b or not -2**31<=int(match[3])<2**32:
                             break
-                        failures.append(dict(package=match[2],code=f"0x{int(match[3]) & 0xffffffff:08X}"))
+                        if match[2] in checks or len(checks)+len(failures)>=100:
+                            break
+                        if int(match[3]):
+                            failures.append(dict(package=match[2],code=f"0x{int(match[3]) & 0xffffffff:08X}"))
+                        else:
+                            checks[match[2]] = dict(package=match[2],code="0x00000000",result="Exit 0 only")
                 else:
-                    if len(failures)==int(end.split()[-1]):
-                        upgrade_versions(lines,failures)
-                        matches.append(failures)
+                    if total and len(failures)!=int(total[1]):
+                        continue
+                    if not total:
+                        failures = []
+                    upgrade_versions(lines,failures)
+                    matches.append((failures,list(checks.values())))
             except (OSError,ValueError,OverflowError,IndexError):
                 continue
         if len(matches)==1:
-            run["upgradeFailures"] = matches[0]
-        if run.get("upgradeFailures"):
-            run["versionsChecked"] = True
+            failures,checks = matches[0]
+            if failures:
+                run["upgradeFailures"] = failures
+            if checks:
+                run["upgradeChecks"] = checks
+            run["packageEvidence"] = True
     user_package_versions(runs)
 
 

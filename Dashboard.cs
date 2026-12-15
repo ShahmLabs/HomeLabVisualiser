@@ -953,7 +953,7 @@ partial class Dashboard : Form {
             }
             else if(OverviewMap && e.KeyCode==Keys.F6) {
                 if(canvas.Focused) grid.Focus();
-                else { hover=null; var target=KeyboardDot(); keyboardId=target==null?"":target.id; canvas.Focus(); }
+                else FocusGraphSelection();
             }
             else if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }

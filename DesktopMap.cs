@@ -344,6 +344,20 @@ partial class Dashboard {
         }
         return hubs.FirstOrDefault(h=>h.id==keyboardId)??hubs.FirstOrDefault(h=>h.id==groupFilter)??hubs.FirstOrDefault();
     }
+    void RevealMapPoint(PointF p) {
+        if((minimap.Visible && minimap.Bounds.Contains(Point.Round(p))) || p.X<D(32) || p.X>canvas.Width-D(32) || p.Y<D(72) || p.Y>canvas.Height-D(104)) {
+            shift.X+=GraphCenter().X-p.X; shift.Y+=GraphCenter().Y-p.Y;
+        }
+    }
+    void FocusGraphSelection() {
+        hover=null; sharedPixel=false;
+        MapDot dot;
+        var target=Selected!=null && dots.TryGetValue(Selected.id,out dot)?(individual?dot:dot.group):KeyboardDot();
+        keyboardId=target==null?"":target.id;
+        if(target!=null) RevealMapPoint(target.screen);
+        canvas.Focus();
+        canvas.Invalidate();
+    }
     void GraphKey(object sender,KeyEventArgs e) {
         if(e.Alt || training) return;
         var key=e.KeyCode;
@@ -370,9 +384,7 @@ partial class Dashboard {
                 var p=next.screen;
                 if(e.Shift && !individual && next!=current) SaveGroupLayout(current,next);
                 else current=next;
-                if((minimap.Visible && minimap.Bounds.Contains(Point.Round(p))) || p.X<D(32) || p.X>canvas.Width-D(32) || p.Y<D(72) || p.Y>canvas.Height-D(104)) {
-                    shift.X+=GraphCenter().X-p.X; shift.Y+=GraphCenter().Y-p.Y;
-                }
+                RevealMapPoint(p);
             }
         } else if(key==Keys.Enter) {
             e.SuppressKeyPress=true; OpenMapDot(current); return;
@@ -892,7 +904,7 @@ partial class Dashboard {
         var kinds=filtered?new HashSet<string>(dots.Values.Where(d=>matches.Contains(d.id)).Select(d=>d.group.id)):null;
         MapDot active=hover??(canvas.Focused && keyboardId!=""?KeyboardDot():null);
         if(canvas.Focused) canvas.Announce(active==null?"All infrastructure connections":
-            active.label+", "+(individual?active.group.label:active.count+" components")+", "+active.degree+(active.degree==1?" link":" links"));
+            active.label+", "+(individual?active.group.label:active.count+(active.count==1?" component":" components"))+", "+active.degree+(active.degree==1?" link":" links"));
         if(active==null && individual && Selected!=null && (filtered || grid.Focused)) dots.TryGetValue(Selected.id,out active);
         if(active==null && !individual) active=hubs.FirstOrDefault(h=>h.id==groupFilter);
         var incoming=new HashSet<MapDot>();

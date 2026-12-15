@@ -769,7 +769,7 @@ def preview(db, draft, docker, *, group_member=False):
         raise ValueError("Custom import scripts control the copy method.")
     if action == "set" and before == after:
         raise ValueError("No settings change to preview")
-    if "connection" in current and current["connection"]["deadline"] <= time.time()+420:
+    if "connection" in current and not current["connection"].get("noExpiry") and current["connection"]["deadline"] <= time.time()+420:
         raise ValueError("Refresh the API connection before planning changes")
     plan = dict(target=target, scope="media", app=app, action=action, revision=revision,
                 before=before, after=after, source=current["source"], version=current["version"],instance=instance(current),

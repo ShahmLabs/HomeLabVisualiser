@@ -19,9 +19,10 @@ def connection(db,adapter, binding=None):
     version,deadline,source = row
     stored = json.loads(source)
     local = adapter is seerr and stored.pop("containerKey",False)
-    state = ("Expired" if time.time() >= deadline else "Offline" if not binding else
+    permanent = local and deadline==-1
+    state = ("Expired" if not permanent and time.time() >= deadline else "Offline" if not binding else
              "Binding changed" if stored != binding else "Configured")
-    return dict(version=version,deadline=deadline,state=state) | ({"containerKey":True} if local else {})
+    return dict(version=version,deadline=deadline,state=state) | ({"containerKey":True,"noExpiry":permanent} if local else {})
 
 
 def open_key(adapter,sealed,version,deadline,binding):
@@ -30,7 +31,7 @@ def open_key(adapter,sealed,version,deadline,binding):
     local = adapter is seerr and isinstance(key,dict) and set(key)=={"nonce","proof"} and all(
         isinstance(key[k],str) and re.fullmatch(pattern,key[k]) for k,pattern in (("nonce","[a-f0-9]{32}"),("proof","[a-f0-9]{64}")))
     if (data != dict(target=adapter.TARGET,version=version,deadline=deadline,binding=binding)
-            or time.time() >= deadline or not local and not re.fullmatch(adapter.KEY_PATTERN,key)):
+            or (not local or deadline!=-1) and time.time() >= deadline or not local and not re.fullmatch(adapter.KEY_PATTERN,key)):
         raise ValueError
     return key
 
@@ -68,9 +69,12 @@ def preview(db,adapter,draft,docker):
         key,days = draft.get("key"),draft.get("days")
         if action=="connect" and (not isinstance(key,str) or not re.fullmatch(adapter.KEY_PATTERN,key)):
             raise ValueError("Enter a valid application API key")
-        if type(days) is not int or not 1 <= days <= 365:
+        permanent = action in ("local","relink") and days==0
+        if type(days) is not int or not permanent and not 1 <= days <= 365:
             raise ValueError("Choose a lifetime of 1 to 365 days")
-        deadline = int(time.time()) + days*86400
+        deadline = -1 if permanent else int(time.time()) + days*86400
+        if permanent:
+            plan["noExpiry"] = True
         if action=="renew" and (set(draft)!={"action","version","days"} or not current.get("deadline")
                 or not time.time()<current["deadline"]<deadline):
             raise ValueError("Renew a current connection with a later expiry. Lifetime starts today.")

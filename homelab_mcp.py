@@ -879,7 +879,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks runtime sessions playback checked"),
-                    **({"connection":fields(row["connection"],"state deadline version containerKey"),**fields(row,"unverified localAvailable")} if "connection" in row else {}),
+                    **({"connection":fields(row["connection"],"state deadline version containerKey noExpiry"),**fields(row,"unverified localAvailable")} if "connection" in row else {}),
                     **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
 
@@ -1254,6 +1254,9 @@ def remember(adapter, approval):
         if plan["action"]=="relink":
             view.update(previousDeadline=plan["previousDeadline"],
                         impact="Replace the stored Seerr reference only after verifying the current container key. No server key or preference changes.")
+        if plan.get("noExpiry"):
+            view.update(noExpiry=True,deadline=None)
+            view["impact"] += " No expiry. A changed binding or rotated key requires another review."
     if adapter=="guard":
         view.update(fields(plan,"sha256 proposedSha256"))
         view["rollback"] = "History restores the original collector. Earlier notifications are unaffected."
@@ -1615,11 +1618,11 @@ def homelab_preview_ram(targets: list[str], percent: int, required: int) -> dict
 
 @mcp.tool(annotations=READ)
 def homelab_preview_seerr_connection(days: int, replace_version: int | None=None) -> dict[str,Any]:
-    """Preview 1–365 days of Seerr container access. To relink after rotation, specify the existing containerKey connection version from homelab_media. No key input or key access during preview."""
+    """Preview Seerr container access for 1–365 days, or 0 for no expiry until disconnected or invalidated. To relink after rotation, specify the existing containerKey connection version from homelab_media. No key input or key access during preview."""
     row = next((r for r in api("media")["apps"] if r["app"]=="seerr"),{})
     current = row.get("connection",{})
     relink = replace_version is not None
-    if (not row.get("localAvailable") or not 1<=days<=365 or
+    if (not row.get("localAvailable") or not 0<=days<=365 or
             (relink and (not current.get("containerKey") or replace_version!=current["version"])) or
             (not relink and current.get("state")!="Disconnected")):
         raise ToolError("Check Seerr support, lifetime and current container reference version in homelab_media.")

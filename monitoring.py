@@ -369,7 +369,9 @@ def connection_alerts(db,now):
         if target not in labels:
             continue
         name = labels[target]
-        if now>=deadline:
+        if target=='connection/seerr' and deadline==-1:
+            symptom = None
+        elif now>=deadline:
             db.execute("""UPDATE incidents SET ended=?,outcome='Expired' WHERE source='Connections'
                           AND uid=? AND ended IS NULL AND symptom='Local API access expires soon'""",(now,target))
             symptom = "Local API access expired"

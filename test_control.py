@@ -2359,7 +2359,7 @@ class SeerrSettings(unittest.TestCase):
                 media.verified_read(self.db,"seerr",self.docker)
             with self.assertRaises(ValueError):
                 connections.preview(self.db,seerr,dict(draft,version=1),self.docker)
-            relink = dict(draft,action="relink",version=1)
+            relink = dict(draft,action="relink",version=1,days=0)
             execute.reset_mock()
             retry = connections.preview(self.db,seerr,relink,self.docker)
             execute.assert_not_called()
@@ -2372,6 +2372,12 @@ class SeerrSettings(unittest.TestCase):
             connections.apply(self.db,seerr,retry,self.docker)
             current = connections.connection(self.db,seerr)
             self.assertTrue(current["containerKey"])
+            self.assertTrue(current["noExpiry"])
+            with patch("connections.time.time",return_value=4102444800):
+                media.verified_read(self.db,"seerr",self.docker)
+                execute.return_value = "f"*64
+                with self.assertRaises(ValueError):
+                    media.verified_read(self.db,"seerr",self.docker)
             self.assertEqual(current["version"],2)
             self.assertNotIn("d"*64,str(control.receipts(self.db))+str(retry))
             with self.assertRaises(ValueError):

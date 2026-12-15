@@ -1748,7 +1748,7 @@ partial class Dashboard {
         bool relink=local && exists;
         var form=Sheet(AppName(app)+" · API connection",300);
         {
-            var state=Caption(ConnectionAccess(item)+(exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
+            var state=Caption(ConnectionAccess(item)+(current.Yes("noExpiry")?"    ·    No expiry":exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
             var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
                 relink?"Leave the key blank to relink Seerr after rotation. Review the current container before replacing the saved reference.":
@@ -1763,13 +1763,20 @@ partial class Dashboard {
             label.SetBounds(D(22),D(111),D(160),D(28));
             var key=new TextBox { UseSystemPasswordChar=true,MaxLength=256,AccessibleName="API key",Enabled=!item.Yes("unavailable") };
             key.SetBounds(D(188),D(112),D(376),D(28));
-            var expiry=Caption("Days from today",TextFont,Ink);
+            var expiry=Caption(local?"Days (0 = no expiry)":"Days from today",TextFont,Ink);
             expiry.SetBounds(D(22),D(154),D(160),D(27));
-            var days=new NumericUpDown{Minimum=1,Maximum=365,Value=90,AccessibleName="Lifetime in days",Enabled=key.Enabled};
+            var days=new NumericUpDown{Minimum=local?0:1,Maximum=365,Value=local && current.Yes("noExpiry")?0:90,AccessibleName="Lifetime in days",Enabled=key.Enabled};
             days.SetBounds(D(188),D(155),D(120),D(27));
             var renew=Command(form,"Extend local access",334,151,230);
-            renew.Visible=current.Str("state")=="Configured" && !item.Yes("unverified") && key.Enabled;
-            key.TextChanged+=delegate { renew.Enabled=key.TextLength==0; };
+            renew.Visible=!current.Yes("noExpiry") && current.Str("state")=="Configured" && !item.Yes("unverified") && key.Enabled;
+            key.TextChanged+=delegate {
+                bool reference=local && key.TextLength==0;
+                if(!reference && days.Value==0) days.Value=90;
+                days.Minimum=reference?0:1;
+                expiry.Text=reference?"Days (0 = no expiry)":"Days from today";
+                renew.Enabled=key.TextLength==0 && days.Value>0;
+            };
+            days.ValueChanged+=delegate { renew.Enabled=days.Value>0 && key.TextLength==0; };
             var error=Caption("",Small,Amber); error.SetBounds(D(22),D(190),D(545),D(44));
             form.Controls.AddRange(new Control[]{state,note,label,key,expiry,days,error});
             var forget=Command(form,"Review removal",22,242,148); forget.Visible=exists;
@@ -1806,7 +1813,7 @@ partial class Dashboard {
                     if(!form.IsDisposed) error.Text=ex is ApiError?ex.Message:"Request failed. Check History before retrying.";
                 } finally {
                     draft.Remove("key");
-                    if(!form.IsDisposed) { days.Enabled=key.Enabled=preview.Enabled=!item.Yes("unavailable"); forget.Enabled=renew.Enabled=true; }
+                    if(!form.IsDisposed) { days.Enabled=key.Enabled=preview.Enabled=!item.Yes("unavailable"); forget.Enabled=true; renew.Enabled=days.Value>0; }
                 }
             };
             forget.Click+=check; preview.Click+=check; renew.Click+=check;
@@ -3691,9 +3698,9 @@ partial class Dashboard {
                 Fact(exact,"Key location","Seerr container · local-seerr-data");
                 Fact(exact,"Image",plan.Map("binding").Str("image"));
             }
-            Fact(exact,"Access expires",When(plan.Get("deadline")));
+            Fact(exact,"Access expires",plan.Yes("noExpiry")?"No expiry":When(plan.Get("deadline")));
             Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
-            impact+=" Access expires "+When(plan.Get("deadline"))+".";
+            impact+=plan.Yes("noExpiry")?" No expiry. A changed container or key requires relinking.":" Access expires "+When(plan.Get("deadline"))+".";
         }
         if(route=="windows") {
             foreach(var item in plan.Rows("changes").DefaultIfEmpty(plan)) {
@@ -4088,7 +4095,7 @@ partial class Dashboard {
                 changes.Rows.Add(LabelFor(key),prior,next);
             }
         } else if(connection && (plan.Str("action")=="renew" || plan.Str("action")=="relink")) {
-            changes.Rows.Add("Local access expires",When(plan.Get("previousDeadline")),When(plan.Get("deadline")));
+            changes.Rows.Add("Local access expires",plan.Num("previousDeadline")==-1?"No expiry":When(plan.Get("previousDeadline")),plan.Yes("noExpiry")?"No expiry":When(plan.Get("deadline")));
             changes.Rows.Add(plan.Yes("containerKey")?"Key source":"Stored copy",Val(before),Val(after));
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));

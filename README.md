@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.206
+# Homelab Visualizer 0.207
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -20,7 +20,7 @@ Use **Bulk alerts** on either page to filter by display or service name. **Selec
 
 **Media apps → Retries** edits failed download retries in Sonarr, Radarr or Lidarr, including the separate setting for interactive search selections. For a shared change, choose **Bulk edit → Failed downloads**. Leave a setting on its current or mixed selection to keep each app’s value. MCP accepts two or three `/retries` targets with `homelab_preview_media`. For example, `homelab_preview(target="media/sonarr/retries", values={"autoRedownloadFailedFromInteractiveSearch":false})` prepares a change. The working folders, completed download handling and polling interval are preserved. Restoring the settings cannot undo searches or replacement downloads.
 
-**Backups · Full** means the local count or storage limit was reached. **Backups · Blocked** indicates insufficient free space or an oversized database. Open Backups for a fresh check and the reason. MCP status includes `backupCapacity` on current scans. This estimate checks file metadata, database size and free space. Archive integrity still requires **Check archive**.
+**Backups · Rotate** means the next copy would exceed the local limit and checked archives appear eligible for replacement. **Backups · Full** means the limit was reached without enough eligible copies. **Backups · Blocked** indicates insufficient free space or an oversized database. Open Backups for a fresh check and the reason. MCP status includes `backupCapacity.replaceCount` on current scans. A blocked `homelab_create_backup()` returns the next tool to use. This estimate checks file metadata, database size and free space. Archive integrity still requires **Check archive**.
 
 **Monitors → Maintenance** shows monitors with direct Kuma rule assignments. **Inspect** lists each assigned rule and stored dates for one-time windows. An enabled rule may be outside its scheduled window. The State column reports the latest heartbeat. Select **Show all** to return. MCP exposes these assignments via `homelab_components(source="Kuma", kind="monitor", query="maintenanceRules")`. If the optional query fails or exceeds 5,000 links, assignments are unavailable and heartbeat collection continues.
 

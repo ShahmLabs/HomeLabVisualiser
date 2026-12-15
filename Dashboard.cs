@@ -740,7 +740,7 @@ partial class Dashboard : Form {
         if(metrics.Visible) {
             top+=ArrangeCharts(w,h,top)+D(13);
         }
-        if(map.Visible) { ArrangeMap(w,top); top+=D(232); }
+        if(map.Visible) { ArrangeMap(w,top); top+=D(254); }
         toolbar.SetBounds(D(24),top,w,D(46));
         bool services=ScopedInventory && viewFilter.Str("kind")=="service";
         bool compact=(services || page=="Compose" || editFile.Visible || testProbe.Visible) && w<D(920);

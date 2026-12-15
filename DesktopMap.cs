@@ -18,7 +18,7 @@ partial class Dashboard {
     bool finding;
 
     sealed class MapLink {
-        public string id,kind,relation,source,state,label,group;
+        public string id,kind,relation,source,state,label,group,ratio;
         public int side,count;
     }
 
@@ -39,7 +39,7 @@ partial class Dashboard {
             .Select(g=>{
                 var link=g.First();
                 if(g.Count()==1) return link;
-                return new MapLink {group=g.Key,side=link.side,relation=link.relation,kind=link.kind,
+                return new MapLink {ratio=g.All(l=>l.ratio==link.ratio)?link.ratio:"Mixed",group=g.Key,side=link.side,relation=link.relation,kind=link.kind,
                     label=MapKind(link.kind,g.Count())+"   ("+g.Count()+")   ›",count=g.Count(),
                     state=g.Any(l=>l.state=="Stale")?"Stale":""};
             }).ToArray();
@@ -67,6 +67,7 @@ partial class Dashboard {
     }
     sealed class MapArc {
         public MapDot from,to;
+        public string ratio;
         public int count;
         public System.Drawing.Drawing2D.DashStyle style;
     }
@@ -93,7 +94,10 @@ partial class Dashboard {
             return System.Drawing.Drawing2D.DashStyle.Dot;
         return System.Drawing.Drawing2D.DashStyle.Solid;
     }
-    void BuildOverview() {
+    static string Ratio(IEnumerable<string> values) {
+        return values.Distinct().Skip(1).Any()?"N":"1";
+    }
+    void BuildOverview(Func<Obj,string> ratio) {
         dots.Clear(); hover=null;
         var kinds=new Dictionary<string,MapDot>();
         foreach(var p in nodes) {
@@ -114,11 +118,12 @@ partial class Dashboard {
             if(!dots.TryGetValue(edge.Str("a"),out a) || !dots.TryGetValue(edge.Str("b"),out b)) continue;
             a.degree++; b.degree++;
             a.group.degree++; b.group.degree++;
-            links.Add(new MapArc {from=a,to=b,count=1,style=EvidenceStyle(edge.Str("relation"))});
+            links.Add(new MapArc {from=a,to=b,count=1,ratio=ratio(edge),style=EvidenceStyle(edge.Str("relation"))});
         }
         arcs=links.ToArray();
         bundles=arcs.Where(e=>e.from.group!=e.to.group).GroupBy(e=>new {a=e.from.group,b=e.to.group,e.style})
-            .Select(g=>new MapArc {from=g.Key.a,to=g.Key.b,count=g.Count(),style=g.Key.style}).ToArray();
+            .Select(g=>new MapArc {from=g.Key.a,to=g.Key.b,count=g.Count(),style=g.Key.style,
+                ratio=Ratio(g.Select(e=>e.from.id))+" : "+Ratio(g.Select(e=>e.to.id))}).ToArray();
         hubs=kinds.Values.OrderByDescending(g=>g.degree).ThenBy(g=>g.id).ToArray();
         if(!kinds.ContainsKey(kindFilter)) kindFilter="";
         graphSide=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(hubs.Length)));
@@ -225,8 +230,8 @@ partial class Dashboard {
     void FilterKind(string kind) {
         kindFilter=kind; offset=0; Filter(0,true); Arrange();
     }
-    Point GraphCenter() { return new Point(canvas.Width/2,(canvas.Height+D(14))/2); }
-    float GraphUnit() { return Math.Max(1,Math.Min(canvas.Width-D(28),canvas.Height-D(92)))*zoom/graphSide; }
+    Point GraphCenter() { return new Point(canvas.Width/2,(canvas.Height-D(27))/2); }
+    float GraphUnit() { return Math.Max(1,Math.Min(canvas.Width-D(28),canvas.Height-D(133)))*zoom/graphSide; }
     void ZoomGraph(float factor,Point anchor) {
         float next=Math.Max(1,Math.Min(40,zoom*factor)), ratio=next/zoom;
         var center=GraphCenter();
@@ -235,7 +240,7 @@ partial class Dashboard {
         zoom=next; hover=null; canvas.Invalidate();
     }
     MapDot HitGraph(Point p) {
-        if(p.Y<D(44) || p.Y>canvas.Height-D(30)) return null;
+        if(p.Y<D(44) || p.Y>canvas.Height-D(71)) return null;
         MapDot best=null;
         float distance=float.MaxValue;
         foreach(var dot in individual?(IEnumerable<MapDot>)dots.Values:hubs) {
@@ -297,7 +302,7 @@ partial class Dashboard {
         }
     }
     float SpreadNodes(Point center) {
-        int w=Math.Max(1,canvas.Width-D(28)),h=Math.Max(1,canvas.Height-D(92));
+        int w=Math.Max(1,canvas.Width-D(28)),h=Math.Max(1,canvas.Height-D(133));
         int count=Math.Max(1,dots.Count);
         double aspect=Math.Max(1.0/3,Math.Min(3.0,(double)w/h));
         int cols=Math.Min(count,Math.Max(1,(int)Math.Round(Math.Sqrt(count*aspect))));
@@ -339,7 +344,7 @@ partial class Dashboard {
             d.radius=individual?Math.Max(1.5f,Math.Min(D(7),unit*.31f/(float)Math.Sqrt(Math.Max(10,d.group.count)))):
                 Math.Min(unit*.265f,D(13)+(float)Math.Log(1+d.count)*D(2));
         }
-        g.SetClip(new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(74))));
+        g.SetClip(new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(115))));
         g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using(var pen=new Pen(Blue)) {
             for(int pass=0;pass<=(active==null?0:1);pass++) foreach(var edge in edges) {
@@ -353,11 +358,17 @@ partial class Dashboard {
                 pen.Color=marked?(edge.from==active?Sea:Blue):Color.FromArgb(spread?(active!=null?4:14):active!=null?24:individual?42:102,126,163,190);
                 pen.Width=marked?D(2):individual?1:Math.Min(3f,1+(float)Math.Log(edge.count)*.32f);
                 pen.DashStyle=edge.style;
-                pen.EndCap=marked?System.Drawing.Drawing2D.LineCap.ArrowAnchor:System.Drawing.Drawing2D.LineCap.Flat;
                 float tip=(edge.to.radius+1)/len;
                 if(individual) g.DrawLine(pen,a.X,a.Y,b.X-dx*tip,b.Y-dy*tip);
                 else g.DrawBezier(pen,a.X,a.Y,a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f,
                     b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f,b.X-dx*tip,b.Y-dy*tip);
+                float size=Math.Min(len-edge.from.radius-edge.to.radius-1,D(marked?9:individual?5:7));
+                if(size>1) Arrow(g,pen.Color,b.X-dx*tip,b.Y-dy*tip,dx/len,dy/len,size);
+                if(marked && len-edge.from.radius-edge.to.radius>D(60)) {
+                    int x=(int)((a.X+b.X)/2-(individual?0:dy*.0525f));
+                    int y=(int)((a.Y+b.Y)/2+(individual?0:dx*.0525f));
+                    TextRenderer.DrawText(g,edge.ratio,Small,new Point(x-D(17),y-D(9)),pen.Color,Surface,TextFormatFlags.PreserveGraphicsClipping);
+                }
             }
         }
         var flags=TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
@@ -391,15 +402,40 @@ partial class Dashboard {
             }
         }
         g.ResetClip();
+        Legend(g,canvas.Width,canvas.Height-D(44),true);
         string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":"Select a kind to filter   ·   Double-click to expand"):
             active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
-        TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(29),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
+        TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(70),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
+    }
+
+    static void Arrow(Graphics g,Color color,float x,float y,float ux,float uy,float size) {
+        float bx=x-size*ux,by=y-size*uy,w=size*.48f;
+        using(var fill=new SolidBrush(color)) g.FillPolygon(fill,new [] {
+            new PointF(x,y),new PointF(bx-w*uy,by+w*ux),new PointF(bx+w*uy,by-w*ux)});
+    }
+    void Legend(Graphics g,int width,int top,bool overview) {
+        string key=overview?"1 = one   N = many   ─ Observed   ··· Configured   – – Possible":
+            "→ Direction     1 = one     N = many     ─ Observed     ··· Configured     – – Possible";
+        var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding;
+        TextRenderer.DrawText(g,key,Small,new Rectangle(0,top,width,D(22)),Ink,flags);
+        if(!overview) {
+            TextRenderer.DrawText(g,"→ Incoming",Small,new Rectangle(0,top,D(112),D(22)),Blue,flags);
+            TextRenderer.DrawText(g,"→ Outgoing",Small,new Rectangle(width-D(112),top,D(112),D(22)),Sea,flags);
+            return;
+        }
+        string[] names=hover!=null || kindFilter!="" || grid.Focused?
+            new[]{"Focus","→ Outgoing","→ Incoming","Dimmed"}:new[]{"Focus","20+ / Match","Linked","Isolated"};
+        Color[] colors={Amber,Sea,Blue,Hint};
+        for(int i=0;i<4;i++) TextRenderer.DrawText(g,"● "+names[i],Small,
+            new Rectangle(width*i/4,top+D(21),width/4,D(20)),colors[i],flags);
     }
 
     void DrawLink(Graphics g,Pen pen,Button from,Button to,string relation) {
         pen.DashStyle=EvidenceStyle(relation);
         int x=(from.Right+to.Left)/2, y=from.Top+from.Height/2, end=to.Top+to.Height/2;
-        g.DrawBezier(pen,from.Right,y,x,y,x,end,to.Left-D(4),end);
+        pen.Color=from==mapCenter?Sea:Blue;
+        g.DrawBezier(pen,from.Right,y,x,y,x,end,to.Left-D(6),end);
+        Arrow(g,pen.Color,to.Left-D(1),end,1,0,D(9));
     }
 
     void CreateMap() {
@@ -440,7 +476,7 @@ partial class Dashboard {
             var g=e.Graphics;
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using(var pen=new Pen(Hint,D(2))) {
-                pen.EndCap=System.Drawing.Drawing2D.LineCap.ArrowAnchor;
+                Legend(g,map.Width,D(219),false);
                 for(int i=0;i<2;i++) for(int j=0;j<3;j++) {
                     var b=links[i,j]; if(!b.Visible || b.Tag==null) continue;
                     string relation=((MapLink)b.Tag).relation;
@@ -450,7 +486,7 @@ partial class Dashboard {
         };
     }
     void ArrangeMap(int w,int top) {
-        map.SetBounds(D(24),top,w,D(224));
+        map.SetBounds(D(24),top,w,D(246));
         int side=(w-D(24))*33/100;
         mapCenter.SetBounds((w-w/4)/2,D(90),w/4,D(64));
         allConnections.SetBounds((w-D(160))/2,D(53),D(160),D(31));
@@ -474,7 +510,15 @@ partial class Dashboard {
         Navigate("Topology map",direct:true);
     }
     void ShowMap() {
-        if(wholeMap) { finding=false; BuildOverview(); return; }
+        var edges=Sources.Values.OfType<Obj>().SelectMany(s=>s.Rows("edges"))
+            .Where(e=>nodes.ContainsKey(e.Str("a")) && nodes.ContainsKey(e.Str("b"))).ToArray();
+        var incoming=edges.GroupBy(e=>new {id=e.Str("b"),rel=e.Str("relation")})
+            .ToDictionary(g=>g.Key,g=>Ratio(g.Select(e=>e.Str("a"))));
+        var outgoing=edges.GroupBy(e=>new {id=e.Str("a"),rel=e.Str("relation")})
+            .ToDictionary(g=>g.Key,g=>Ratio(g.Select(e=>e.Str("b"))));
+        Func<Obj,string> ratio=e=>incoming[new {id=e.Str("b"),rel=e.Str("relation")}]+" : "+
+            outgoing[new {id=e.Str("a"),rel=e.Str("relation")}];
+        if(wholeMap) { finding=false; BuildOverview(ratio); return; }
         if(!nodes.ContainsKey(focusId)) {
             focusId=nodes.Keys.FirstOrDefault(k=>owners.Str(k)=="Windows" && nodes.Map(k).Str("kind")=="host")??nodes.Keys.FirstOrDefault()??"";
             trail.Clear();
@@ -499,7 +543,7 @@ partial class Dashboard {
                 if(edge.Str(end)!=focusId || !nodes.ContainsKey(id)) continue;
                 var node=nodes.Map(id);
                 string kind=node.Str("kind"),relation=edge.Str("relation");
-                neighbors.Add(new MapLink {id=id,kind=kind,relation=relation,side=i,
+                neighbors.Add(new MapLink {id=id,ratio=ratio(edge),kind=kind,relation=relation,side=i,
                     group=i+"/"+kind+"/"+relation,source=s.Key,label=ComponentName(node),
                     state=Fresh(s.Key)?Sentence(State(id)):"Stale"});
             }
@@ -525,11 +569,11 @@ partial class Dashboard {
                 if(j+start>=adjacent.Length) continue;
                 var link=adjacent[j+start];
                 button.Tag=link;
-                button.Text=link.label+"\n"+Sentence(link.relation)+(link.count>1?"":" · "+MapKind(link.kind,1))+(link.state=="Stale"?" · Stale":"");
-                button.ForeColor=link.state=="Stale"?Amber:Sea;
+                button.Text=link.label+"\n"+link.ratio+"   "+Sentence(link.relation)+(link.count>1?"":" · "+MapKind(link.kind,1))+(link.state=="Stale"?" · Stale":"");
+                button.ForeColor=link.state=="Stale"?Amber:i==0?Blue:Sea;
             }
             if(!finding && (selected==null || expanded)) foreach(var p in branch)
-                Row(p.id,nodes.Map(p.id),p.label,MapKind(p.kind,1),(i==0?"In  ·  ":"Out  ·  ")+p.relation,p.source,p.state);
+                Row(p.id,nodes.Map(p.id),p.label,MapKind(p.kind,1),(i==0?"In  ·  ":"Out  ·  ")+p.ratio+"   "+p.relation,p.source,p.state);
         }
         if(finding) foreach(var p in nodes) {
             var n=(Obj)p.Value;

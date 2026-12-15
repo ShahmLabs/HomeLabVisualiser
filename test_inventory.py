@@ -776,6 +776,10 @@ class InventoryTests(unittest.TestCase):
             discovery.hevc_evidence([run],at/1000+1)
             self.assertEqual(run.pop("hevc"),dict(at=at,label="FFmpeg sample",mediaTime="00:10:09",speed=4.61))
             with path.open("a",encoding="utf-8") as stream:
+                stream.write("[2026-12-15 00:00:05] progress=end\n")
+            discovery.hevc_evidence([run],at/1000+1)
+            self.assertEqual(run.pop("hevc")["speed"],4.61)
+            with path.open("a",encoding="utf-8") as stream:
                 stream.write(f"[{stamp}] speed=private\n[{stamp}] progress=continue\n")
             discovery.hevc_evidence([run],at/1000+1)
             self.assertNotIn("hevc",run)

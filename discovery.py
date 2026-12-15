@@ -467,8 +467,10 @@ def hevc_evidence(runs,observed):
                 if not entry:
                     continue
                 at = int(datetime.fromisoformat(entry[1]).timestamp())*1000
-                if at<first.timestamp()*1000 or at>run.get("end",observed*1000):
+                if at<first.timestamp()*1000:
                     break
+                if at>run.get("end",observed*1000):
+                    continue
                 if entry[2] in ("progress=continue","progress=end"):
                     # Only join consecutive fields from the same FFmpeg report.
                     prefix = "["+entry[1]+"] "

@@ -594,7 +594,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
 @mcp.tool(annotations=READ)
 def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
                       offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. Completion alone cannot verify application success."""
+    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. Completion alone cannot verify application success. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome."""
     snap = api("topology")
     events = snap["sources"].get("Events",{})
     task = next((n["name"] for source in ("Events","Windows")
@@ -623,6 +623,8 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
         identity = reference(uid+"\0"+run["correlation"])
         row = dict(runId=identity,review=review,selectedForCheck=run["correlation"]==check.get("correlation"),
                    holds=dict(Counter(h["category"] for h in holds)),**fields(run,"outcome trigger durationMs upgradeFailures"))
+        if log:=run.get("hevc"):
+            row["hevcLog"] = dict(at=log["at"]/1000,label=log["label"])
         if run.get("syncPasses"):
             row["syncPassAt"] = max(e["at"] for e in run["syncPasses"])/1000
         for key in ("start","end"):
@@ -630,7 +632,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
                 row[key] = run[key]/1000
         if run_id==identity:
             timeline = [dict(at=e["at"]/1000,**fields(e,"record label result category"))
-                        for e in sorted(run["events"]+holds+run.get("syncPasses",[]),key=lambda e:e["at"])]
+                        for e in sorted(run["events"]+holds+run.get("syncPasses",[])+([dict(log,category="HEVC log")] if log else []),key=lambda e:e["at"])]
             for event in timeline:
                 code = str(event.get("result"))
                 if re.fullmatch(r"[0-9]{10}",code) and 0x80070000 < int(code) <= 0x8007FFFF:

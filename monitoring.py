@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, scheduler_records, update_failures
+from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, scheduler_records, update_failures
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -727,22 +727,25 @@ def task_runs(current, old, windows=None):
     records.update(incoming)
     current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
     timeline = current["records"]
-    if any(n.get("kind")=="task" and n.get("name")==UPDATE_TASK for n in (windows or {}).get("nodes",{}).values()):
+    known = {n["name"] for n in (windows or {}).get("nodes",{}).values() if n.get("kind")=="task"}
+    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc")):
+        if name not in known:
+            continue
         # Keep nightly evidence separate so frequent tasks cannot evict it or move the event cursor.
-        backfill = old.get("upgradeRecords",[])
-        retry = old.get("upgradeRefresh",0)
+        backfill = old.get(prefix+"Records",[])
+        retry = old.get(prefix+"Refresh",0)
         if current.get("gap")==current["observed"] or not current["observed"]<retry<=current["observed"]+3600:
             try:
-                backfill = scheduler_records(None,updates=True)
+                backfill = scheduler_records(None,task=name)
                 retry = current["observed"]+3600
             except (OSError,ValueError):
                 backfill = []
                 retry = current["observed"]+300
         updates = {e["record"]:e for e in backfill}
-        updates.update((e["record"],e) for e in timeline if e["task"]==UPDATE_TASK)
-        current["upgradeRecords"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
-        current["upgradeRefresh"] = retry
-        timeline = [e for e in timeline if e["task"]!=UPDATE_TASK]+current["upgradeRecords"]
+        updates.update((e["record"],e) for e in timeline if e["task"]==name)
+        current[prefix+"Records"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
+        current[prefix+"Refresh"] = retry
+        timeline = [e for e in timeline if e["task"]!=name]+current[prefix+"Records"]
     runs = {}
     for event in timeline:
         task = event["task"].casefold()
@@ -791,6 +794,7 @@ def task_runs(current, old, windows=None):
         current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),passes=len(records)-len(holds),
             timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
             latest=max((h["at"] for h in holds),default=None))
+    hevc_evidence(current["runs"].get(HEVC_TASK,[]),current["observed"])
     if upgrades:=current["runs"].get(UPDATE_TASK):
         previous = old.get("runs",{}).get(UPDATE_TASK,[])
         if [r["events"] for r in previous]==[r["events"] for r in upgrades]:

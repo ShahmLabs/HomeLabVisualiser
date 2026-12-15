@@ -688,7 +688,7 @@ class InventoryTests(unittest.TestCase):
         with patch("monitoring.scheduler_records",return_value=[entry]) as read:
             task_runs(first,{},task)
             task_runs(second,first,task)
-            read.assert_called_once_with(None,updates=True)
+            read.assert_called_once_with(None,task=UPDATE_TASK)
         self.assertEqual(second["records"][0]["record"],6000)
         self.assertEqual(second["runs"][UPDATE_TASK][0]["start"],1000)
         self.assertNotIn(entry,second["records"])
@@ -709,6 +709,24 @@ class InventoryTests(unittest.TestCase):
             discovery.user_package_versions([dict(upgradeFailures=[item])])
             self.assertNotIn("userVersion",item)
             self.assertEqual(item["target"],"1.2")
+
+    def test_hevc_pause_requires_unique_run_and_does_not_expose_log_text(self):
+        from datetime import datetime
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        import discovery
+        stamp = datetime(2026,12,15,0,0,3)
+        at = int(stamp.timestamp()*1000)
+        run = dict(start=at-1800,end=at+500,correlation="one")
+        with TemporaryDirectory() as folder, patch.object(discovery,"HEVC_LOGS",Path(folder).resolve()):
+            path = discovery.HEVC_LOGS/"Run-20261215-000003-123.log"
+            path.write_text(fr"[{stamp}] Start mode=RunOnce pid=123 script=D:\Docker\Automation\Media-HEVC-Worker\Invoke-Media-HEVC-Unattended.ps1"
+                            +f"\n[{stamp}] DRAINED: private\n",encoding="utf-8")
+            discovery.hevc_evidence([run,dict(run,correlation="two")],at/1000+1)
+            self.assertNotIn("hevc",run)
+            discovery.hevc_evidence([run],at/1000+1)
+            self.assertEqual(run["hevc"],dict(label="Maintenance pause",at=at))
 
     def test_upgrade_report_requires_one_enclosing_run_and_matching_total(self):
         from datetime import datetime

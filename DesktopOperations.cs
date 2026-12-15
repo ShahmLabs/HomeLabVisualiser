@@ -247,7 +247,11 @@ partial class Dashboard {
                 string binding=n.Str("binding");
                 string status=!Fresh("Windows") || !Fresh("Events")?"Stale":binding=="Matched at observation"?"Matched":
                     binding=="Changed since observation"?"Changed":binding=="Partial definition"?"Partial":"Unavailable";
-                Row(p.id,n,name,state,n.Str("retainedRuns"),n.Str("failedRuns"),When(n.Get("lastEvent")),status);
+                var latest=Sources.Map("Events").Map("runs").Rows(n.Str("name")).FirstOrDefault();
+                var log=latest==null?null:latest.Map("hevc");
+                bool worker=log!=null && log.Count>0 && !n.Yes("review");
+                Row(p.id,n,name,worker?log.Str("label"):state,n.Str("retainedRuns"),n.Str("failedRuns"),
+                    worker?When(log.Num("at")/1000):When(n.Get("lastEvent")),status);
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {
                 Row(p.id,n,name,Sentence(kind),state,source,When(kind=="coordinator"?n.Get("finished"):Sources.Map(source).Get("observed")));
             } else if(Board=="WUD updates" && (kind=="update" || kind=="coordinator")) {
@@ -380,6 +384,8 @@ partial class Dashboard {
         add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
+        var latestLog=runs[0].Map("hevc");
+        if(latestLog.Count>0) add("HEVC log",latestLog.Str("label")+"    ·    "+When(latestLog.Num("at")/1000));
         var events=DetailPage(f,"Timeline","Time","Event","Record","Result");
         events.SetBounds(D(22),D(170),D(682),D(267));
         events.Columns[0].FillWeight=128; events.Columns[1].FillWeight=165;
@@ -405,7 +411,10 @@ partial class Dashboard {
             if(picker.SelectedIndex<0) return;
             var run=choices[picker.SelectedIndex];
             if(packages!=null) UpgradeRows(packages,run);
-            foreach(var e in run.Rows("events").Concat(run.Rows("holds")).Concat(run.Rows("syncPasses")).OrderBy(e=>e.Num("at"))) {
+            var timeline=run.Rows("events").Concat(run.Rows("holds")).Concat(run.Rows("syncPasses"));
+            var log=run.Map("hevc");
+            if(log.Count>0) timeline=timeline.Concat(new[]{new Obj{{"at",log.Get("at")},{"label",log.Str("label")},{"record","HEVC log"}}});
+            foreach(var e in timeline.OrderBy(e=>e.Num("at"))) {
                 string raw=e.Str("result"),code=TaskResult(raw);
                 int i=events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),code);
                 if(raw!=code) events.Rows[i].Cells[3].ToolTipText=TaskResult(raw,true)+"\nEvent value  "+raw;
@@ -418,11 +427,11 @@ partial class Dashboard {
             foreach(var run in choices) {
                 var first=run.Rows("events").FirstOrDefault();
                 string time=When((run.Get("start")!=null?run.Num("start"):first.Num("at"))/1000);
-                string result=run.Items("holds").Length>0?"Sync hold":run.Str("outcome");
+                string result=run.Items("holds").Length>0?"Sync hold":run.Map("hevc").Str("label",run.Str("outcome"));
                 string duration=run.Get("durationMs")==null?"":"    ·    "+(run.Num("durationMs")/1000).ToString("0.##")+" s";
                 picker.Items.Add(time+"    ·    "+result+duration);
             }
-            picker.SelectedIndex=Math.Max(0,Array.FindIndex(choices,r=>r.Str("correlation")==n.Str("correlation")));
+            picker.SelectedIndex=latestLog.Count>0 && !n.Yes("review")?0:Math.Max(0,Array.FindIndex(choices,r=>r.Str("correlation")==n.Str("correlation")));
         };
         review.CheckedChanged+=delegate { list(); };
         list();

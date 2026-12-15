@@ -345,6 +345,66 @@ def user_package_versions(runs):
                 item["userVersion"] = registrations[package]
 
 
+HEVC_TASK = r"\Custom - Media - HEVC Unattended Coordinator"
+HEVC_LOGS = Path("D:/Docker/Automation/Media-HEVC-Worker/Logs/Unattended")
+
+
+def hevc_evidence(runs,observed):
+    starts = [r for r in runs if "start" in r]
+    if not starts:
+        return
+    matches = {}
+    windows = {}
+    for run in starts:
+        start = run["start"]//1000
+        end = min(start+10,int(run.get("end",observed*1000)//1000))
+        for second in range(start,end+1):
+            first = datetime.fromtimestamp(second)
+            windows.setdefault(first.strftime("%Y%m%d-%H%M%S"),[]).append((run,first))
+    try:
+        for path in HEVC_LOGS.glob("Run-????????-??????-*.log"):
+            match = re.fullmatch(r"Run-(\d{8}-\d{6})-(\d{1,10})\.log",path.name)
+            if match and len(windows.get(match[1],[]))==1:
+                run,first = windows[match[1]][0]
+                matches.setdefault(run["correlation"],[]).append((path,first,match[2]))
+    except OSError:
+        return
+    for run in starts:
+        files = matches.get(run["correlation"],[])
+        if len(files)!=1:
+            continue
+        path,first,pid = files[0]
+        try:
+            if not path.is_file() or path.resolve(strict=True)!=path:
+                continue
+            with path.open("rb") as stream:
+                header = stream.readline(512).decode("utf-8-sig").rstrip()
+                if header!=fr"[{first}] Start mode=RunOnce pid={pid} script=D:\Docker\Automation\Media-HEVC-Worker\Invoke-Media-HEVC-Unattended.ps1":
+                    continue
+                size = stream.seek(0,2)
+                stream.seek(max(0,size-65536))
+                lines = stream.read(65536).decode("utf-8",errors="replace").splitlines()
+            for line in reversed(lines):
+                entry = re.fullmatch(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (.+)",line)
+                if not entry:
+                    continue
+                at = int(datetime.fromisoformat(entry[1]).timestamp())*1000
+                if at<first.timestamp()*1000 or at>run.get("end",observed*1000):
+                    break
+                label = next((label for prefix,label in (
+                    ("DRAINED: ","Maintenance pause"),("SKIPPED: ","Run skipped"),("FAILED: ","Worker failed"),
+                    ("RUN COMPLETE: ","Run complete"),("QUEUE EMPTY: ","Queue empty"),
+                    ("GRACEFUL STOP: ","Stopped at boundary"),("CYCLE ","Cycle started"),
+                    ("New validated episode file ID ","Staging validated"),("APPENDED COMMITTED history ID ","Commit recorded"),
+                    ("CHILD COMPLETE: ","Child exited"),("STAGING ID ","Staging checked"),
+                    ("ALREADY COMMITTED history ID ","Prior commit checked")) if entry[2].startswith(prefix)),None)
+                if label:
+                    run["hevc"] = dict(at=at,label=label)
+                    break
+        except (OSError,ValueError,OverflowError):
+            continue
+
+
 def update_failures(runs):
     for run in runs:
         if run["outcome"]!="Action needs review" or "durationMs" not in run or run.get("versionsChecked"):
@@ -1014,14 +1074,14 @@ def task_event(xml):
     return row
 
 
-def scheduler_records(anchor,*,updates=False):
+def scheduler_records(anchor,*,task=None):
     # Keep the query and enumeration on one thread. Only the selected event fields leave this function.
     api = ctypes.WinDLL("wevtapi",use_last_error=True)
     api.EvtQuery.restype = wintypes.HANDLE
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
-    if updates:
-        query += f"[EventData[Data[@Name='TaskName']='{UPDATE_TASK}']]"
+    if task in (UPDATE_TASK,HEVC_TASK):
+        query += f"[EventData[Data[@Name='TaskName']='{task}']]"
     handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -1031,12 +1091,12 @@ def scheduler_records(anchor,*,updates=False):
         event = wintypes.HANDLE()
         count,used,properties = wintypes.DWORD(),wintypes.DWORD(),wintypes.DWORD()
         deadline = time.monotonic()+18
-        for _ in range(20 if updates else 500):
+        for _ in range(20 if task else 500):
             if time.monotonic()>deadline:
                 raise TimeoutError("Scheduler read timed out")
             if not api.EvtNext(handle,1,ctypes.byref(event),2000,0,ctypes.byref(count)):
                 error = ctypes.get_last_error()
-                if error==259 and (rows or updates):  # ERROR_NO_MORE_ITEMS
+                if error==259 and (rows or task):  # ERROR_NO_MORE_ITEMS
                     break
                 raise ctypes.WinError(error)
             try:

@@ -1145,6 +1145,7 @@ partial class Dashboard {
                         if(n.Get("expected")!=null) show("Expected",SettingValue(n,"expected"));
                         show("Observed",SettingValue(n,"effective"));
                         if(n.ContainsKey("modelName")) show("Model",n.Str("modelName"));
+                        if(n.Get("quantization")!=null) show("Reported quantization",n.Str("quantization"));
                         if(n.ContainsKey("identityMatches")) show("Model digest",n.Yes("identityMatches")?"Matches":"Mismatch");
                         show(n.Str("source"),When(n.Get("observedAt")));
                         if(n.ContainsKey("controllerAt")) show("AWAC telemetry",When(n.Get("controllerAt")));

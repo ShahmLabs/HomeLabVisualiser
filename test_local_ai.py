@@ -39,6 +39,11 @@ class BriefTests(unittest.TestCase):
         models["runner12B"]["digest"] = "a"*64
         self.assertEqual(statuses()["runner4B"],"Mismatch")
         self.assertEqual(statuses()["runner12B"],"Unverified")
+        controller.update(profile="normal",requestedProfile="normal")
+        models["runner4B"]["context"] = 32768
+        self.assertEqual(statuses()["runner4B"],"Unverified")
+        models["runner4B"]["digest"] = ai.SOLO_4B_DIGEST
+        self.assertEqual(statuses()["runner4B"],"Matches")
         controller.update(placementStable=False,residency="unloading")
         self.assertEqual(statuses()["runner4B"],"Changing")
         gateway["pending"] = True

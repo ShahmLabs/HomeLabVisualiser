@@ -419,7 +419,7 @@ def inventory(snap):
         for uid,n in source.get("nodes",{}).items():
             if uid in rows and rows[uid]["source"]=="Windows":
                 continue
-            rows[uid] = dict(fields(n,"kind state health eligible parameters"),id=reference(uid),name=component_label(n),source=name,
+            rows[uid] = dict(fields(n,"kind state health eligible parameters quantization"),id=reference(uid),name=component_label(n),source=name,
                              freshness=status,observed=source.get("observed"))
             if n["kind"]=="firewall":
                 rows[uid].update(fields(n,"active blockAll inbound outbound allowRules blockRules"))
@@ -765,7 +765,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
                                       (link["connection"].get("containerKey") or r["connectionState"]=="Disconnected") else
                                       "Native Media apps")
         if r["adapter"]=="awac":
-            row.update(fields(r,"source expected modelName identityMatches controllerAt"))
+            row.update(fields(r,"source expected modelName identityMatches quantization controllerAt"))
         if r["adapter"]=="ollama":
             row.update(fields(r,"creation mapped mappedFile fileChain"))
         if r["adapter"]=="dns":

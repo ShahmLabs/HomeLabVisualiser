@@ -426,7 +426,7 @@ partial class Dashboard {
             if(task!=null && task.ContainsKey("schedule")) TaskSchedule(f,task);
         }
         foreach(string key in new[]{"principal","runLevel","logonType","missed",
-            "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","device","context",
+            "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","quantization","device","context",
             "transition","workloads","availability","training","availableForBrief","residency","gates",
             "policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
             if(n.Get(key)!=null) add(LabelFor(key),Val(n.Get(key)));

@@ -78,6 +78,9 @@ def catalog(endpoint="loopback"):
             raise ValueError("Invalid model size")
         small = bool(re.fullmatch(r"4(?:\.\d+)?B", params))
         model = dict(name=name, digest=digest, parameters=params, state="installed", eligible=False)
+        quantization = item["details"].get("quantization_level")
+        if isinstance(quantization,str) and re.fullmatch(r"[A-Za-z0-9_]{1,24}",quantization):
+            model["quantization"] = quantization
         row = placements.pop(name, None)
         if row:
             if row["digest"] != digest or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", row["device"]):
@@ -95,9 +98,11 @@ def catalog(endpoint="loopback"):
 
 
 # Reviewed AWAC native profiles and gateway digests. A tag alone cannot verify a runner.
+# The dedicated RTX profile serves Q8 weights under the same client alias as the shared 4B runner.
+SOLO_4B_DIGEST = "50ce062dbe80b319b83b6abe505ef551632f48fa242c826abe8c4c994b14cc07"
 AWAC_MODELS = {
     "runner4B": ("qwen3.5:4b-q4_K_M", "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04"),
-    "runner12B": ("gemma4-uncensored:12b-q4_k_m", "59656d7494d6376ca97e9e20b64ea2e16cd97f12ec6d47bfccba91cb785b5134"),
+    "runner12B": ("gemma4-uncensored:12b-q4_k_m", "02635254d20e4732b9b2b2ae4504509195ff88e6bd9fb1fac445b20dc9416bea"),
     "runner27B": ("DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs", "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"),
 }
 
@@ -126,6 +131,8 @@ def placement(snapshot):
                 key = "runner27B" if profile=="large" else "runner12B"
                 expected[key] = dict(device="CUDA0",context=policy.get("requestedContext"))
         for key,(name,digest) in AWAC_MODELS.items():
+            if key=="runner4B" and profile=="normal":
+                digest = SOLO_4B_DIGEST
             model, rule = resident.pop(name,None), expected.get(key)
             if not model and not rule:
                 continue
@@ -134,7 +141,7 @@ def placement(snapshot):
             if model:
                 device, context = model["device"], model.get("context")
                 row.update(effective=dict(device=device,context=context),modelDigest=model["digest"],
-                           identityMatches=model["digest"]==digest)
+                           identityMatches=model["digest"]==digest,quantization=model.get("quantization"))
             if state=="Matches":
                 if not model or not rule:
                     row["status"] = "Not resident" if not model else "Unexpected"

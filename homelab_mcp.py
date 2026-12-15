@@ -44,7 +44,7 @@ def api(route, body=None):
         finally:
             process.Close()
         token = win32crypt.CryptUnprotectData(bytes.fromhex(info["protected"]),None,None,None,0)[1].decode("utf-16-le")
-        timeout = {"deploy/backup":220,"service/apply":155,"deploy/apply":1800,"config/apply":240,"power/apply":180}.get(route,105)
+        timeout = {"deploy/backup":220,"service/apply":155,"deploy/apply":1800,"config/apply":900,"power/apply":180}.get(route,105)
         conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=timeout)
     except Exception:
         raise ToolError("Collector session unavailable. Check the installation or call homelab_start.") from None
@@ -1155,15 +1155,23 @@ def remember(adapter, approval):
             view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
         if "members" in plan:
             view["services"] = [m["serviceTarget"] for m in plan["members"]]
-            view["impact"] = "Save one shared Compose file. Docker stays unchanged. History restores the group together."
+            if "recreate" in plan:
+                view["recreate"] = {m["name"]:fields(m["recreate"],"previous creation historical proposed image started backup backupId")
+                                    for m in plan["members"] if "recreate" in m}
+                view["impact"] = "Save one file and replace in order: "+", ".join(plan["recreate"]["order"])+". Requests may fail. Each replacement must pass health checks."
+                view["rollback"] = "Restore the file and reverse attempted replacements when safe. Inspect History after a timeout."
+            else:
+                view["impact"] = "Save one shared Compose file. Docker stays unchanged. History restores the group together."
         if any(k.split("/")[-1]=="interval" for k in plan["after"]):
             view["impact"] += " Only health timing and retries change on recreation. Longer intervals can delay detection."
         if any(k.split("/")[-1]=="mem_limit" for k in plan["after"]):
             view["impact"] += " Combined memory and swap includes RAM. Lower caps may stop the service after recreation."
         if plan.get("action")=="reconcile":
-            view.update(fields(plan,"resolution recoveryReceipt receiptFingerprint deployment fileOnly"))
+            view.update(fields(plan,"resolution recoveryReceipt receiptFingerprint deployment fileOnly pendingServices"))
             view["impact"] = "Record the checked outcome in History and clear this project lock. Files and Docker stay unchanged."
-            if plan["fileOnly"]:
+            if plan.get("pendingServices"):
+                view["impact"] += " File saved. Pending replacement: "+", ".join(plan["pendingServices"])+"."
+            elif plan["fileOnly"]:
                 view["impact"] += " Only the file was saved. Deployment is still pending."
             view["rollback"] = "This review does not reverse the original change."
     if adapter=="memory":
@@ -1856,7 +1864,7 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_existing_service(override: str, recreate: bool=False) -> dict[str,Any]:
-    """Preview registered Compose settings without creating an hv- stack. Supply YAML or JSON with name and one service or up to six services sharing a canonical file. Recreate one service at a time. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
+    """Preview registered Compose settings without creating an hv- stack. Supply YAML or JSON with name and one service or up to six services sharing a canonical file. With recreate=true the supported media services are replaced sequentially in the supplied order, with a health check after each replacement. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
     return remember("config",api("config/preview",dict(override=override,recreate=recreate)))
 
 

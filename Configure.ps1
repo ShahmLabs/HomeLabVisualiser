@@ -76,6 +76,7 @@ $auth = @{Authorization='Bearer ' + (ConvertTo-SecureString $instance.protected 
 function Invoke-VisualizerApi([string]$Route, $Request) {
     $options = @{Uri=$base+$Route; Headers=$auth; NoProxy=$true; MaximumRedirection=0; TimeoutSec=110}
     if ($Route -eq 'deploy/apply') { $options.TimeoutSec=240 }
+    if ($Route -eq 'config/apply') { $options.TimeoutSec=900 }
     if ($null -ne $Request) {
         $options.Method = 'POST'
         $options.ContentType = 'application/json'

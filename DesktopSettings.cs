@@ -2839,7 +2839,7 @@ partial class Dashboard {
     Form DeploymentSheet() {
         int selected=0;
         var form=Sheet("Deploy Compose project",514,topic:"Compose",explain:()=>
-            selected==3?"Use From service to load registered settings. Keep only changed fields. Choose Review file to save without a restart or Review recreation to replace one supported media service.":
+            selected==3?"Use From service to load registered settings. Keep only changed fields. Choose Review file to save without a restart or Review recreation to replace supported media services in order.":
             selected==2?"Use non-secret KEY=value lines. Reference each key from Compose or use the .env input. Explicit inputs take priority over profiles and defaults.":
             selected==1?"Override only services named in the base file. Review the merged values before deploying. Use Existing to edit a registered external project.":
             "Paste or open a Compose file. An external project name creates a separate hv- stack. Use Existing to update registered services. Keep credentials out of all tabs.");
@@ -2857,7 +2857,7 @@ partial class Dashboard {
             form.Text="Deploy Compose project"+(row==null?"":"   ·   Profile   "+row.Str("name"));
         };
         const string newHint="Imports create a separate hv- stack. Use local images, named volumes and loopback ports. Keep secrets out.";
-        const string existingHint="Choose services from one project. Review file saves them together. Review recreation replaces one supported media service and interrupts requests.";
+        const string existingHint="Choose services from one project. Review file saves them together. Review recreation replaces supported media services in order and interrupts requests.";
         var status=Caption(newHint,TextFont,Hint);
         var managed=Command(form,"Saved stacks",420,16,136);
         var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
@@ -3710,7 +3710,7 @@ partial class Dashboard {
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
-        if(plan.ContainsKey("members")) target=(reconcile?"Review recovery":"Shared Compose file")+"    ·    "+plan.Items("members").Length+" services";
+        if(plan.ContainsKey("members")) target=(reconcile?"Review recovery":plan.ContainsKey("recreate")?"Save and recreate":"Shared Compose file")+"    ·    "+plan.Items("members").Length+" services";
         if(plan.Str("target")=="config/photoprism/options")
             target=(reconcile?"Review recovery":"Thumbnail sizes")+"    ·    options.yml";
         if(plan.ContainsKey("archive")) {
@@ -3869,7 +3869,7 @@ partial class Dashboard {
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
-            if(plan.ContainsKey("recreate")) {
+            if(plan.ContainsKey("recreate") && !plan.ContainsKey("members")) {
                 var proof=plan.Map("recreate");
                 Fact(exact,"Local image ID",proof.Str("image"));
                 Fact(exact,"Creation hash",proof.Str("creation"));
@@ -3883,12 +3883,26 @@ partial class Dashboard {
             if(plan.Str("target")=="config/photoprism/options")
                 impact="Saves options.yml and checks PhotoPrism configuration. No restart or rebuild. The running process may still use earlier settings.";
             if(plan.ContainsKey("members")) impact="One shared file will change. Running containers stay unchanged. History restores the group together while all service identities and files match.";
+            if(plan.ContainsKey("members") && plan.ContainsKey("recreate")) {
+                string order=String.Join(" → ",plan.Map("recreate").Items("order"));
+                Fact(exact,"Replacement order",order);
+                foreach(var member in plan.Rows("members").Where(m=>m.ContainsKey("recreate"))) {
+                    string name=ServiceName(member.Str("name"));
+                    var proof=member.Map("recreate");
+                    Fact(exact,name+" backup",When(proof.Get("backup")));
+                    Fact(exact,name+" image",proof.Str("image"));
+                    Fact(exact,name+" creation hash",proof.Str("creation"));
+                    Fact(exact,name+" previous hash",proof.Str("previous"));
+                    Fact(exact,name+" proposed hash",proof.Str("proposed"));
+                }
+                impact="Saves one file and replaces "+order+". Requests may fail. Each service must pass health checks. Failure triggers rollback when safe. Check History after a timeout.";
+            }
             if(plan.Map("after").Keys.Any(k=>k=="interval" || k.EndsWith("/interval"))) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").Keys.Any(k=>k=="mem_limit" || k.EndsWith("/mem_limit"))) impact+=" Lower limits can stop the service on recreation.";
             if(reconcile) {
                 Fact(exact,"Interrupted receipt",plan.Str("recoveryReceipt"));
                 Fact(exact,"Observed SHA-256",plan.Str("observed"));
-                impact=(plan.Yes("fileOnly")?"The file was saved. Deployment is still pending.":plan.Str("resolution")=="Verified"?"The file matches the requested change.":"The original file is in place.")+
+                impact=(plan.ContainsKey("members") && plan.Yes("fileOnly")?"File saved. Pending replacement: "+String.Join(", ",plan.Items("pendingServices"))+".":plan.Yes("fileOnly")?"The file was saved. Deployment is still pending.":plan.Str("resolution")=="Verified"?"The file matches the requested change.":"The original file is in place.")+
                     " Confirm to record the result and unlock the project. Files and Docker stay unchanged.";
             }
         } else if(route=="idle") {

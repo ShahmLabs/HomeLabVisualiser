@@ -71,8 +71,32 @@ class ComposeDeployment(unittest.TestCase):
             nonlocal data
             self.assertEqual((p,stamp),(path,read(path)[1]))
             data = new
+        def digest(tz):
+            return ("a" if tz=="UTC" else "b")*64
         def config(project,paths,**kwargs):
-            return json.loads(kwargs.get("replacement",data))
+            result = json.loads(kwargs.get("replacement",data))
+            if kwargs.get("hashes"):
+                return {app:digest(spec["environment"]["TZ"]) for app,spec in result["services"].items()}
+            return result
+        def readiness(db,part,rows,paths,model,candidate,*args):
+            return dict(peers=deployment.project_peers(rows,part["name"]),image=None,previous=digest(part["before"]["TZ"]),creation=next(
+                row[19] for row in rows if row[7]==part["name"]),proposed=digest(part["after"]["TZ"]))
+        calls = []
+        def replace(part,paths,stamps,state,reverse=False):
+            app = part["name"]
+            self.assertEqual(deployment.project_peers(rows,app),part["recreate"]["peers"])
+            self.assertEqual(stamps,[read(path)[1]])
+            state["attempted"] = True
+            calls.append((app,reverse))
+            row = rows[apps.index(app)]
+            row[0] += "x"
+            tz = json.loads(data)["services"][app]["environment"]["TZ"]
+            row[19] = digest(tz)
+            item = items[part["serviceTarget"]]
+            item.update(uid="container:"+row[0],observed=dict(TZ=tz))
+            if len(calls)==2:
+                raise ValueError("Unhealthy second replacement")
+            return item["uid"]
         request = dict(override=json.dumps(dict(name=model["name"],services={
             app:dict(environment=dict(TZ="Asia/Amman")) for app in apps})))
         with (patch.object(deployment,"docker",return_value=rows),patch.object(deployment,"check_locks"),
@@ -80,8 +104,6 @@ class ComposeDeployment(unittest.TestCase):
               patch("network.read_config",read),patch("network.commit_config",side_effect=write) as save,
               patch.object(compose,"read_project",side_effect=lambda *args:(json.loads(data),{},0)),
               patch.object(compose,"project_config",config),patch.object(control,"protect_token",side_effect=lambda value,**kw:value)):
-            with self.assertRaisesRegex(ValueError,"one service"):
-                deployment.file_preview(db,dict(request,recreate=True))
             def preview(restore=None):
                 return dict(deployment.file_preview(db,None if restore else request,restore),confirm=model["name"])
             approval = preview()
@@ -97,6 +119,39 @@ class ComposeDeployment(unittest.TestCase):
             self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
             self.assertEqual(data,original)
             self.assertFalse(deployment.saved_media(db))
+            request["recreate"] = True
+            with patch.object(deployment,"media_plan",readiness),patch.object(deployment,"recreate_media",replace):
+                self.assertEqual(deployment.file_apply(db,preview())["outcome"],"Rolled back")
+                self.assertEqual(data,original)
+                self.assertEqual(calls,[("sonarr",False),("radarr",False),("radarr",True),("sonarr",True)])
+                self.assertEqual(deployment.file_apply(db,preview())["outcome"],"Verified")
+                receipt = json.loads(control.latest(db,"config/unowned-services")[1])
+                self.assertEqual([m["appliedUid"] for m in receipt["members"]],[v["uid"] for v in items.values()])
+                self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
+                self.assertEqual(data,original)
+                self.assertEqual([row[19] for row in rows],[digest("UTC")]*2)
+                import subprocess
+                def interrupt(part,paths,stamps,state,reverse=False):
+                    if part["name"]=="radarr":
+                        state["attempted"] = True
+                        raise subprocess.TimeoutExpired("compose",85)
+                    return replace(part,paths,stamps,state)
+                with patch.object(deployment,"recreate_media",interrupt):
+                    result = deployment.file_apply(db,preview())
+                self.assertEqual(result["outcome"],"Recovery required")
+                db.execute("UPDATE control_changes SET plan=json_set(plan,'$.expires',0) WHERE id=?",(result["id"],))
+                db.commit()
+                recovery = dict(recoveryReceipt=result["id"],fingerprint=result["fingerprint"])
+                with (patch.object(deployment,"media_sources"),patch.object(deployment,"media_check"),
+                      patch.object(compose,"read_project",side_effect=lambda *args:(json.loads(data),config(None,None,hashes=True),0))):
+                    approval = deployment.file_preview(db,recovery)
+                    self.assertEqual(approval["plan"]["pendingServices"],["radarr"])
+                    self.assertEqual(deployment.file_apply(db,dict(approval,confirm=model["name"]))["outcome"],"Verified")
+                self.assertEqual(set(deployment.saved_media(db)),{"compose/unowned-services/radarr"})
+                receipt = json.loads(control.latest(db,"config/unowned-services")[1])
+                self.assertEqual(preview(receipt)["plan"]["recreate"]["order"],["sonarr"])
+                self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
+                self.assertEqual(data,original)
 
     def test_saved_media_keeps_sibling_saves_only_across_verified_edits(self):
         import hashlib

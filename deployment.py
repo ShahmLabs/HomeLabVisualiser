@@ -2550,8 +2550,6 @@ def existing_override(request,services):
     if (not isinstance(doc,dict) or doc.keys()!={"name","services"} or not isinstance(doc["name"],str)
             or not isinstance(doc["services"],dict) or not 1<=len(doc["services"])<=6):
         raise ValueError("Specify the exact project name and one to six existing services.")
-    if recreate and len(doc["services"])!=1:
-        raise ValueError("Save the shared file first. Review recreation one service at a time.")
     return [override_service(doc["name"],name,spec,services,recreate) for name,spec in doc["services"].items()]
 
 
@@ -2588,7 +2586,7 @@ def shared_file_plan(db,drafts,rows,services,restore=None):
     for draft in drafts:
         target = draft["target"]
         _,project,name = target.split("/")
-        if project not in ("unowned-services","standalone-migration") or draft.get("recreate"):
+        if project not in ("unowned-services","standalone-migration"):
             raise ValueError("Group only file changes in a shared canonical project.")
         part,raw,edited,chain,model,hashes = file_plan(db,draft,snapshot=(rows,services))
         if Path(part["path"])!=chain[0] or chain[0]!=mapping.ROOTS[0]/project/"compose.canonical.json":
@@ -2611,12 +2609,20 @@ def shared_file_plan(db,drafts,rows,services,restore=None):
         part["proposed"] = proposed
     first = members[0]
     if restore and (restore["sha256"]!=proposed or restore["proposed"]!=stamps[0] or restore["layers"]!=first["layers"]
-                    or [m["uid"] for m in restore["members"]]!=[m["uid"] for m in members]):
+                    or [m.get("appliedUid",m["uid"]) for m in restore["members"]]!=[m["uid"] for m in members]
+                    or any("recreate" in old and old["recreate"]["proposed"]!=new["recreate"]["creation"]
+                           for old,new in zip(restore["members"],members))):
         raise ValueError("A service or shared file changed. Review the current project.")
     plan = dict(target=first["target"],scope="config",serviceTarget="compose/"+project,name=project,
                 version=first["version"],path=first["path"],layers=first["layers"],fileChain=first["fileChain"],
                 sha256=stamps[0],proposed=proposed,members=members,siblings=len(combined["services"])-len(members),
                 creationMatches=all(m["creationMatches"] for m in members))
+    deploy = [m for m in members if "recreate" in m]
+    if deploy:
+        hashes = mapping.project_config(project,paths,hashes=True,replacement=candidate.decode())
+        if any(hashes[m["name"]]!=m["recreate"]["proposed"] for m in deploy):
+            raise ValueError("Combined settings changed a reviewed service hash.")
+        plan["recreate"] = dict(order=[m["name"] for m in deploy])
     for field in ("before","after","running"):
         plan[field] = {m["name"]+"/"+key:v for m in members for key,v in m[field].items()}
     return plan,original,candidate,paths,combined,stamps
@@ -2630,7 +2636,8 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
         for member in restore["members"]:
             target = member["serviceTarget"]
             item = services.get(target,{})
-            drafts.append(dict(target=target,source=item.get("source"),version=item.get("version",0),values=member["before"]))
+            drafts.append(dict(target=target,source=item.get("source"),version=item.get("version",0),
+                               values=member["before"],recreate="recreate" in member))
         return shared_file_plan(db,drafts,rows,services,restore)
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.CPU_TARGET:
         return cpu_alias_plan(db,docker(),draft,restore)
@@ -2878,17 +2885,35 @@ def file_recovery(db,request):
     pocket = prior["serviceTarget"]==mapping.POCKET_TARGET
     services = mapping.registry(db,rows,review=True) if pocket or prior["serviceTarget"]==mapping.CPU_TARGET else file_services(db,rows)
     if "members" in prior:
-        evidence = [recover_member(m,rows,services,record[0],rid,request,False) for m in prior["members"]]
-        result,_,paths,stamps = evidence[0]
+        members = prior["members"]
+        replacements = {m["uid"].removeprefix("container:"):(services.get(m["serviceTarget"],{}).get("uid") or "").removeprefix("container:")
+                        for m in members if "recreate" in m}
+        evidence = [recover_member(m,rows,services,record[0],rid,request,False,members,replacements) for m in members]
+        first,_,paths,stamps = evidence[0]
+        result = dict(first)
         if any(chain!=paths or hashes!=stamps for _,_,chain,hashes in evidence):
             raise ValueError("The shared file evidence changed. Check each service.")
         result.update({key:prior[key] for key in ("members","name","serviceTarget","before","after","running","siblings","creationMatches")})
         result.pop("uid")
+        if replacements:
+            result["deployment"] = True
+            result["pendingServices"] = [m["name"] for m,e in zip(members,evidence) if e[0]["fileOnly"]]
+            result["fileOnly"] = bool(result["pendingServices"])
+            result["running"] = {}
+            result["members"] = []
+            for member,(state,_,_,_) in zip(members,evidence):
+                recovered = dict(member)
+                if state["fileOnly"] or state["resolution"]=="Unchanged":
+                    recovered.pop("recreate",None)
+                elif "recreate" in recovered:
+                    recovered["appliedUid"] = state["uid"]
+                result["members"].append(recovered)
+                result["running"].update({member["name"]+"/"+k:v for k,v in state["running"].items()})
         return result,prior,paths,stamps
     return recover_member(prior,rows,services,record[0],rid,request,pocket)
 
 
-def recover_member(prior,rows,services,target,rid,request,pocket):
+def recover_member(prior,rows,services,target,rid,request,pocket,members=None,replacements=None):
     item = services.get(prior["serviceTarget"],{})
     row = next((r for r in rows if "container:"+r[0]==item.get("uid")),None)
     if pocket:
@@ -2923,12 +2948,14 @@ def recover_member(prior,rows,services,target,rid,request,pocket):
         model,hashes,unresolved = mapping.read_project(row[6],paths)
         expected = proof["proposed" if saved else "previous"]
         if (unresolved or hashes[row[7]]!=expected or row[2]!=proof["image"]
-                or project_peers(rows,row[7])!=proof["peers"]
+                or project_peers(rows,row[7])!=sorted((replacements or {}).get(cid,cid) for cid in proof["peers"])
                 or (row[19]!=expected and not waiting and not (not saved and item["uid"]==prior["uid"] and row[19]==proof["creation"]))):
             raise ValueError("Deployment and file disagree. Verify the container, image and neighboring services.")
         if waiting:
             # The save completed but Compose never replaced the original container.
-            _,original = patch_preferences(network.read_config(path)[0].encode(),row[7],prior["before"])
+            original = network.read_config(path)[0].encode()
+            for part in members or [prior]:
+                _,original = patch_preferences(original,part["name"],part["before"])
             if hashlib.sha256(original).hexdigest()!=prior["sha256"]:
                 raise ValueError("The original service file could not be reconstructed.")
             model = mapping.project_config(row[6],paths,replacement=original.decode())
@@ -2964,7 +2991,11 @@ def reconcile_file(db,plan,fp):
                 or [network.read_config(p)[1] for p in paths]!=stamps):
             raise ValueError("Recovery expired or the Compose files changed.")
         receipt = dict(plan)
-        if "recreate" in prior and not plan["fileOnly"]:
+        if "members" in plan:
+            order = [m["name"] for m in plan["members"] if "recreate" in m]
+            if order:
+                receipt["recreate"] = dict(order=order)
+        elif "recreate" in prior and not plan["fileOnly"]:
             receipt.update(recreate=prior["recreate"],appliedUid=plan["uid"])
         if "savedReceipt" in prior:
             receipt["savedReceipt"] = prior["savedReceipt"]
@@ -2999,6 +3030,27 @@ def recheck_file(db,plan):
     return file_plan(db,draft,rollback)
 
 
+def deploy_members(plan,paths,stamps,operation,reverse=False):
+    # Only substitute IDs returned by a verified replacement in this operation.
+    replacements = operation.setdefault("replacements",{})
+    attempted = operation.setdefault("members",[])
+    members = reversed(attempted) if reverse else (m for m in plan["members"] if "recreate" in m)
+    for member in members:
+        proof = member["recreate"]
+        peers = sorted(replacements.get(cid,cid) for cid in proof["peers"])
+        step = dict(member,expires=plan["expires"],recreate=dict(proof,peers=peers))
+        state = {"attempted":False}
+        try:
+            uid = recreate_media(step,paths,stamps,state,reverse=reverse)
+        finally:
+            if state["attempted"] and not reverse:
+                attempted.append(member)
+                operation["attempted"] = True
+        replacements[member["uid"].removeprefix("container:")] = uid.removeprefix("container:")
+        if not reverse:
+            member["appliedUid"] = uid
+
+
 def file_apply(db,approval):
     plan,fp = approval.get("plan"),approval.get("fingerprint")
     if not isinstance(plan,dict) or sign({"config":plan})!=fp or approval.get("confirm")!=plan["name"]:
@@ -3012,7 +3064,8 @@ def file_apply(db,approval):
                 return reconcile_file(db,plan,fp)
             if "members" in plan:
                 rows = docker()
-                drafts = [dict(target=m["serviceTarget"],values=m["after"],source=m["source"],version=m["draftVersion"])
+                drafts = [dict(target=m["serviceTarget"],values=m["after"],source=m["source"],version=m["draftVersion"],
+                               recreate="recreate" in m)
                           for m in plan["members"]]
                 reviewed = shared_file_plan(db,drafts,rows,file_services(db,rows))
             else:
@@ -3056,7 +3109,10 @@ def file_apply(db,approval):
                 elif (mapping.project_config(model["name"],runtime)==model and
                         [network.read_config(p)[1] for p in paths]==stamps):
                     if "recreate" in plan:
-                        applied_uid = recreate_media(plan,paths,stamps,operation)
+                        if "members" in plan:
+                            deploy_members(dict(checked,expires=plan["expires"]),paths,stamps,operation)
+                        else:
+                            applied_uid = recreate_media(plan,paths,stamps,operation)
                     outcome = "Verified"
             except subprocess.TimeoutExpired:
                 if operation["attempted"]:
@@ -3075,10 +3131,16 @@ def file_apply(db,approval):
                         if network.read_config(path)[1]==plan["sha256"]:
                             if operation["attempted"]:
                                 stamps[0] = plan["sha256"]
-                                recreate_media(plan,paths,stamps,operation,reverse=True)
+                                if "members" in plan:
+                                    deploy_members(dict(checked,expires=plan["expires"]),paths,stamps,operation,reverse=True)
+                                else:
+                                    recreate_media(plan,paths,stamps,operation,reverse=True)
                             outcome = "Rolled back"
                 except Exception:
                     pass
+            if outcome=="Verified" and "members" in plan and "recreate" in plan:
+                db.execute("UPDATE control_changes SET plan=json_set(plan,'$.members',json(?)) WHERE id=?",
+                           (json.dumps(checked["members"]),rid))
             if applied_uid:
                 db.execute("UPDATE control_changes SET plan=json_set(plan,'$.appliedUid',?) WHERE id=?",(applied_uid,rid))
             control.finish(db,rid,outcome)

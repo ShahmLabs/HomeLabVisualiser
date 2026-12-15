@@ -8,7 +8,7 @@ The December 15 build passed all 32 guided sections. In a 15-minute routine wind
 
 ## Remaining verification
 
-- Storage review in 0.295 found 17 referenced volumes and 10 unattached volumes. A detached volume may still hold required data. No files or volumes were removed. MCP traced potential impacts to 23 containers from one physical disk and six from another. These counts can overlap. Three of four disks matched Windows health records. The virtual disk lacked a matching serial and Windows denied access to reliability counters. Detailed wear, independent SMART readings, bounded duplicate-file comparisons, backup obsolescence checks and cross-OS I/O attribution remain open.
+- Storage review in 0.295 found 17 referenced volumes and 10 unattached volumes. A detached volume may still hold required data. No files or volumes were removed. MCP traced potential impacts to 23 containers from one physical disk and six from another. These counts can overlap. Three of four disks matched Windows health records. The virtual disk lacked a matching serial and Windows denied access to reliability counters. Detailed wear, independent SMART readings, general duplicate-file comparisons, retention checks beyond supported jobs and cross-OS I/O attribution remain open.
 
 - On 0.292 the installed process table and MCP agreed on the leading CPU reading of 2.39%. Two scans matched 340 process identities. The desktop sorted dedicated GPU memory at 960 × 675, and all seven MCP rankings returned ordered values. The first full interval used 0.2804% host CPU and 66.31 MiB of collector memory. This single sample excludes the UI and external services. Verify sustained load, adapter power transitions and concurrent workloads. WDDM identifies each process’s busiest reported engine. Shared memory and VM ownership remain uncertain. Transfer rates include all devices. Attribution to individual files, locks and reservations remains open.
 
@@ -48,6 +48,19 @@ The December 15 build passed all 32 guided sections. In a 15-minute routine wind
 - Keep direct CPU limit editing for external stacks deferred. In a disposable Docker trial, setting CPU count to zero left the prior cap in place.
 
 - The external Shared Network Guard collector expected local-ai-network on a private PostgreSQL trial. Kuma reported pending at 14:14 and recovered at 14:16:25 after cleanup. The signed repair passed isolated file replacement and exact History restoration. The approved repair passed live verification. Monitor 91 reported up afterward. Exercise the updated guard with both managed and ordinary containers during the next deployment.
+
+## PhotoPrism recovery and originals coverage
+
+**Originals need separate recovery.** On December 15 the running app used the whole Nextcloud files tree. The external originals job selected only its Photos subfolder. The December 14 SQL snapshot contained 2,561 active, non-missing primary file records rooted at `/`. Four paths began with `Photos/`. The other 2,557 were outside that job’s scope. This does not establish data loss. AIO's configured Borg host folder was absent and no independent full restore was verified.
+
+The current tree held 9 files inside Photos and 3,602 outside it, including files unrelated to PhotoPrism. All nine files inside Photos matched the latest originals snapshot by relative path, size and modification time. No media content was hashed in this comparison. At the observed 8.31 GiB per full copy, three copies plus a fourth during rotation would need about 33.24 GiB before overhead and growth. The external drive had 98.02 GiB free. Decide whether to protect the entire private tree or just indexed media before expanding that job. Verify access controls, independent recovery and rotation before retiring any existing copies.
+
+1. Preserve the running data and rollback configuration. Identify an independent originals backup and a matching PhotoPrism snapshot. Verify the external disk identity and locate the database, deployment and storage sections. The local copies share a disk with the application storage. The external copies mapped to a different disk.
+2. Check the job receipt and run **Verification**. All three retained SQL pairs matched on December 15. The last three job successes were roughly 24 hours apart. That is observed cadence, with possible loss since the last usable snapshot. Originals have no verified full recovery point.
+3. Import a copy into an empty, isolated MariaDB instance. For `auto-20261214-234506`, the 31,268,419-byte external dump passed offline import and table checks using the running MariaDB 13.0 image. The first trial took 6.28 seconds including startup and shutdown. It found 41 tables and nonempty photos and files. The test used memory-backed storage and no network, host mounts or production credentials. It left no test container.
+4. Restore storage and deployment settings into an isolated PhotoPrism instance with the originals mounted read-only. Verify media playback, thumbnails, users and counts before considering cutover. Full application startup, independent originals recovery and total recovery time remain unverified. The dashboard keeps full restore status unknown.
+
+Image IDs observed during the drill were `sha256:f4054da26e3a9dd6c8b5cc97363e544408b15c0fb369d7359c25dc04826eb6e1` for MariaDB and `sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719` for PhotoPrism. Recheck local image availability before recovery.
 
 ## Open operational work
 

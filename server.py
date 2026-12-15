@@ -650,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
                              "/api/watch/preview", "/api/watch/apply",
-                             "/api/startup/preview", "/api/maintenance", "/api/history", "/api/history/preview",
+                             "/api/startup/preview", "/api/service/preview", "/api/service/apply", "/api/maintenance", "/api/history", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/jellyfin/preview", "/api/jellyfin/apply",
@@ -820,6 +820,10 @@ class Handler(BaseHTTPRequestHandler):
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":
                     result = media.apply(db, request, PROBES["Docker"])
+                elif self.path == "/api/service/preview":
+                    result = media.service_preview(db,request)
+                elif self.path == "/api/service/apply":
+                    result = media.service_apply(db,request)
                 elif self.path == "/api/startup/preview":
                     result = control.startup_preview(db, request)
                 elif self.path == "/api/windows/preview":

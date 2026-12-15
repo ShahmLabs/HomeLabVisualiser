@@ -2353,6 +2353,53 @@ class SeerrSettings(unittest.TestCase):
 
 
 class NativeMediaRequest(unittest.TestCase):
+    def test_jellyfin_service_rechecks_playback_and_pid_and_does_not_retry_failed_start(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        service = dict(key="jellyfinDelay",state="Running",pid=123,name="JellyfinServer",binding="build")
+        state = dict(rows=[service],jellyfinBroker=True)
+        item = dict(source="source",binding={},stored={},runtime={},playback=0)
+        with patch.object(control,"startup_state",return_value=state), patch.object(control,"write_machine") as write, \
+                patch.object(media,"jellyfin_row",return_value=item), patch.object(media,"jellyfin_live"), \
+                patch.object(connections,"connection",return_value=dict(state="Configured",version=4)):
+            approval = media.service_preview(db,{"action":"restart"})
+            item["playback"] = 1
+            with self.assertRaisesRegex(ValueError,"Playback"):
+                media.service_apply(db,approval)
+            item["playback"] = 0
+            service["pid"] = 124
+            with self.assertRaisesRegex(ValueError,"state changed"):
+                media.service_apply(db,approval)
+            write.assert_not_called()
+            service.update(pid=0,state="Stopped")
+            approval = media.service_preview(db,{"action":"start"})
+            write.side_effect = control.BrokerUncertain()
+            with self.assertRaises(control.BrokerUncertain):
+                media.service_apply(db,approval)
+            self.assertEqual(control.latest(db,"service/JellyfinServer")[2],"Recovery required")
+            with self.assertRaises(ValueError):
+                media.service_apply(db,approval)
+            write.assert_called_once()
+
+    def test_jellyfin_start_needs_both_windows_and_public_server_verification(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        service = dict(key="jellyfinDelay",state="Stopped",pid=0,name="JellyfinServer",binding="build")
+        state = dict(rows=[service],jellyfinBroker=False)
+        with patch.object(control,"startup_state",return_value=state), patch.object(control,"write_machine") as write, \
+                patch.object(media,"jellyfin_row",return_value=dict(source="source")):
+            request = {"action":"start"}
+            self.assertNotIn("fingerprint",media.service_preview(db,request))
+            state["jellyfinBroker"] = True
+            approval = media.service_preview(db,request)
+            write.side_effect = lambda *args: service.update(pid=123,state="Running")
+            self.assertEqual(media.service_apply(db,approval)["outcome"],"Verified")
+            with self.assertRaises(ValueError):
+                media.service_apply(db,approval)
+            write.assert_called_once()
+
     def test_jellyfin_live_review_rejects_unknown_owner_and_discards_session_details(self):
         stored = dict.fromkeys(media.JELLYFIN_FIELDS,5)
         binding = {"service":"test"}

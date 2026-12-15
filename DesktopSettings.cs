@@ -437,6 +437,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
+    const string ServiceBrokerHash="AD29A65029648AFB7FA13109D822EBDF2DAE023731BBB2C96EA2EE21451F76C1";
     const string ScheduleBrokerHash="027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5";
     const string BrokerHash="51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A";
     const string LegacyBrokerHash="FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
@@ -445,10 +446,11 @@ partial class Dashboard {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
-        return broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+        return broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
     }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(ScheduleBrokerHash))?ScheduleBrokerHash:
+        string hash=File.Exists(BrokerPath(ServiceBrokerHash))?ServiceBrokerHash:
+            File.Exists(BrokerPath(ScheduleBrokerHash))?ScheduleBrokerHash:
             File.Exists(BrokerPath(BrokerHash))?BrokerHash:LegacyBrokerHash;
         string broker=BrokerPath(hash);
         foreach(var path in new[]{broker,PowerShellPath}) {
@@ -459,6 +461,15 @@ partial class Dashboard {
         using(var file=File.OpenRead(broker))
         using(var sha=System.Security.Cryptography.SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")==hash?broker:null;
+    }
+    async void JellyfinService(bool restart) {
+        Func<Task<Obj>> preview=()=>Api("service/preview",new {action=restart?"restart":"start"});
+        try {
+            var approval=await preview();
+            if(await Confirm(this,restart?"Restart Jellyfin":"Start Jellyfin","service",approval,"",preview)) Reload(true);
+        } catch(Exception ex) {
+            MessageBox.Show(this,ex is ApiError?ex.Message:"Check the service and History before retrying.","Jellyfin");
+        }
     }
     void AdminSession() { AdminSession(null,false); }
     void AdminSession(Form owner,bool requireDelay) {
@@ -3859,6 +3870,11 @@ partial class Dashboard {
             }
         } else if(route=="watch") {
             changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
+        } else if(route=="service") {
+            bool restart=plan.Str("action")=="restart";
+            impact=restart?"No playback detected. New streams may be interrupted. Confirm in Windows within 15 seconds.":
+                "Start Jellyfin and verify the local server. Boot settings stay unchanged.";
+            changes.Rows.Add("JellyfinServer",restart?"Running · PID "+plan.Str("before"):"Stopped",restart?"Restart":"Start");
         } else if(route=="startup") {
             impact=StartupImpact(plan);
             if(plan.Str("setting")=="laterSchedule") changes.Rows.Add("Daily · Amman",WudTimes(before),WudTimes(after));
@@ -3943,6 +3959,7 @@ partial class Dashboard {
             plan.Yes("containerKey")?"Remove this connection from Media apps to revoke access.":
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup || ramGroup || watchGroup?"Restoring any receipt reverses the whole group with a new approval.":
+            route=="service"?"Service actions cannot be undone. Check Windows and Jellyfin if startup fails.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
         review.Controls.AddRange(new Control[]{note,rollback});
@@ -3953,20 +3970,20 @@ partial class Dashboard {
             if(mediaGroup) {
                 note.Text="Approval unavailable. No settings have changed.";
                 Fact(exact,"Maintenance",plan.Str("requires"));
-            } else if(route=="windows" || route=="startup") {
+            } else if(route=="windows" || route=="startup" || route=="service") {
                 var admin=Command(review,"Admin session",22,463,150);
                 admin.BringToFront();
                 admin.Click+=delegate { AdminSession(review,plan.Str("setting")=="delayed"); };
                 var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
                 bool wud=plan.Str("setting")=="laterSchedule";
                 var installed=ReviewedBroker();
-                admin.Enabled=!wud || installed==BrokerPath(ScheduleBrokerHash);
+                admin.Enabled=installed==BrokerPath(ServiceBrokerHash) || route!="service" && (!wud || installed==BrokerPath(ScheduleBrokerHash));
                 once.Enabled=admin.Enabled && SessionBroker(installed);
                 once.Click+=async delegate {
                     once.Enabled=admin.Enabled=false;
                     try {
                         var broker=ReviewedBroker();
-                        if(!SessionBroker(broker) || wud && broker!=BrokerPath(ScheduleBrokerHash)) return;
+                        if(!SessionBroker(broker) || broker!=installed) return;
                         RequestBroker(broker,true);
                         await Task.Delay(1500);
                         if(!review.IsDisposed) review.DialogResult=DialogResult.Retry;
@@ -3975,6 +3992,7 @@ partial class Dashboard {
                     } finally { if(!review.IsDisposed) once.Enabled=admin.Enabled=true; }
                 };
                 rollback.Text=once.Enabled?"Allow once requests UAC for this change. Admin session covers one hour.":
+                    route=="service"?"Install the updated Windows broker for Jellyfin service actions.":
                     wud?"Schedule changes need the updated Windows broker. Preview only.":
                     "Install the current broker for one-action access and Jellyfin boot delay.";
             }

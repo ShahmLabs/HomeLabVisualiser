@@ -523,6 +523,80 @@ def jellyfin_live(db,item):
     return config
 
 
+def service_preview(db,request):
+    if request not in ({"action":"start"},{"action":"restart"}):
+        raise ValueError("Choose Start or Restart for Jellyfin.")
+    state = control.startup_state()
+    service = next((r for r in state["rows"] if r["key"]=="jellyfinDelay"),{})
+    restart = request["action"]=="restart"
+    if (service.get("state")!=("Running" if restart else "Stopped") or
+            type(service.get("pid")) is not int or bool(service["pid"])!=restart):
+        raise ValueError("Jellyfin service state or installation changed. Refresh Windows services.")
+    target = "service/JellyfinServer"
+    last = control.latest(db,target)
+    if last and (last[2]=="Pending" or last[2]=="Recovery required" and time.time()<=json.loads(last[1])["expires"]):
+        raise ValueError("Check the previous service request and wait for its expiry.")
+    plan = dict(scope="service",target=target,name=service["name"],key="jellyfinService",
+                version=last[0] if last else 0,binding=service["binding"],action=request["action"],
+                before=service["pid"],after="Running",expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if restart:
+        try:
+            item = jellyfin_row()
+            binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
+            item["connection"] = connections.connection(db,Jellyfin,binding)
+            if item["connection"]["state"]!="Configured":
+                raise ValueError
+            jellyfin_live(db,item)
+        except Exception:
+            raise ValueError("Connect Jellyfin in Media apps to verify playback before restarting.") from None
+        if item["playback"] or item["runtime"]!=item["stored"]:
+            raise ValueError("Playback is active or stored preferences differ from Jellyfin. Review Media apps.")
+        plan.update(source=item["source"],connectionVersion=item["connection"]["version"],playback=0)
+    if not state.get("jellyfinBroker"):
+        return dict(plan=dict(plan,previewOnly=True,requires="Start the Jellyfin service broker and review again."))
+    return dict(plan=plan,fingerprint=settings.sign({"service":plan}))
+
+
+def service_apply(db,approval):
+    plan,fp = approval.get("plan"),approval.get("fingerprint")
+    if not isinstance(plan,dict) or plan.get("previewOnly") or settings.sign({"service":plan})!=fp:
+        raise ValueError("Review the signed service request first.")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Another change is in progress.")
+    try:
+        fresh = service_preview(db,dict(action=plan["action"]))["plan"]
+        if dict(fresh,nonce=plan["nonce"],expires=plan["expires"])!=plan or time.time()>=plan["expires"]:
+            raise ValueError("Service approval expired or state changed. Review again.")
+        with db:
+            rid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(plan),os.getlogin())).lastrowid
+        outcome = "Recovery required"
+        try:
+            if control.write_machine(dict(plan,checked=int(time.time())),fp) is False:
+                outcome = "Unchanged"
+                return dict(id=rid,outcome=outcome,fingerprint=fp)
+            deadline = time.monotonic()+25
+            while True:
+                try:
+                    item = jellyfin_row()
+                    if item["source"]==plan.get("source",item["source"]):
+                        service = next(r for r in control.startup_state()["rows"] if r["key"]=="jellyfinDelay")
+                        if (service["state"]=="Running" and service["pid"] and service["pid"]!=plan["before"]
+                                and service["binding"]==plan["binding"]):
+                            outcome = "Verified"
+                        break
+                except Exception:
+                    pass
+                if time.monotonic()>=deadline:
+                    break
+                time.sleep(1)
+        finally:
+            control.finish(db,rid,outcome)
+        return dict(id=rid,outcome=outcome,fingerprint=fp)
+    finally:
+        control.LOCK.release()
+
+
 def registry(db, rows, docker=None):
     def inspect(app):
         try:

@@ -1003,8 +1003,10 @@ class BrokerUncertain(ValueError):
 
 def write_machine(plan, fingerprint):
     payload = {k: plan[k] for k in ("key", "before", "after", "expires")}
-    if plan["scope"] == "startup":
+    if plan["scope"] in ("startup","service"):
         payload["binding"] = plan["binding"]
+    if plan["scope"]=="service":
+        payload["checked"] = plan["checked"]
     payload["fingerprint"] = fingerprint
     try:
         result = subprocess.run([PS, "-NoProfile", "-NonInteractive",
@@ -1015,6 +1017,8 @@ def write_machine(plan, fingerprint):
         raise BrokerUncertain("Broker verification timed out") from None
     except (OSError, subprocess.SubprocessError):
         raise ValueError("Windows broker unavailable or timed out. Check the receipt and refresh.") from None
+    if plan["scope"]=="service" and result.stdout.strip() in ("Rejected","Stale","Declined","Replay"):
+        return False
     if result.stdout.strip() == "Recovery required":
         raise BrokerUncertain("Check the administrator journal")
     if result.stdout.strip() != "Verified":

@@ -51,7 +51,7 @@ function Get-JellyfinDelay {
             $build['nssm.exe'],$build['jellyfin.exe'] -join '|'
     $binding = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($body)))
     @{key='jellyfinDelay'; title='Jellyfin boot delay'; name=$service.Name; binding=$binding
-      enabled=$service.DelayedAutoStart; idle=($service.State -in 'Running','Stopped'); state=$service.State
+      enabled=$service.DelayedAutoStart; pid=$service.ProcessId; idle=($service.State -in 'Running','Stopped'); state=$service.State
       delay='Next boot'; publisher='Jellyfin 12.4.0'; path=$app.Application}
 }
 function Get-WudSchedule {
@@ -171,7 +171,7 @@ if ($Startup) {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
         $reply = Read-BrokerMessage $pipe 1500
-        if ($reply -cmatch '^Ready\+delay(?:\+wud)?\|(\d{10})\|(single|session)$') {
+        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin)?)?\|(\d{10})\|(single|session)$') {
             $expires = [long]$Matches[1]
             $mode = $Matches[2]
             $online = $expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -179,7 +179,7 @@ if ($Startup) {
         $pipe.Write($encoding.GetBytes('ack'))
     } catch { $online = $false } finally { $pipe.Dispose() }
     @{rows=@($rows); broker=$online; serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
-      wudBroker=($online -and $reply.StartsWith('Ready+delay+wud|')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
+      wudBroker=($online -and $reply.StartsWith('Ready+delay+wud')); jellyfinBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin|')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
     return
 }
 if ($Client -or $Check -or $EndSession) {
@@ -337,11 +337,48 @@ function Get-MaintenanceSchedules {
 function Test-Expired {
     return $limit.IsCancellationRequested -or [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $expires
 }
+function Invoke-JellyfinService($Plan) {
+    if ($Plan.Count -ne 7 -or $Plan.binding -isnot [string] -or $Plan.before -isnot [long] -or
+        $Plan.before -lt 0 -or $Plan.after -isnot [string] -or $Plan.after -cne 'Running' -or
+        $Plan.checked -isnot [long]) { return 'Rejected' }
+    $item = Get-JellyfinDelay
+    $state = $Plan.before ? 'Running' : 'Stopped'
+    if ($item.binding -cne $Plan.binding -or $item.state -cne $state -or $item.pid -ne $Plan.before) { return 'Stale' }
+    $question = $Plan.before ? "Restart JellyfinServer (PID $($item.pid))? New streams may be interrupted." :
+                               "Start JellyfinServer? This makes the server available to clients."
+    $message = $question + [Environment]::NewLine + $item.path + [Environment]::NewLine +
+               "Match the plan fingerprint" + [Environment]::NewLine + $Plan.fingerprint
+    if ((New-Object -ComObject WScript.Shell).Popup($message,15,'Homelab Visualizer · Jellyfin',0x134) -ne 6) { return 'Declined' }
+    $item = Get-JellyfinDelay
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if ((Test-Expired) -or $now -ge $Plan.expires -or $Plan.checked -gt $now -or $now - $Plan.checked -gt 15 -or
+        $item.binding -cne $Plan.binding -or $item.state -cne $state -or $item.pid -ne $Plan.before) { return 'Stale' }
+    $service = [System.ServiceProcess.ServiceController]::new('JellyfinServer')
+    try {
+        Write-BrokerReceipt $Plan 'Pending'
+        if ($Plan.before) {
+            $service.Stop($false)
+            $service.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(25))
+        }
+        $stopped = Get-JellyfinDelay
+        if ($stopped.state -cne 'Stopped' -or $stopped.binding -cne $Plan.binding) { throw 'Service changed' }
+        $service.Start()
+        $service.WaitForStatus('Running',[TimeSpan]::FromSeconds(20))
+        $started = Get-JellyfinDelay
+        if ($started.state -cne 'Running' -or !$started.pid -or $started.pid -eq $Plan.before -or
+            $started.binding -cne $Plan.binding) { throw 'Service not verified' }
+        Write-BrokerReceipt $Plan 'Verified'
+        return 'Verified'
+    } catch {
+        Write-BrokerReceipt $Plan 'Recovery required'
+        return 'Recovery required'
+    } finally { $service.Dispose() }
+}
 function Invoke-MachinePreference([string]$Body) {
     if (Test-Expired) { return 'Stale' }
     if ($Body -ceq 'end-session') { $limit.Cancel(); return 'Ended' }
     if ($Body -ceq 'status') { return 'Ready' }
-    if ($Body -ceq 'startup-status') { return "Ready+delay+wud|$expires|$mode" }
+    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin|$expires|$mode" }
     if ($Body -ceq 'schedules') {
         if ($SingleAction) { return 'Rejected' }
         return Get-MaintenanceSchedules
@@ -354,6 +391,7 @@ function Invoke-MachinePreference([string]$Body) {
         $plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -or
         $plan.expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+300) { return 'Rejected' }
     if ((Test-Path -LiteralPath $journal) -and (Select-String -LiteralPath $journal -SimpleMatch $plan.fingerprint -Quiet)) { return 'Replay' }
+    if ($plan.key -ceq 'jellyfinService') { return Invoke-JellyfinService $plan }
     if ($plan.Contains('binding')) { return Invoke-StartupPreference $plan }
     if ($plan.Count -ne 5 -or $plan.key -cnotin $allow.Keys) { return 'Rejected' }
     foreach ($value in $plan.before,$plan.after) {

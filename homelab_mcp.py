@@ -44,7 +44,7 @@ def api(route, body=None):
         finally:
             process.Close()
         token = win32crypt.CryptUnprotectData(bytes.fromhex(info["protected"]),None,None,None,0)[1].decode("utf-16-le")
-        timeout = {"deploy/apply":1800,"config/apply":240,"power/apply":180}.get(route,105)
+        timeout = {"service/apply":155,"deploy/apply":1800,"config/apply":240,"power/apply":180}.get(route,105)
         conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=timeout)
     except Exception:
         raise ToolError("Collector session unavailable. Check the installation or call homelab_start.") from None
@@ -53,7 +53,7 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
-        if route in ("deploy/preview","restart/preview","memory/preview","power/preview","config/preview") and response.status==400:
+        if route in ("service/preview","deploy/preview","restart/preview","memory/preview","power/preview","config/preview") and response.status==400:
             raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
@@ -164,7 +164,8 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5",
+BROKER_HASHES = ("AD29A65029648AFB7FA13109D822EBDF2DAE023731BBB2C96EA2EE21451F76C1",
+                 "027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5",
                  "51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A",
                  "FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB")
 
@@ -198,8 +199,9 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     broker = reviewed_broker()
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
                   canRequest=bool(broker and not state["broker"]),
-                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1]==BROKER_HASHES[0]),
-                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:2] else "Legacy")
+                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:2]),
+                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1]==BROKER_HASHES[0]),
+                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:3] else "Legacy")
     if broker:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):
@@ -234,8 +236,8 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
     if single_action and status["installed"]!="Current":
         raise ToolError("One-action access requires the current protected broker.")
     details = dict(minutes=5 if single_action else minutes,singleAction=single_action,scriptSha256=status["scriptSha256"],broker=status["installed"],
-                   permissions="One machine or startup change." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
-                   jellyfinDelay=status["installed"]=="Current",wudSchedule=status["wudScheduleInstalled"],
+                   permissions="One supported Windows action." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
+                   jellyfinService=status["jellyfinServiceInstalled"],jellyfinDelay=status["installed"]=="Current",wudSchedule=status["wudScheduleInstalled"],
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
                    stop="Use homelab_end_admin_session to end early." if status["installed"]=="Current"
                         else "Close the broker console to end early.")
@@ -1090,6 +1092,7 @@ IMPACT = {
     "media":"Live application preferences. Affects all users of this instance.",
     "windows":"Windows environment. Changes apply to new processes.",
     "path":"Only repeated user PATH entries change. New sessions inherit the result. Machine PATH and running processes stay unchanged.",
+    "service":"Jellyfin service operation. Restart interrupts clients. New streams may start after the playback check.",
     "startup":"Windows scheduled task. Changes apply at next sign-in.",
 }
 pending = {}
@@ -1210,6 +1213,8 @@ def remember(adapter, approval):
             view["impact"] = "Only the empty user registry entry changes. New sessions should still omit the variable. No folder or machine change."
         if plan["scope"]=="machine":
             view["impact"] = ("Your user override stays in effect. " if plan["originAfter"]=="User" else "") + "Affects new sessions for all users without an override."
+    if adapter=="service":
+        view.update(fields(plan,"playback connectionVersion"),rollback="No automatic reversal. Check Windows and Jellyfin if startup fails.")
     if adapter=="startup":
         view["setting"] = plan["setting"]
         if plan["setting"]=="laterSchedule":
@@ -1599,6 +1604,12 @@ def homelab_preview_renewal(app: Literal["qbittorrent","seerr","jellyfin"], days
     if current.get("state")!="Configured" or row.get("unverified"):
         raise ToolError("Verify or reconnect in the native Media apps form.")
     return remember(app,api(app+"/preview",dict(action="renew",version=current["version"],days=days)))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_jellyfin_service(action: Literal["start","restart"]) -> dict[str,Any]:
+    """Start a stopped JellyfinServer or restart it after an authenticated idle playback check. Before is the Windows service PID, zero when stopped. Needs the reviewed service broker."""
+    return remember("service",api("service/preview",dict(action=action)))
 
 
 @mcp.tool(annotations=READ)

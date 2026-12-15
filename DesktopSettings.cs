@@ -1598,16 +1598,18 @@ partial class Dashboard {
         if(app!="qbittorrent" && app!="seerr" && app!="jellyfin") return null;
         var current=item.Map("connection");
         bool exists=current.ContainsKey("deadline");
-        bool local=app=="seerr" && !exists && item.Yes("localAvailable");
+        bool local=app=="seerr" && item.Yes("localAvailable") && (!exists || current.Yes("containerKey"));
+        bool relink=local && exists;
         var form=Sheet(AppName(app)+" · API connection",300);
         {
             var state=Caption(ConnectionAccess(item)+(exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
             var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
+                relink?"Leave the key blank to relink Seerr after rotation. Review the current container before replacing the saved reference.":
                 local?"Leave the key blank to use Seerr’s key inside its container. Enter a key only if you want a protected copy in Windows.":
                 current.Str("state")=="Binding changed"?"The local instance changed. Review its new identity before approving a replacement key.":
                 item.Yes("unverified")?"The saved connection could not be verified. Check the application and its key before reconnecting.":
-                current.Yes("containerKey")?"Seerr’s key stays inside its container. Extend access here, or remove the connection before linking a rotated key.":
+                current.Yes("containerKey")?"Container linking is unavailable for this instance. Check the image and local binding.":
                 current.Str("state")=="Configured"?"Leave the key blank to extend access, or enter a replacement key to review a new connection.":
                 "Use an existing "+AppName(app)+" API key for local port "+(app=="jellyfin"?"8096":item.Map("binding").Str("port"))+". Windows protects the stored copy for this user.",TextFont,Hint);
             note.SetBounds(D(22),D(48),D(540),D(55));
@@ -1628,11 +1630,15 @@ partial class Dashboard {
             var cancel=Command(form,"Cancel",294,242,98); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
             var preview=Command(form,"Review connection",401,242,165); Accent(preview);
             preview.Enabled=key.Enabled;
+            if(relink) {
+                preview.Text="Review relink";
+                key.TextChanged+=delegate { preview.Text=key.TextLength==0?"Review relink":"Review connection"; };
+            }
             EventHandler check=async delegate(object sender,EventArgs e) {
                 bool remove=sender==forget,extend=sender==renew;
-                bool inside=local && !remove && key.TextLength==0;
+                bool inside=local && !remove && !extend && key.TextLength==0;
                 if(!inside && !remove && !extend && key.TextLength==0) { error.Text="Enter the application key."; return; }
-                var draft=new Obj{{"action",remove?"disconnect":extend?"renew":inside?"local":"connect"},{"version",current.Get("version")}};
+                var draft=new Obj{{"action",remove?"disconnect":extend?"renew":inside?(relink?"relink":"local"):"connect"},{"version",current.Get("version")}};
                 if(!remove) draft["days"]=(int)days.Value;
                 if(!inside && !remove && !extend) draft["key"]=key.Text;
                 key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=renew.Enabled=false;
@@ -1643,7 +1649,8 @@ partial class Dashboard {
                     var approval=await pending;
                     if(form.IsDisposed || !form.Visible) return;
                     error.Text="";
-                    if(await Confirm(form,app,app,approval,inside?"Use the key inside Seerr to verify access. Windows stores a protected reference. Changes to preferences require a separate review.":
+                    if(await Confirm(form,app,app,approval,inside && relink?"Replace the local reference after verifying Seerr’s current key. The server key stays unchanged.":
+                        inside?"Use the key inside Seerr to verify access. Windows stores a protected reference. Changes to preferences require a separate review.":
                         remove?"Forget the local key. The application key remains valid.":
                         extend?"Recheck this application and extend local access. The server key stays unchanged.":
                         "Verify the key with the bound application and store it for this Windows account.")) {
@@ -3532,7 +3539,7 @@ partial class Dashboard {
                 string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
                 changes.Rows.Add(LabelFor(key),prior,next);
             }
-        } else if(connection && plan.Str("action")=="renew") {
+        } else if(connection && (plan.Str("action")=="renew" || plan.Str("action")=="relink")) {
             changes.Rows.Add("Local access expires",When(plan.Get("previousDeadline")),When(plan.Get("deadline")));
             changes.Rows.Add(plan.Yes("containerKey")?"Key source":"Stored copy",Val(before),Val(after));
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));

@@ -53,9 +53,10 @@ def preview(db,adapter,draft,docker):
     action = draft.get("action")
     current = connection(db,adapter)
     version = current["version"]
-    if action=="local" and (adapter is not seerr or set(draft)!={"action","version","days"} or current.get("deadline")):
-        raise ValueError("Use a disconnected Seerr instance for local access.")
-    if draft.get("version") != version or action not in ("connect","disconnect","renew","local"):
+    if action in ("local","relink") and (adapter is not seerr or set(draft)!={"action","version","days"}
+            or (current.get("deadline") if action=="local" else not current.get("containerKey"))):
+        raise ValueError("Check the current Seerr container reference before linking.")
+    if type(draft.get("version")) is not int or draft["version"]!=version or action not in ("connect","disconnect","renew","local","relink"):
         raise ValueError("Refresh the application connection before previewing")
     plan = dict(target=adapter.TARGET,scope="connection",version=version,action=action,nonce=secrets.token_hex(12),
                 before="Key v"+str(version) if current.get("deadline") else "Disconnected",
@@ -63,7 +64,7 @@ def preview(db,adapter,draft,docker):
     sealed = None
     if current.get("containerKey"):
         plan["before"] = "Container reference"
-    if action in ("connect","renew","local"):
+    if action in ("connect","renew","local","relink"):
         key,days = draft.get("key"),draft.get("days")
         if action=="connect" and (not isinstance(key,str) or not re.fullmatch(adapter.KEY_PATTERN,key)):
             raise ValueError("Enter a valid application API key")
@@ -76,10 +77,13 @@ def preview(db,adapter,draft,docker):
         try:
             binding,_ = adapter.public(docker())
             plan.update(binding=binding,deadline=deadline,after="Key v"+str(version+1))
-            if action=="local":
+            if action in ("local","relink"):
                 if not seerr.local_supported(binding):
                     raise ValueError
                 plan.update(containerKey=True,after="Container reference")
+                if action=="relink":
+                    plan.update(previousDeadline=current["deadline"],before=f"Container reference v{version}",
+                                after=f"Container reference v{version+1}")
             elif action=="renew":
                 if current.get("containerKey"):
                     plan.update(containerKey=True,after="Container reference")
@@ -113,9 +117,9 @@ def apply(db,adapter,approval,docker):
         del pending[adapter.TARGET]
         sealed = candidate[1]
         version = plan["version"]+1
-        if plan["action"] in ("connect","renew","local"):
+        if plan["action"] in ("connect","renew","local","relink"):
             try:
-                if plan["action"]=="local":
+                if plan["action"] in ("local","relink"):
                     binding,values = adapter.public(docker())
                     if adapter is not seerr or binding!=plan["binding"] or plan["expires"]<=time.time():
                         raise ValueError
@@ -124,7 +128,7 @@ def apply(db,adapter,approval,docker):
                     original, = db.execute("SELECT sealed FROM connections WHERE target=? AND version=? AND deadline=?",
                         (adapter.TARGET,plan["version"],plan["previousDeadline"])).fetchone()
                     key = open_key(adapter,original,plan["version"],plan["previousDeadline"],plan["binding"])
-                if plan["action"] in ("local","renew"):
+                if plan["action"] in ("local","relink","renew"):
                     sealed = control.protect_token(json.dumps(dict(target=adapter.TARGET,version=version,
                         deadline=plan["deadline"],binding=plan["binding"],key=key)))
                 elif plan["candidate"] != settings.sign([plan["nonce"],sealed]):

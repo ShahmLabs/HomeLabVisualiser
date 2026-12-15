@@ -1138,12 +1138,18 @@ def remember(adapter, approval):
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
     view.setdefault("rollback","Preview a restore from the resulting receipt. Recheck current state before approving.")
+    if plan.get("action")=="disconnect":
+        view.update(impact="Forget this Windows user’s local access. The server credential and encrypted backups stay unchanged.",
+                    rollback="Reconnect in Media apps with a new approval.")
     if plan.get("action")=="renew":
         view.update(fields(plan,"deadline previousDeadline"),rollback="Disconnect or replace the key in Media apps to revoke local use.")
     if adapter=="seerr" and plan.get("containerKey"):
         view.update(deadline=plan["deadline"],componentId=reference(plan["binding"]["uid"]),
                     impact="Use Seerr's key inside the current container. Save a protected reference for this Windows user. No settings edits.",
                     rollback="Disconnect in Media apps to revoke local use.")
+        if plan["action"]=="relink":
+            view.update(previousDeadline=plan["previousDeadline"],
+                        impact="Replace the stored Seerr reference only after verifying the current container key. No server key or preference changes.")
     if adapter=="winget":
         view.update(fields(plan,"sha256 proposedSha256 workerFingerprint"))
         view["rollback"] = "Restoring the file cannot undo later package installations."
@@ -1480,13 +1486,22 @@ def homelab_preview_ram(targets: list[str], percent: int, required: int) -> dict
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_seerr_connection(days: int) -> dict[str,Any]:
-    """Preview Seerr access for 1–365 days via the current container. No key input or key access during preview. Requires explicit approval."""
+def homelab_preview_seerr_connection(days: int, replace_version: int | None=None) -> dict[str,Any]:
+    """Preview 1–365 days of Seerr container access. To relink after rotation, specify the existing containerKey connection version from homelab_media. No key input or key access during preview."""
     row = next((r for r in api("media")["apps"] if r["app"]=="seerr"),{})
     current = row.get("connection",{})
-    if not row.get("localAvailable") or current.get("state")!="Disconnected" or not 1<=days<=365:
-        raise ToolError("Choose 1–365 days for a supported, disconnected Seerr container.")
-    return remember("seerr",api("seerr/preview",dict(action="local",version=current["version"],days=days)))
+    relink = replace_version is not None
+    if (not row.get("localAvailable") or not 1<=days<=365 or
+            (relink and (not current.get("containerKey") or replace_version!=current["version"])) or
+            (not relink and current.get("state")!="Disconnected")):
+        raise ToolError("Check Seerr support, lifetime and current container reference version in homelab_media.")
+    return remember("seerr",api("seerr/preview",dict(action="relink" if relink else "local",version=current["version"],days=days)))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_disconnect(app: Literal["qbittorrent","seerr","jellyfin"], version: int) -> dict[str,Any]:
+    """Preview forgetting local media access even when offline. Pass the connection version from homelab_media. No server key changes."""
+    return remember(app,api(app+"/preview",dict(action="disconnect",version=version)))
 
 
 @mcp.tool(annotations=READ)

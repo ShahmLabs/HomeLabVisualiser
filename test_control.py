@@ -1915,6 +1915,23 @@ class SeerrSettings(unittest.TestCase):
                 media.verified_read(self.db,"seerr",self.docker)
             with self.assertRaises(ValueError):
                 connections.preview(self.db,seerr,dict(draft,version=1),self.docker)
+            relink = dict(draft,action="relink",version=1)
+            execute.reset_mock()
+            retry = connections.preview(self.db,seerr,relink,self.docker)
+            execute.assert_not_called()
+            execute.side_effect = ["d"*64,"e"*64]
+            with self.assertRaises(ValueError):
+                connections.apply(self.db,seerr,retry,self.docker)
+            self.assertEqual(connections.connection(self.db,seerr)["version"],1)
+            execute.side_effect = None
+            retry = connections.preview(self.db,seerr,relink,self.docker)
+            connections.apply(self.db,seerr,retry,self.docker)
+            current = connections.connection(self.db,seerr)
+            self.assertTrue(current["containerKey"])
+            self.assertEqual(current["version"],2)
+            self.assertNotIn("d"*64,str(control.receipts(self.db))+str(retry))
+            with self.assertRaises(ValueError):
+                connections.preview(self.db,seerr,dict(action="disconnect",version=1),self.docker)
 
     def test_scoped_connection_expiry_replacement_and_disconnect(self):
         draft = dict(action="connect",days=1,version=0,key=self.key)
@@ -1925,6 +1942,8 @@ class SeerrSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             connections.apply(self.db,seerr,approval,self.docker)
         self.assertNotIn(self.key.encode(),self.db.serialize())
+        with self.assertRaises(ValueError):
+            connections.preview(self.db,seerr,dict(action="relink",version=1,days=30),self.docker)
         self.assertNotIn("private",str(control.receipts(self.db)))
         with patch("connections.time.time",return_value=approval["plan"]["deadline"]):
             self.assertFalse(media.seerr_row(self.db,self.docker())[0]["supported"])

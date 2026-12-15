@@ -2604,6 +2604,20 @@ partial class Dashboard {
         bool deployEditor=route=="config" && ((MediaDeployment(r.id) && values.ContainsKey("TZ")) || (n.Yes("deployProbe") && values.ContainsKey("interval")));
         var live=memoryEditor || deployEditor?Command(form,deployEditor?"Preview deployment":"Preview Docker",22,y+33,193):null;
         var preview=Command(form,memoryEditor || deployEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
+        if(training) {
+            var field=(NumericUpDown)controls[route=="latency"?"milliseconds":route=="ram"?"percent":"pollSeconds"];
+            int answer=route=="latency"?400:route=="ram"?85:75;
+            if(controls.ContainsKey("required")) controls["required"].Enabled=false;
+            preview.Click+=delegate {
+                if(field.Value!=answer) {
+                    tourHint.Text="Try "+answer+" in "+field.AccessibleName+" and choose Preview change.";
+                    field.Focus(); field.Select(0,field.Text.Length); return;
+                }
+                form.Dispose(); TourAction();
+            };
+            form.Shown+=delegate { field.Focus(); field.Select(0,field.Text.Length); };
+            return form;
+        }
         Button trial=route=="windows" && !userGroup && n.Str("scope")=="user" && canSet?
             Command(form,"Test and restore",159,y+33,153):null;
         Action refreshDraft=null;

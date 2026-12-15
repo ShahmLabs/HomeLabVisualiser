@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.227
+# Homelab Visualizer 0.228
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -599,9 +599,9 @@ For a deployed stack, open its container and choose **Manage**. You can also cho
 
 MCP clients can use the version from `homelab_deployments` with `homelab_preview_stack_settings(project="hv-example", service="cache", version=1, values={"TZ":"UTC","mem_limit":"256m"})`. Use null to remove a supported environment override. Changes require confirmation and the project name. Stale versions require a fresh review.
 
-To upgrade a service with one volume, open the saved stack and change only its image. Keep its mount unchanged. Review **Storage** for the generated destination. After approval, the collector stops the service, copies its volume using the pinned offline Python checker and verifies file hashes, ownership, modes and modification times before starting the new image. Reload the saved stack after upgrading to use the new volume name. History switches back to the original volume. Later writes stay on the copy.
+To upgrade a managed service with named volumes, open the saved stack and change only its image. Keep all mounts unchanged. Review **Storage** for each source and destination. After approval, the collector stops the service once. The pinned offline Python checker copies all volumes and verifies file hashes, ownership, modes and modification times before starting the new image. Reload the stack to use the new names. History switches back to the originals. Later writes stay on the copies.
 
-Allow up to 512 MiB, 10,000 entries including the root, 20 levels and 25 seconds for copying and verification. Use ordinary files and directories without links, extended attributes or set-ID bits. Failed copies cannot be reused. Both volumes are on the same Docker host. Keep an independent backup.
+The full set shares a 512 MiB limit, 10,000 entries including volume roots, 20 levels of depth and 25 seconds for copying and verification. Use ordinary files and directories without links, extended attributes or set-ID bits. If one copy fails, the entire set remains incomplete. All volumes are on the same Docker host. Keep an independent backup.
 
 To add or remove services, open **Saved stacks** and edit the services mapping. Review lists additions and removals. Existing host ports cannot transfer between services in the same change. The collector verifies the new service set and its health before stopping removed containers by ID. An unexpected network member or changed ownership blocks the operation.
 

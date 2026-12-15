@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.167
+# Homelab Visualizer 0.168
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -227,6 +227,12 @@ Store no secrets in notes. Views remain in local SQLite and encrypted backups an
 Open **Operations → Docker activity** or choose **Docker activity** from Collectors. Search by event or container. Select **Container** to open charts for a matching current Docker ID. If there is no current match, the table shows the first 12 characters of the ID. Inspect shows the full ID, Docker timestamp and receipt sequence. Delay measures the difference between source time and receipt, including replay and differences between clocks. The activity table refreshes once a second while visible.
 
 The watcher requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 events and serves the latest 50. It also retains 50 notices covering interrupted streams, malformed or oversized lines, timestamps more than five seconds ahead and checkpoints outside the replay window. A checkpoint records a completed stream window or an orderly shutdown. Repeated notices within a minute count attempts, including replay. Rejected payloads are discarded. The number of missing events is unknown. Full scans continue after gaps.
+
+**Containers → Manage → Logs and health checks** reads the selected Docker ID on demand. The same review is available from a container incident or an incident with a possible container target. **Health checks** shows Docker’s retained probe results, including checks outside the log window. A passing probe does not rule out application errors.
+
+**Log patterns** groups the last hour of timestamped Docker output, up to 200 lines. A line counts once under the most specific recognized pattern. Counts are hints, not incident totals. Earlier lines can be missing. Unavailable logs, skipped timestamps and results over 512 KiB are marked separately. Refresh reads again. No raw messages, probe output or Docker error strings are stored or sent to the dashboard, MCP or AI.
+
+Use `homelab_container_logs(component_id=...)` or authenticated `POST /api/container-logs` with a discovered container `uid`. Times are Unix seconds. The dashboard uses local time.
 
 Use **homelab_activity** to read events, stream notices or observed inventory changes over MCP. Filter by component ID to avoid matching another container that reused a name. The inventory and stream have separate sequences. Listening describes the running watcher, with no guarantee that the engine retained every event.
 

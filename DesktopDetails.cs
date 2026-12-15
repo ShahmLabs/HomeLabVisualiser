@@ -1072,7 +1072,17 @@ partial class Dashboard {
                         if(n.Str("imageComparison")=="Matches image") show("Origin","A matching value can also be set explicitly.");
                         if(n.Str("imageComparison")=="Overrides image") show("Origin","The container overrides the image default.");
                         if(n.Map("gaps").Count>0) show("Missing evidence",Val(n.Get("gaps")));
-                        if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
+                        if(n.Str("source")=="Saved stack") {
+                            var stackOrigin=n.Map("stackOrigin");
+                            string suppliedBy=stackOrigin.Str("source","Saved stack");
+                            if(suppliedBy=="Profile") {
+                                suppliedBy="Profile · "+stackOrigin.Str("profile");
+                                if(stackOrigin.Yes("inherited")) suppliedBy+=" (inherited)";
+                                if(stackOrigin.ContainsKey("available") && !stackOrigin.Yes("available")) suppliedBy+=" (removed)";
+                            }
+                            if(stackOrigin.ContainsKey("layer")) suppliedBy=stackOrigin.Str("layer")+"    ·    "+suppliedBy;
+                            show("Deployed from",suppliedBy);
+                        } else if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
                         if(n.Str("access")=="Draft") show("To apply",n.Yes("canRecreate")?
                             "Choose Edit file, then Preview deployment to replace this service.":"The stack owner must recreate the service.");
                     } else if(n.ContainsKey("path")) {

@@ -62,19 +62,30 @@ def windows_scopes(windows, index, stale):
 def managed_environment(db, containers):
     live = {r[0]:r for r in containers}
     managed = {}
+    available = None
     for version,target,body,outcome in deployment.latest_projects(db):
         if outcome not in ("Verified","Rolled back"):
             continue
         plan = json.loads(body)
         specs = plan["after" if outcome=="Verified" else "before"]
         hashes = plan["newHashes" if outcome=="Verified" else "oldHashes"]
+        origins = deployment.stack_origins(plan,prior=outcome=="Rolled back")
         for service,cid in plan["verified"]["containers"].items():
             row = live.get(cid)
             if (not row or service not in specs or row[17] or (row[6],row[7])!=(target[7:],service)
                     or row[2]!=specs[service]["id"] or not row[19] or row[19]!=hashes.get(service)):
                 continue
             saved = {k:v for k,v in specs[service]["environment"].items() if v in PREFERENCES.get(k,())}
-            managed["container:"+cid] = dict(stack=target[7:],stackService=service,stackVersion=version,
+            sources = {}
+            for key,origin in origins.get(service,{}).items():
+                if key not in saved:
+                    continue
+                if "profileId" in origin:
+                    if available is None:
+                        available = dict(db.execute("SELECT id,name FROM profiles"))
+                    origin = dict(origin,available=available.get(origin["profileId"])==origin["profile"])
+                sources[key] = origin
+            managed["container:"+cid] = dict(stack=target[7:],stackService=service,stackVersion=version,origins=sources,
                 saved=saved,values=preferences(row[12],row[18],{k:PREFERENCES[k] for k in saved}))
     return managed
 
@@ -121,6 +132,8 @@ def environment(snapshot, index, managed=None):
         stack = (managed or {}).get(uid) if "Docker" not in missing else None
         saved = stack["saved"] if stack else {}
         if stack:
+            if gaps=={"Standard input":1}:
+                gaps = {}
             known = {**known,**stack["values"]}
         chain = {}
         for item in files.get(uid,[]):
@@ -239,6 +252,8 @@ def environment(snapshot, index, managed=None):
                 if key in saved:
                     result = "Masked" if observed=="Masked" else "Matches" if observed==saved[key] else "Differs"
                     row.update(source="Saved stack",declared=saved[key],status=result,review=result!="Matches")
+                    if key in stack.get("origins",{}):
+                        row["stackOrigin"] = stack["origins"][key]
                 if choices and not draft and (key in saved or observed in choices):
                     row.update(adapter="deploy",target="deploy/"+stack["stack"],access="Edit")
             rows.append(row)
@@ -291,6 +306,10 @@ def environment(snapshot, index, managed=None):
             rows.append(row)
     sources = [dict(item,owner=docker["nodes"][item["uid"]]["name"],observedAt=docker["observed"])
                for item in docker.get("environmentFiles",[]) if item["uid"] in docker.get("nodes",{})]
+    if managed and "Docker" not in missing:
+        for item in sources:
+            if item["status"]=="Standard input" and item["uid"] in managed:
+                item.update(status="Saved stack",review=False,keys=len(managed[item["uid"]]["saved"]))
     return dict(rows=rows,inputs=inputs,files=sources,missing=missing,editors=index["editors"],broker=index["broker"],imageIds=images,
                 windowsScopes=scopes)
 

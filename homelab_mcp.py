@@ -770,7 +770,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 @mcp.tool(annotations=READ)
 def homelab_environment(query: str="", view: Literal["variables","managed","inputs","review","layers","files","gaps","deployment","windows","path","tools"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. applicationOverride is saved application configuration, not proof of running state. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
+    """Find masked variables, Compose inputs and declaration layers. stackOrigin records the winning input at deployment. A removed profile does not change deployed values. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. Only typed settings show values. applicationOverride is saved application configuration, not proof of running state. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
     if view=="tools":
         if key or component_id:
             raise ToolError("Search Windows PATH tools by name using query.")
@@ -851,7 +851,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status comparison access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status comparison access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion stackOrigin"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 
@@ -1154,7 +1154,7 @@ def remember(adapter, approval):
         if plan["action"]=="adopt":
             view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")
     if adapter=="deploy":
-        view.update(fields(plan,"live oldHashes newHashes added removed healthTimings profile postgresInit"))
+        view.update(fields(plan,"live oldHashes newHashes added removed healthTimings profile postgresInit origins"))
         if plan["removed"]:
             view["impact"] += " Removed services lose all transient data."
         if not plan["after"]:
@@ -1837,7 +1837,7 @@ def homelab_preview_restart_policy(component_id: str, policy: Literal["no","on-f
 
 @mcp.tool(annotations=READ)
 def homelab_deployments() -> dict[str,Any]:
-    """List the visualizer's managed Compose projects. Text is the last saved model for editing. Preview again to confirm live identity and resolve local image tags."""
+    """List the visualizer's managed Compose projects. Text is the resolved model for editing. Origins record how the deployed values were supplied. Preview again to confirm live identity and resolve local image tags."""
     return api("deploy")
 
 

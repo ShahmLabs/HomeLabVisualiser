@@ -506,6 +506,43 @@ class ComposeDeployment(unittest.TestCase):
                 deployment.apply(db,dict(approval,confirm="hv-test"))
             transition.assert_not_called()
 
+    def test_stack_origins_survive_edits_restore_and_rollback(self):
+        import environment
+        import monitoring
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        monitoring.initialize(db)
+        base = environment.save_profile(db,dict(name="base",values={"TZ":"UTC"}))[0]
+        child = environment.save_profile(db,dict(name="child",parent=base["id"],values={"LANG":"C"}))[-1]
+        web = dict(image="local/web:1",env_file=".env",environment={"TZ":"${TZ}","LANG":"${LANG}","LOG_LEVEL":"${LOG_LEVEL:-info}"})
+        request = dict(text=json.dumps(deployment.document("hv-web",dict(web=web))),profileId=child["id"],inputs="LANG=C")
+        with (patch.object(deployment,"image_id",return_value="sha256:"+"b"*64),
+              patch.object(deployment,"hashes",return_value={}),patch.object(deployment,"ready"),
+              patch.object(deployment,"verify",return_value=dict(containers={})),patch.object(deployment,"check_locks"),
+              patch.object(deployment,"transition",return_value=dict(containers={})) as transition):
+            def deploy(req):
+                a = deployment.preview(db,req)
+                return deployment.apply(db,dict(a,confirm="hv-web"))
+            def edit(version,**values):
+                return deploy(dict(project="hv-web",service="web",version=version,values=values))
+            uid = deploy(request)["id"]
+            initial = deployment.projects(db)["projects"][0]["origins"]["web"]
+            self.assertEqual(initial["TZ"],dict(source="Profile",profile="child",profileId=child["id"],inherited=True,layer="Compose"))
+            self.assertEqual(initial["LANG"]["source"],"Inputs (.env)")
+            self.assertEqual(initial["LOG_LEVEL"]["source"],"Default")
+            environment.save_profile(db,dict(remove=child["id"]))
+            uid = edit(uid,mem_limit="512m")["id"]
+            self.assertEqual(deployment.projects(db)["projects"][0]["origins"]["web"],initial)
+            edit(uid,TZ="Asia/Amman",LANG=None)
+            edited = deployment.projects(db)["projects"][0]["origins"]["web"]
+            self.assertEqual(edited["TZ"]["source"],"Service settings")
+            self.assertNotIn("LANG",edited)
+            uid = deploy(dict(restore="hv-web"))["id"]
+            self.assertEqual(deployment.projects(db)["projects"][0]["origins"]["web"],initial)
+            transition.side_effect = [ValueError(),dict(containers={})]
+            self.assertEqual(edit(uid,TZ="Asia/Amman")["outcome"],"Rolled back")
+            self.assertEqual(deployment.projects(db)["projects"][0]["origins"]["web"],initial)
+
     def test_only_stateless_services_and_approved_inputs_reach_compose(self):
         body = "name: hv-test\nservices:\n  web:\n    image: local/web:1\n    environment: {TZ: '${TZ}'}"
         with patch.object(deployment,"image_id",return_value="sha256:"+"b"*64):

@@ -326,13 +326,18 @@ class EnvironmentTests(unittest.TestCase):
         initialize(db)
         spec = dict(id="image",environment={"LOG_LEVEL":"info","TZ":"UTC"})
         plan = dict(before={"web":spec},after={"web":dict(spec,environment={})},
+                    beforeOrigins={"web":{"TZ":dict(source="Profile",profile="former",profileId=88)}},
                     oldHashes={"web":"original"},newHashes={"web":"changed"},verified={"containers":{"web":"id"}})
         db.execute("""INSERT INTO control_changes(target,approved,plan,outcome)
                       VALUES('deploy/hv-test',1,?,'Rolled back')""",(json.dumps(plan),))
         live = ["id","/web","image",None,None,None,"hv-test","web"]+[None]*4+[
             ["LOG_LEVEL","TOKEN"],None,None,None,None,False,["LOG_LEVEL=info","TOKEN=private"],"original"]
         node = dict(kind="container",name="web",environment=live[12])
-        docker = dict(nodes={"container:id":node},observed=time())
+        from environment import compose_inventory
+        live[15] = "-"
+        _,gaps,files = compose_inventory([live])
+        self.assertEqual(gaps,{"container:id":{"Standard input":1}})
+        docker = dict(nodes={"container:id":node},observed=time(),gaps=gaps,environmentFiles=files)
         index = dict(missing=[],rows=[],editors={},broker=False)
         def read():
             data = registry.environment(dict(sources={"Docker":docker}),index,registry.managed_environment(db,[live]))
@@ -341,6 +346,9 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual((rows["LOG_LEVEL"]["status"],rows["LOG_LEVEL"]["access"]),("Matches","Edit"))
         self.assertEqual((rows["TZ"]["status"],rows["TZ"]["observed"]),("Differs","Absent"))
         self.assertTrue(rows["TZ"]["review"])
+        self.assertFalse(rows["TZ"]["stackOrigin"]["available"])
+        self.assertFalse(rows["TZ"]["gaps"])
+        self.assertNotIn("stackOrigin",rows["LOG_LEVEL"])
         self.assertEqual(rows["TOKEN"]["access"],"Read only")
         self.assertNotIn("private",str(rows))
         docker["pending"] = True

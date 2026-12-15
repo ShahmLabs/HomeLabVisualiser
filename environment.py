@@ -310,6 +310,9 @@ def compose_inventory(rows):
         for index, label in enumerate(paths[:12]):
             path = Path(label)
             role = f"Override {index}" if index else "Base"
+            if label=="-":
+                skip("Standard input",role)
+                continue
             try:
                 roots = ROOTS + OVERRIDES if index else ROOTS
                 if (not any(path.is_relative_to(root) for root in roots)

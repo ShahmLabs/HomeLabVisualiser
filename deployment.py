@@ -322,7 +322,7 @@ def deployment_profile(db,uid):
     raise ValueError("Choose a current environment profile.")
 
 
-def parse(text,override="",inputs="",*,profile=None,consumers=None):
+def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None):
     if consumers is None:
         consumers = {}
     if not all(isinstance(v,str) and len(v)<=16384 for v in (text,override,inputs)):
@@ -368,6 +368,7 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None):
             paths.add(path)
             attached.add(key)
         env = {}
+        sources = {}
         inherited = set()
         # Resolve the supplied document before either explicit environment layer.
         for layer in (spec,patch):
@@ -378,6 +379,7 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None):
                 if any(v not in PREFERENCES.get(k,()) for k,v in values.items()):
                     raise ValueError("Use only supported non-secret values in env_file.")
                 env.update(values)
+                sources.update({k:dict(source="Inputs (.env)",layer="env_file") for k in values})
                 used.update(values)
         for layer in (spec,patch):
             fields = layer.get("environment",{})
@@ -395,6 +397,7 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None):
                 raise ValueError("Use an environment mapping or a list of KEY=value entries.")
             for key,value in fields.items():
                 inherited.discard(key)
+                origin = dict(source="Literal",layer="Compose" if layer is spec else "Override")
                 ref = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|-)([^{}$]+))?\}",value) if isinstance(value,str) else None
                 if ref:
                     fallback = ref[3]
@@ -403,18 +406,27 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None):
                     if key in values:
                         used.add(key)
                         value = values[key]
+                        origin["source"] = "Inputs (.env)"
                     elif profile and key in profile["effective"]:
                         inherited.add(key)
+                        origin.update(source="Profile",profile=profile["name"],profileId=profile["id"],
+                                      inherited=key not in profile["values"])
                         value = profile["effective"][key]
                     else:
                         value = fallback
+                        origin["source"] = "Default"
                     if ref[2]==":-" and value=="empty":
                         value = fallback
+                        inherited.discard(key)
+                        origin = dict(source="Default",layer=origin["layer"])
                 if type(value) is int:
                     value = str(value)
                 if value not in PREFERENCES.get(key,()):
                     raise ValueError("Use supported non-secret environment preferences and explicit values.")
                 env[key] = value
+                sources[key] = origin
+        if origins is not None and sources:
+            origins[name] = sources
         if inherited:
             consumers[name] = sorted(inherited)
         spec.update(patch)
@@ -555,6 +567,19 @@ def state(db,name,*,for_power=False):
     return version,specs,plan
 
 
+def stack_origins(plan,*,prior=False):
+    if not plan:
+        return {}
+    if prior:
+        return plan.get("beforeOrigins",{})
+    if "origins" in plan:
+        return plan["origins"]
+    # Older receipts only recorded the final profile consumers.
+    profile = plan.get("profile",{})
+    return {service:{key:dict(source="Profile",profile=profile["name"],profileId=profile["id"])
+                     for key in keys} for service,keys in profile.get("consumers",{}).items()}
+
+
 def latest_projects(db):
     return db.execute("""SELECT id,target,plan,outcome FROM control_changes WHERE id IN
             (SELECT MAX(id) FROM control_changes WHERE target LIKE 'deploy/%' GROUP BY target) ORDER BY target""")
@@ -570,6 +595,7 @@ def projects(db):
             active = mounts(specs)
             if specs:
                 item["containers"] = plan["verified"]["containers"]
+                item["origins"] = stack_origins(plan,prior=status=="Rolled back")
             item["retained"] = sorted(item["name"]+"_"+key for key,record in plan.get("storage",{}).items()
                                       if record.get("created") and key not in active)
             if not specs:
@@ -688,6 +714,7 @@ def migration(before,after,storage):
 def preview(db,request):
     profile = None
     consumers = {}
+    origins = {}
     undo = "restore" in request
     remove = "remove" in request
     edit = "project" in request
@@ -705,10 +732,18 @@ def preview(db,request):
         if request.get("profileId") is not None:
             profile = deployment_profile(db,request["profileId"])
         name,after = parse(request["text"],request.get("override",""),request.get("inputs",""),
-                           profile=profile,consumers=consumers)
+                           profile=profile,consumers=consumers,origins=origins)
     version,before,last = state(db,name)
+    previous_origins = stack_origins(last,prior=last and before==last["before"])
     if edit:
         after = edit_service(before,request,version)
+        origins = {service:fields.copy() for service,fields in previous_origins.items()}
+        service = request["service"]
+        for key in request["values"].keys() & PREFERENCES.keys():
+            if key not in after[service]["environment"]:
+                origins.get(service,{}).pop(key,None)
+            elif after[service]["environment"][key]!=before[service]["environment"].get(key):
+                origins.setdefault(service,{})[key] = dict(source="Service settings")
         validate_saved(name,after)
     elif remove:
         if not before:
@@ -718,6 +753,7 @@ def preview(db,request):
         if not last:
             raise ValueError("No previous deployment found.")
         after = last["before"]
+        origins = stack_origins(last,prior=True)
         validate_saved(name,after)
     validate_saved(name,before)
     if before==after:
@@ -760,7 +796,7 @@ def preview(db,request):
     if last and live!=last["verified"]:
         raise ValueError("Live resources changed outside this dashboard.")
     plan = dict(target="deploy/"+name,name=name,scope="deploy",version=version,owner=owner,
-                storage=storage,volumeActions=actions,migration=copy,
+                storage=storage,volumeActions=actions,migration=copy,beforeOrigins=previous_origins,origins=origins,
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))

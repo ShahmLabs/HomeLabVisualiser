@@ -728,7 +728,7 @@ def homelab_local_review(id: str, model_id: str="",
 @mcp.tool(annotations=READ)
 def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
                      target: str="", component_id: str="", managed_only: bool=False) -> dict[str,Any]:
-    """Search typed settings and last applied evidence. connectionAction shows how to enable supported media settings. Connect through connectionRoute and refresh before editing. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
+    """Search typed settings and last applied evidence. Use homelab_preview for options/ targets. dockerDefault is the underlying environment value. connectionAction shows how to enable supported media settings. Connect through connectionRoute and refresh before editing. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
     index = api("registry")
     rows = []
     for r in index["rows"]:
@@ -737,7 +737,9 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         row = fields(r,"adapter target savedReceipt savedValues owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if "fileValue" in r:
             row.update(fields(r,"fileValue fileDiffers canRecreate"),fileTarget=r["target"])
-        if r["adapter"]=="config" or r["adapter"]=="restart" and r.get("basePolicy"):
+        if r["target"].startswith("options/"):
+            row["dockerDefault"] = r["dockerDefault"]
+        elif r["adapter"]=="config" or r["adapter"]=="restart" and r.get("basePolicy"):
             row["fileTarget"] = "compose/"+r["target"].split("/",1)[1]
             row.update(fields(r,"canRecreate"))
         if "connectionAction" in r:
@@ -1098,6 +1100,8 @@ def remember(adapter, approval):
             if "savedReceipt" in plan:
                 view["impact"] = f"Replace {plan['name']} now using the saved file. Requests may fail during restart."
             view["rollback"] = "Restore the pre-save file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
+        elif plan["target"]=="config/photoprism/options":
+            view["impact"] = "Save thumbnail sizes in options.yml and verify PhotoPrism config. No restart or thumbnail rebuild. The running process may still use earlier settings."
         elif "httpProbe" in plan["after"]:
             view["impact"] = ("Save the tested PocketRisu home page check. It runs every 60 seconds after recreation. No restart."
                               if plan["after"]["httpProbe"]=="Enabled" else "Restore the file without the HTTP check. No restart.")
@@ -1705,7 +1709,7 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
     elif adapter=="config":
         draft = dict(target="compose/"+target.split("/",1)[1],source=editor["source"],version=editor.get("version",0),
-                     values={**editor["fileProbe" if target.startswith("probes/") else "fileMemory"],**values})
+                     values=values if target.startswith("options/") else {**editor["fileProbe" if target.startswith("probes/") else "fileMemory"],**values})
     elif adapter=="restart":
         draft = dict(uid=editor["uid"],policy=values["restartPolicy"])
     elif adapter=="taskage":

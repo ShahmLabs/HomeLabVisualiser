@@ -1393,6 +1393,7 @@ partial class Dashboard : Form {
             if(adapter=="media" && variableOwner=="") owner=AppName(owner);
             string field=adapter=="windows"?"stored":n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";
             string basis=adapter=="ram" && n.Str("status")=="Default"?"Default":Sentence(field);
+            if(adapter=="compose" && field=="effective") basis="Docker";
             if(adapter=="ollama") { field="creation"; basis="Docker"; }
             if(adapter=="windows" && n.Str("effectiveSource")=="Unverified") basis="Unverified";
             else if(adapter=="windows" && n.Str("scope")=="Machine" && n.Str("effectiveSource")=="User" && n.Get("stored")!=null)

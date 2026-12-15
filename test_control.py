@@ -71,6 +71,53 @@ class ComposeDeployment(unittest.TestCase):
             read.return_value = (data.decode()+" ",digest(data+b" "))
             self.assertFalse(deployment.saved_media(db))
 
+    def test_photoprism_options_recheck_overrides_and_restore_exact_file(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        settings.initialize_settings(db)
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        path = root/"config"/"options.yml"
+        path.parent.mkdir()
+        original = b"# Keep\r\nThumbSize: 2560\r\nThumbSizeUncached: 3840\r\nNodeUUID: private\r\n"
+        path.write_bytes(original)
+        row = ["a"*64]+[None]*32
+        row[1:8] = ["/photoprism",deployment.PHOTO_IMAGE,None,"running","healthy","standalone-migration","photoprism"]
+        row[11] = [dict(Destination="/photoprism/storage",Source=str(root),Type="bind",RW=True)]
+        row[17],row[19] = False,"b"*64
+        item = dict(uid="container:"+row[0],source="version",observed=dict(
+            PHOTOPRISM_THUMB_SIZE="1920",PHOTOPRISM_THUMB_SIZE_UNCACHED="7680"))
+        self.enterContext(patch.object(deployment,"PHOTO_PATH",path))
+        self.enterContext(patch.object(deployment,"docker",return_value=[row]))
+        self.enterContext(patch.object(deployment,"file_services",return_value={deployment.PHOTO_SERVICE:item}))
+        self.enterContext(patch.object(deployment,"check_locks"))
+        check = self.enterContext(patch.object(deployment,"check_photo_options"))
+        def preview():
+            editor = deployment.photo_editor(db,[row],item)[0]
+            return deployment.file_preview(db,dict(target=deployment.PHOTO_SERVICE,source=editor["source"],
+                version=editor["version"],values={"ThumbSize":"1920"}))
+        approval = dict(preview(),confirm="photoprism")
+        self.assertNotIn("private",str(approval))
+        path.write_bytes(original+b"# external change")
+        with self.assertRaises(ValueError):
+            deployment.file_apply(db,approval)
+        path.write_bytes(original)
+        result = deployment.file_apply(db,approval)
+        self.assertEqual(result["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original.replace(b"2560",b"1920"))
+        receipt = dict(id=result["id"],fingerprint=result["fingerprint"])
+        restore = restore_preview(db,receipt,deployment.docker)
+        self.assertEqual(deployment.file_apply(db,dict(restore,confirm="photoprism"))["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original)
+        with self.assertRaises(ValueError):
+            deployment.file_apply(db,approval)
+        approval = dict(preview(),confirm="photoprism")
+        check.side_effect = [None,ValueError("Configuration mismatch")]
+        self.assertEqual(deployment.file_apply(db,approval)["outcome"],"Rolled back")
+        self.assertEqual(path.read_bytes(),original)
+
     def test_compose_recovery_rechecks_approved_file_and_never_deploys(self):
         import hashlib
         db = sqlite3.connect(":memory:")

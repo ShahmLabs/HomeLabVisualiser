@@ -219,6 +219,7 @@ partial class Dashboard {
         if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
+        if(target=="config/photoprism/options") return "PhotoPrism · Thumbnail sizes";
         if(target=="config/local-proxy/map") return "NGINX Proxy Manager · Deployment map";
         if(target=="maintenance/vhdx") return "Docker cleanup coordinator";
         if(target=="maintenance/winget") return "WinGet user upgrades";
@@ -965,6 +966,16 @@ partial class Dashboard {
                 if(details!=this) details.Close();
                 Navigate("Compose",selectId:target);
             }));
+            if(target=="compose/standalone-migration/photoprism")
+                file.DropDownItems.Add("Thumbnail sizes…",null,async delegate {
+                    try {
+                        var settings=(await Api("registry")).Map("editors").Map("options/standalone-migration/photoprism");
+                        if(details.IsDisposed) return;
+                        if(settings.Str("uid")!=uid) { footer.Text="Refresh PhotoPrism and check access to options.yml."; return; }
+                        if(details!=this) details.Close();
+                        Edit(new Entry{id=target,record=settings,cells=new[]{"PhotoPrism"}},"config","ThumbSize");
+                    } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check PhotoPrism settings."; }
+                });
             if(editor.Map("fileValues").Count>0)
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit environment…",null,delegate {
                     if(details!=this) details.Close();
@@ -1067,7 +1078,7 @@ partial class Dashboard {
             var approval=await preview();
             if(IsDisposed || token!=generation) return;
             var plan=approval.Map("plan");
-            string name=route=="memory"?ReceiptName(plan.Str("target")):route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
+            string name=route=="memory"?ReceiptName(plan.Str("target")):route=="config"?(plan.Str("target")=="config/photoprism/options"?ReceiptName(plan.Str("target")):"Compose file · "+plan.Str("name")):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
                 route=="taskage"?DisplayName(plan.Str("name")):route=="vhdx"?"Docker cleanup":route=="winget"?"WinGet worker":route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
@@ -1827,8 +1838,8 @@ partial class Dashboard {
             case "PHOTOPRISM_WORKERS":case "PHOTOPRISM_INDEX_WORKERS":return "Indexing workers";
             case "PHOTOPRISM_LOG_LEVEL":return "Log level";
             case "PHOTOPRISM_INDEX_SCHEDULE":return "Indexing schedule";
-            case "PHOTOPRISM_THUMB_SIZE":return "Prebuilt thumbnails (px)";
-            case "PHOTOPRISM_THUMB_SIZE_UNCACHED":return "On-demand thumbnails (px)";
+            case "ThumbSize":case "PHOTOPRISM_THUMB_SIZE":return "Prebuilt thumbnails (px)";
+            case "ThumbSizeUncached":case "PHOTOPRISM_THUMB_SIZE_UNCACHED":return "On-demand thumbnails (px)";
             case "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY":return "Docker Hub requests";
             case "WUD_REGISTRY_GHCR_PUBLIC_CONCURRENCY":return "GitHub registry requests";
             case "WUD_REGISTRY_LSCR_PUBLIC_CONCURRENCY":return "LinuxServer requests";
@@ -2057,6 +2068,15 @@ partial class Dashboard {
             values["policy"]=n.Str("policy");
             draft["uid"]=n.Str("uid");
             impact="Applies immediately without restarting the container. Recreating it can restore the Compose policy.";
+        } else if(route=="config" && n.Map("photoValues").ContainsKey(focus)) {
+            caption="PhotoPrism · Thumbnail sizes";
+            impact="These settings override Docker. Preview checks options.yml against PhotoPrism. No restart or thumbnail rebuild.";
+            foreach(var p in n.Map("photoValues")) {
+                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("photoDocker").Str(p.Key);
+                options[p.Key]=n.Map("photoChoices").Items(p.Key);
+                values[p.Key]=p.Value;
+            }
+            draft["target"]=r.id; draft["version"]=n.Get("version"); draft["source"]=n.Str("source");
         } else if(route=="config" && n.Map("fileProbe").ContainsKey(focus)) {
             caption=ComposeName(r.id)+" · Health check";
             impact=n.Yes("deployProbe")?"Preview deployment replaces this service now. Preview file saves for later. Longer intervals can delay detection.":
@@ -3320,6 +3340,8 @@ partial class Dashboard {
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
+        if(plan.Str("target")=="config/photoprism/options")
+            target=(reconcile?"Review recovery":"Thumbnail sizes")+"    ·    options.yml";
         if(plan.ContainsKey("archive")) {
             var archive=plan.Map("archive");
             target=(archive.ContainsKey("folder")?Path.GetPathRoot(archive.Str("folder")).TrimEnd('\\')+"    ·    ":"")+
@@ -3473,6 +3495,8 @@ partial class Dashboard {
                 impact=saved?"Replaces this service using the saved file. Requests may fail. Rollback restores the file and service from before the save.":
                     "Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash. Current limits stay in place.":"The image and config folder stay in place.");
             }
+            if(plan.Str("target")=="config/photoprism/options")
+                impact="Saves options.yml and checks PhotoPrism configuration. No restart or rebuild. The running process may still use earlier settings.";
             if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";
             if(reconcile) {

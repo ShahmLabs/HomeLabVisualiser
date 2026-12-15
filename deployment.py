@@ -1856,6 +1856,93 @@ def pocket_probe_plan(db,rows,draft,restore):
     return plan,original,candidate.encode(),[path],model,[stamp]
 
 
+PHOTO_SERVICE = "compose/standalone-migration/photoprism"
+PHOTO_TARGET = "config/photoprism/options"
+PHOTO_PATH = Path("D:/Docker/Volumes/photoprism/config/options.yml")
+PHOTO_FIELDS = {"ThumbSize":"PHOTOPRISM_THUMB_SIZE","ThumbSizeUncached":"PHOTOPRISM_THUMB_SIZE_UNCACHED"}
+PHOTO_IMAGE = "sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719"
+
+
+def photo_options(row,item):
+    mounts = [m for m in row[11] if m["Destination"].startswith("/photoprism/storage")]
+    if (row[1]!="/photoprism" or row[2]!=PHOTO_IMAGE or row[4:6]!=["running","healthy"] or row[17]
+            or row[6:8]!=["standalone-migration","photoprism"] or item["uid"]!="container:"+row[0]
+            or len(mounts)!=1 or mounts[0]["Destination"]!="/photoprism/storage" or not mounts[0]["RW"]
+            or mounts[0]["Type"]!="bind" or Path(mounts[0]["Source"])!=PHOTO_PATH.parent.parent
+            or PHOTO_PATH.stat().st_nlink!=1):
+        raise ValueError("Check the PhotoPrism image, storage mount and health.")
+    text,stamp = network.read_config(PHOTO_PATH)
+    if len(text)>16000 or hashlib.sha256(text.encode()).hexdigest()!=stamp:
+        raise ValueError("Unexpected PhotoPrism options format.")
+    doc = mapping.yaml_document(text)
+    values = {}
+    for key,env in PHOTO_FIELDS.items():
+        if (type(doc.get(key)) is not int or str(doc[key]) not in PREFERENCES[env]
+                or item["observed"].get(env) not in PREFERENCES[env]
+                or sum(k.casefold()==key.casefold() for k in doc)!=1
+                or not re.search(rf"(?m)^{key}: {doc[key]}(?=\r?$)",text)):
+            raise ValueError("Expected explicit thumbnail limits in PhotoPrism options.")
+        values[key] = str(doc[key])
+    return text,stamp,values
+
+
+def check_photo_options(row,item,values):
+    model = mapping.safe_comparison(row,item,{})
+    config = mapping.photo_config(row,item,model)
+    if not config or any(config["values"].get(env)!=values[key] for key,env in PHOTO_FIELDS.items()):
+        raise ValueError("PhotoPrism configuration does not confirm the thumbnail limits.")
+
+
+def photo_editor(db,rows,item):
+    row = next((r for r in rows if "container:"+r[0]==item["uid"]),None)
+    if not single_service(row,rows):
+        raise ValueError("Check the PhotoPrism service instance.")
+    text,stamp,before = photo_options(row,item)
+    last = control.latest(db,PHOTO_TARGET)
+    editor = dict(uid=item["uid"],source=hashlib.sha256((item["source"]+stamp).encode()).hexdigest(),
+                  version=last[0] if last else 0,photoValues=before,
+                  photoChoices={k:PREFERENCES[v] for k,v in PHOTO_FIELDS.items()},
+                  photoDocker={k:item["observed"][v] for k,v in PHOTO_FIELDS.items()})
+    return editor,row,text,stamp,last
+
+
+def photo_plan(db,rows,item,draft,restore):
+    editor,row,text,stamp,last = photo_editor(db,rows,item)
+    control.check_recovery(last,"set")
+    source,version,before = editor["source"],editor["version"],editor["photoValues"]
+    if restore:
+        if restore["uid"]!=item["uid"] or restore["proposed"]!=stamp or restore["path"]!=str(PHOTO_PATH):
+            raise ValueError("The PhotoPrism file or container changed.")
+        values = restore["before"]
+    else:
+        if (draft.get("source")!=source or draft.get("version")!=version or draft.get("recreate")
+                or draft.get("savedReceipt") is not None):
+            raise ValueError("Refresh PhotoPrism settings before saving options.yml.")
+        values = draft["values"]
+    if (not values or not values.keys()<=PHOTO_FIELDS.keys() or
+            any(v not in PREFERENCES[PHOTO_FIELDS[k]] for k,v in values.items())):
+        raise ValueError("Choose supported PhotoPrism thumbnail sizes.")
+    after = dict(before,**values)
+    if before==after or int(after["ThumbSize"])>int(after["ThumbSizeUncached"]):
+        raise ValueError("Change a limit and keep on-demand size at least as large as prebuilt size.")
+    candidate = text
+    for key,value in after.items():
+        candidate = re.sub(rf"(?m)^{key}: {before[key]}(?=\r?$)",f"{key}: {value}",candidate)
+    if mapping.yaml_document(candidate)!=dict(mapping.yaml_document(text),**{k:int(v) for k,v in after.items()}):
+        raise ValueError("Unexpected change to PhotoPrism options.")
+    proposed = hashlib.sha256(candidate.encode()).hexdigest()
+    if restore and proposed!=restore["sha256"]:
+        raise ValueError("Cannot restore the original options exactly.")
+    check_photo_options(row,item,before)
+    paths = [PHOTO_PATH]
+    layers = hashlib.sha256(json.dumps([[str(PHOTO_PATH)],[]]).encode()).hexdigest()
+    plan = dict(target=PHOTO_TARGET,serviceTarget=PHOTO_SERVICE,scope="config",name="photoprism",uid=item["uid"],
+                path=str(PHOTO_PATH),version=version,draftVersion=version,source=source,sha256=stamp,proposed=proposed,
+                layers=layers,before=before,after=after,running=editor["photoDocker"],
+                fileChain="PhotoPrism options.yml",siblings=0)
+    return plan,text.encode(),candidate.encode(),paths,(row,item),[stamp]
+
+
 def file_plan(db,draft,restore=None):
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.POCKET_TARGET:
         return pocket_probe_plan(db,docker(),draft,restore)
@@ -1870,6 +1957,11 @@ def file_plan(db,draft,restore=None):
         restore = prior
     rows = docker()
     services = file_services(db,rows)
+    if (restore and restore["target"]==PHOTO_TARGET or not restore and draft.get("target")==PHOTO_SERVICE
+            and isinstance(draft.get("values"),dict) and draft["values"].keys() & PHOTO_FIELDS.keys()):
+        if PHOTO_SERVICE not in services:
+            raise ValueError("PhotoPrism is unavailable.")
+        return photo_plan(db,rows,services[PHOTO_SERVICE],draft,restore)
     if restore:
         target = restore["serviceTarget"]
         current = services.get(target,{})
@@ -2074,6 +2166,11 @@ def file_recovery(db,request):
         raise ValueError("Check the original Compose service and its health.")
     proxy = prior["serviceTarget"]==PROXY
     paths = proxy_files(item) if proxy else list(map(Path,item["files"] if pocket else item["owner"]["files"]))
+    photo = record[0]==PHOTO_TARGET
+    if photo:
+        _,_,values = photo_options(row,item)
+        check_photo_options(row,item,values)
+        paths = [PHOTO_PATH]
     if "portOverride" in prior["after"]:
         paths.append(mapping.MAP)
     path = Path(prior["path"])
@@ -2109,7 +2206,8 @@ def file_recovery(db,request):
     elif item["uid"]!=prior["uid"]:
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
-    running = ({"httpProbe":"Absent"} if pocket else flare_alias(row,rows) if "flareAlias" in keys else
+    running = ({k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
+               {"httpProbe":"Absent"} if pocket else flare_alias(row,rows) if "flareAlias" in keys else
                probe_schedule(row,allow_no_grace="start_period" not in keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
@@ -2206,7 +2304,12 @@ def file_apply(db,approval):
                     expected = paths[:4] if plan["after"]["portOverride"]=="Included" else [paths[0],*paths[2:4]]
                     if runtime!=expected:
                         raise ValueError("Unexpected saved proxy file list.")
-                if (mapping.project_config(model["name"],runtime)==model and
+                if plan["target"]==PHOTO_TARGET:
+                    row,item = model
+                    check_photo_options(row,item,plan["after"])
+                    if network.read_config(path)[1]==plan["proposed"]:
+                        outcome = "Verified"
+                elif (mapping.project_config(model["name"],runtime)==model and
                         [network.read_config(p)[1] for p in paths]==stamps):
                     if "recreate" in plan:
                         applied_uid = recreate_media(plan,paths,stamps,operation)

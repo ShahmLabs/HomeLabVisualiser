@@ -173,6 +173,11 @@ try {
                     $field.effective -cne $node.probeSchedule.($field.key) -or $field.stored -cnotin $field.choices) {
                     throw 'Compose health timing differs from Docker or the supported choices'
                 }
+            } elseif ($field.target -eq 'options/standalone-migration/photoprism') {
+                if ($node.name -ne 'photoprism' -or $field.key -notin 'ThumbSize','ThumbSizeUncached' -or
+                    $field.stored -cnotin $field.choices -or $field.dockerDefault -cnotin $field.choices) {
+                    throw 'PhotoPrism thumbnail settings lack verified defaults or supported values'
+                }
             } elseif ($field.adapter -eq 'config') {
                 $bytes = if ($field.key -eq 'mem_limit') { $node.limits.memory } else { $node.limits.swapTotal }
                 if ($node.kind -ne 'container' -or $field.key -notin 'mem_limit','memswap_limit' -or

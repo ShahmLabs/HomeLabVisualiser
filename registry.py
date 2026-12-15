@@ -491,7 +491,8 @@ def read(db, docker, snapshot, variables_only=False):
                 "wsl": ("version","sha256","values","choices"),
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
-                "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory","fileProbe","probeChoices","runningProbe","deployProbe"),
+                "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory","fileProbe","probeChoices","runningProbe","deployProbe",
+                           "photoValues","photoChoices","photoDocker"),
                 "restart": ("uid","policy","basePolicy"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues","portOverride"),
@@ -673,6 +674,17 @@ def read(db, docker, snapshot, variables_only=False):
             services = deployment.compose_settings(db,containers)
             if not variables_only:
                 restart_settings(db,containers,services,field)
+                if deployment.PHOTO_SERVICE in services:
+                    try:
+                        photo = deployment.photo_editor(db,containers,services[deployment.PHOTO_SERVICE])[0]
+                    except (ValueError,OSError,KeyError,TypeError,AttributeError,RecursionError):
+                        missing.append("PhotoPrism options.yml")
+                    else:
+                        for key,value in photo["photoValues"].items():
+                            field("config","options/"+deployment.PHOTO_SERVICE[8:],key,"photoprism","PhotoPrism options",
+                                  str(deployment.PHOTO_PATH),"Overrides Docker. Preview checks PhotoPrism configuration. No restart.",
+                                  photo,containerUid=photo["uid"],stored=value,choices=photo["photoChoices"][key],
+                                  dockerDefault=photo["photoDocker"][key],status="Saved override")
                 for target,item in services.items():
                     for key,value in item.get("fileProbe",{}).items():
                         running = item["runningProbe"][key]

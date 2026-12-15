@@ -57,6 +57,7 @@ The installed release passed package integrity, shortcut and MCP checks. An offs
 
 ## Outstanding acceptance and coverage
 
+- Overhaul the native UI with a ChatGPT-inspired dark palette. Use neutral charcoal surfaces, a deeper sidebar, readable text and restrained accents across controls, charts and maps. Preserve visible keyboard focus and distinguish health states without relying on color alone.
 - Implement the plan’s guided onboarding and contextual help. Offer the full interactive tour at first launch, replay any section or the full tour from Settings, and provide a small native **?** popup for each feature. Use labeled, disposable sample data with no path to live actions.
 
 - Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.

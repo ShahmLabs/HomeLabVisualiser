@@ -332,15 +332,22 @@ def dns_settings(db,snapshot,field):
     for zone in ("*.home.arpa","*.lab.home.arpa"):
         uid = "dns:"+zone
         node = dns["nodes"].get(uid)
-        editable = node and node["ttl"]<=2147483647 and not blocked
+        recovering = blocked and last[2]=="Recovery required" and json.loads(last[1])["uid"]==uid
+        editable = node and node["ttl"]<=2147483647 and (not blocked or recovering)
+        tracked = control.tracked_plan(db,verification.DNS_TARGET,uid)
+        editor = dict(node,uid=uid,outcome=last[2] if blocked else "") if editable else None
+        if editor and tracked:
+            editor.update(desired=tracked["after"],drift=node["ttl"]!=tracked["after"])
         row = field("dns","dns/"+zone,"ttl",zone,"CoreDNS",str(network.COREFILE),
-                    "Wildcard A answers · automatic reload",dict(node,uid=uid) if editable else None,
+                    "Wildcard A answers · automatic reload",editor,
                     dnsUid=uid,min=0,max=2147483647)
         applied = db.execute("""SELECT json_extract(plan,'$.after'),finished FROM control_changes
             WHERE target=? AND outcome='Verified' AND json_extract(plan,'$.uid')=? ORDER BY id DESC LIMIT 1""",
             (verification.DNS_TARGET,uid)).fetchone()
+        if tracked:
+            row["desired"] = tracked["after"]
         if applied:
-            row.update(desired=applied[0],lastApplied=applied[0],appliedAt=applied[1])
+            row.update(lastApplied=applied[0],appliedAt=applied[1])
         if node:
             row.update(stored=node["ttl"],line=positions[uid]+1)
             probe = previous.get(uid,{})
@@ -353,7 +360,7 @@ def dns_settings(db,snapshot,field):
             row["status"] = last[2]
         elif not node:
             row["status"] = "Unavailable"
-        elif applied and node["ttl"]!=applied[0]:
+        elif tracked and node["ttl"]!=tracked["after"]:
             row["status"] = "Drift"
         elif "status" not in row:
             row["status"] = "Matches" if "effective" in row else "Configured"

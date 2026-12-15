@@ -638,14 +638,22 @@ def dns_binding(docker, address):
     return [uid,node["started"],node["restarts"]]
 
 
-def review_dns(request):
+def review_dns(request, *, tracking=False):
     if set(request)!={"uid","sha256","ttl"} or not isinstance(request["uid"],str):
         raise ValueError("Select one DNS template")
     text,digest = network.read_config(network.COREFILE)
     if request["sha256"]!=digest:
         raise ValueError("Corefile changed. Refresh inventory and review again.")
     uid = request["uid"]
-    dns,result = network.ttl_patch(text,digest,uid,request["ttl"])
+    if tracking:
+        dns,positions = network.ttl_layout(text,digest)
+        node = dns["nodes"].get(uid)
+        if not node or type(request["ttl"]) is not int or request["ttl"]!=node["ttl"]:
+            raise ValueError("Refresh the observed DNS TTL before tracking.")
+        result = dict(zone=node["name"],before=node["ttl"],after=node["ttl"],line=positions[uid]+1,
+                      sha256=digest,proposedSha256=digest,routes=[],skipped=0)
+    else:
+        dns,result = network.ttl_patch(text,digest,uid,request["ttl"])
     if not LOCK.acquire(blocking=False):
         raise ValueError("Verification is already running")
     try:
@@ -654,7 +662,7 @@ def review_dns(request):
         for check in checks.values():
             if check["status"]!="Passed":
                 raise ValueError(check["name"]+" · "+check["detail"])
-        proxy = network.proxies()
+        proxy = dict(nodes={},skipped=0) if tracking else network.proxies()
         result["routes"] = sorted(n["name"] for n in proxy["nodes"].values() if n["kind"]=="proxy"
                                   and "dns:*."+n["name"].partition(".")[2]==uid)
         result["skipped"] = proxy["skipped"]
@@ -983,16 +991,24 @@ DNS_TARGET = "dns/Corefile"
 
 def dns_preview(db,request):
     last = control.latest(db,DNS_TARGET)
-    control.check_recovery(last,"set")
-    review = review_dns(request)
+    request = request.copy()
+    action = request.pop("action","set")
+    if action not in ("set","adopt","external"):
+        raise ValueError("Unknown DNS action")
+    control.check_recovery(last,action)
+    if last and last[2]=="Recovery required" and json.loads(last[1])["uid"]!=request.get("uid"):
+        raise ValueError("Adopt the interrupted DNS zone first.")
+    review = review_dns(request) if action=="set" else review_dns(request,tracking=True)
     if review["skipped"] or review["before"]>2147483647:
         raise ValueError("DNS deployment needs complete proxy coverage and a reversible TTL.")
-    media.check_updates()
+    if action=="set":
+        media.check_updates()
     plan = {key:review[key] for key in ("before","after","sha256","proposedSha256","binding","line")}
     plan.update(routeCount=len(review["routes"]),routesDigest=digest(review["routes"]))
-    plan.update(target=DNS_TARGET,scope="dns",action="set",uid=request["uid"],name=review["zone"],
+    plan.update(target=DNS_TARGET,scope="dns",action=action,uid=request["uid"],name=review["zone"],
                 key=review["zone"]+" TTL (s)",path=str(network.COREFILE),version=last[0] if last else 0,
                 expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    control.review_tracking(db,plan,last)
     return dict(plan=plan,fingerprint=settings.sign({"dns":plan}))
 
 
@@ -1030,23 +1046,29 @@ def dns_apply(db,request):
     if not control.LOCK.acquire(blocking=False):
         raise ValueError("Another change is being verified")
     try:
-        current = dns_preview(db,dict(uid=plan["uid"],sha256=plan["sha256"],ttl=plan["after"]))["plan"]
+        current = dns_preview(db,dict(action=plan["action"],uid=plan["uid"],sha256=plan["sha256"],ttl=plan["after"]))["plan"]
         if dict(current,expires=plan["expires"],nonce=plan["nonce"])!=plan:
             raise ValueError("DNS settings, routes or container changed. Preview again.")
-        text,stamp = network.read_config(network.COREFILE)
-        original,candidate = network.ttl_patch(text,stamp,plan["uid"],plan["after"],include_bytes=True)
-        if stamp!=plan["sha256"] or hashlib.sha256(candidate).hexdigest()!=plan["proposedSha256"]:
-            raise ValueError("Corefile changed before approval")
-        sealed = control.protect_token(original.hex())
-        if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
-            raise ValueError("DNS backup verification failed")
+        receipt = plan
+        if "tracking" not in plan:
+            text,stamp = network.read_config(network.COREFILE)
+            original,candidate = network.ttl_patch(text,stamp,plan["uid"],plan["after"],include_bytes=True)
+            if stamp!=plan["sha256"] or hashlib.sha256(candidate).hexdigest()!=plan["proposedSha256"]:
+                raise ValueError("Corefile changed before approval")
+            sealed = control.protect_token(original.hex())
+            if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
+                raise ValueError("DNS backup verification failed")
+            receipt = dict(plan,recovery=sealed)
         with db:
             db.execute("BEGIN IMMEDIATE")
-            if time.time()>=plan["expires"]:
-                raise ValueError("DNS approval expired")
+            if time.time()>=plan["expires"] or network.read_config(network.COREFILE)[1]!=plan["sha256"]:
+                raise ValueError("DNS approval expired or Corefile changed")
             change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                 VALUES(?,?,?,?,?,'Pending')""",(DNS_TARGET,time.time(),fingerprint,
-                json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
+                json.dumps(receipt),os.getlogin())).lastrowid
+            if "tracking" in plan:
+                outcome = control.apply_tracking(db,plan,change)
+                return dict(id=change,target=DNS_TARGET,fingerprint=fingerprint,outcome=outcome)
         try:
             with maintenance.LOCKS["Coordinator"].open("rb"), maintenance.LOCKS["Managed update"].open("rb"):
                 outcome = deploy_dns(plan,original,candidate)

@@ -386,9 +386,10 @@ def latest(db, target):
                          WHERE target=? AND outcome!='Tested and restored' ORDER BY id DESC LIMIT 1""", (target,)).fetchone()
 
 
-def tracked_plan(db, target):
+def tracked_plan(db, target, zone_uid=None):
     saved = db.execute("""SELECT plan FROM control_changes WHERE target=?
-        AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""",(target,)).fetchone()
+        AND (? IS NULL OR json_extract(plan,'$.uid')=?)
+        AND outcome IN ('Verified','Adopted','External') ORDER BY id DESC LIMIT 1""",(target,zone_uid,zone_uid)).fetchone()
     if saved:
         plan = json.loads(saved[0])
         if plan["action"] != "external":
@@ -408,7 +409,7 @@ def review_tracking(db, plan, last, source_changed=False):
         if source_changed:
             raise ValueError("Tracked source changed. Adopt the current settings or stop tracking before editing.")
         return
-    prior = tracked_plan(db,plan["target"])
+    prior = tracked_plan(db,plan["target"],plan["uid"] if plan["scope"]=="dns" else None)
     before,after = tracked_values(prior),tracked_values(plan)
     change = dict(before=before,after=after)
     if last and last[2] == "Recovery required":
@@ -426,7 +427,7 @@ def apply_tracking(db, plan, change):
     db.execute("UPDATE control_changes SET outcome=?,finished=? WHERE id=? AND outcome='Pending'",(outcome,time.time(),change))
     receipt = latest(db,plan["target"])
     if (not receipt or receipt[0]!=change or receipt[2]!=outcome or
-            tracked_values(tracked_plan(db,plan["target"])) != plan["tracking"]["after"]):
+            tracked_values(tracked_plan(db,plan["target"],plan["uid"] if plan["scope"]=="dns" else None)) != plan["tracking"]["after"]):
         raise ValueError("Tracking readback failed")
     return outcome
 

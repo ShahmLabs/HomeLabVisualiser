@@ -582,13 +582,48 @@ partial class Dashboard {
         var apply=Command(form,"Review change",302,286,150);
         var close=Command(form,"Close",466,286,102); close.DialogResult=DialogResult.Cancel;
         form.CancelButton=close; form.AcceptButton=review;
+        bool settings=node.ContainsKey("outcome"), recovery=node.Str("outcome")=="Recovery required";
+        var adopt=Command(form,"Adopt observed",22,286,170);
+        var stop=Command(form,"Stop tracking",202,286,155);
+        ttl.Enabled=!recovery;
         Obj draft=null;
         EventHandler reset=delegate {
+            bool tracking=settings && ttl.Value==old;
+            adopt.Visible=tracking && (recovery || node.Yes("drift") || !node.ContainsKey("desired"));
+            stop.Visible=tracking && !recovery && node.ContainsKey("desired");
+            review.Visible=save.Visible=apply.Visible=!tracking;
+            form.AcceptButton=tracking?null:review;
             draft=null; routes.Items.Clear(); apply.Enabled=save.Enabled=false; review.Enabled=ttl.Value!=old;
             note.Text="Saving a patch leaves live DNS unchanged.";
             status.Text=review.Enabled?"Check both zones and find matching proxy names.":"Enter a different TTL to check the change.";
+            if(tracking) {
+                status.Text=recovery?"Interrupted change. Check History before adopting the current TTL.":
+                    node.ContainsKey("desired")?"Tracked TTL    "+node.Str("desired")+" s":"This zone has no tracked TTL.";
+                note.Text="Tracking checks both zones over UDP and TCP. DNS stays unchanged.";
+            }
+            routes.Visible=!tracking;
+            if(settings) {
+                form.ClientSize=new Size(form.ClientSize.Width,D(tracking?244:342));
+                note.Top=D(tracking?142:240);
+                adopt.Top=stop.Top=close.Top=D(tracking?188:286);
+            }
         };
         ttl.ValueChanged+=reset; reset(null,null);
+        EventHandler track=async (sender,e)=>{
+            ttl.Enabled=adopt.Enabled=stop.Enabled=false;
+            status.Text="Checking CoreDNS over UDP and TCP…";
+            try {
+                var approval=await Api("dns/preview",new {uid=id,sha256=node.Str("sha256"),ttl=old,action=sender==stop?"external":"adopt"});
+                if(!form.IsDisposed && await Confirm(form,"CoreDNS TTL","dns",approval,"Local tracking only.")) {
+                    form.Close(); Reload(true);
+                } else if(!form.IsDisposed) reset(null,null);
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Refresh DNS and review History before retrying.";
+            } finally {
+                if(!form.IsDisposed) { ttl.Enabled=!recovery; adopt.Enabled=stop.Enabled=true; }
+            }
+        };
+        adopt.Click+=track; stop.Click+=track;
         review.Click+=async delegate {
             reset(null,null); ttl.Enabled=review.Enabled=false; status.Text="Checking CoreDNS over UDP and TCP…";
             try {
@@ -3067,7 +3102,7 @@ partial class Dashboard {
         if(route=="startup") target=plan.Str("name");
         if(route=="power") target=ServiceName(plan.Str("target").Split('/').Last())+"    ·    Docker Desktop";
         if(route=="watch") target=watchGroup?plan.Items("changes").Length+" Windows services":plan.Str("name");
-        if(route=="dns") target=plan.Str("name")+"    ·    "+plan.Str("routeCount")+" matching proxy names";
+        if(route=="dns") target=plan.Str("name")+(tracking?"    ·    UDP and TCP verified":"    ·    "+plan.Str("routeCount")+" matching proxy names");
         if(route=="path") target=plan.ContainsKey("moveFrom")?"User PATH    ·    Entry "+plan.Str("moveFrom")+" → "+plan.Str("moveTo"):
             "User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
@@ -3269,7 +3304,7 @@ partial class Dashboard {
             Fact(exact,"Runtime","Read-only root, 32 MiB temporary folder, 128 processes, no added privileges");
         } else if(tracking) {
             TrackingDiff(changes,plan);
-            if(route=="wsl" || route=="taskage") Fact(exact,"File SHA-256",plan.Str("sha256"));
+            if(route=="wsl" || route=="taskage" || route=="dns") Fact(exact,"File SHA-256",plan.Str("sha256"));
             if(route=="compose") Fact(exact,"Container",plan.Str("uid").Replace("container:",""));
             impact=stop?"Stop comparing this target with its saved values. Existing receipts stay in History.":
                 "Use the observed settings as the new baseline for this target.";
@@ -3445,7 +3480,7 @@ partial class Dashboard {
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(trial?"An interruption or conflicting edit may need recovery. Check History for the result.":
             route=="idle"?"Change this anytime from FlareSolverr’s Manage menu.":
-            route=="dns"?"Failed checks trigger rollback unless the file changed. Allow up to 90 seconds.":
+            route=="dns" && !tracking?"Failed checks trigger rollback unless the file changed. Allow up to 90 seconds.":
             plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
             plan.Yes("containerKey")?"Remove this connection from Media apps to revoke access.":
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":

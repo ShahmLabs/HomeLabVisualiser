@@ -181,6 +181,25 @@ class InventoryTests(unittest.TestCase):
             write.side_effect = ValueError("Concurrent edit")
             self.assertEqual(v.deploy_dns(approval["plan"],b"old",b"new"),"Unchanged")
             self.assertEqual(write.call_count,4)
+            adopt = dict(request,ttl=60,action="adopt")
+            lab = dict(adopt,uid="dns:*.lab.home.arpa")
+            review.return_value.update(before=60,after=60,proposedSha256=digest(text))
+            self.db.execute("""UPDATE control_changes SET outcome='Recovery required',
+                plan=json_set(plan,'$.expires',0) WHERE id=?""",(receipt["id"],))
+            self.db.commit()
+            with self.assertRaisesRegex(ValueError,"interrupted DNS zone"):
+                v.dns_preview(self.db,lab)
+            approval = v.dns_preview(self.db,adopt)
+            self.assertEqual(approval["plan"]["tracking"]["recoveryReceipt"],receipt["id"])
+            self.assertEqual(v.dns_apply(self.db,approval)["outcome"],"Adopted")
+            review.return_value.update(zone="*.lab.home.arpa")
+            v.dns_apply(self.db,v.dns_preview(self.db,lab))
+            review.return_value.update(zone="*.home.arpa")
+            v.dns_apply(self.db,v.dns_preview(self.db,dict(adopt,action="external")))
+            registry.dns_settings(self.db,{},setting)
+            self.assertNotIn("desired",rows["*.home.arpa"])
+            self.assertEqual(rows["*.lab.home.arpa"]["desired"],60)
+            self.assertEqual(write.call_count,4)
 
     def test_dns_answers_are_bound_to_local_publications_and_corefile(self):
         from pathlib import Path

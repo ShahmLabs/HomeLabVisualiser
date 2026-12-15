@@ -76,6 +76,7 @@ partial class Dashboard {
         public double weight,targetX,targetY;
         public float x,y;
         public PointF screen;
+        public Rectangle caption;
         public float radius;
         public Color color;
     }
@@ -254,7 +255,7 @@ partial class Dashboard {
         arcs=links.ToArray();
         bundles=arcs.Where(e=>e.from.group!=e.to.group).GroupBy(e=>new {a=e.from.group,b=e.to.group,e.style})
             .Select(g=>new MapArc {from=g.Key.a,to=g.Key.b,count=g.Count(),style=g.Key.style,
-                ratio=Ratio(g.Select(e=>e.from.id))+" : "+Ratio(g.Select(e=>e.to.id))}).ToArray();
+                ratio=g.All(e=>e.ratio==g.First().ratio)?g.First().ratio:"Mixed"}).ToArray();
         hubs=kinds.Values.OrderByDescending(g=>g.degree).ThenBy(g=>g.id).ToArray();
         if(!kinds.ContainsKey(groupFilter)) groupFilter="";
         graphSide=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(hubs.Length)));
@@ -571,7 +572,8 @@ partial class Dashboard {
     }
 
     // Try shallow curves first. Only focused routes need obstacle searches.
-    PointF[] FocusRoute(MapArc edge,List<RectangleF> obstacles,float len) {
+    PointF[] FocusRoute(MapArc edge,List<RectangleF> obstacles,float len,out float curve) {
+        curve=0;
         var a=edge.from.screen; var b=edge.to.screen;
         float ux=(b.X-a.X)/len,uy=(b.Y-a.Y)/len;
         var route=new PointF[Math.Min(160,Math.Max(12,(int)(len/D(5))))+1];
@@ -586,8 +588,11 @@ partial class Dashboard {
                 foreach(var box in obstacles) if(box.Contains(point)) { hits++; break; }
                 if(hits>=least) break;
             }
-            if(hits==0) return route;
-            if(hits<least) { best=(PointF[])route.Clone(); least=hits; }
+            if(hits<least) {
+                curve=4*bend/len;
+                if(hits==0) return route;
+                best=(PointF[])route.Clone(); least=hits;
+            }
         }
         return best;
     }
@@ -774,14 +779,18 @@ partial class Dashboard {
             minimap.Invalidate();
         }
         minimap.Visible=showMini;
+        foreach(var d in points) {
+            float r=d.radius;
+            d.caption=d.screen.X < -r || d.screen.X>canvas.Width+r || d.screen.Y < -r || d.screen.Y>canvas.Height+r?
+                Rectangle.Empty:NodeCaption(d,unit,spacing);
+        }
         var blockers=new Dictionary<MapDot,RectangleF>();
         if(focused.Length>0 && !dense) foreach(var d in points) {
             float r=d.radius+D(4);
             var box=new RectangleF(d.screen.X-r,d.screen.Y-r,2*r,2*r);
             if(!box.IntersectsWith(viewport)) continue;
             blockers.Add(d,box);
-            var caption=NodeCaption(d,unit,spacing);
-            if(!caption.IsEmpty) reserved.Add(Rectangle.Inflate(caption,2,2));
+            if(!d.caption.IsEmpty) reserved.Add(Rectangle.Inflate(d.caption,2,2));
         }
         g.SetClip(viewport);
         g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -802,18 +811,16 @@ partial class Dashboard {
                 pen.DashStyle=edge.style;
                 float size=Math.Min(len-edge.from.radius-edge.to.radius-1,D(marked && !dense?9:individual?5:7));
                 if(size<=0) continue;
-                float ux=dx/len,uy=dy/len;
+                float curve=individual?0:.21f;
                 if(marked && !dense) {
                     var obstacles=blockers.Where(p=>p.Key!=edge.from && p.Key!=edge.to).Select(p=>p.Value).Concat(reserved).ToList();
-                    var path=FocusRoute(edge,obstacles,len);
-                    var end=path[path.Length-2];
-                    float tx=b.X-end.X,ty=b.Y-end.Y,norm=(float)Math.Sqrt(tx*tx+ty*ty);
-                    ux=tx/norm; uy=ty/norm;
+                    var path=FocusRoute(edge,obstacles,len,out curve);
                     ink.Path(pen,path);
                     if(!display.Yes("hideRatios") && len-edge.from.radius-edge.to.radius>D(44)) {
                         foreach(float t in new[]{.5f,.4f,.6f,.3f,.7f,.2f,.8f,.45f,.55f,.35f,.65f,.25f,.75f,.15f,.85f}) {
                             var point=path[(int)Math.Round(t*(path.Length-1))];
-                            var bounds=new Rectangle((int)point.X-D(19),(int)point.Y-D(10),D(38),D(20));
+                            int half=D(edge.ratio=="Mixed"?23:19);
+                            var bounds=new Rectangle((int)point.X-half,(int)point.Y-D(10),2*half,D(20));
                             if(!viewport.Contains(bounds) || reserved.Any(box=>box.IntersectsWith(bounds)) ||
                                blockers.Values.Any(box=>box.IntersectsWith(bounds))) continue;
                             reserved.Add(Rectangle.Inflate(bounds,2,2));
@@ -822,10 +829,25 @@ partial class Dashboard {
                         }
                     }
                 } else if(individual) ink.DrawLine(pen,a,b);
-                else ink.Path(pen,new[]{a,new PointF(a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f),
-                    new PointF(b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f),b},true);
-                float tip=edge.to.radius+D(2);
-                if(size>1 && !display.Yes("hideArrows")) ink.Head(pen.Color,b.X-ux*tip,b.Y-uy*tip,ux,uy,size);
+                else ink.Path(pen,new[]{a,new PointF(a.X+(dx-dy*curve)/3,a.Y+(dy+dx*curve)/3),
+                    new PointF(b.X-(dx+dy*curve)/3,b.Y-(dy-dx*curve)/3),b},true);
+                if(size<=1 || display.Yes("hideArrows")) continue;
+                // Walk back from the destination along the curve until the whole head is clear.
+                float limit=Math.Min(len-edge.from.radius-size,edge.to.radius+D(56));
+                for(float distance=edge.to.radius+D(2);distance<=limit;distance+=D(3)) {
+                    float t=distance/len,offset=curve*t*(1-t),slope=curve*(2*t-1);
+                    float x=b.X-dx*t-dy*offset,y=b.Y-dy*t+dx*offset;
+                    float tx=dx-dy*slope,ty=dy+dx*slope,norm=(float)Math.Sqrt(tx*tx+ty*ty);
+                    float ux=tx/norm,uy=ty/norm;
+                    var box=new RectangleF(x-(1+ux)*size*.5f,y-(1+uy)*size*.5f,size,size);
+                    box.Inflate(size*.24f,size*.24f);
+                    if(box.IntersectsWith(edge.from.caption) || box.IntersectsWith(edge.to.caption)) continue;
+                    if(marked && !dense && (reserved.Any(r=>r.IntersectsWith(box)) ||
+                        blockers.Any(p=>p.Key!=edge.to && p.Value.IntersectsWith(box)))) continue;
+                    ink.Head(pen.Color,x,y,ux,uy,size);
+                    if(marked && !dense) reserved.Add(box);
+                    break;
+                }
             }
         }
         var flags=TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
@@ -842,7 +864,7 @@ partial class Dashboard {
                 bool dim=active!=null?d!=active && !from && !to:filtered && !match;
                 var color=d==active?Amber:dim?Color.FromArgb(104,104,104):from && to?Ink:from?Blue:to || match?Sea:d.color;
                 fill.Color=Surface;
-                var caption=NodeCaption(d,unit,spacing);
+                var caption=d.caption;
                 if(!caption.IsEmpty) {
                     ink.Text(d.label,Small,caption,dim?Hint:Ink,flags,fill);
                 }

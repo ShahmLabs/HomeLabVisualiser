@@ -1568,6 +1568,7 @@ partial class Dashboard : Form {
             grid.Columns[0].FillWeight=152; grid.Columns[1].FillWeight=70; grid.Columns[2].FillWeight=135;
             grid.Columns[3].FillWeight=120;
             foreach(var n in extra.Rows("rows")) {
+                if(n.Str("key")=="wudLater") continue;
                 string delay=n.Str("delay","—");
                 Row(n.Str("target"),n,DisplayName(n.Str("title",n.Str("target"))),n.Yes("unavailable")?"—":Val(n.Get("enabled")),
                     delay=="PT1M"?"Sign-in + 1 min":delay=="PT2M"?"Sign-in + 2 min":delay,n.Str("publisher","—"),
@@ -1786,6 +1787,9 @@ partial class Dashboard : Form {
             secondary.Visible=Board!="Recent changes";
             secondary.Enabled=Board=="Collectors" || Board=="Maintenance review" || Board=="Scheduled tasks" ||
                 (r!=null && nodes.ContainsKey(Board=="Docker activity"?r.record.Str("uid"):r.id));
+            if(Board=="WUD updates" && r!=null && r.record.Str("kind")=="coordinator") {
+                secondary.Text="Edit times"; secondary.Enabled=!disconnected && Fresh("Windows");
+            }
             if(Board=="WUD updates" && r!=null && r.record.Str("kind")=="update") {
                 secondary.Text="Settings"; secondary.Enabled=UpdateMatch(r.id)!=null;
             }

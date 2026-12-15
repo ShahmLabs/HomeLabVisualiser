@@ -163,7 +163,8 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A",
+BROKER_HASHES = ("027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5",
+                 "51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A",
                  "FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB")
 
 
@@ -196,7 +197,8 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     broker = reviewed_broker()
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
                   canRequest=bool(broker and not state["broker"]),
-                  installed="Unavailable" if not broker else "Current" if broker[1]==BROKER_HASHES[0] else "Legacy")
+                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1]==BROKER_HASHES[0]),
+                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:2] else "Legacy")
     if broker:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):
@@ -232,7 +234,7 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
         raise ToolError("One-action access requires the current protected broker.")
     details = dict(minutes=5 if single_action else minutes,singleAction=single_action,scriptSha256=status["scriptSha256"],broker=status["installed"],
                    permissions="One machine or startup change." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
-                   jellyfinDelay=status["installed"]=="Current",
+                   jellyfinDelay=status["installed"]=="Current",wudSchedule=status["wudScheduleInstalled"],
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
                    stop="Use homelab_end_admin_session to end early." if status["installed"]=="Current"
                         else "Close the broker console to end early.")
@@ -1204,6 +1206,9 @@ def remember(adapter, approval):
             view["impact"] = ("Your user override stays in effect. " if plan["originAfter"]=="User" else "") + "Affects new sessions for all users without an override."
     if adapter=="startup":
         view["setting"] = plan["setting"]
+        if plan["setting"]=="laterSchedule":
+            view["times"] = plan["times"]
+            view["impact"] = "True selects the later WUD triggers, false the original pair. Future updates may restart Open WebUI. No immediate run."
         if plan["setting"]=="delayed":
             view["impact"] = "Jellyfin stays automatic. Delayed startup can make clients wait after boot. No restart."
     view.setdefault("rollback","Preview a restore from the resulting receipt. Recheck current state before approving.")

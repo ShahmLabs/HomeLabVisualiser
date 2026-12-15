@@ -22,6 +22,7 @@ partial class Dashboard {
             (row.Items("declarations").Length==0 || (row.Str("declared")=="masked" && row.Items("declarations").Length==1)));
     }
     static string SettingOwner(Obj field) {
+        if(field.Str("target")=="startup/wudLater") return "coordinator:wud-v19";
         if(field.Str("containerUid")!="") return field.Str("containerUid");
         string adapter=field.Str("adapter");
         if(adapter=="path") return "windows";
@@ -228,6 +229,7 @@ partial class Dashboard {
         if(target=="wsl/resources") return "WSL 2 resources";
         if(target=="assistant") return "Local assistant";
         if(target=="Monitoring") return "Visualizer settings";
+        if(target=="startup/wudLater") return "WUD automatic update schedule";
         if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
         var parts=target.Split('/');
         if(parts.Length==3 && parts[0]=="memory") return ServiceName(parts[2])+" · Live memory limits";
@@ -310,6 +312,7 @@ partial class Dashboard {
     }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
+        if(n.Str("key")=="laterSchedule" && n[field] is bool) return WudTimes(n[field]);
         if(n.Str("adapter")=="restart") return PolicyName(n.Str(field));
         if(n.Str("adapter")=="dns") return n.Str(field)+" s";
         object v=n[field];
@@ -403,6 +406,7 @@ partial class Dashboard {
                 break;
             case "Operations":
                 if(Board=="Container resources") Edit(r,"ram");
+                else if(Board=="WUD updates" && r.record.Str("kind")=="coordinator") EditUpdateTimes();
                 else if(Board=="WUD updates" && r.record.Str("kind")=="update") {
                     var match=UpdateMatch(r.id);
                     if(match==null) { footer.Text="Refresh WUD and Docker before opening settings."; return; }
@@ -422,14 +426,30 @@ partial class Dashboard {
             default: Edit(r,"ram"); break;
         }
     }
+    async void EditUpdateTimes() {
+        secondary.Enabled=false;
+        try {
+            var item=(await Api("startup")).Rows("rows").FirstOrDefault(n=>n.Str("key")=="wudLater");
+            if(IsDisposed || Board!="WUD updates") return;
+            if(item==null || item.Yes("unavailable")) { footer.Text="Check the WUD V19 task and runner identity."; return; }
+            if(!item.Yes("idle")) { footer.Text="Check WUD status and stay 20 minutes clear of both schedules."; return; }
+            Edit(new Entry{id=item.Str("target"),record=item,cells=new[]{item.Str("title")}},"startup");
+        } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
+        finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
+    }
+    const string ScheduleBrokerHash="027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5";
     const string BrokerHash="51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A";
     const string LegacyBrokerHash="FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
     const string PowerShellPath=@"C:\Program Files\PowerShell\7\pwsh.exe";
     static string BrokerPath(string hash) {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
+    static bool SessionBroker(string broker) {
+        return broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+    }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(BrokerHash))?BrokerHash:LegacyBrokerHash;
+        string hash=File.Exists(BrokerPath(ScheduleBrokerHash))?ScheduleBrokerHash:
+            File.Exists(BrokerPath(BrokerHash))?BrokerHash:LegacyBrokerHash;
         string broker=BrokerPath(hash);
         foreach(var path in new[]{broker,PowerShellPath}) {
             if(!File.Exists(path)) return null;
@@ -483,14 +503,14 @@ partial class Dashboard {
                 }
                 status.Text=online?"Admin session active":"Admin session offline";
                 string broker=ReviewedBroker();
-                start.Enabled=!online && broker!=null && (!requireDelay || broker==BrokerPath(BrokerHash));
+                start.Enabled=!online && broker!=null && (!requireDelay || SessionBroker(broker));
                 start.Visible=!online;
                 expires=state.Num("sessionExpires");
-                end.Visible=timer.Enabled=online && expires>0 && broker==BrokerPath(BrokerHash);
+                end.Visible=timer.Enabled=online && expires>0 && SessionBroker(broker);
                 if(online) note.Text="Only the Windows broker runs as administrator. Each change still needs your approval.";
                 else note.Text=start.Enabled?"Only the Windows broker runs as administrator. Each change needs your approval. Access expires after one hour.":"A compatible broker is required before this session can start.";
                 if(state.Str("sessionMode")=="single") note.Text="One admin action is available. The broker exits after the request or when time runs out.";
-                detail.Text=online && !state.Yes("serviceBroker") && broker==BrokerPath(BrokerHash)?
+                detail.Text=online && !state.Yes("serviceBroker") && SessionBroker(broker)?
                     "The current broker is installed. Start a new session after this one ends to enable Jellyfin boot delay.":
                     (online?!state.Yes("serviceBroker"):broker==BrokerPath(LegacyBrokerHash))?
                     "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
@@ -512,7 +532,7 @@ partial class Dashboard {
             start.Enabled=false;
             try {
                 string broker=ReviewedBroker();
-                if(broker==null || requireDelay && broker!=BrokerPath(BrokerHash)) {
+                if(broker==null || requireDelay && !SessionBroker(broker)) {
                     detail.Text="The installed broker cannot start this session. Check the administrator installation."; return;
                 }
                 RequestBroker(broker,false);
@@ -528,7 +548,7 @@ partial class Dashboard {
             end.Enabled=false;
             try {
                 string broker=ReviewedBroker();
-                if(broker!=BrokerPath(BrokerHash)) return;
+                if(!SessionBroker(broker)) return;
                 using(var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                     FileName=PowerShellPath,UseShellExecute=false,CreateNoWindow=true,
                     Arguments="-NoLogo -NoProfile -File \""+broker+"\" -EndSession"
@@ -1908,6 +1928,7 @@ partial class Dashboard {
             case "active":return "Max active torrents";
             case "queue":return "Queueing";
             case "enabled":return "Start at sign-in";
+            case "laterSchedule":return "Daily update times";
             case "delayed":return "Delay automatic startup";
             case "firstDayOfWeek":return "Week starts on";
             case "calendarWeekColumnHeader":return "Calendar heading";
@@ -1943,7 +1964,12 @@ partial class Dashboard {
             default:return Words(key);
         }
     }
+    static string WudTimes(object late) {
+        return true.Equals(late)?"10:32:30 and 22:32:30":"07:12 and 19:12";
+    }
     static string StartupImpact(Obj setting) {
+        if(setting.Str("setting")=="laterSchedule")
+            return "Amman time. Changes both daily triggers. Future updates may restart Open WebUI. No task starts now.";
         return setting.Str("setting")=="delayed"?
             "Jellyfin stays automatic. Delaying startup can make clients wait after boot. No restart.":
             "Changes the next sign-in only. The Windows broker will ask for confirmation.";
@@ -2272,7 +2298,7 @@ partial class Dashboard {
                 var combo=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};
                 string preference=userGroup?k:n.Str("key",focus);
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
-                foreach(var v in options[k]) combo.Items.Add(route=="restart"?PolicyName((string)v):
+                foreach(var v in options[k]) combo.Items.Add(n.Str("setting")=="laterSchedule"?WudTimes(v):route=="restart"?PolicyName((string)v):
                     route=="media" || route=="assistant" || route=="wsl" || route=="taskage" || k=="mem_limit" || k=="memswap_limit"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && PlainPreference(preference)?
@@ -3789,7 +3815,8 @@ partial class Dashboard {
             changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
         } else if(route=="startup") {
             impact=StartupImpact(plan);
-            changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));
+            if(plan.Str("setting")=="laterSchedule") changes.Rows.Add("Daily · Amman",WudTimes(before),WudTimes(after));
+            else changes.Rows.Add(LabelFor(plan.Str("setting")),Val(before),Val(after));
         } else if(route=="windows" && !userGroup) {
             changes.Rows.Add(Sentence(plan.Str("scope"))+" setting",WindowsValue(before,plan.Str("key")),WindowsValue(after,plan.Str("key")));
             changes.Rows.Add("New session",WindowsValue(plan.Get("effectiveBefore"),plan.Str("key")),WindowsValue(plan.Get("effective"),plan.Str("key")));
@@ -3885,12 +3912,15 @@ partial class Dashboard {
                 admin.BringToFront();
                 admin.Click+=delegate { AdminSession(review,plan.Str("setting")=="delayed"); };
                 var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
-                once.Enabled=ReviewedBroker()==BrokerPath(BrokerHash);
+                bool wud=plan.Str("setting")=="laterSchedule";
+                var installed=ReviewedBroker();
+                admin.Enabled=!wud || installed==BrokerPath(ScheduleBrokerHash);
+                once.Enabled=admin.Enabled && SessionBroker(installed);
                 once.Click+=async delegate {
                     once.Enabled=admin.Enabled=false;
                     try {
                         var broker=ReviewedBroker();
-                        if(broker!=BrokerPath(BrokerHash)) return;
+                        if(!SessionBroker(broker) || wud && broker!=BrokerPath(ScheduleBrokerHash)) return;
                         RequestBroker(broker,true);
                         await Task.Delay(1500);
                         if(!review.IsDisposed) review.DialogResult=DialogResult.Retry;
@@ -3899,6 +3929,7 @@ partial class Dashboard {
                     } finally { if(!review.IsDisposed) once.Enabled=admin.Enabled=true; }
                 };
                 rollback.Text=once.Enabled?"Allow once requests UAC for this change. Admin session covers one hour.":
+                    wud?"Schedule changes need the updated Windows broker. Preview only.":
                     "Install the current broker for one-action access and Jellyfin boot delay.";
             }
             var again=Command(review,"Recheck",mediaGroup?22:184,463,118);

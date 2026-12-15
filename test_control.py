@@ -1927,6 +1927,26 @@ class WindowsPreferences(unittest.TestCase):
         self.write.assert_called_once()
 
 
+    def test_wud_times_need_schedule_broker_and_verified_next_start(self):
+        settings.initialize_settings(self.db)
+        task = dict(key="wudLater",name="WUD",publisher="V19",path="runner",delay="07:12 / 19:12",
+                    idle=True,nextMatches=True,binding="A"*64,enabled=False)
+        state = dict(rows=[task],broker=True,serviceBroker=True)
+        self.enterContext(patch.object(control,"startup_state",return_value=state))
+        draft = dict(target="startup/wudLater",version=0,action="set",observed=False,value=True,binding=task["binding"])
+        offline = control.startup_preview(self.db,draft)
+        self.assertTrue(offline["plan"]["previewOnly"])
+        state["wudBroker"] = True
+        reviewed = control.startup_preview(self.db,draft)
+        self.assertEqual(reviewed["plan"]["times"]["late"],["10:32:30","22:32:30"])
+        with patch.dict(task,nextMatches=False), self.assertRaises(ValueError):
+            control.apply(self.db,reviewed)
+        self.machine.assert_not_called()
+        self.machine.side_effect = lambda p,h: task.update(enabled=p["after"])
+        result = control.apply(self.db,reviewed)
+        self.assertEqual(result["outcome"],"Verified")
+        self.assertIs(control.startup_registry(self.db)["rows"][0]["restore"],False)
+
     def test_service_delay_requires_fresh_preview_and_capable_broker(self):
         settings.initialize_settings(self.db)
         service = dict(key="jellyfinDelay", name="JellyfinServer", publisher="test", path="test",

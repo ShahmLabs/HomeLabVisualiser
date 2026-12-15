@@ -52,7 +52,7 @@ try {
     $windows = .\Configure.ps1 -Portable:$Portable -Windows
     $startup = .\Configure.ps1 -Portable:$Portable -Startup
     $boot = @($startup.rows | Where-Object setting -eq 'delayed')
-    if ($startup.rows.Count -ne 3 -or $startup.broker -isnot [bool] -or $startup.serviceBroker -isnot [bool] -or
+    if ($startup.rows.Count -ne 4 -or @($startup.rows | Where-Object setting -eq 'laterSchedule').Count -ne 1 -or $startup.broker -isnot [bool] -or $startup.serviceBroker -isnot [bool] -or
         $boot.Count -ne 1 -or $boot[0].key -ne 'jellyfinDelay') { throw 'Incomplete startup inspection' }
     if ($startup.broker -and $startup.sessionMode -ne 'single') {
         $schedules = .\Configure.ps1 -Portable:$Portable -Schedules

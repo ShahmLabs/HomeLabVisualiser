@@ -940,6 +940,8 @@ def maintenance_schedules():
 
 
 def startup_broker(state, key):
+    if key=="wudLater":
+        return state["broker"] and state.get("wudBroker",False)
     return state["broker"] and (key != "jellyfinDelay" or state.get("serviceBroker",False))
 
 
@@ -950,12 +952,14 @@ def startup_registry(db, state=None):
         target = "startup/" + item["key"]
         last = latest(db, target)
         item.update(target=target, version=last[0] if last else 0,
-                    setting="delayed" if item["key"]=="jellyfinDelay" else "enabled",
+                    setting="laterSchedule" if item["key"]=="wudLater" else "delayed" if item["key"]=="jellyfinDelay" else "enabled",
                     brokerReady=startup_broker(state,item["key"]))
         if last:
             item["outcome"] = last[2]
         if item.get("unavailable"):
             continue
+        if item["key"]=="wudLater" and not item.get("nextMatches"):
+            item["idle"] = False
         saved = tracked_plan(db,target)
         if saved:
             item.update(desired=saved["after"], drift=saved["after"] != item["enabled"],
@@ -981,6 +985,8 @@ def startup_preview(db, draft, state=None):
     if action == "set" and (type(after) is not bool or before == after or not row["idle"]):
         raise ValueError("Choose a different value for an idle task or stable service.")
     plan = {k: row[k] for k in ("target","version","key","name","setting","binding","path","publisher","delay")}
+    if row["key"]=="wudLater":
+        plan["times"] = {"early":["07:12","19:12"],"late":["10:32:30","22:32:30"],"offset":"+03:00"}
     if action == "set" and not row["brokerReady"]:
         plan["previewOnly"] = True
     plan.update(scope="startup", action=action, before=before, after=after,
@@ -1028,7 +1034,7 @@ def verify(plan, value, require_broker=False):
         if require_broker and plan["action"] == "set" and not startup_broker(state,key):
             raise ValueError("Start the reviewed administrator broker and refresh Startup.")
         return any(not row.get("unavailable") and row["key"] == key and row.get("binding") == plan["binding"] and row["enabled"] is value
-                   and (row["idle"] or plan["action"] != "set") for row in state["rows"])
+                   and (row["idle"] and (key!="wudLater" or row.get("nextMatches")) or plan["action"] != "set") for row in state["rows"])
     expected = {**plan["source"], scope: value}
     state = observe(key, fresh_environment())
     effective = expected["user"] if expected["user"] is not None else expected["machine"]

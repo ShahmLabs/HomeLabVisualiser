@@ -54,7 +54,56 @@ function Get-JellyfinDelay {
       enabled=$service.DelayedAutoStart; idle=($service.State -in 'Running','Stopped'); state=$service.State
       delay='Next boot'; publisher='Jellyfin 12.4.0'; path=$app.Application}
 }
+function Get-WudSchedule {
+    $title = 'Custom - WUD - Automatic Update Coordinator V19'
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $root = $scheduler.GetFolder('\')
+    $task = $root.GetTask($title)
+    $xml = $task.Xml
+    $early = @('07:12:00','19:12:00')
+    $late = @('10:32:30','22:32:30')
+    $shifted = $xml.Contains('T10:32:30+03:00')
+    $original = $xml
+    $candidate = $xml
+    $clear = $true
+    $now = [DateTimeOffset]::Now
+    if ($now.Offset.TotalHours -ne 3) { throw 'Review the local time zone.' }
+    for ($i=0;$i -lt 2;$i++) {
+        $original = $original.Replace($late[$i],$early[$i])
+        $candidate = $candidate.Replace($early[$i],$late[$i])
+        foreach ($clock in $early[$i],$late[$i]) {
+            if ([Math]::Abs(($now.TimeOfDay-[TimeSpan]::Parse($clock)).TotalMinutes) -lt 20) { $clear = $false }
+        }
+    }
+    if ($shifted) { $candidate = $original }
+    # Bind the complete registered XML, allowing only this user's SID and one exact pair of times.
+    $normalized = $original.Replace($identity.User.Value,'USER')
+    $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($normalized)))
+    $runner = 'D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\Invoke-WUDV19Automatic.ps1'
+    if ($digest -cne '59296F1E2BAE2266A9BB12787B8C84F4D4FC96F74D2E5C76651F35BE02364B02' -or
+        $task.Path -cne ('\'+$title) -or ([xml]$xml).Task.Principals.Principal.UserId -cne $identity.User.Value -or
+        (Get-FileHash -LiteralPath $runner).Hash -cne 'B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27') {
+        throw 'Unrecognized WUD schedule or runner.'
+    }
+    $times = $shifted ? $late : $early
+    if (!$xml.Contains('T'+$times[0]+'+03:00') -or !$xml.Contains('T'+$times[1]+'+03:00')) { throw 'Mixed WUD schedule.' }
+    $acl = $task.GetSecurityDescriptor(7)
+    $binding = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($original+'|'+$acl)))
+    if (!$acl) { throw 'Missing WUD permissions.' }
+    $next = @($times | ForEach-Object {
+        $at = $now.Date.Add([TimeSpan]::Parse($_))
+        if ($at -le $now.DateTime) { $at = $at.AddDays(1) }
+        $at
+    } | Sort-Object)[0]
+    $idle = $clear -and $task.State -eq 3 -and !$task.GetInstances(0).Count
+    @{key='wudLater'; title='WUD automatic updates'; name=$title; binding=$binding; enabled=$shifted
+      idle=$idle; state=($idle ? 'Ready' : 'Busy or near trigger'); delay=($times -join ' / ')
+      publisher='WUD V19'; path=$runner; nextMatches=($task.NextRunTime -eq $next)
+      task=@{root=$root;xml=$xml;candidate=$candidate;acl=$acl}}
+}
 function Get-StartupSetting([string]$Key) {
+    if ($Key -ceq 'wudLater') { return Get-WudSchedule }
     if ($Key -ceq 'jellyfinDelay') { return Get-JellyfinDelay }
     $rule = $startupTasks[$Key]
     $name = 'Custom - Startup - ' + $rule.title
@@ -106,13 +155,13 @@ function Read-BrokerMessage($Connection, [int]$Timeout, [int]$Limit=1024) {
     } finally { $cancel.Dispose() }
 }
 if ($Startup) {
-    $rows = foreach ($key in @($startupTasks.Keys | Sort-Object) + 'jellyfinDelay') {
+    $rows = foreach ($key in @($startupTasks.Keys | Sort-Object) + 'jellyfinDelay' + 'wudLater') {
         try {
             $item = Get-StartupSetting $key
             $item.Remove('task')
             $item
         } catch {
-            $title = $key -ceq 'jellyfinDelay' ? 'Jellyfin boot delay' : $startupTasks[$key].title
+            $title = $key -ceq 'jellyfinDelay' ? 'Jellyfin boot delay' : $key -ceq 'wudLater' ? 'WUD automatic updates' : $startupTasks[$key].title
             @{key=$key; title=$title; unavailable=$true}
         }
     }
@@ -122,7 +171,7 @@ if ($Startup) {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
         $reply = Read-BrokerMessage $pipe 1500
-        if ($reply -cmatch '^Ready\+delay\|(\d{10})\|(single|session)$') {
+        if ($reply -cmatch '^Ready\+delay(?:\+wud)?\|(\d{10})\|(single|session)$') {
             $expires = [long]$Matches[1]
             $mode = $Matches[2]
             $online = $expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -130,7 +179,7 @@ if ($Startup) {
         $pipe.Write($encoding.GetBytes('ack'))
     } catch { $online = $false } finally { $pipe.Dispose() }
     @{rows=@($rows); broker=$online; serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
-      sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
+      wudBroker=($online -and $reply.StartsWith('Ready+delay+wud|')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
     return
 }
 if ($Client -or $Check -or $EndSession) {
@@ -168,6 +217,23 @@ function Test-StartupState($Item,$Plan,[bool]$Value) {
     return $Item.binding -ceq $Plan.binding -and $Item.idle -and $Item.enabled -eq $Value
 }
 function Set-StartupFlag($Item,[bool]$Value) {
+    if ($Item.key -ceq 'wudLater') {
+        $data = $Item.task
+        if (!$Item.idle -or $Item.enabled -eq $Value) { throw 'Unexpected WUD state' }
+        # TASK_VALIDATE_ONLY, then update the same task without adding ACEs or firing registration triggers.
+        $null = $data.root.RegisterTask($Item.name,$data.candidate,1,$null,$null,3,$null)
+        $backup = Join-Path $folder ('WUD-'+$Item.binding+'-'+[int]$Item.enabled+'.xml')
+        if (![IO.File]::Exists($backup)) {
+            $out = [IO.File]::Open($backup,'CreateNew','Write','None')
+            try { $out.Write([Text.Encoding]::Unicode.GetBytes($data.xml)) } finally { $out.Dispose() }
+        }
+        if ((Get-Item -LiteralPath $backup).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            [IO.File]::ReadAllText($backup,[Text.Encoding]::Unicode) -cne $data.xml) { throw 'WUD backup mismatch' }
+        $fresh = Get-WudSchedule
+        if (!$fresh.idle -or $fresh.binding -cne $Item.binding -or $fresh.enabled -ne $Item.enabled) { throw 'WUD changed' }
+        $null = $data.root.RegisterTask($Item.name,$data.candidate,0x34,$null,$null,3,$data.acl)
+        return
+    }
     if ($Item.key -cne 'jellyfinDelay') { $Item.task.Enabled = $Value; return }
     if (!('JellyfinStartup' -as [type])) {
         Add-Type -TypeDefinition @'
@@ -190,22 +256,26 @@ public static class JellyfinStartup {
     } finally { $service.Dispose() }
 }
 function Invoke-StartupPreference($Plan) {
-    if ($Plan.Count -ne 6 -or ($Plan.key -cnotin $startupTasks.Keys -and $Plan.key -cne 'jellyfinDelay') -or $Plan.binding -isnot [string] -or
+    if ($Plan.Count -ne 6 -or ($Plan.key -cnotin $startupTasks.Keys -and $Plan.key -cnotin 'jellyfinDelay','wudLater') -or $Plan.binding -isnot [string] -or
         $Plan.binding -cnotmatch '\A[A-F0-9]{64}\z' -or $Plan.before -isnot [bool] -or
         $Plan.after -isnot [bool] -or $Plan.before -eq $Plan.after) { return 'Rejected' }
     $item = Get-StartupSetting $Plan.key
-    if (!(Test-StartupState $item $Plan $Plan.before)) { return 'Stale' }
+    if (!(Test-StartupState $item $Plan $Plan.before) -or ($Plan.key -ceq 'wudLater' -and !$item.nextMatches)) { return 'Stale' }
     $verb = $Plan.after ? 'Enable' : 'Disable'
     $question = $Plan.key -ceq 'jellyfinDelay' ?
         "$verb delayed startup for Jellyfin at next boot on $env:COMPUTERNAME? No restart. Clients may have to wait." :
         "$verb at next sign-in for $($identity.Name)?"
+    if ($Plan.key -ceq 'wudLater') {
+        $times = $Plan.after ? '10:32:30 and 22:32:30' : '07:12 and 19:12'
+        $question = "Move both WUD updates to $times Amman time? Open WebUI may restart during future updates. No task starts now."
+    }
     $message = $question + [Environment]::NewLine +
                "$($item.name) · $($item.publisher)" + [Environment]::NewLine + $item.path +
                [Environment]::NewLine + "Match the plan fingerprint" + [Environment]::NewLine + $Plan.fingerprint
     $answer = (New-Object -ComObject WScript.Shell).Popup($message,60,'Homelab Visualizer · Startup approval',0x134)
     if ($answer -ne 6) { return 'Declined' }
     $item = Get-StartupSetting $Plan.key
-    if (!(Test-StartupState $item $Plan $Plan.before) -or (Test-Expired) -or
+    if (!(Test-StartupState $item $Plan $Plan.before) -or ($Plan.key -ceq 'wudLater' -and !$item.nextMatches) -or (Test-Expired) -or
         $Plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { return 'Stale' }
     Write-BrokerReceipt $Plan 'Pending'
     $outcome = 'Recovery required'
@@ -213,7 +283,8 @@ function Invoke-StartupPreference($Plan) {
     try {
         Set-StartupFlag $item $Plan.after
         $changed = $true
-        if (Test-StartupState (Get-StartupSetting $Plan.key) $Plan $Plan.after) {
+        $verified = Get-StartupSetting $Plan.key
+        if ((Test-StartupState $verified $Plan $Plan.after) -and ($Plan.key -cne 'wudLater' -or $verified.nextMatches)) {
             Write-BrokerReceipt $Plan 'Verified'
             return 'Verified'
         }
@@ -221,7 +292,8 @@ function Invoke-StartupPreference($Plan) {
     try {
         $current = Get-StartupSetting $Plan.key
         if ($changed -and (Test-StartupState $current $Plan $Plan.after)) { Set-StartupFlag $current $Plan.before }
-        if (Test-StartupState (Get-StartupSetting $Plan.key) $Plan $Plan.before) { $outcome = 'Restored' }
+        $restored = Get-StartupSetting $Plan.key
+        if ((Test-StartupState $restored $Plan $Plan.before) -and ($Plan.key -cne 'wudLater' -or $restored.nextMatches)) { $outcome = 'Restored' }
     } catch {}
     Write-BrokerReceipt $Plan $outcome
     return $outcome
@@ -269,7 +341,7 @@ function Invoke-MachinePreference([string]$Body) {
     if (Test-Expired) { return 'Stale' }
     if ($Body -ceq 'end-session') { $limit.Cancel(); return 'Ended' }
     if ($Body -ceq 'status') { return 'Ready' }
-    if ($Body -ceq 'startup-status') { return "Ready+delay|$expires|$mode" }
+    if ($Body -ceq 'startup-status') { return "Ready+delay+wud|$expires|$mode" }
     if ($Body -ceq 'schedules') {
         if ($SingleAction) { return 'Rejected' }
         return Get-MaintenanceSchedules

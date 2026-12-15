@@ -858,8 +858,10 @@ def read(db, docker, snapshot, variables_only=False):
         for item in ([] if variables_only else state["rows"]):
             available = not item.get("unavailable")
             delay = item["setting"] == "delayed"
+            wud = item["setting"]=="laterSchedule"
             row = field("startup",item["target"],item["setting"],"Jellyfin" if delay else item["title"],
-                        "Boot" if delay else "Sign-in",item.get("name","JellyfinServer" if delay else "Task Scheduler"),
+                        "Daily updates" if wud else "Boot" if delay else "Sign-in",item.get("name","JellyfinServer" if delay else "Task Scheduler"),
+                        "Amman time. True runs at 10:32:30 and 22:32:30. False runs at 07:12 and 19:12. Future updates may restart Open WebUI." if wud else
                         "Delay automatic startup at next boot" if delay else "Next sign-in",item if available else None,choices=[True,False],
                         **({"stored":item["enabled"]} if available else {"status":"Unavailable"}))
             if available:

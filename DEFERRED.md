@@ -18,7 +18,7 @@ The 0.312 collector was stopped for one minute on December 15, then restarted wi
 
 These adjacent windows had different background workloads. Their difference cannot isolate collector cost. The first completed interval after restart used 0.2527% of host CPU. The 24-hour MCP sample spanned releases and excluded 168 intervals without a CPU measurement. The latest 500 Docker receipts had median delay 0.91 ms, P95 1.5 ms and peak 24.63 ms. This measures collector receipt only.
 
-After restart all 14 sources were current, the Docker stream was listening, all 81 monitors and 30 groups were up, and all 36 containers were running. The original WUD finding survived the restart. Controlled idle, gaming, inference, standby transitions, GPU wakeups and end-to-end notification delivery still need separate measurements.
+After restart all 14 sources were current, the Docker stream was listening, all 81 monitors and 30 groups were up, and all 36 containers were running. The original WUD finding survived the restart. At 21:41:50 a live loopback health review of the AWAC controller returned three verified evidence references in 1.068 s on the resident Qwen 4B model. The repeat used the cache in 0.118 s. The gateway residency check passed before and after inference. The backend used 78 ms of CPU time during the first request. This single request excludes model server CPU and GPU cost. Controlled idle, gaming, sustained inference, standby transitions, GPU wakeups and end-to-end notification delivery still need separate measurements.
 
 ## Remaining verification
 

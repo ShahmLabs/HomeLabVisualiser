@@ -1117,6 +1117,10 @@ def remember(adapter, approval):
         elif "httpProbe" in plan["after"]:
             view["impact"] = ("Save the tested PocketRisu home page check. It runs every 60 seconds after recreation. No restart."
                               if plan["after"]["httpProbe"]=="Enabled" else "Restore the file without the HTTP check. No restart.")
+        elif "cpuAlias" in plan["after"]:
+            view["impact"] = ("Preserve local-ollama-cpu for future deployments. Original health file unverified. No restart."
+                              if plan["after"]["cpuAlias"]=="Included" else
+                              "Future deployments may break clients using local-ollama-cpu. Docker keeps the current alias.")
         elif "flareAlias" in plan["after"]:
             view["impact"] = ("Keep local-flaresolverr on local-ai-network for future deployments. No live network change."
                               if plan["after"]["flareAlias"]=="Included" else
@@ -1432,6 +1436,8 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
     report = api("compose/review",draft)
     model = report["model"]
     result = fields(report,"target status checked version policy baseline observed values health fileChain deployable readOnly restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig")
+    if report.get("aliasEditable"):
+        result.update(readOnly=False,aliasEditable=True,fileActions=["Save local-ollama-cpu alias"])
     if report.get("probeEditable"):
         result.update(readOnly=False,fileActions=["Save HTTP probe"])
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
@@ -1808,8 +1814,12 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
-    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment, timings or both in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
-    if target=="compose/pocketrisu/pocketrisu":
+    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. For compose/ollama-dynamic-router/ollama-cpu use {"cpuAlias":"Included"} when aliasEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment, timings or both in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
+    if target=="compose/ollama-dynamic-router/ollama-cpu":
+        editor = api("compose/review",dict(target=target,inspect=True))
+        if not editor.get("aliasEditable") or recreate or saved_receipt is not None or values!={"cpuAlias":"Included"}:
+            raise ToolError("Review the Ollama CPU alias and choose a file-only save.")
+    elif target=="compose/pocketrisu/pocketrisu":
         editor = api("compose/review",dict(target=target,inspect=True))
         if not editor.get("probeEditable") or recreate or saved_receipt is not None or values!={"httpProbe":"Enabled"}:
             raise ToolError("Check the PocketRisu probe and choose a file-only save.")

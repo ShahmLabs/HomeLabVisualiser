@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.255
+# Homelab Visualizer 0.256
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -666,6 +666,8 @@ MCP exposes `homelab_deployments` and `homelab_preview_deployment(text, override
 In **Environment**, open an owner and click **Access** beside a variable to inspect it, track its baseline or open the available editor. A saved change opens its deployment preview. Press Enter in the same column for keyboard access.
 
 For incomplete Compose sources, the owner footer retains the coverage warning. **Comparison** shows independent evidence from the deployment map or image defaults. Neither proves which file supplied a value. Use `homelab_environment(view="gaps")` for one row per affected container. Pass its `reviewTarget` to `homelab_compose_review` when available. Use `view="review"` to inspect individual keys.
+
+For Ollama CPU, **Save alias** in the Compose review preserves `local-ollama-cpu` on `local-ai-network` for future deployments. It edits only the reviewed router base file. Docker keeps its existing alias. History can restore the original bytes. MCP offers `homelab_preview_compose_file` with target `compose/ollama-dynamic-router/ollama-cpu` and values `{"cpuAlias":"Included"}` when the review returns `aliasEditable`. The original health override remains unverified. Keep recreation with the owner.
 
 **Environment → Source files → Inspect project** compares the AWAC gateway and Ollama CPU against project definitions when their external overrides cannot be read. The gateway is outside the map's service list. Both comparisons are read-only. The known router build context is accepted for configuration inspection only. No image build runs.
 

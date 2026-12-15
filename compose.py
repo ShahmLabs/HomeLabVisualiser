@@ -133,6 +133,11 @@ def ollama_settings(db,rows):
     return result
 
 
+CPU_TARGET = "compose/ollama-dynamic-router/ollama-cpu"
+CPU_BASE = "4d69d20acca714eaf5f91e67a55b948e5b2309b51a964e4bdaf305aaeee8046a"
+CPU_HEALTH = "db26e04036a051e5344925937166619e8234edf51051ba4ad92e07f8241fa156"
+
+
 def external_override(row, paths):
     return (len(paths)>1 and paths[0]==REVIEW_PROJECTS.get(row[6])
             and not any(paths[-1].is_relative_to(root) for root in ROOTS + OVERRIDES)
@@ -1334,6 +1339,12 @@ def review(db,draft,docker):
                   override=export,aliasDraft=alias_export,probeDraft=model.pop("probeDraft",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if target==CPU_TARGET and alias_export and model.get("historical") and row[5]=="healthy":
+        path = REVIEW_PROJECTS[row[6]]
+        paths = [path,path.with_name("compose.health.yaml")]
+        if (report["mappedFiles"]==list(map(str,paths)) and read_config(path)[1]==CPU_BASE
+                and read_config(paths[1])[1]==CPU_HEALTH):
+            report["aliasEditable"] = True
     if target==POCKET_TARGET and report["probeDraft"] and read_config(REVIEW_PROJECTS["pocketrisu"])[1]==POCKET_FILE:
         report["probeEditable"] = True
     if report["fileChain"] in ("Project only","External override"):

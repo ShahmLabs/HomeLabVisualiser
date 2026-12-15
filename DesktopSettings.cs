@@ -1868,6 +1868,7 @@ partial class Dashboard {
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";
             case "httpProbe":return "HTTP check · 60 s";
+            case "cpuAlias":return "local-ollama-cpu";
             case "flareAlias":return "local-flaresolverr";
             case "portOverride":return "Port override";
             case "TZ":return "Time zone";
@@ -3334,8 +3335,19 @@ partial class Dashboard {
                     }
                 } else results.Rows.Add("Model comparison","Unavailable");
                 var live=report.Items("files"); var mappedFiles=report.Items("mappedFiles");
-                for(int i=0;i<Math.Max(live.Length,mappedFiles.Length);i++)
-                    files.Rows.Add(i+1,live.ElementAtOrDefault(i)??"—",mappedFiles.ElementAtOrDefault(i)??"—");
+                for(int i=0;i<Math.Max(live.Length,mappedFiles.Length);i++) {
+                    string actual=Convert.ToString(live.ElementAtOrDefault(i)??"—");
+                    string mapped=Convert.ToString(mappedFiles.ElementAtOrDefault(i)??"—");
+                    bool differs=!String.Equals(actual,mapped,StringComparison.OrdinalIgnoreCase);
+                    int index=files.Rows.Add(i+1,Path.GetFileName(actual),Path.GetFileName(mapped));
+                    var cells=files.Rows[index].Cells;
+                    cells[1].ToolTipText=actual;
+                    cells[2].ToolTipText=mapped;
+                    if(differs) {
+                        cells[2].Style.ForeColor=Amber;
+                        if(String.Equals(cells[1].Value,cells[2].Value)) cells[2].Value+=" · Other folder";
+                    }
+                }
                 Fact(owner,"Target",report.Str("target"));
                 Fact(owner,"Policy",Words(report.Str("policy"))+"    ·    "+report.Str("baseline"));
                 if(history.Count>0) Fact(owner,"Earlier hash match",EarlierFields(history));
@@ -3361,12 +3373,12 @@ partial class Dashboard {
                 copy.Enabled=true; template.Enabled=report.Get("template")!=null;
                 save.Text=report.Get("probeDraft")!=null?"Export probe":report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
                 save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null || report.Get("probeDraft")!=null;
-                if(report.Yes("probeEditable")) {
+                if(report.Yes("probeEditable") || report.Yes("aliasEditable")) {
                     copy.Text="Copy"; copy.Width=D(72);
                     volume.Left=D(102); volume.Width=D(124);
                     save.Text="Export"; save.Left=D(234); save.Width=D(88);
                     recheck.Left=D(330); recheck.Width=D(104);
-                    write.Text="Save probe…"; write.Left=D(442); write.Width=D(132); write.Visible=true; Accent(write);
+                    write.Text=report.Yes("aliasEditable")?"Save alias…":"Save probe…"; write.Left=D(442); write.Width=D(132); write.Visible=true; Accent(write);
                 } else if(report.Yes("fileEditable")) {
                     copy.Text="Copy"; copy.Width=D(74);
                     template.Text="Template"; template.Left=D(104); template.Width=D(100);
@@ -3418,7 +3430,9 @@ partial class Dashboard {
             sheet.Enabled=false;
             try {
                 object request=draft;
-                if(report.Yes("probeEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
+                if(report.Yes("aliasEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
+                    source=report.Str("source"),values=new {cpuAlias="Included"}};
+                else if(report.Yes("probeEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
                     source=report.Str("source"),values=new {httpProbe="Enabled"}};
                 var approval=await Api("config/preview",request);
                 if(sheet.IsDisposed) return;
@@ -3486,7 +3500,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
+                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
         if(plan.Str("target")=="config/photoprism/options")
             target=(reconcile?"Review recovery":"Thumbnail sizes")+"    ·    options.yml";
@@ -3623,6 +3637,8 @@ partial class Dashboard {
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
                 plan.Map("after").Str("httpProbe")=="Enabled"?"Save the tested home page check. Docker runs it every 60 seconds after recreation. No restart or data changes.":
                 plan.Map("after").Str("httpProbe")=="Absent"?"Restore the file without the HTTP check. The running container stays unchanged.":
+                plan.Map("after").Str("cpuAlias")=="Included"?"Keep local-ollama-cpu for future deployments. The original health file remains unverified. No restart.":
+                plan.Map("after").Str("cpuAlias")=="Omitted"?"Future deployments may break clients using local-ollama-cpu. Docker keeps its current alias.":
                 plan.Map("after").Str("flareAlias")=="Included"?"Keep local-flaresolverr on local-ai-network for future deployments. No restart or live network change.":
                 plan.Map("after").Str("flareAlias")=="Omitted"?"Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.":
                 plan.Map("after").Str("portOverride")=="Included"?"Future deployments use Docker's restricted bindings. "+

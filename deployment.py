@@ -1401,15 +1401,17 @@ def set_probe(check,values,options=PROBE_CHOICES):
 FLARE_NETWORKS = {"Omitted":["local-ai-network"],"Included":{"local-ai-network":{"aliases":["local-flaresolverr"]}}}
 
 
-def flare_alias(row,rows):
+def running_alias(row,rows):
+    cpu = row[7]=="ollama-cpu"
+    alias = "local-ollama-cpu" if cpu else "local-flaresolverr"
     for peer in rows:
         net = peer[9].get("local-ai-network",{})
-        if peer[0]!=row[0] and any(a.lower()=="local-flaresolverr" for a in
+        if peer[0]!=row[0] and any(a.lower()==alias for a in
                                    (net.get("Aliases") or [])+(net.get("DNSNames") or [])):
-            raise ValueError("Another container uses local-flaresolverr.")
-    if "local-flaresolverr" not in (row[9].get("local-ai-network",{}).get("Aliases") or []):
-        raise ValueError("Docker no longer has the local-flaresolverr alias.")
-    return {"flareAlias":"Included"}
+            raise ValueError(f"Another container uses {alias}.")
+    if alias not in (row[9].get("local-ai-network",{}).get("Aliases") or []):
+        raise ValueError(f"Docker no longer has the {alias} alias.")
+    return {"cpuAlias" if cpu else "flareAlias":"Included"}
 
 
 MEDIA_ENV = {"TZ","S6_VERBOSITY"}
@@ -2280,7 +2282,60 @@ def photo_plan(db,rows,item,draft,restore):
     return plan,text.encode(),candidate.encode(),paths,(row,item),[stamp]
 
 
+def cpu_alias_plan(db,rows,draft,restore):
+    project,service = "ollama-dynamic-router","ollama-cpu"
+    path = mapping.REVIEW_PROJECTS[project]
+    paths = [path,path.with_name("compose.health.yaml")]
+    item = mapping.registry(db,rows,review=True).get(mapping.CPU_TARGET,{})
+    owner = item.get("owner",{})
+    if (owner.get("state")!="External override" or owner.get("files")!=list(map(str,paths))
+            or path.stat().st_nlink!=1 or not restore and (draft.get("source")!=item["source"]
+            or draft.get("version")!=item.get("version",0) or draft.get("values")!={"cpuAlias":"Included"}
+            or draft.get("recreate") or "savedReceipt" in draft)):
+        raise ValueError("Review the current Ollama CPU deployment map and choose Save alias without recreation.")
+    row = next((r for r in rows if "container:"+r[0]==item["uid"]),None)
+    if (not single_service(row,rows) or row[4:6]!=["running","healthy"]
+            or probe_schedule(row)!=dict(interval="60s",timeout="15s",start_period="90s",retries="3")
+            or row[19]!="1e6255657735eac8ff58271bd7800e79c0b95c30654a8f534b267321c9ed6bc4"
+            or row[2]!="sha256:ccc42bcd3d5fcf7ab0d532b300382154e1a4da56fc666bdb313b78ebdd912754"):
+        raise ValueError("Ollama CPU health or identity changed.")
+    running = running_alias(row,rows)
+    last = control.latest(db,"config/"+project)
+    control.check_recovery(last,"set")
+    text,stamp = network.read_config(path)
+    health = network.read_config(paths[1])[1]
+    anchor = "          - ollama-cpu\n"
+    both = anchor+"          - local-ollama-cpu\n"
+    base = text.replace(both,anchor) if restore else text
+    if (hashlib.sha256(text.encode()).hexdigest()!=stamp or hashlib.sha256(base.encode()).hexdigest()!=mapping.CPU_BASE
+            or health!=mapping.CPU_HEALTH or base.count(anchor)!=1):
+        raise ValueError("The mapped router files changed. Review Compose again.")
+    candidate = base if restore else base.replace(anchor,both)
+    proposed = hashlib.sha256(candidate.encode()).hexdigest()
+    layers = hashlib.sha256(json.dumps([list(map(str,paths)),[health]]).encode()).hexdigest()
+    if restore and (restore["uid"]!=item["uid"] or restore["proposed"]!=stamp or restore["sha256"]!=proposed
+                    or restore["layers"]!=layers):
+        raise ValueError("Ollama CPU changed since the alias save.")
+    model = mapping.project_config(project,paths)
+    revised = mapping.project_config(project,paths,replacement=candidate)
+    plain,aliased = (revised,model) if restore else (model,revised)
+    if mapping.alias_changes(row,aliased)!=[]:
+        raise ValueError("The saved alias would not reproduce Docker networking.")
+    expected = json.loads(json.dumps(plain))
+    expected["services"][service]["networks"]["local-ai-network"]["aliases"].append("local-ollama-cpu")
+    if expected!=aliased:
+        raise ValueError("Only the Ollama CPU network alias can change.")
+    plan = dict(target="config/"+project,serviceTarget=mapping.CPU_TARGET,scope="config",name=service,
+                uid=item["uid"],path=str(path),version=last[0] if last else 0,draftVersion=item.get("version",0),
+                source=item["source"],sha256=stamp,proposed=proposed,layers=layers,fileChain="External override",
+                before=dict(cpuAlias="Included" if restore else "Omitted"),after=dict(cpuAlias="Omitted" if restore else "Included"),
+                running=running,creationMatches=False,siblings=len(model["services"])-1)
+    return plan,text.encode(),candidate.encode(),paths,revised,[stamp,health]
+
+
 def file_plan(db,draft,restore=None):
+    if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.CPU_TARGET:
+        return cpu_alias_plan(db,docker(),draft,restore)
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.POCKET_TARGET:
         return pocket_probe_plan(db,docker(),draft,restore)
     saved = draft.get("savedReceipt") if draft else None
@@ -2469,7 +2524,7 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
-                running=(flare_alias(row,rows) if alias else current_probe(row,item,values.keys()) if probe else
+                running=(running_alias(row,rows) if alias else current_probe(row,item,values.keys()) if probe else
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if mapped_edit and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
@@ -2514,7 +2569,7 @@ def file_recovery(db,request):
     prior = json.loads(record[1])
     rows = docker()
     pocket = prior["serviceTarget"]==mapping.POCKET_TARGET
-    services = mapping.registry(db,rows,review=True) if pocket else file_services(db,rows)
+    services = mapping.registry(db,rows,review=True) if pocket or prior["serviceTarget"]==mapping.CPU_TARGET else file_services(db,rows)
     item = services.get(prior["serviceTarget"],{})
     row = next((r for r in rows if "container:"+r[0]==item.get("uid")),None)
     if pocket:
@@ -2564,7 +2619,7 @@ def file_recovery(db,request):
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
     running = ({k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
-               {"httpProbe":"Absent"} if pocket else flare_alias(row,rows) if "flareAlias" in keys else
+               {"httpProbe":"Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias"} else
                current_probe(row,item,keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
@@ -2624,7 +2679,7 @@ def file_apply(db,approval):
             if "savedReceipt" in plan:
                 draft["savedReceipt"] = plan["savedReceipt"]
             rollback = None
-            if (plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
+            if (plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
                     or plan["after"].get("httpProbe")=="Absent"):
                 last = control.latest(db,plan["target"])
                 if not last or last[0]!=plan["version"]:

@@ -12,6 +12,13 @@ $files = @(
 )
 $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if (Test-Path -LiteralPath $destination) { throw 'Choose a new output ZIP.' }
+$brokerHash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'WindowsBroker.ps1')).Hash
+$watchHash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'UpdateWatch.ps1')).Hash
+foreach ($file in 'Install.ps1','DesktopSettings.cs','homelab_mcp.py') {
+    $source = Get-Content -LiteralPath (Join-Path $PSScriptRoot $file) -Raw
+    if (!$source.Contains($brokerHash)) { throw "Broker SHA-256 mismatch in $file" }
+    if ($file -eq 'DesktopSettings.cs' -and !$source.Contains($watchHash)) { throw 'Update watcher SHA-256 mismatch' }
+}
 & (Join-Path $PSScriptRoot 'Build-Desktop.ps1')
 $archive = [IO.Compression.ZipFile]::Open($destination,'Create')
 try {

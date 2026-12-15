@@ -66,10 +66,10 @@ function Get-FirewallSummary {
     }
 }
 $addresses = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetIPAddress -Property InterfaceIndex,IPAddress
-$tcp = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetTCPConnection -Property State,LocalAddress,LocalPort,OwningProcess,CreationTime
+$tcp = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetTCPConnection -Property State,LocalAddress,LocalPort,RemoteAddress,RemotePort,OwningProcess,CreationTime
 $states = @('Unknown','Closed','Listen','SynSent','SynReceived','Established','FinWait1','FinWait2',
             'CloseWait','Closing','LastAck','TimeWait','DeleteTCB')
-@{
+$report = @{
     firewall = Get-FirewallSummary
     interfaces = @(foreach ($adapter in $adapters) {
         $sample = $stats[$adapter.InterfaceGuid]
@@ -104,4 +104,19 @@ $states = @('Unknown','Closed','Listen','SynSent','SynReceived','Established','F
         Select-Object LocalAddress,LocalPort,OwningProcess,@{n='created';e={
             if ($_.CreationTime) { $_.CreationTime.ToUniversalTime().ToString('o') }
         }})
-} | ConvertTo-Json -Depth 5 -Compress
+}
+# Recheck process creation after both socket tables. The collector pairs these with its earlier Windows scan.
+$report.owners = @(try {
+    foreach ($proc in Get-CimInstance Win32_Process -Property ProcessId,CreationDate) {
+        if ($proc.ProcessId -and $proc.CreationDate) {
+            @{pid=$proc.ProcessId; created=$proc.CreationDate.ToUniversalTime().ToString('o')}
+        }
+    }
+} catch {})
+$report.connections = @(foreach ($s in $tcp) {
+    if ($s.State -in 3,4,5,8 -and $s.OwningProcess) {
+        @{pid=$s.OwningProcess; state=$states[[int]$s.State]; address=$s.LocalAddress; port=$s.LocalPort
+          peer=$s.RemoteAddress; peerPort=$s.RemotePort}
+    }
+})
+$report | ConvertTo-Json -Depth 5 -Compress

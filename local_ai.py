@@ -264,6 +264,12 @@ def brief(snapshot, uid):
             add(f"{a} -> {relation} -> {b} ({count}).",
                 "Inspect the outgoing links for current dependencies and configuration evidence."
                 if side == "a" else "Review incoming links and trace dependents before maintenance.", origin, "dependencies")
+    sockets = node.get("processSockets" if kind=="service" else "sockets")
+    if sockets and available and fresh(snapshot,sources.get("Network",{})):
+        add(f"Hosting process snapshot: {int(sockets.get('Established',0))} established TCP sockets, "
+            f"{int(sockets.get('CloseWait',0))} in close wait, {int(sockets.get('UDP',0))} UDP bindings.",
+            "Check process identity and shared service hosting. Socket counts alone cannot establish traffic volume or a fault.",
+            "Network","resources",sockets["observed"])
     if kind == "monitor" and key == "Kuma" and available:
         target = monitor_targets(snapshot).get(uid)
         if target:

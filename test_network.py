@@ -105,6 +105,33 @@ class NetworkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             network.dns_templates(template.replace("[^.]+", ".*"), "hash")
 
+    def test_socket_pairs_require_unique_reverse_and_stable_owner(self):
+        from copy import deepcopy
+        rows = dict(interfaces=[],routes=[],states=[],listeners=[],socketStart="2026-01-03",
+                    owners=[dict(pid=i,created="2026-01-01") for i in (1,2)],
+                    udp=[dict(LocalAddress="::",OwningProcess=1,ports=[53,54])],
+                    connections=[dict(pid=i,state="Established",address="127.0.0.1",port=i,
+                                      peer="127.0.0.1",peerPort=3-i) for i in (1,2)])
+        rows["connections"].append(dict(pid=1,state="Established",address="10.0.0.1",port=4,peer="203.0.113.9",peerPort=80))
+        windows = dict(nodes={str(i):dict(kind="process",pid=i,created="2026-01-01") for i in (1,2)})
+        def check():
+            local = network.local_graph(rows)
+            self.assertNotIn("203.0.113.9",str(local))
+            w = deepcopy(windows)
+            network.correlate(dict(Network=local,Windows=w))
+            return w["nodes"],[e["relation"] for e in local["edges"]]
+        nodes,edges = check()
+        self.assertEqual(edges,["TCP peer","TCP peer","opened by"])
+        self.assertEqual(nodes["1"]["sockets"]["Established"],2)
+        self.assertEqual(nodes["1"]["sockets"]["loopback"],1)
+        self.assertEqual(nodes["1"]["sockets"]["UDP"],2)
+        rows["connections"].append(rows["connections"][0])
+        self.assertEqual(check()[1],["opened by"])
+        rows["connections"].pop()
+        windows["nodes"]["1"]["created"]="2026-01-02"
+        self.assertEqual(check()[1],[])
+        self.assertNotIn("sockets",check()[0]["1"])
+
     def test_counter_reset_and_process_reuse(self):
         old = dict(observed=1, nodes={"i": dict(received=100, sent=10)})
         local = dict(observed=3, edges=[], nodes={

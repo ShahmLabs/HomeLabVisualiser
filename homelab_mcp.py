@@ -414,6 +414,7 @@ def inventory(snap):
     rows = {}
     stats = snap["sources"].get("Stats",{})
     samples = stats.get("samples",{}) if freshness(snap,"Stats")=="Current" else {}
+    live_sockets = freshness(snap,"Network")==freshness(snap,"Windows")=="Current"
     for name,source in snap["sources"].items():
         status = freshness(snap,name)
         for uid,n in source.get("nodes",{}).items():
@@ -421,6 +422,10 @@ def inventory(snap):
                 continue
             rows[uid] = dict(fields(n,"kind state health eligible parameters quantization"),id=reference(uid),name=component_label(n),source=name,
                              freshness=status,observed=source.get("observed"))
+            if live_sockets and n["kind"] in ("listener","udp") and n.get("owner"):
+                rows[uid]["processComponentId"] = reference(n["owner"])
+            if live_sockets and n["kind"] in ("process","service"):
+                rows[uid].update(fields(n,"sockets processSockets"))
             if n["kind"]=="process" and status=="Current":
                 rows[uid].update(fields(n,"pid created handles workingSet cpuPercent readBps writeBps intervalSeconds gpu"))
             if n["kind"]=="host" and status=="Current":
@@ -516,7 +521,7 @@ def homelab_container_logs(component_id: str) -> dict[str,Any]:
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20,
                         rank_processes_by: Literal["","cpuPercent","workingSet","readBps","writeBps","handles","enginePercent","dedicatedBytes"]="") -> dict[str,Any]:
-    """Find components by label, exact kind or collector. rank_processes_by returns only current Windows processes with the requested reading. CPU is host percentage over intervalSeconds. I/O rates are bytes/s across all devices. WDDM reports the busiest engine and dedicated allocations, which may include shared resources. busyPeers identifies other observed processes on a busy engine, not proven starvation. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. A pushExecutionId links only to same-name history via homelab_task_runs. It does not verify a current task. Use taskAgeTarget with homelab_settings and homelab_preview. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
+    """Find components by label, exact kind or collector. rank_processes_by returns only current Windows processes with the requested reading. CPU is host percentage over intervalSeconds. I/O rates are bytes/s across all devices. WDDM reports the busiest engine and dedicated allocations, which may include shared resources. busyPeers identifies other observed processes on a busy engine, not proven starvation. Socket counts belong to a process. A service's processSockets covers the entire hosting process. TCP peers are paired endpoints, with no inferred client direction. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. A pushExecutionId links only to same-name history via homelab_task_runs. It does not verify a current task. Use taskAgeTarget with homelab_settings and homelab_preview. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     selected = (r for r in rows.values() if (not kind or r["kind"]==kind) and
                 (not source or r["source"].casefold()==source.casefold()))
@@ -564,9 +569,10 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
             if uid not in (edge["a"],edge["b"]):
                 continue
             other = edge["b"] if uid==edge["a"] else edge["a"]
-            if other in rows:
-                neighbors.append(dict(direction="out" if uid==edge["a"] else "in",relation=edge["relation"],
-                    node=rows[other],source=source,freshness=freshness(snap,source)))
+            peer = edge["relation"]=="TCP peer"
+            if other in rows and (not peer or uid==edge["a"]):
+                neighbors.append(dict(direction="peer" if peer else "out" if uid==edge["a"] else "in",relation=edge["relation"],
+                    node=rows[other],source=source,freshness=freshness(snap,source),**fields(edge,"connections")))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
                   observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
     result["forecasts"] = {k:v for k,v in snap.get("summaries",{}).get(uid,{}).items()

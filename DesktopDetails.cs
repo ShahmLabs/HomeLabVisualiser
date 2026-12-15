@@ -383,7 +383,9 @@ partial class Dashboard {
                 show("Enabled inbound rules",node.Str("allowRules")+" allow   ·   "+node.Str("blockRules")+" block");
                 break;
             case "listener": case "udp":
-                show("Process ID",node.Str("pid"));
+                if(node.ContainsKey("owner") && Fresh("Windows") && Fresh("Network"))
+                    show("Process",ComponentName(nodes.Map(node.Str("owner"))));
+                else show("Process ID",node.Str("pid")+"    ·    Identity unverified");
                 if(node.ContainsKey("address")) show("Local address",node.Str("address"));
                 if(node.ContainsKey("scope")) show("Scope",node.Str("scope"));
                 if(node.ContainsKey("port")) show("TCP port",node.Str("port"));
@@ -1390,12 +1392,25 @@ partial class Dashboard {
                    String.Equals(node.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase))
                     SyncCheckPage(f);
                 if(kind=="coordinator" && (!incident || CurrentIncident(n))) CoordinatorDetails(f,node,show,action);
+                var sockets=node.Map(kind=="service"?"processSockets":"sockets");
+                if(sockets.Count>0 && Fresh("Windows") && Fresh("Network")) {
+                    var traffic=DetailPage(f,"Sockets");
+                    Fact(traffic,"Observed",When(sockets.Get("observed")));
+                    if(kind=="service") Fact(traffic,"Scope","All sockets in process "+node.Str("pid")+". Other services may share this process.");
+                    Fact(traffic,"TCP",sockets.Str("Established","0")+" established    ·    "+sockets.Str("loopback","0")+" over loopback");
+                    Fact(traffic,"Handshake",sockets.Str("SynSent","0")+" SYN sent    ·    "+sockets.Str("SynReceived","0")+" SYN received");
+                    Fact(traffic,"Close wait",sockets.Str("CloseWait","0"));
+                    Fact(traffic,"Bindings",sockets.Str("Listen","0")+" TCP listeners    ·    "+sockets.Str("UDP","0")+" UDP bindings");
+                    Fact(traffic,"Local peers",kind=="service"?"Inspect the hosting process for matched peers.":
+                        "See Connections for matching local endpoints. Client direction and request contents are unknown.");
+                }
                 var links=(from s in Sources from e in ((Obj)s.Value).Rows("edges")
-                           where e.Str("a")==id || e.Str("b")==id
+                           where e.Str("a")==id || e.Str("b")==id && e.Str("relation")!="TCP peer"
                            let other=e.Str("a")==id?e.Str("b"):e.Str("a")
                            where nodes.ContainsKey(other)
                            orderby e.Str("relation"),nodes.Map(other).Str("name")
-                           select new {other,relation=(e.Str("a")==id?"→  ":"←  ")+Sentence(e.Str("relation")),source=s.Key}).ToArray();
+                           select new {other,relation=e.Str("relation")=="TCP peer"?"↔  TCP peer ("+e.Str("connections")+")":
+                               (e.Str("a")==id?"→  ":"←  ")+Sentence(e.Str("relation")),source=s.Key}).ToArray();
                 if(links.Length>0) {
                     var connections=DetailPage(f,"Connections ("+links.Length+")","Component","Relationship","Source");
                     connections.Columns[0].FillWeight=194; connections.Columns[2].FillWeight=68;

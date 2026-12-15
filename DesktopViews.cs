@@ -173,8 +173,8 @@ partial class Dashboard {
                     "Process","PID","CPU %","RAM","GPU %","VRAM","Read/s","Write/s");
                 if(sortField==null) { sortField="CPU %"; reverse=true; }
                 break;
-            case "udp": Columns(name,"Local address","PID","Ports","Port numbers"); break;
-            case "listener": Columns(name,"Local address","Port","PID","Scope"); break;
+            case "udp": Columns(name,"Local address","Process","PID","Ports","Port numbers"); break;
+            case "listener": Columns(name,"Local address","Process","Port","PID","Scope"); break;
             case "firewall": Columns(name,"Profile","Active","Firewall","Default in","Default out","Allow rules","Block rules"); break;
             case "service": Columns(name,"Service",status,"Startup","PID","Needs","Used by","Links"); break;
             case "task": Columns(name,"Task",status,"Last result","Next run"); break;
@@ -186,8 +186,9 @@ partial class Dashboard {
         }
         grid.Columns[0].FillWeight=kind==""?268:220;
         if(kind=="udp" || kind=="listener") {
-            grid.Columns[1].FillWeight=grid.Columns[2].FillWeight=70;
-            grid.Columns[3].FillWeight=214;
+            grid.Columns[1].FillWeight=190;
+            grid.Columns[2].FillWeight=grid.Columns[3].FillWeight=70;
+            grid.Columns[4].FillWeight=175;
         }
         if(kind=="service") {
             grid.Columns[0].FillWeight=247; grid.Columns[2].FillWeight=124;
@@ -202,11 +203,17 @@ partial class Dashboard {
         foreach(var p in entries.OrderByDescending(p=>kind=="service" && Watched(p.Key)).ThenBy(p=>((Obj)p.Value).Str("kind")).ThenBy(p=>kind=="service"?ComponentName((Obj)p.Value):((Obj)p.Value).Str("name"))) {
             var n=(Obj)p.Value;
             string id=p.Key,label=ComponentName(n),state=Sentence(health?ViewState(id):State(id));
+            string owner="—";
+            if((kind=="udp" || kind=="listener") && n.ContainsKey("owner") && Fresh("Windows") && Fresh("Network")) {
+                string pidLabel=" ("+n.Str("pid")+")";
+                owner=ComponentName(nodes.Map(n.Str("owner")));
+                if(owner.EndsWith(pidLabel)) owner=owner.Substring(0,owner.Length-pidLabel.Length);
+            }
             switch(kind) {
                 case "": Row(id,n,label,KindName(n.Str("kind")),owners.Str(id),state,When(Sources.Map(owners.Str(id)).Get("observed"))); break;
                 case "udp":
                     var ports=n.Items("ports");
-                    Row(id,n,n.Str("address",label),n.Str("pid"),ports.Length.ToString(),
+                    Row(id,n,n.Str("address",label),owner,n.Str("pid"),ports.Length.ToString(),
                         String.Join(", ",ports.Take(5))+(ports.Length>5?"  +"+(ports.Length-5):""));
                     break;
                 case "firewall":
@@ -214,7 +221,7 @@ partial class Dashboard {
                         n.Str("outbound","—"),n.Str("allowRules","—"),n.Str("blockRules","—"));
                     break;
                 case "listener":
-                    Row(id,n,n.Str("address",label),n.Str("port","—"),n.Str("pid"),n.Str("scope","—"));
+                    Row(id,n,n.Str("address",label),owner,n.Str("port","—"),n.Str("pid"),n.Str("scope","—"));
                     break;
                 case "process":
                     string suffix=" ("+n.Str("pid")+")";

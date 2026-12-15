@@ -564,15 +564,34 @@ def correlate(sources):
                 disk = disks.get(drive.upper())
                 if disk and ntpath.isabs(node["name"]):
                     source["edges"].append(dict(a=uid, relation="path on", b=disk))
-    if local and not local.get("error") and not local.get("reused"):
+    evidence = local.pop("socketEvidence",None)
+    if local and not local.get("error") and not local.get("reused") and not local.get("pending"):
         processes = {p["pid"]: uid for uid, p in windows.get("nodes", {}).items()
-                     if p["kind"] == "process" and not windows.get("error")}
+                     if p["kind"] == "process" and not windows.get("error") and not windows.get("pending")}
+        if evidence is not None:
+            processes = {r["pid"]:processes[r["pid"]] for r in evidence["owners"] if r["pid"] in processes
+                         and windows["nodes"][processes[r["pid"]]]["created"]==r["created"]}
+            for r in evidence["owners"]:
+                if r["pid"] in processes:
+                    windows["nodes"][processes[r["pid"]]]["sockets"] = dict(r["counts"],observed=local["observed"])
+            for edge in windows.get("edges",[]):
+                if edge["relation"]=="hosted by":
+                    owner = windows["nodes"][edge["b"]]
+                    if "sockets" in owner:
+                        windows["nodes"][edge["a"]]["processSockets"] = owner["sockets"]
+            for a,b,count in evidence["pairs"]:
+                if a in processes and b in processes:
+                    for left,right in ((a,b),(b,a)):
+                        local["edges"].append(dict(a=processes[left],relation="TCP peer",b=processes[right],connections=count))
         for uid, node in local["nodes"].items():
-            if node["kind"] != "listener":
+            if node["kind"] not in ("listener","udp"):
                 continue
             owner = processes.get(node["pid"])
-            if owner and node["created"] and windows["nodes"][owner]["created"] <= node["created"]:
+            if owner and (evidence is not None or node.get("created") and windows["nodes"][owner]["created"] <= node["created"]):
                 local["edges"].append(dict(a=uid, relation="opened by", b=owner))
+                node["owner"] = owner
+            if node["kind"]=="udp":
+                continue
             port = "port:" + node["name"]
             if port in docker.get("nodes", {}) and not docker.get("error"):
                 local["edges"].append(dict(a=uid, relation="same binding", b=port))
@@ -637,6 +656,37 @@ def correlate(sources):
             route["mapping"] = "Ambiguous alias" if targets else "No shared Docker alias"
 
 
+def socket_observations(rows):
+    # Keep only per-owner counts and exact local pairs. Remote endpoints never enter the snapshot.
+    started = rows["socketStart"]
+    identities = {p["pid"]:p["created"] for p in rows["owners"] if p["created"]<=started}
+    counts,tuples = defaultdict(lambda:defaultdict(int)),defaultdict(list)
+    for sock in rows["listeners"]:
+        counts[sock["OwningProcess"]]["Listen"] += 1
+    for sock in rows.get("udp",[]):
+        counts[sock["OwningProcess"]]["UDP"] += len(sock["ports"])
+    for sock in rows["connections"]:
+        pid = sock["pid"]
+        counts[pid][sock["state"]] += 1
+        if sock["state"]!="Established":
+            continue
+        try:
+            local,remote = (ipaddress.ip_address(sock[k]) for k in ("address","peer"))
+        except ValueError:
+            continue
+        if remote.is_loopback:
+            counts[pid]["loopback"] += 1
+        tuples[local,sock["port"],remote,sock["peerPort"]].append(pid)
+    pairs = defaultdict(int)
+    for (addr,port,peer,other),owners in tuples.items():
+        reverse = tuples.get((peer,other,addr,port),[])
+        if len(owners)==len(reverse)==1 and owners[0]<reverse[0]:
+            pairs[owners[0],reverse[0]] += 1
+    return dict(owners=[dict(pid=pid,created=identities[pid],counts=totals)
+                        for pid,totals in counts.items() if pid in identities],
+                pairs=[[a,b,count] for (a,b),count in pairs.items() if a in identities and b in identities])
+
+
 def local_graph(rows):
     nodes, edges, interfaces = {}, [], {}
     firewall = rows.get("firewall",{})
@@ -677,8 +727,11 @@ def local_graph(rows):
         for item in rows["interfaces"]:
             if addr in item["addresses"]:
                 edges.append(dict(a=uid, relation="bound on", b=interfaces[item["index"]]))
-    return dict(nodes=nodes, edges=edges, observed=time.time(),
+    data = dict(nodes=nodes, edges=edges, observed=time.time(),
                 tcp={item["Name"]: item["Count"] for item in rows["states"]})
+    if "socketStart" in rows:
+        data["socketEvidence"] = socket_observations(rows)
+    return data
 
 
 def rates(current, old):

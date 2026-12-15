@@ -1,7 +1,7 @@
 import ctypes
 from ctypes import wintypes
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 import itertools
 import hmac
 from functools import lru_cache
@@ -1459,12 +1459,15 @@ def task_events(anchor=None):
 
 def network_inventory():
     args = (PS, "-NoProfile", "-File", ROOT / "NetworkInventory.ps1")
+    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f0Z")
     try:
         udp = network.udp_bindings()
     except (OSError,ValueError):
-        return json.loads(run(*args))
-    rows = json.loads(run(*args,"-SkipUdp"))
-    rows["udp"] = udp
+        rows = json.loads(run(*args))
+    else:
+        rows = json.loads(run(*args,"-SkipUdp"))
+        rows["udp"] = udp
+    rows["socketStart"] = started
     return rows
 
 

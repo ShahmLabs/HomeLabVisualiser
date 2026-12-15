@@ -1214,7 +1214,7 @@ partial class Dashboard : Form {
         if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
         if(OverviewMap) {
             clearKind.Visible=kindFilter!="";
-            if(clearKind.Visible) clearKind.Text=MapKind(kindFilter,1)+"  ×";
+            if(clearKind.Visible) UpdateKindButton();
             canvas.Invalidate();
         }
         int total=matches.Count;

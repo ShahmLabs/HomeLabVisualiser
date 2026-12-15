@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.265
+# Homelab Visualizer 0.266
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -144,7 +144,7 @@ Review the target, values and fingerprint before approving any change. Load prev
 
 Press Ctrl+Shift+F or open Inventory → Views to load a saved selection and note. Apply filters searches by kind, source, health and text without saving. Esc clears the active view. Health uses a reported probe when available and otherwise falls back to state. Saved views remain in the local database and backups. Keep secrets out of queries and notes.
 
-Open **Topology map** in the sidebar for a square overview of the latest inventory. Circles count components by kind. Select a kind to filter the list or double-click to expand it. **All nodes** shows individual components, including those without known links. Drag to pan, use the wheel to zoom and choose **Fit** to recenter. Hover to highlight neighbors. Select a row and choose **Direct links** to follow a connection.
+Open **Topology map** in the sidebar for a square overview of the latest inventory. Circles count components by kind. Select a kind to filter the list or double-click to expand it. **All nodes** shows individual components, including those without known links. **Expand** gives each component a separate position and keeps the layout within 3:1 in either direction. Connected nodes tend to sit together. Shared hosts have less influence than dedicated links. Follow the lines to confirm a relationship. Zoom in for names. **Compact** restores the clustered nodes and **Group by kind** returns to the overview. Drag to pan, use the wheel to zoom and choose **Fit** to recenter. Hover to highlight neighbors. Select a row and choose **Direct links** to follow a connection.
 
 You can also select a container, monitor or inventory entry and click Topology map. The center opens its details. A neighbor changes focus. Busy branches group repeated links by type and relationship. Click a group to expand its members and filter the direct links table. Click a direction heading to cycle through additional links. Back or Alt+Left leaves the group before returning to the previous component. Type to search the full inventory, then press Enter to focus a result. Dashed arrows indicate possible matches. Dotted arrows distinguish configured links such as proxy routes and declared dependencies.
 

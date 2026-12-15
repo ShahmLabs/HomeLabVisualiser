@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.174
+# Homelab Visualizer 0.175
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -760,13 +760,17 @@ If a tracked application or sign-in task shows **Source changed**, check its ide
 
 Use Load previous after a verified change to preview a compensating change. On drift, compare the desired value to the observed one. Adopt observed records the current state locally. Stop tracking removes the local baseline for that target. Both require approval. The Tracking tab in the preview and in new History receipts shows the baseline before and after the change. Unset is a tracked absence. Not tracked means there is no baseline. A media baseline covers the entire preferences section, including every changed field listed in the preview. The app commits the tracking change and receipt together after reading back the saved state. No automatic reconciliation runs. Recheck the native app when a change fails. Failed verification triggers a conditional restore only if the written state is still identifiable. A machine readback failure can require manual recovery. Interrupted operations are marked Recovery required on startup. Review History and the original source, wait for the plan to expire, then adopt the verified observation before planning another change. Never restore a whole database to undo external writes.
 
-### Jellyfin stored preferences
+### Jellyfin preferences
 
 **Media apps → Jellyfin → Connect** accepts an existing 32-character hexadecimal API key in the native connection form. The key is optional for tracking system.xml. The collector checks the local socket against the JellyfinServer process tree before sending the key. A verified connection adds live values for the six tracked preferences and counts sessions and sessions with a current item, including paused items. No session names, titles or IDs are retained. MCP returns only numeric values, counts and timing. A zero count does not authorize a restart.
 
 Choose Media apps → Jellyfin → Review values. Six playback, library and log preferences come from the local Windows service's system.xml. The collector verifies the configured service paths and queries the public identity of Jellyfin Server 12.4.0 on loopback port 8096. The Stored column describes the file on disk. The Live column stays unknown without a verified API connection.
 
-Track changes records the reviewed values locally. Update baseline accepts a new observation after drift. Stop tracking clears the desired state. Each requires a separate preview and approval. The adapter never rewrites the file, posts server configuration or restarts Jellyfin. To preview tracking from PowerShell, use
+**Edit resume** requires a verified API connection, matching stored and live values and no active or paused playback. Set the start and watched percentages from 0 to 100, with the start strictly lower. Minimum item duration accepts 0–86,400 seconds. The settings apply to all users. MCP exposes `media/jellyfin/resume` through `homelab_settings` and `homelab_preview` when eligible.
+
+The approved write posts the configuration through Jellyfin's local API. The collector compares the full configuration in memory and rechecks playback before writing. It reads back the API response state and the six stored preferences. History restores the three preferences while the instance and values still match. It cannot undo playback history. The visualizer never restarts Jellyfin or writes system.xml directly.
+
+**Track changes** records the six stored values separately. **Update baseline** accepts a new observation after drift. **Stop tracking** clears that baseline. To preview tracking from PowerShell, use
 
     $row = (.\Configure.ps1 -Media).apps | Where-Object app -eq jellyfin
     .\Configure.ps1 -MediaDraft @{app='jellyfin';action='adopt';revision=$row.revision;source=$row.source}

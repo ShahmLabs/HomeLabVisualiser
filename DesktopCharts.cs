@@ -24,12 +24,13 @@ partial class Dashboard {
     };
     int[] checkPositions=new int[0];
     static readonly Color UpColor=Color.FromArgb(91,220,139), DownColor=Color.FromArgb(255,99,112);
-    int[] heartbeatSlots=new int[0];
+    const int OfflineSlot=-2;
+    int[] heartbeatSlots=new int[0],slotChecks,slotFailures;
     bool statusOnly;
     Color currentStatusColor,summaryColor;
 
     static Color CheckColor(string state) {
-        return state=="up"?UpColor:state=="down"?DownColor:state=="pending"?Amber:state=="maintenance"?Blue:Hint;
+        return state=="up"?UpColor:state=="down"?DownColor:state=="pending"?Amber:state=="maintenance"?Color.FromArgb(184,158,242):Hint;
     }
 
     string CheckLabel(object[] check) {
@@ -50,10 +51,10 @@ partial class Dashboard {
         emptySlot=slot;
         double span=86400.0/heartbeatSlots.Length;
         double start=heartbeatEnd-86400+span*slot,end=start+span;
-        bool offline=Sources.Map("Windows").Rows("offline").Any(w=>w.Num("start")<=start && w.Num("end")>=end);
+        bool offline=heartbeatSlots[slot]==OfflineSlot;
         string state=offline?"NOT RUNNING":Sources.Map("Kuma").Yes("limited")?"History incomplete":"No check recorded";
         string period=(offline?"PC offline    ·    ":"")+When(start)+" – "+When(end);
-        plotNames[0].Text=state; plotNames[0].ForeColor=Blue;
+        plotNames[0].Text=state; plotNames[0].ForeColor=offline?Blue:Hint;
         plotStats[0].Text=period; plotStats[0].ForeColor=Hint;
         heartbeats.Announce(state+", "+period);
         heartbeats.Invalidate();
@@ -67,14 +68,25 @@ partial class Dashboard {
         if(heartbeatSlots.Length!=count) {
             heartbeatSlots=Enumerable.Repeat(-1,count).ToArray();
             checkPositions=new int[chartRows.Length];
+            slotChecks=new int[count]; slotFailures=new int[count];
+            if(emptySlot>=0) Highlight(-1);
             // A failure takes precedence when checks share a slot.
             for(int i=0;i<chartRows.Length;i++) {
                 int slot=Math.Min(count-1,(int)Math.Floor((Convert.ToDouble(chartRows[i][0])-first)*count/86400));
                 checkPositions[i]=slot;
                 if(slot<0 || slot>=count) continue;
+                slotChecks[slot]++;
+                if(Equals(chartRows[i][2],"down")) slotFailures[slot]++;
                 int prior=heartbeatSlots[slot];
                 if(prior<0 || Array.IndexOf(checkStates,chartRows[i][2] as string)>=Array.IndexOf(checkStates,chartRows[prior][2] as string))
                     heartbeatSlots[slot]=i;
+            }
+            double span=86400.0/count;
+            foreach(var window in Sources.Map("Windows").Rows("offline")) {
+                double start=window.Num("start"),end=window.Num("end");
+                for(int i=0;i<count;i++)
+                    if(heartbeatSlots[i]==-1 && first+span*i>=start && first+span*(i+1)<=end)
+                        heartbeatSlots[i]=OfflineSlot;
             }
         }
         var g=e.Graphics;
@@ -84,7 +96,7 @@ partial class Dashboard {
             for(int i=0;i<count;i++) {
                 int row=heartbeatSlots[i];
                 string state=row<0?"missing":chartRows[row][2] as string;
-                pen.Color=row<0?Blue:state=="maintenance"?Color.FromArgb(184,158,242):CheckColor(state);
+                pen.Color=row==OfflineSlot?Blue:row<0?Color.FromArgb(128,128,128):CheckColor(state);
                 float x=(i+.5f)*width/count;
                 bool selected=emptySlot==i || cursorRow>=0 && checkPositions[cursorRow]==i;
                 int inset=D(selected?3:state=="down"?4:6);
@@ -95,8 +107,14 @@ partial class Dashboard {
         }
         var flags=TextFormatFlags.NoPadding|TextFormatFlags.SingleLine;
         var bounds=new Rectangle(0,D(25),width,D(22));
-        if(Sources.Map("Kuma").Yes("limited"))
-            TextRenderer.DrawText(g,"Loading earlier checks…",Small,bounds,Hint,flags|TextFormatFlags.HorizontalCenter);
+        int slotIndex=cursorRow>=0?checkPositions[cursorRow]:-1;
+        string detail=Sources.Map("Kuma").Yes("limited")?"Loading earlier checks…":"";
+        if(slotIndex>=0 && slotChecks[slotIndex]>1) {
+            detail=slotChecks[slotIndex]+" checks in this interval";
+            if(slotFailures[slotIndex]>0) detail+="    ·    "+slotFailures[slotIndex]+" down";
+        }
+        if(detail!="" && TextRenderer.MeasureText(detail,Small).Width<width-D(138))
+            TextRenderer.DrawText(g,detail,Small,bounds,Hint,flags|TextFormatFlags.HorizontalCenter);
         TextRenderer.DrawText(g,"24h ago",Small,bounds,Hint,flags);
         TextRenderer.DrawText(g,"Now",Small,bounds,Hint,flags|TextFormatFlags.Right);
     }

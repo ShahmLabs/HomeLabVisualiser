@@ -168,7 +168,12 @@ try {
             if ($edges.Count -ne 1) { throw 'Compose settings require one container instance' }
             $expected = $edges[0].b
             $node = $inventory.sources.Docker.nodes.$expected
-            if ($field.adapter -eq 'config') {
+            if ($field.adapter -eq 'config' -and $field.target.StartsWith('probes/')) {
+                if ($node.kind -ne 'container' -or $field.key -notin 'interval','timeout','start_period','retries' -or
+                    $field.effective -cne $node.probeSchedule.($field.key) -or $field.stored -cnotin $field.choices) {
+                    throw 'Compose health timing differs from Docker or the supported choices'
+                }
+            } elseif ($field.adapter -eq 'config') {
                 $bytes = if ($field.key -eq 'mem_limit') { $node.limits.memory } else { $node.limits.swapTotal }
                 if ($node.kind -ne 'container' -or $field.key -notin 'mem_limit','memswap_limit' -or
                     $field.effective -cne "$($bytes / 1MB)m" -or $field.stored -cnotin $field.choices) {

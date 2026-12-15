@@ -873,6 +873,11 @@ partial class Dashboard {
                     if(details!=this) details.Close();
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
                 }));
+            if(editor.ContainsKey("fileProbe"))
+                file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit health check…",null,delegate {
+                    if(details!=this) details.Close();
+                    Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config","interval");
+                }));
             if(editor.ContainsKey("fileMemory"))
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Edit memory limits…",null,delegate {
                     if(details!=this) details.Close();
@@ -1573,7 +1578,7 @@ partial class Dashboard {
                 }
                 var editor=extra.Map("editors").Map(target);
                 if(field.Str("access","Read only")=="Read only" || editor.Count==0) { Inspect(row); break; }
-                if(route=="config") target="compose/"+target.Substring("limits/".Length);
+                if(route=="config") target="compose/"+target.Substring(target.IndexOf('/')+1);
                 if(route=="dns") {
                     using(var sheet=DnsTtlSheet(editor.Str("uid"),editor)) sheet.ShowDialog(this);
                     break;
@@ -1660,6 +1665,10 @@ partial class Dashboard {
             case "LibraryMonitorDelay":return "Library scan delay";
             case "LogFileRetentionDays":return "Server log retention";
             case "ActivityLogRetentionDays":return "Activity log retention";
+            case "interval":return "Check interval";
+            case "timeout":return "Timeout";
+            case "start_period":return "Startup grace";
+            case "retries":return "Failed checks";
             case "mem_limit":return "Memory limit";
             case "memswap_limit":return "Memory and swap limit";
             case "container_name":return "Container name";
@@ -1868,6 +1877,15 @@ partial class Dashboard {
             values["policy"]=n.Str("policy");
             draft["uid"]=n.Str("uid");
             impact="Applies immediately without restarting the container. Recreating it can restore the Compose policy.";
+        } else if(route=="config" && n.Map("fileProbe").ContainsKey(focus)) {
+            caption=ComposeName(r.id)+" · Health check";
+            impact="Changes apply on recreation. Longer intervals or more retries can delay detection. The probe command stays unchanged.";
+            foreach(var p in n.Map("fileProbe")) {
+                labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("runningProbe").Str(p.Key);
+                options[p.Key]=n.Map("probeChoices").Items(p.Key);
+                values[p.Key]=p.Value;
+            }
+            draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
         } else if(route=="config" && (focus=="mem_limit" || focus=="memswap_limit")) {
             caption=ComposeName(r.id)+" · Memory limits";
             impact="The second limit includes RAM. Both apply when the service is recreated. Lower caps can stop the service. Docker keeps its current limits.";
@@ -2185,8 +2203,14 @@ partial class Dashboard {
                 var combo=p.Value as ComboBox;
                 if(combo!=null && combo.SelectedIndex<0) {error.Text="Choose a supported value."; return;}
                 object v=combo!=null?options[p.Key][combo.SelectedIndex]:(int)((NumericUpDown)p.Value).Value;
-                if(route=="config" && !values.ContainsKey("mem_limit") && Object.Equals(v,values[p.Key])) continue;
+                if(route=="config" && !values.ContainsKey("interval") && !values.ContainsKey("mem_limit") && Object.Equals(v,values[p.Key])) continue;
                 if(v!=null || !omitNull) result[p.Key]=v;
+            }
+            if(route=="config" && result.ContainsKey("interval")) {
+                if(result.All(p=>Object.Equals(p.Value,values[p.Key]))) { error.Text="Change a health setting to preview it."; return; }
+                if(int.Parse(result.Str("timeout").TrimEnd('s'))>int.Parse(result.Str("interval").TrimEnd('s'))) {
+                    error.Text="Timeout must not exceed the check interval."; return;
+                }
             }
             if(route=="config" && result.ContainsKey("mem_limit")) {
                 if(result.All(p=>Object.Equals(p.Value,values[p.Key]))) { error.Text="Change a memory limit to preview it."; return; }
@@ -2952,7 +2976,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target="Compose file    ·    "+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":"    ·    Environment");
+                (plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
             var archive=plan.Map("archive");
@@ -3062,6 +3086,7 @@ partial class Dashboard {
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
+            if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";
         } else if(route=="idle") {
             changes.Rows.Add("Idle cleanup",plan.Str("before"),plan.Str("after"));

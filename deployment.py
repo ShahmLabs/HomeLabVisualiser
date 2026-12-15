@@ -15,7 +15,7 @@ import compose as mapping
 import maintenance
 import network
 from compose import CHECK_IMAGE
-from discovery import DOCKER, docker
+from discovery import DOCKER, docker, probe_schedule
 from environment import compose_document, declarations, preferences, PREFERENCES, WUD_LIMITS
 from settings import sign
 
@@ -896,6 +896,38 @@ def memory_limits(spec):
     return values
 
 
+PROBE_CHOICES = dict(interval=("15s","30s","45s","60s","90s","120s","180s","300s"),
+                     timeout=("3s","5s","10s","15s","20s","30s"),
+                     start_period=("10s","15s","20s","30s","45s","60s","90s","120s","180s","300s"),
+                     retries=tuple(map(str,range(1,11))))
+
+
+def probe_values(check):
+    if not check.get("test") or check.get("disable") or type(check.get("retries"))!=int:
+        raise ValueError
+    result = {}
+    for key,choices in PROBE_CHOICES.items():
+        raw = str(check[key])
+        value = raw.removesuffix("000000000ns")+"s" if raw.endswith("000000000ns") else raw
+        if value not in choices:
+            raise ValueError
+        result[key] = value
+    if int(result["timeout"][:-1])>int(result["interval"][:-1]):
+        raise ValueError
+    return result
+
+
+def set_probe(check,values):
+    if (values.keys()!=PROBE_CHOICES.keys() or any(v not in PROBE_CHOICES[k] for k,v in values.items())
+            or int(values["timeout"][:-1])>int(values["interval"][:-1])):
+        raise ValueError("Choose supported health timings with timeout no longer than the interval.")
+    for key,value in values.items():
+        if key=="retries":
+            check[key] = int(value)
+        else:
+            check[key] = value[:-1]+"000000000ns" if check[key].endswith("ns") else value
+
+
 def patch_preferences(original,service,values):
     data = json.loads(original)
     def encode():
@@ -903,6 +935,13 @@ def patch_preferences(original,service,values):
     if encode()!=original:
         raise ValueError("The file format changed. Refusing to rewrite unrelated text.")
     spec = data["services"][service]
+    if values.keys() & PROBE_CHOICES.keys():
+        check = spec["healthcheck"]
+        before = probe_values(check)
+        if before==values:
+            raise ValueError("Health timings already match the file.")
+        set_probe(check,values)
+        return before,encode()
     if values.keys()==set(MEMORY_KEYS):
         before = memory_limits(spec)
         if before==memory_limits(values):
@@ -948,19 +987,29 @@ def verify_flare_migration(db,row,paths,original,model):
     # Reconstruct the creation hash in memory. Never pass the migration archive to Compose.
     data = json.loads(original)
     spec = data["services"]["flaresolverr"]
-    if [mapping.memory_bytes(spec[k]) for k in MEMORY_KEYS]!=row[20:22]:
+    def verified_edit(key,values):
         receipt = db.execute("""SELECT plan FROM control_changes WHERE target='config/standalone-migration'
             AND outcome='Verified' AND json_extract(plan,'$.name')='flaresolverr'
-            AND json_extract(plan,'$.after.mem_limit') IS NOT NULL ORDER BY id DESC LIMIT 1""").fetchone()
+            AND json_extract(plan,?) IS NOT NULL ORDER BY id DESC LIMIT 1""",("$.after."+key,)).fetchone()
         saved = json.loads(receipt[0]) if receipt else {}
-        if (saved.get("uid")!="container:"+row[0] or saved["after"]!=memory_limits(spec)
-                or [mapping.memory_bytes(saved["running"][k]) for k in MEMORY_KEYS]!=row[20:22]):
+        if saved.get("uid")!="container:"+row[0] or saved["after"]!=values:
+            raise ValueError
+        return saved["running"]
+
+    if [mapping.memory_bytes(spec[k]) for k in MEMORY_KEYS]!=row[20:22]:
+        running = verified_edit("mem_limit",memory_limits(spec))
+        if [mapping.memory_bytes(running[k]) for k in MEMORY_KEYS]!=row[20:22]:
             raise ValueError
     if (spec["container_name"]!=row[1].lstrip("/") or spec["image"]!=row[3] or
             spec["restart"] not in POLICIES or not isinstance(spec["environment"],list)):
         raise ValueError
     for key in MEMORY_KEYS:
         del spec[key]
+    schedule = probe_schedule(row)
+    if schedule and probe_values(spec["healthcheck"])!=schedule:
+        if verified_edit("interval",probe_values(spec["healthcheck"]))!=schedule:
+            raise ValueError
+        set_probe(spec["healthcheck"],schedule)
     spec.update(container_name="local-flaresolverr",restart="unless-stopped")
     env = spec["environment"]
     for key,initial in (("TZ","Asia/Amman"),("LANG","C.UTF-8")):
@@ -1128,7 +1177,14 @@ def compose_settings(db,rows):
                 item["fileValues"] = saved
                 item["fileDifferences"] = [k for k,v in saved.items() if item["observed"][k]!=v]
             row = runtime.get(item.get("uid"))
-            if row and row[5]=="healthy" and not row[17] and all(v>0 and v%1048576==0 for v in row[20:22]):
+            if not row or row[5]!="healthy" or row[17]:
+                continue
+            if schedule:=probe_schedule(row):
+                try:
+                    item.update(fileProbe=probe_values(spec["healthcheck"]),probeChoices=PROBE_CHOICES,runningProbe=schedule)
+                except (ValueError,KeyError,AttributeError):
+                    pass
+            if all(v>0 and v%1048576==0 for v in row[20:22]):
                 item.update(fileMemory=memory_limits(spec),memoryChoices=MEMORY_CHOICES,
                             runningMemory={k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])})
         except (OSError,KeyError,ValueError,TypeError,AttributeError):
@@ -1145,7 +1201,10 @@ def file_plan(db,draft,restore=None):
         draft = dict(target=target,values=restore["before"],source=current.get("source"),version=current.get("version",0))
     policy = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"restart"}
     memory = isinstance(draft.get("values"),dict) and draft["values"].keys()==set(MEMORY_KEYS)
-    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory else draft,services)
+    probe = isinstance(draft.get("values"),dict) and draft["values"].keys()==PROBE_CHOICES.keys()
+    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe else draft,services)
+    if probe:
+        values = draft["values"]
     if memory:
         values = memory_limits(draft["values"])
     _,project,service = target.split("/")
@@ -1155,6 +1214,8 @@ def file_plan(db,draft,restore=None):
     if not limits and not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
+    if probe and not probe_schedule(row):
+        raise ValueError("Docker health timings are unavailable.")
     if memory and not all(v>0 and v%1048576==0 for v in row[20:22]):
         raise ValueError("Check the current Docker memory limits.")
     if row[5]!="healthy" or row[17]:
@@ -1201,8 +1262,17 @@ def file_plan(db,draft,restore=None):
         if item["owner"]["state"]=="Reviewed migration":
             verify_flare_migration(db,row,paths,original,model)
         spec = model["services"][service]
-        settings = spec if policy or memory else spec["environment"]
+        settings = spec["healthcheck"] if probe else spec if policy or memory else spec["environment"]
         def normalized(entries):
+            if probe:
+                model_values = {}
+                for k,v in entries.items():
+                    if k=="retries":
+                        model_values[k] = int(v)
+                    else:
+                        minutes,seconds = divmod(int(v[:-1]),60)
+                        model_values[k] = (f"{minutes}m" if minutes else "")+f"{seconds}s"
+                return model_values
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory else entries
         if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
             raise ValueError
@@ -1221,7 +1291,8 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
-                running=({k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
+                running=(probe_schedule(row) if probe else
+                         {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
     return plan,original,candidate,paths,model,stamps

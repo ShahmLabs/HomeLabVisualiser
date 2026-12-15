@@ -44,6 +44,20 @@ FORMAT += """,{{json .HostConfig.MemoryReservation}},{{json .HostConfig.NanoCpus
 FORMAT += """,[{{range .HostConfig.DeviceRequests}}[{{eq (json .Capabilities) `[["gpu"]]`}},{{.Count}},{{if .DeviceIDs}}true{{else}}false{{end}}],{{end}}null]"""
 FORMAT += """,{{json .HostConfig.RestartPolicy.MaximumRetryCount}},{{json .HostConfig.AutoRemove}}"""
 
+# Probe commands can contain credentials. Collect only configured timing and retry counts.
+FORMAT += """,{{with (index .Config "Healthcheck")}}[{{json (index . "Interval")}},{{json (index . "Timeout")}},{{json (index . "StartPeriod")}},{{json (index . "Retries")}}]{{else}}null{{end}}"""
+
+
+def probe_schedule(row):
+    if len(row)<=33 or not row[33]:
+        return {}
+    interval,timeout,grace,retries = row[33]
+    if not all(type(v)==int and v>0 and v%1000000000==0 for v in (interval,timeout,grace)) or not retries:
+        return {}
+    return dict(interval=f"{interval//1000000000}s",timeout=f"{timeout//1000000000}s",
+                start_period=f"{grace//1000000000}s",retries=str(retries))
+
+
 _script_analysis = {}
 _task_definitions = []
 
@@ -786,6 +800,8 @@ def graph(source, rows):
                 nodes[c].update(restartPolicy=row[22], oomKilled=row[28],
                                 limits=dict(memory=row[20], swapTotal=row[21], reservation=row[23],
                                             nanoCpus=row[24], quota=row[25], period=row[26], cpus=row[27], pids=row[29]))
+            if schedule:=probe_schedule(row):
+                nodes[c]["probeSchedule"] = schedule
             if len(row)>30:
                 requests = row[30][:-1]
                 nodes[c]["gpuRequest"] = ("None" if not requests else "All" if requests==[[True,-1,False]] else

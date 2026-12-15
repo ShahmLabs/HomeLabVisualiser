@@ -29,6 +29,19 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_probe_edit_preserves_command_and_duration_units(self):
+        check = dict(test=["CMD","private"],interval="60000000000ns",timeout="10s",start_period="90s",retries=3)
+        raw = json.dumps(dict(services=dict(web=dict(healthcheck=check))),indent=2).replace("\n","\r\n").encode()
+        values = dict(interval="30s",timeout="5s",start_period="60s",retries="4")
+        prior,changed = deployment.patch_preferences(raw,"web",values)
+        self.assertEqual(json.loads(changed)["services"]["web"]["healthcheck"],
+                         dict(check,interval="30000000000ns",timeout="5s",start_period="60s",retries=4))
+        self.assertNotIn("private",str(prior))
+        self.assertEqual(deployment.patch_preferences(changed,"web",prior)[1],raw)
+        for invalid in (dict(values,interval="15s",timeout="30s"),dict(values,retries="0"),dict(values,test="other")):
+            with self.assertRaises(ValueError):
+                deployment.patch_preferences(raw,"web",invalid)
+
     def test_compose_memory_pair_restores_without_changing_other_services(self):
         spec = dict(mem_limit="512m",memswap_limit="1024m",environment=["TZ=UTC"])
         raw = json.dumps(dict(services=dict(web=spec,worker=spec)),indent=2).replace("\n","\r\n").encode()

@@ -393,10 +393,28 @@ if ($watch.lastPackage.event -eq 'Installation started') {
         } catch { $watch.historyUnavailable = $true }
     }
 }
+# Only paired shutdown and startup records establish a host downtime window.
+$offline = @()
+if ($os.LastBootUpTime -gt (Get-Date).AddDays(-1)) {
+  try {
+    $boundary = $null
+    $powerFilter = @{LogName='System'; ProviderName='Microsoft-Windows-Kernel-General'; Id=12,13}
+    foreach ($event in Get-WinEvent -FilterHashtable $powerFilter -MaxEvents 32 -ErrorAction Stop) {
+        $stamp = ([datetimeoffset]$event.TimeCreated).ToUnixTimeSeconds()
+        if ($event.Id -eq 12) {
+            if ($stamp -lt [datetimeoffset]::UtcNow.AddDays(-1).ToUnixTimeSeconds()) { break }
+            $boundary = $stamp
+        } elseif ($boundary -and $stamp -lt $boundary) {
+            $offline += @{start=$stamp; end=$boundary}
+            $boundary = $null
+        }
+    }
+  } catch { $offline = @() }
+}
 @{
     updateWatch = $watch
     storage = $storage
-    resources = @{memoryCounters=$memory; logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
+    resources = @{offline=$offline; memoryCounters=$memory; logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
     service = @(foreach ($service in Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop) {

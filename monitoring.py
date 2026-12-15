@@ -34,6 +34,11 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS heartbeats(
             uid TEXT, observed INTEGER, latency REAL, state TEXT, PRIMARY KEY(uid, observed)
         ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS heartbeat_reason(
+            uid TEXT, observed INTEGER, reason TEXT, PRIMARY KEY(uid, observed)
+        ) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS prune_heartbeat_reason AFTER DELETE ON heartbeats WHEN OLD.state='down'
+            BEGIN DELETE FROM heartbeat_reason WHERE uid=OLD.uid AND observed=OLD.observed; END;
         CREATE INDEX IF NOT EXISTS heartbeat_expiry ON heartbeats(observed);
         CREATE TABLE IF NOT EXISTS incidents(
             id INTEGER PRIMARY KEY, source TEXT, uid TEXT, name TEXT,
@@ -539,6 +544,7 @@ def record(db, source, current, settings, old, docker=None):
             batch = current.pop("history",[])
             earliest = now - settings["historyHours"]*3600
             current["historyRead"] = len(batch)
+            current["reasonHistory"] = True
             # Newest first, at most one point per second. Historical observations never drive incidents.
             states = ("down","up","pending","maintenance")
             db.executemany("INSERT OR IGNORE INTO heartbeats VALUES(?,?,?,?)", (
@@ -551,6 +557,9 @@ def record(db, source, current, settings, old, docker=None):
                 if node["kind"] == "monitor" and node["state"] in ("up", "down", "pending", "maintenance")
                 and earliest <= node["heartbeat"] <= now
             ))
+            db.executemany("""INSERT OR IGNORE INTO heartbeat_reason
+                SELECT uid,observed,? FROM heartbeats WHERE uid=? AND observed=? AND state='down'""",
+                ((reason,"monitor:"+str(mid),stamp) for mid,stamp,reason in current.pop("reasons",[])))
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
@@ -1124,7 +1133,12 @@ def trend(db, request):
              else "SELECT observed, cpu, memory FROM samples")
     rows = db.execute(query + " WHERE uid=? AND observed BETWEEN ? AND ? ORDER BY observed",
                       (uid, end - seconds, end))
-    return dict(end=end, points=list(rows))
+    result = dict(end=end, points=list(rows))
+    if uid.startswith("monitor:"):
+        result["reasons"] = {str(at):reason for at,reason in db.execute(
+            "SELECT observed,reason FROM heartbeat_reason WHERE uid=? AND observed BETWEEN ? AND ?",
+            (uid,end-seconds,end))}
+    return result
 
 
 def forecast_results(db, snapshot, estimates, now):

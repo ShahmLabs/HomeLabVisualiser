@@ -303,6 +303,25 @@ try {
     }
 } catch { /* Older Kuma schemas may still provide working heartbeat data. */ }
 const history = [];
+const reasons = [];
+function failure(msg) {
+    if (!msg) return null;
+    const http = /(?:status code|HTTP)[: ]+([45][0-9]{2})(?![0-9])/i.exec(msg);
+    if (http) return 'HTTP '+http[1];
+    if (/ECONNREFUSED|connection refused/i.test(msg)) return 'Connection refused';
+    if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(msg)) return 'DNS lookup failed';
+    if (/ETIMEDOUT|timed? ?out|timeout/i.test(msg)) return 'Timeout';
+    if (/ECONNRESET|socket hang up/i.test(msg)) return 'Connection reset';
+    if (/certificate|ERR_TLS|SSL error/i.test(msg)) return 'TLS or certificate error';
+    if (/ENETUNREACH|EHOSTUNREACH/i.test(msg)) return 'Unreachable';
+    if (/No heartbeat|push.*not received/i.test(msg)) return 'Missed heartbeat';
+    if (/keyword.*not found/i.test(msg)) return 'Missing keyword';
+    if (/task/i.test(msg) && /age/i.test(msg)) {
+        const code = /result[ :=]+(0x[0-9a-f]{1,8}|[0-9]{1,10})(?![0-9a-z])/i.exec(msg);
+        if (code) return 'Task result '+code[1];
+    }
+    return null;
+}
 const since = Math.floor(Date.now()/1000)-86400;
 let last = Number(process.argv[1]) || 0;
 const at = Number(process.argv[2]);
@@ -310,7 +329,7 @@ if (last && !db.prepare('SELECT 1 FROM heartbeat WHERE id=? AND unixepoch(time)=
 let cursor = last ? [last,at] : null;
 let limited = false;
 const query = db.prepare(`
-    SELECT id, monitor_id, unixepoch(time) AS stamp, status, ping
+    SELECT id, monitor_id, unixepoch(time) AS stamp, status, ping, CASE WHEN status=0 THEN substr(msg,1,512) END AS failure
     FROM heartbeat WHERE id > ? ORDER BY id DESC LIMIT 120001
 `);
 let count = 0;
@@ -318,6 +337,8 @@ for (const item of process.argv[1]==='latest' ? [] : query.iterate(last)) {
     if (!count && Number.isSafeInteger(item.stamp)) cursor = [item.id,item.stamp];
     if (++count > 120000) { limited = item.stamp >= since; break; }
     if (item.stamp < since || !monitors.has(item.monitor_id) || ![0,1,2,3].includes(item.status)) continue;
+    const reason = failure(item.failure);
+    if (reason) reasons.push([item.monitor_id,item.stamp,reason]);
     history.push([item.monitor_id,item.stamp,item.status,Number.isFinite(item.ping) && item.ping>=0 ? item.ping : null]);
 }
 const {createHash,createHmac,randomBytes} = require('node:crypto');
@@ -349,7 +370,7 @@ for (const row of rows) {
         row.protocol = url ? url.protocol.slice(0,-1) : 'tcp';
     } catch {}
 }
-console.log(JSON.stringify({rows,history,cursor,limited,assignments,pushChecks}));
+console.log(JSON.stringify({rows,history,reasons,cursor,limited,assignments,pushChecks}));
 """
 
 
@@ -1244,7 +1265,7 @@ def graph(source, rows):
                     if state=="down":
                         group.setdefault("downChildren",[]).append(nodes[child]["name"])
         return dict(nodes=nodes, edges=edges, observed=now, assignmentsAvailable=assignments is not None, cursor=batch.get("cursor"),
-                    history=batch.get("history",[]), limited=batch.get("limited",False))
+                    history=batch.get("history",[]), reasons=batch.get("reasons",[]), limited=batch.get("limited",False))
 
     host = node("host", HOST)
     if source == "WSL":
@@ -1405,7 +1426,7 @@ def graph(source, rows):
                 for uid in matches:
                     nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
         return dict(nodes=nodes, edges=edges, samples={host: sample}, activity=resources.get("activity",{}), environment=environment, observed=time.time(),
-                    processTick=rows.get("processTick"),taskRead=rows.get("taskRead","Full"),updateWatch=rows.get("updateWatch",{}))
+                    offline=resources.get("offline",[]),processTick=rows.get("processTick"),taskRead=rows.get("taskRead","Full"),updateWatch=rows.get("updateWatch",{}))
     else:
         for row in rows:
             cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started = row[:15]

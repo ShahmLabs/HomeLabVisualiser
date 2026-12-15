@@ -376,7 +376,7 @@ partial class Dashboard : Form {
         add("hideTemps","Show temperature readings",300,302,true);
         add("hideDisks","Show disk activity",22,335,true);
         add("hideNetwork","Show host network activity",300,335,true);
-        add("hideChecks","Show pills below latency",22,368,true);
+        add("showLatency","Show monitor latency graph",22,368,false);
         add("hidePeaks","Show chart peaks",300,368,true);
         Action explain=()=>note.Text=!options["accelerate"].Checked?"Software rendering. Uses no dedicated GPU surface.":
             graphFallback || SystemInformation.TerminalServerSession || System.Windows.Media.RenderCapability.Tier==0?

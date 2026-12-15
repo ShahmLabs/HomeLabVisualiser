@@ -735,7 +735,7 @@ class InventoryTests(unittest.TestCase):
         from monitoring import trend
         now = int(time.time())
         row = dict(id=4,name="Proxy",type="http",active=1,parent=None,status=1,interval=60,heartbeat=now,ping=9)
-        batch = dict(rows=[row],cursor=[27,now],history=[
+        batch = dict(rows=[row],cursor=[27,now],reasons=[[4,now-60,"Timeout"],[4,now,"Timeout"]],history=[
             [4,now,1,9],[4,now-60,0,50],[4,now-120,3,None],[4,now-90000,1,2]])
         with patch("discovery.run",return_value=json.dumps(batch)) as query:
             first = json.loads(scan(self.db,{"Kuma":kuma}))
@@ -745,7 +745,11 @@ class InventoryTests(unittest.TestCase):
             again = json.loads(scan(self.db,{"Kuma":kuma}))
             self.assertEqual(query.call_args.args[-2:],("27",str(now)))
             self.assertEqual(again["sources"]["Kuma"]["historyRead"],0)
-        self.assertEqual(trend(self.db,dict(uid="monitor:4",seconds=86400))["points"],
+        report = trend(self.db,dict(uid="monitor:4",seconds=86400))
+        self.assertEqual(report["reasons"],{str(now-60):"Timeout"})
+        self.db.execute("DELETE FROM heartbeats WHERE uid='monitor:4'")
+        self.assertFalse(trend(self.db,dict(uid="monitor:4",seconds=86400))["reasons"])
+        self.assertEqual(report["points"],
                          [(now-120,None,"maintenance"),(now-60,None,"down"),(now,9,"up")])
 
     def test_kuma_gaps_and_maintenance_do_not_clear_outage(self):

@@ -34,6 +34,7 @@ import settings
 
 VERSION = 13
 LOCK = threading.Lock()
+RUN_PROGRESS = {}
 
 
 def digest(data):
@@ -2146,14 +2147,21 @@ def photo_checks(snapshot,compare=False):
 
 
 def run(db, root, snapshot, probes):
+    global RUN_PROGRESS
     if not LOCK.acquire(blocking=False):
         raise ValueError("Verification is already running")
     try:
         sources = {}
         checks = {}
-        for key in ("Docker","Kuma","AWAC","Ollama","DNS","Proxy"):
-            if key not in probes:
-                continue
+        collectors = [key for key in ("Docker","Kuma","AWAC","Ollama","DNS","Proxy") if key in probes]
+        total = len(collectors) + sum(key in probes for key in ("Backups","WSL","DNS")) + 4
+
+        def stage(label):
+            global RUN_PROGRESS
+            RUN_PROGRESS = dict(stage=label, completed=RUN_PROGRESS.get("completed",-1)+1, total=total)
+
+        for key in collectors:
+            stage("Checking "+key)
             try:
                 rows = probes[key]()
                 sources[key] = graph(key,rows)
@@ -2161,12 +2169,16 @@ def run(db, root, snapshot, probes):
                     checks.update(media_checks(rows))
             except (OSError,http.client.HTTPException,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError,RuntimeError):
                 pass
+        stage("Checking workload health")
         checks.update(workload_checks(sources))
         if "Backups" in probes:
+            stage("Comparing PhotoPrism backups")
             checks.update(photo_checks(snapshot,compare=True))
         if "WSL" in probes:
+            stage("Checking WSL resources")
             checks.update(wsl_resources(snapshot))
         if "DNS" in probes:
+            stage("Testing DNS responses")
             checks.update(dns_checks(sources,probe=True))
         now = time.time()
         if "Proxy" in probes and ("Proxy" not in sources or sources["Proxy"].get("skipped")):
@@ -2176,6 +2188,7 @@ def run(db, root, snapshot, probes):
             count = sum(row["source"] == key for row in checks.values())
             if not count:
                 checks[key] = dict(name=key,source=key,status="Unknown",detail="No current observations",observed=now)
+        stage("Checking installation and privileges")
         status,detail,fingerprint = installed(root)
         elevated = collector_elevated()
         checks["privileges"] = dict(name="Collector privileges",source="Local",observed=now,
@@ -2185,6 +2198,7 @@ def run(db, root, snapshot, probes):
                                       fingerprint=fingerprint,observed=now)
         if status=="Passed":
             checks["launchers"] = dict(name="Windows shortcuts",source="Local",observed=time.time(),**launchers(root))
+        stage("Checking inventory and settings")
         integrity = db.execute("PRAGMA quick_check(1)").fetchone() == ("ok",)
         checks["database"] = dict(name="Inventory database",source="Local",status="Passed" if integrity else "Failed",
                                   detail="SQLite quick check",observed=now)
@@ -2193,11 +2207,13 @@ def run(db, root, snapshot, probes):
         checks["settings"] = dict(name="Monitoring settings",source="Local",status="Passed" if match else "Review",
                                   detail=f"Revision {saved['revision']} · " + ("in use" if match else "awaiting adoption"),
                                   fingerprint=digest([saved["revision"],saved["values"]]),observed=now)
+        stage("Saving verification results")
         with db:
             db.execute("INSERT INTO verification(checked,version,results) VALUES(?,?,?)",
                        (now,VERSION,json.dumps(checks)))
             db.execute("DELETE FROM verification WHERE id NOT IN (SELECT id FROM verification ORDER BY id DESC LIMIT 10)")
     finally:
+        RUN_PROGRESS = {}
         LOCK.release()
 
 

@@ -288,7 +288,9 @@ Use **homelab_activity** to read events, stream notices or observed inventory ch
 
 For a scheduler incident, pass its `componentId` to **homelab_task_runs**. You can also use a task or execution ID from inventory. Set `review_only` to find failures and sync holds. Pass a returned `runId` as `run_id` for the ordered timeline with record numbers, action results and redacted hold categories. Times are Unix seconds. The `selectedForCheck` flag identifies the run used for the current check, which can precede a run still in progress. A scheduler completion event alone does not establish application success.
 
-**Verification → Run checks** compares installed files with the local manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads Docker, Kuma, AWAC, Ollama, DNS and proxy configuration. The database keeps ten reports. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check.
+**Verification → Run checks** shows the active stage and the number of stages completed. The count measures work completed, including checks that need review. You can leave the page and return to the same run. Previous results remain labeled until the new report arrives.
+
+Verification compares installed files with the local manifest, runs SQLite quick_check, compares the saved monitoring revision with the latest scan and reads Docker, Kuma, AWAC, Ollama, DNS and proxy configuration. The database keeps ten reports. Results expire after 15 minutes. Replaced containers, changed health states, unavailable collectors and changed installation or monitoring fingerprints require another check.
 
 Verification opens on exceptions and related checks for the same container. Search covers the whole report. Use **Show all** for the complete list. Select a result to jump to its container, monitor, DNS record or proxy route. Press Enter for the recorded evidence. From those component details, **Checks** returns to the report. New inventory scans refresh the saved report's validity without starting a new run.
 

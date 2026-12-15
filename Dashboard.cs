@@ -716,7 +716,7 @@ partial class Dashboard : Form {
             else if(row!=null) Navigate("Environment",ownerId:row.id);
         };
         primary.Click+=delegate {
-            if(page=="Verification") Run("verification",new {run=true});
+            if(page=="Verification") LoadSection(true);
             else if(page=="Backups" && (variableOwner!="" || extra.Items("replace").Length>0)) PreviewRecoveryCopy();
             else if(page=="Backups" && extra.Get("suggestedLimits")!=null) PreviewBackupLimits();
             else if(page=="Backups") Run("backups",new {action="create"});
@@ -907,7 +907,7 @@ partial class Dashboard : Form {
                     req.Content.Headers.ContentType.CharSet=null;
                 }
                 if((route=="topology" || route=="alerts") && !force && tag!=null) req.Headers.TryAddWithoutValidation("If-None-Match",tag);
-                int seconds=route=="deploy/backup"?220:route=="service/apply"?155:route=="deploy/apply"?1800:route=="config/apply"?900:route=="power/apply"?180:115;
+                int seconds=route=="verification/progress"?2:route=="deploy/backup"?220:route=="service/apply"?155:route=="deploy/apply"?1800:route=="config/apply"?900:route=="power/apply"?180:115;
                 using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(seconds)))
                 using(var response=await client.SendAsync(req,timeout.Token).ConfigureAwait(false)) {
                     if(response.StatusCode==HttpStatusCode.NotModified) return null;
@@ -993,8 +993,11 @@ partial class Dashboard : Form {
     sealed class BusyLine : Panel {
         readonly System.Windows.Forms.Timer animation=new System.Windows.Forms.Timer {Interval=55};
         readonly Label message;
-        int tick;
-        public BusyLine(Control owner,string text,int height) {
+        int tick,completed,total;
+        readonly string suffix;
+        public BusyLine(Control owner,string text,int height,string suffix="") {
+            this.suffix=suffix;
+            text+=suffix;
             DoubleBuffered=true;
             AccessibleRole=AccessibleRole.ProgressBar;
             AccessibleName=text;
@@ -1010,9 +1013,19 @@ partial class Dashboard : Form {
         }
         protected override void OnPaint(PaintEventArgs e) {
             base.OnPaint(e);
-            int w=Math.Max(1,Width/5);
+            int w=total>0?Width*completed/total:Math.Max(1,Width/5);
             using(var brush=new SolidBrush(Sea))
-                e.Graphics.FillRectangle(brush,(Width-w)*Math.Abs(tick-30)/30,0,w,Math.Max(2,Height/12));
+                e.Graphics.FillRectangle(brush,total>0?0:(Width-w)*Math.Abs(tick-30)/30,0,w,Math.Max(2,Height/12));
+        }
+        public void Report(Obj state) {
+            if(IsDisposed || state.Num("total")<=0) return;
+            total=(int)state.Num("total"); completed=(int)state.Num("completed");
+            string text=state.Str("stage")+"…    "+completed+" of "+total+" stages complete"+suffix;
+            if(text==AccessibleName) return;
+            animation.Stop();
+            message.Text=AccessibleName=text;
+            AccessibilityNotifyClients(AccessibleEvents.NameChange,-1);
+            Invalidate();
         }
         protected override void OnResize(EventArgs e) {
             base.OnResize(e);
@@ -1026,20 +1039,37 @@ partial class Dashboard : Form {
     BusyLine loading;
     BusyLine BeginRead(string text) {
         if(loading!=null) loading.Dispose();
-        return loading=new BusyLine(content,text+(grid.RowCount>0?"    ·    Showing previous results":""),D(36));
+        return loading=new BusyLine(content,text,D(36),grid.RowCount>0?"    ·    Showing previous results":"");
     }
 
-    async void LoadSection() {
+    Task<Obj> verificationRun;
+    async Task<Obj> WatchChecks(Task<Obj> run,BusyLine progress) {
+        while(!run.IsCompleted && !progress.IsDisposed) {
+            await Task.WhenAny(run,Task.Delay(400));
+            if(run.IsCompleted || progress.IsDisposed) break;
+            try { progress.Report(await Api("verification/progress")); }
+            catch(Exception) {
+                // Progress is optional. The original verification request owns the result or error.
+                break;
+            }
+        }
+        return await run;
+    }
+    async void LoadSection(bool verify=false) {
+        if(verify && verificationRun!=null && !verificationRun.IsCompleted) return;
         int id=++generation;
         string route=endpoints[page];
-        subtitle.Text="Reading…";
-        var progress=BeginRead(page=="Settings"?"Comparing configuration with saved values…":
+        bool checking=verify || (page=="Verification" && verificationRun!=null && !verificationRun.IsCompleted);
+        subtitle.Text=checking?"Verifying…":"Reading…";
+        if(checking) primary.Enabled=false;
+        var progress=BeginRead(checking?"Starting verification…":page=="Settings"?"Comparing configuration with saved values…":
             page=="Verification"?"Reading verification results…":page=="Backups"?"Checking backup inventory…":
             page=="Compose"?"Reading Compose projects…":page=="Media apps"?"Checking local media connections…":"Reading "+page+"…");
         try {
             object request=page=="History" && variableOwner!=""?new {target=variableOwner}:null;
             if(page=="Backups" && variableOwner!="") request=new {action="list",disk=variableOwner};
-            var result=await Api(route,request,true);
+            if(verify) verificationRun=Api(route,new {run=true});
+            var result=checking?await WatchChecks(verificationRun,progress):await Api(route,request,true);
             if(id!=generation || IsDisposed) return;
             if(page=="Compose") {
                 mappedEditors.Clear();
@@ -1052,9 +1082,14 @@ partial class Dashboard : Form {
         } catch(Exception ex) {
             if(id!=generation || IsDisposed) return;
             if(page=="Environment") { extra=new Obj(); Populate(); }
-            subtitle.Text="Unavailable";
-            footer.Text=ex is ApiError?ex.Message:"Cannot read "+page+". Check the local collector and refresh.";
-        } finally { progress.Dispose(); }
+            subtitle.Text=checking && grid.RowCount>0?"Previous results":"Unavailable";
+            footer.Text=ex is ApiError?ex.Message:checking && ex is OperationCanceledException?
+                "Verification timed out. Refresh to check for saved results.":"Cannot read "+page+". Check the local collector and refresh.";
+        } finally {
+            progress.Dispose();
+            if(checking && verificationRun!=null && verificationRun.IsCompleted) verificationRun=null;
+            if(checking && !IsDisposed && id==generation) Actions();
+        }
     }
     sealed class AlertSession {
         public string scope="";
@@ -1984,6 +2019,7 @@ partial class Dashboard : Form {
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         if(rotate) primary.Text="Review rotation";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && (rotate || increase || extra.Get("blocked")==null):r!=null || page=="Verification";
+        if(page=="Verification" && verificationRun!=null && !verificationRun.IsCompleted) primary.Enabled=false;
         if(page=="Settings" && variableOwner=="latency" && r!=null && r.record.Str("access")=="Read only") primary.Enabled=false;
         if(page=="Startup" && r!=null) {
             var item=r.record;

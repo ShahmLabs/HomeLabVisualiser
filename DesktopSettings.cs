@@ -383,13 +383,12 @@ partial class Dashboard {
     async void Run(string path, object request) {
         int id=generation;
         primary.Enabled=secondary.Enabled=false;
-        var progress=BeginRead(path=="verification"?"Running live verification checks…":path=="acknowledge"?
+        var progress=BeginRead(path=="acknowledge"?
             "Recording incident acknowledgement…":path=="backups"?"Processing the selected backup…":"Updating "+PageName(page)+"…");
         try {
             var result=await Api(path,request);
             if(id!=generation || IsDisposed) return;
-            if(path=="verification") { extra=result; Populate(); }
-            else if(path=="acknowledge") Reload(true);
+            if(path=="acknowledge") Reload(true);
             else if(path=="backups") Navigate("Backups",ownerId:variableOwner,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(id==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Request failed. Refresh to verify the outcome.";

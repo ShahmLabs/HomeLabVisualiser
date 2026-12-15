@@ -920,9 +920,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path in ("/api/topology", "/api/alerts", "/api/settings", "/api/notes", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification", "/api/windows/path/tools",
-                         "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry", "/api/deploy"):
+                         "/api/verification/progress", "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry", "/api/deploy"):
             if not self.authorized():
                 return self.send_error(401)
+            if self.path == "/api/verification/progress":
+                return self.respond(json.dumps(verification.RUN_PROGRESS).encode())
             if self.path == "/api/schedules":
                 try:
                     return self.respond(json.dumps(control.maintenance_schedules()).encode())

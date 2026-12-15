@@ -783,7 +783,7 @@ partial class Dashboard {
         review.Click+=async delegate {
             reset(null,null); ttl.Enabled=review.Enabled=false; status.Text="Checking CoreDNS over UDP and TCP…";
             try {
-                var result=await Api("dns/review",new {uid=id,sha256=node.Str("sha256"),ttl=(int)ttl.Value});
+                var result=await PopupRead(status,status.Text,"dns/review",new {uid=id,sha256=node.Str("sha256"),ttl=(int)ttl.Value});
                 if(form.IsDisposed) return;
                 routes.Items.AddRange(result.Items("routes"));
                 if(routes.Items.Count==0) routes.Items.Add("No matching proxy names found");
@@ -2840,12 +2840,12 @@ partial class Dashboard {
             foreach(Control c in form.Controls) if(c!=cancel && !(c is Label)) c.Enabled=false;
             try {
                 if(memoryEditor && sender==live) {
-                    var limits=await Api("memory/preview",new {uid=n.Str("uid"),values=result});
+                    var limits=await PopupRead(error,error.Text,"memory/preview",new {uid=n.Str("uid"),values=result});
                     if(!form.IsDisposed && form.Visible && await Confirm(form,caption,"memory",limits,"")) { form.Close(); Reload(true); }
                     return;
                 }
                 if(deployEditor) draft["recreate"]=sender==live;
-                var approval=await Api(route+"/preview",draft);
+                var approval=await PopupRead(error,error.Text,route+"/preview",draft);
                 if(form.IsDisposed || !form.Visible) return;
                 if(sender==trial && !approval.Map("plan").Yes("testAndRestore")) {
                     error.Text="The collector does not support temporary changes."; return;
@@ -3194,7 +3194,7 @@ partial class Dashboard {
             profile.Enabled=false;
             try {
                 string text=editors[0].Text,inputs=editors[2].Text;
-                var data=await Api("deploy/profiles",new {text=text,inputs=inputs});
+                var data=await PopupRead(status,"Reading saved profiles…","deploy/profiles",new {text=text,inputs=inputs});
                 if(form.IsDisposed || !profile.Visible) return;
                 if(editors[0].Text!=text || editors[2].Text!=inputs) { status.Text="Draft changed. Reopen Profile."; return; }
                 Action<Obj> pick=row=>{
@@ -3289,7 +3289,7 @@ partial class Dashboard {
         managed.Click+=async delegate {
             managed.Enabled=false;
             try {
-                var list=await Api("deploy");
+                var list=await PopupRead(status,"Reading saved stacks and recovery copies…","deploy");
                 if(form.IsDisposed) return;
                 var projects=list.Rows("projects").ToArray();
                 var copies=list.Rows("volumeBackups").ToArray();
@@ -3371,7 +3371,7 @@ partial class Dashboard {
             form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
             try {
                 if(selected==3) {
-                    var change=await Api("config/preview",new {@override=editors[3].Text,recreate=sender==replace});
+                    var change=await PopupRead(status,"Checking file ownership and service configuration…","config/preview",new {@override=editors[3].Text,recreate=sender==replace});
                     if(form.IsDisposed) return;
                     form.Enabled=true;
                     if(await Confirm(form,"Existing service · "+change.Map("plan").Str("name"),"config",change,"")) {
@@ -3383,7 +3383,7 @@ partial class Dashboard {
                 bool fromBackup=recovery!=null && recovery.ContainsKey("receipt");
                 object request=fromBackup?(object)new {backupReceipt=recovery.Get("receipt")}:recovery!=null?(object)new {recover=recovery.Str("name"),version=recovery.Get("version")}:sender==remove?(object)new {remove=remove.Tag}:
                     new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text,profileId=selectedProfile.Get("id")};
-                var approval=await Api("deploy/preview",request);
+                var approval=await PopupRead(status,status.Text,"deploy/preview",request);
                 if(form.IsDisposed) return;
                 form.Enabled=true;
                 var plan=approval.Map("plan");
@@ -3471,11 +3471,11 @@ partial class Dashboard {
             try {
                 if(sender==recovery) {
                     title.Text="Checking maintenance receipts, local images and archive checksums…";
-                    await Api("maintenance",new {run=true});
+                    await PopupRead(title,title.Text,"maintenance",new {run=true});
                     if(sheet.IsDisposed || !sheet.Visible) return;
                 }
                 title.Text="Comparing Docker with deployment files…";
-                var report=await Api("compose/survey",new {run=true});
+                var report=await PopupRead(title,title.Text,"compose/survey",new {run=true});
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 int matched=0,different=0,hashOnly=0,unknown=0;
                 foreach(var item in report.Rows("rows")) {
@@ -3561,7 +3561,7 @@ partial class Dashboard {
         evidence.Value="Named volume    ·    Restore unverified";
         context.Text="Checking databases and starting an offline copy in memory…";
         try {
-            var result=await Api("compose/check-save",new {uid=report.Str("uid")});
+            var result=await PopupRead(context,context.Text,"compose/check-save",new {uid=report.Str("uid")});
             if(sheet.IsDisposed) return;
             string detail=result.Str("status")=="Passed"
                 ?result.Str("files")+" files verified    ·    "+Capacity(result.Get("bytes"))+"    ·    "+result.Str("databases")+" databases passed"
@@ -3595,7 +3595,7 @@ partial class Dashboard {
         try {
             if(disk=="") {
                 context.Text="Checking recovery disks…";
-                var disks=(await Api("backups",new {action="disks"})).Rows("disks")
+                var disks=(await PopupRead(context,context.Text,"backups",new {action="disks"})).Rows("disks")
                     .Where(d=>d.Get("dockerDisk")!=null && d.Str("disk")!=d.Str("dockerDisk") && Directory.Exists(d.Str("folder"))).ToArray();
                 if(sheet.IsDisposed) return;
                 if(disks.Length==0) { context.Text="Create a visualizer recovery copy on a separate disk in Backups first."; return; }
@@ -3613,7 +3613,7 @@ partial class Dashboard {
             }
             string route=stack?"deploy/backup":"compose/save-backup";
             context.Text=stack?(check?"Restoring the saved files offline…":"Checking the service and its volumes…"):check?"Checking offline startup and Docker health…":"Checking the live save and estimating backup size…";
-            var result=await Api(route,stack?(object)new {action=check?"check":"plan",disk,project,service}:new {action=check?"check":"plan",disk,uid});
+            var result=await PopupRead(context,context.Text,route,stack?(object)new {action=check?"check":"plan",disk,project,service}:new {action=check?"check":"plan",disk,uid});
             if(sheet.IsDisposed) return;
             if(!check) {
                 sheet.Enabled=true;
@@ -3622,7 +3622,7 @@ partial class Dashboard {
                 }
                 sheet.Enabled=false;
                 context.Text=stack?"Encrypting and checking restored files…":"Encrypting and verifying offline startup…";
-                result=await Api(route,new {action="store",disk,plan=result.Map("plan"),fingerprint=result.Str("fingerprint")});
+                result=await PopupRead(context,context.Text,route,new {action="store",disk,plan=result.Map("plan"),fingerprint=result.Str("fingerprint")});
                 if(sheet.IsDisposed) return;
                 if(result.Str("outcome")!="Verified") { context.Text="Recovery required. Check History and the recovery folder."; return; }
             }
@@ -3693,10 +3693,10 @@ partial class Dashboard {
             try {
                 if(sender==recheck) {
                     sheet.Controls["Context"].Text="Refreshing maintenance evidence and checking the deployment map…";
-                    await Api("maintenance",new {run=true});
+                    await PopupRead(sheet.Controls["Context"],sheet.Controls["Context"].Text,"maintenance",new {run=true});
                     if(sheet.IsDisposed || !sheet.Visible) return;
                 }
-                report=await Api("compose/review",draft);
+                report=await PopupRead(sheet.Controls["Context"],"Comparing saved configuration with Docker…","compose/review",draft);
                 if(sheet.IsDisposed || !sheet.Visible) return;
                 var model=report.Map("model");
                 var checks=model.Map("checks");

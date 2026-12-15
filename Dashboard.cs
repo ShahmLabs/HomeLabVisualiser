@@ -1130,6 +1130,10 @@ partial class Dashboard : Form {
             base.Dispose(disposing);
         }
     }
+    async Task<Obj> PopupRead(Control area,string text,string route,object body=null) {
+        using(var progress=new BusyLine(area,text,area is Label?area.ClientSize.Height:Math.Min(area.ClientSize.Height,D(40))))
+            return await Api(route,body);
+    }
     BusyLine loading;
     BusyLine BeginRead(string text) {
         if(loading!=null) loading.Dispose();

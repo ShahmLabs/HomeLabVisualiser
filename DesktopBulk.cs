@@ -127,7 +127,7 @@ partial class Dashboard {
             else note.Text="No preferences with verified, unchanged sources.";
             f.Shown+=async delegate {
                 try {
-                    var data=await Api("profiles");
+                    var data=await PopupRead(statusLine,"Loading saved profiles…","profiles");
                     if(!f.Visible) return;
                     profiles=data.Rows("profiles").OrderBy(p=>p.Str("name")).ToArray();
                     if(profiles.Length>0) {
@@ -141,7 +141,7 @@ partial class Dashboard {
                 key.Enabled=value.Enabled=table.Enabled=preview.Enabled=false;
                 statusLine.Text="Checking the selected services and Compose syntax…";
                 try {
-                    var approval=await Api("compose/preview",targets.Length==1?(object)targets[0]:new {changes=targets});
+                    var approval=await PopupRead(statusLine,statusLine.Text,"compose/preview",targets.Length==1?(object)targets[0]:new {changes=targets});
                     if(!f.Visible) return;
                     string caption="Stage "+(targets.Length==1?ComposeName(targets[0].Str("target")):targets.Length+" services");
                     if(await Confirm(f,caption,"compose",approval,"Save local overrides. No deployment or restart.")) {

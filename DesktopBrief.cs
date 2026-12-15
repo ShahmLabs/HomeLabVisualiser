@@ -163,13 +163,13 @@ partial class Dashboard {
                 try {
                     if(sender==run) {
                         var selected=models[model.SelectedIndex];
-                        var answer=await Api("explain",new {id=uid,topic=keys[topic.SelectedIndex],
+                        var answer=await PopupRead(statusLine,statusLine.Text,"explain",new {id=uid,topic=keys[topic.SelectedIndex],
                             model=selected.Str("name"),digest=selected.Str("digest"),endpoint=endpoint.SelectedIndex==0?"loopback":"https",
                             fingerprint=data.Str("fingerprint"),refresh=result!=null});
                         if(!f.Visible) return;
                         result=answer;
                     } else {
-                        var context=await Api("brief",new {id=uid});
+                        var context=await PopupRead(statusLine,statusLine.Text,"brief",new {id=uid});
                         if(!f.Visible) return;
                         data=context; result=null;
                         stamp.Text=data.Str("source")+"   ·   "+When(data.Get("observed"))+(data.Yes("current")?"":"   ·   Stale");

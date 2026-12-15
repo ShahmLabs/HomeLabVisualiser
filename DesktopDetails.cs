@@ -82,7 +82,7 @@ partial class Dashboard {
                 context.Text="Reading Docker…"; status.Text="";
                 logs.Rows.Clear(); checks.Rows.Clear();
                 try {
-                    var report=await Api("container-logs",new {uid=id});
+                    var report=await PopupRead(context,context.Text,"container-logs",new {uid=id});
                     if(f.IsDisposed) return;
                     status.Text=Sentence(report.Str("health"));
                     status.ForeColor=status.Text=="Healthy"?Sea:status.Text=="Unhealthy"?Amber:Ink;
@@ -798,7 +798,7 @@ partial class Dashboard {
             table.Rows.Clear();
             Fact(table,"Scheduler","Checking scheduled tasks and the WUD runner…");
             try {
-                var data=await Api("maintenance",new {check="waits"});
+                var data=await PopupRead(table,"Checking scheduled tasks and the WUD runner…","maintenance",new {check="waits"});
                 if(form.IsDisposed || table.IsDisposed) return;
                 table.Rows.Clear();
                 if(data.Num("reportedAt")!=node.Num("finished")) {
@@ -867,7 +867,7 @@ partial class Dashboard {
             table.Rows.Clear();
             Fact(table,"AWAC","Reading controller status and telemetry…");
             try {
-                var data=await Api("maintenance",new {check="whispersubs"});
+                var data=await PopupRead(table,"Reading controller status and telemetry…","maintenance",new {check="whispersubs"});
                 if(form.IsDisposed || table.IsDisposed) return;
                 var task=data.Map("task");
                 var history=data.Map("history");

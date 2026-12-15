@@ -1054,9 +1054,13 @@ MEMORY_KEYS = ("mem_limit","memswap_limit")
 MEMORY_CHOICES = tuple(f"{n}m" for n in (*range(128,1025,64),*range(1152,3073,128),4096,6144,8192))
 
 
-def memory_limits(spec):
+def memory_choices(target):
+    return ("64m",*MEMORY_CHOICES) if target in ("compose/rustdesk/hbbs","compose/rustdesk/hbbr") else MEMORY_CHOICES
+
+
+def memory_limits(spec,target=None):
     values = {key:spec.get(key) for key in MEMORY_KEYS}
-    if (any(v not in MEMORY_CHOICES for v in values.values()) or
+    if (any(v not in memory_choices(target) for v in values.values()) or
             mapping.memory_bytes(values["mem_limit"])>mapping.memory_bytes(values["memswap_limit"])):
         raise ValueError("Choose a supported RAM limit and a combined RAM and swap limit at least as large.")
     return values
@@ -1231,18 +1235,42 @@ def dashboarr_policy(raw):
     return matches[0].decode().strip('"')
 
 
-def mapped_restart(text,service,policy=None):
+def mapped_fields(text,service):
     import yaml
+    try:
+        node = yaml.compose(text,Loader=yaml.SafeLoader)
+        for key in ("services",service):
+            node = {k.value:v for k,v in node.value}[key]
+        return {k.value:v for k,v in node.value}
+    except yaml.YAMLError:
+        raise ValueError("Cannot locate literal service settings.") from None
+
+
+def mapped_memory(text,service,values):
+    doc = compose_document(text)
+    spec = doc["services"][service]
+    before = {k:spec[k] for k in MEMORY_KEYS}
+    if before==values:
+        raise ValueError("Memory limits already match.")
+    fields = mapped_fields(text,service)
+    for key in sorted(MEMORY_KEYS,key=lambda k:fields[k].start_mark.index,reverse=True):
+        start,end = fields[key].start_mark.index,fields[key].end_mark.index
+        raw = text[start:end]
+        if raw not in (before[key],json.dumps(before[key])):
+            raise ValueError
+        text = text[:start]+(json.dumps(values[key]) if raw.startswith('"') else values[key])+text[end:]
+    spec.update(values)
+    if compose_document(text)!=doc:
+        raise ValueError
+    return before,text.encode()
+
+
+def mapped_restart(text,service,policy=None):
     doc = compose_document(text)
     old = doc["services"][service]["restart"]
     if old not in POLICIES:
         raise ValueError
-    try:
-        node = yaml.compose(text,Loader=yaml.SafeLoader)
-        for key in ("services",service,"restart"):
-            node = {k.value:v for k,v in node.value}[key]
-    except yaml.YAMLError:
-        raise ValueError("Cannot locate a literal restart policy.") from None
+    node = mapped_fields(text,service)["restart"]
     start,end = node.start_mark.index,node.end_mark.index
     is_json = text.lstrip().startswith("{")
     if text[start:end]!=(json.dumps(old) if is_json or old=="no" else old):
@@ -1348,10 +1376,14 @@ def file_services(db,rows):
             if paths[0]!=mapping.REVIEW_PROJECTS[project] or paths[0].stat().st_nlink!=1:
                 continue
             limits = {}
+            memory_layers = []
             for i,path in enumerate(paths):
                 text,stamp = network.read_config(path)
                 doc = compose_document(text)
                 mapping.yaml_inputs(doc,project)
+                spec = doc["services"].get(service,{})
+                if spec.keys() & set(MEMORY_KEYS):
+                    memory_layers.append((i,spec))
                 if name=="wud/wud":
                     env = doc["services"].get(service,{}).get("environment",{})
                     if (i==2 and path==paths[0].with_name("compose.bi-daily-only.yaml") and
@@ -1378,6 +1410,16 @@ def file_services(db,rows):
         item = services[target]
         if item.get("uid")==uid and item["owner"].get("files")==[str(p) for p in paths]:
             item.update(mappedPolicy=True,fileRestartPolicy=policy)
+            if (len(memory_layers)==1 and memory_layers[0][0]==(1 if project=="local-monitoring" else 0)
+                    and not row[23] and not row[28] and
+                    all(type(v)==int and v>0 and v%1048576==0 for v in row[20:22])):
+                index,spec = memory_layers[0]
+                running = {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])}
+                try:
+                    item.update(memoryLayer=index,fileMemory=memory_limits(spec,target),
+                                runningMemory=memory_limits(running,target),memoryChoices=memory_choices(target))
+                except ValueError:
+                    pass
             saved = {k:v for k,v in limits.items() if k in item["observed"]}
             if saved:
                 item.update(fileValues=saved,fileLayer=2,fileDifferences=[k for k,v in saved.items() if item["observed"][k]!=v])
@@ -1821,13 +1863,15 @@ def file_plan(db,draft,restore=None):
     if probe:
         values = draft["values"]
     if memory:
-        values = memory_limits(draft["values"])
+        values = memory_limits(draft["values"],target)
     _,project,service = target.split("/")
     yaml_policy = target==DASHBOARR and item.get("policyOnly") and policy
     mapped_policy = policy and item.get("mappedPolicy")
+    mapped_memory_edit = memory and "memoryLayer" in item
     limits = target=="compose/wud/wud" and not policy and item.get("fileLayer")==2 and values.keys()<=item["fileValues"].keys()
+    mapped_edit = limits or mapped_policy or mapped_memory_edit
     proxy = target==PROXY and "fileRestartPolicy" in item
-    if not proxy and not limits and not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
+    if not proxy and not mapped_edit and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if probe and not probe_schedule(row):
@@ -1844,10 +1888,14 @@ def file_plan(db,draft,restore=None):
     last = control.latest(db,key)
     control.check_recovery(last,"set")
     paths = proxy_files(item) if proxy else [Path(p) for p in item["owner"]["files"]]
-    index = item["fileLayer"] if limits else 0
+    index = item["memoryLayer"] if mapped_memory_edit else item["fileLayer"] if limits else 0
     path = paths[index]
     if proxy:
         expected = mapping.ROOTS[0]/"nginx-proxy-manager"/"compose.yaml"
+    elif mapped_memory_edit:
+        expected = mapping.REVIEW_PROJECTS[project]
+        if index==1 and project=="local-monitoring":
+            expected = expected.with_name("compose.security.yaml")
     elif limits:
         expected = mapping.REVIEW_PROJECTS["wud"].with_name("compose.bi-daily-only.yaml")
     else:
@@ -1874,8 +1922,10 @@ def file_plan(db,draft,restore=None):
                 raise ValueError
             model = mapping.project_config(project,paths[:3])
             hashes = mapping.project_config(project,paths[:3],hashes=True)
-        elif limits or mapped_policy:
-            if limits:
+        elif mapped_edit:
+            if mapped_memory_edit:
+                before,candidate = mapped_memory(original.decode(),service,values)
+            elif limits:
                 before,candidate = wud_limits(original.decode(),values)
             else:
                 before,candidate = mapped_restart(original.decode(),service,values["restart"])
@@ -1899,7 +1949,7 @@ def file_plan(db,draft,restore=None):
         def normalized(entries):
             if probe:
                 return compose_probe(entries)
-            return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory else entries
+            return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory and not mapped_memory_edit else entries
         if alias:
             networks = {"Omitted":{"local-ai-network":None},"Included":FLARE_NETWORKS["Included"]}
             if unresolved or spec["networks"]!=networks[before["flareAlias"]]:
@@ -1908,7 +1958,7 @@ def file_plan(db,draft,restore=None):
                 raise ValueError
             spec["networks"] = networks[values["flareAlias"]]
         else:
-            if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
+            if (unresolved and not mapped_edit) or any(settings.get(k)!=v for k,v in normalized(before).items()):
                 raise ValueError
             settings.update(normalized(values))
         runtime = paths[:3] if proxy else paths
@@ -1933,7 +1983,7 @@ def file_plan(db,draft,restore=None):
                 running=(flare_alias(row,rows) if alias else probe_schedule(row) if probe else
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
-                creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
+                creationMatches=None if mapped_edit and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
     if proxy:
         if recreate:
             raise ValueError("Reconcile the proxy port override with the deployment map before recreation.")
@@ -2168,11 +2218,17 @@ def restart_preview(db,request,restore=None):
     return dict(plan=plan,fingerprint=sign({"restart":plan}))
 
 
-def memory_state(uid):
+def memory_state(db,uid):
     rows = docker()
     identity,policy,state,health = service_state(uid,rows=rows)
     row = next(r for r in rows if "container:"+r[0]==uid)
     target = "compose/"+identity["target"].split("/",1)[1]
+    if target[8:] in MAPPED_RUNTIME:
+        item = file_services(db,rows).get(target,{})
+        if item.get("uid")!=uid or "memoryLayer" not in item or state!="running":
+            raise ValueError("Check mapped service health, ownership and explicit memory limits.")
+        identity.update(target="memory/"+target[8:],source=item["source"],policy=policy,saved=item["fileMemory"])
+        return identity,item["runningMemory"],health=="healthy"
     item = mapping.bindings(rows).get(target,{})
     if (item.get("uid")!=uid or not canonical_service(target,item.get("policy"),item["owner"]["state"])
             or row[23] or row[28] or state!="running" or not re.fullmatch("[0-9a-f]{64}",row[0])
@@ -2217,8 +2273,8 @@ def memory_preview(db,request,restore=None):
     if set(request)!={"uid","values"} or not isinstance(request["values"],dict) or set(request["values"])!=set(MEMORY_KEYS):
         raise ValueError("Choose both Docker memory limits.")
     check_locks(preview=True)
-    after = memory_limits(request["values"])
-    identity,before,healthy = memory_state(request["uid"])
+    identity,before,healthy = memory_state(db,request["uid"])
+    after = memory_limits(request["values"],"compose/"+identity["target"][7:])
     if not healthy or after==before:
         raise ValueError("Choose different limits on a healthy container.")
     if restore and (identity!=restore["identity"] or before!=restore["after"]):
@@ -2239,7 +2295,8 @@ def restart_apply(db,approval):
 
 
 def runtime_apply(db,approval,scope):
-    read = memory_state if scope=="memory" else restart_state
+    def read(uid):
+        return memory_state(db,uid) if scope=="memory" else restart_state(uid)
     plan,fp = approval.get("plan"),approval.get("fingerprint")
     if not isinstance(plan,dict) or sign({scope:plan})!=fp or approval.get("confirm")!=plan["name"]:
         raise ValueError("Confirm the exact container and fingerprint.")

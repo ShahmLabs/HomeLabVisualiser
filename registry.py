@@ -684,7 +684,7 @@ def read(db, docker, snapshot, variables_only=False):
                     for key,value in item.get("fileMemory",{}).items():
                         running = item["runningMemory"][key]
                         field("config","limits/"+target[8:],key,target.split("/")[-1],"Compose limits",
-                              item["owner"]["files"][0],"Saved limits apply on recreation. Lower limits can stop the service.",
+                              item["owner"]["files"][item.get("memoryLayer",0)],"Saved limits apply on recreation. Lower limits can stop the service.",
                               item,containerUid=item["uid"],stored=value,effective=running,choices=item["memoryChoices"],
                               status="Matches" if value==running else "File differs")
             for target,item in sorted(services.items()):

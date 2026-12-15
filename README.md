@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.347
+# Homelab Visualizer 0.348
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -201,6 +201,8 @@ Use Compose → Review all for an on-demand comparison of running services with 
 The collector serves API responses only. Earlier browser assets remain in the source repository and are excluded from the Windows package.
 
 ## Monitoring
+
+**Disconnected** means the dashboard lost contact with its collector. Previously observed values are stale. If the collector exited unexpectedly, use `homelab_start` through MCP or reopen Homelab Visualizer from the Start menu. An open dashboard reconnects when a new session becomes available. An intentional collector stop remains in effect until you start it again.
 
 **Storage full · Scan paused** means the collector ran out of storage or SQLite reached its size limit. The dashboard marks the last published inventory stale and MCP reports `collectorError` in `homelab_status`. Check free space on the inventory drive. The collector retries after 15 seconds and clears the warning after a successful scan.
 

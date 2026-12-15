@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.347
+# Homelab Visualizer 0.348
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,11 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.348 preview
+
+- Disconnecting from the collector now immediately marks Overview counts, host readings and inventory states stale. A forced exit of the portable collector preserved all 14 snapshots and passed SQLite integrity checks. After `homelab_start` restarted collection, the same window reconnected and displayed the new scan.
+- A full SQLite inventory now leaves the last published readings visibly stale. The dashboard keeps the storage warning through retries. MCP reports the collector error even if activity queries also fail. An in-memory SQLite page limit reproduced the write failure, rollback and recovery without filling a physical drive.
 
 ## 0.347 preview
 

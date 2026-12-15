@@ -2838,7 +2838,7 @@ partial class Dashboard {
             form.Text="Deploy Compose project"+(row==null?"":"   ·   Profile   "+row.Str("name"));
         };
         const string newHint="Imports create a separate hv- stack. Use local images, named volumes and loopback ports. Keep secrets out.";
-        const string existingHint="Use name and one service under services. Include only the settings to change. Review file leaves Docker running. Recreation interrupts requests.";
+        const string existingHint="Choose services from one project. Review file saves them together. Review recreation replaces one supported media service and interrupts requests.";
         var status=Caption(newHint,TextFont,Hint);
         var managed=Command(form,"Saved stacks",420,16,136);
         var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
@@ -2884,14 +2884,23 @@ partial class Dashboard {
             var fields=service.Map("fileValues");
             if(fields.Count==0 && !service.ContainsKey("fileRestartPolicy")) continue;
             string[] id=pair.Key.Split('/');
-            string template="name: "+Json.Encode(id[1])+"\r\nservices:\r\n  "+Json.Encode(id[2])+":\r\n";
+            string header="name: "+Json.Encode(id[1])+"\r\nservices:\r\n";
+            string template="  "+Json.Encode(id[2])+":\r\n";
             if(fields.Count>0) template+="    environment:\r\n"+String.Join("",fields.OrderBy(p=>p.Key).Select(
                 p=>"      "+p.Key+": "+Json.Encode(p.Value)+"\r\n"));
             else template+="    restart: "+Json.Encode(service.Str("fileRestartPolicy"))+"\r\n";
             services.Items.Add(ComposeName(pair.Key)).Click+=delegate {
-                if(editors[3].TextLength>0 && MessageBox.Show(form,"Replace the existing service draft?",id[2],
+                var box=editors[3];
+                if(box.Text.StartsWith(header,StringComparison.Ordinal) && (id[1]=="unowned-services" || id[1]=="standalone-migration")) {
+                    if(box.Lines.Contains("  "+Json.Encode(id[2])+":")) { status.Text="Already included. Edit the existing service entry."; return; }
+                    if(box.TextLength+template.Length+2>box.MaxLength) { status.Text="The shared document would exceed 16,384 characters."; return; }
+                    box.AppendText((box.Text.EndsWith("\n")?"":"\r\n")+template);
+                    status.Text="Keep only changed settings for each service. Choose Review file to check the shared change.";
+                    return;
+                }
+                if(box.TextLength>0 && MessageBox.Show(form,"Replace the existing service draft?",id[2],
                     MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
-                editors[3].Text=template;
+                box.Text=header+template;
                 status.Text="Saved file values. Keep only the settings you want to change. Review file checks the current service and all deployment layers.";
             };
         }
@@ -3682,6 +3691,7 @@ partial class Dashboard {
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
                 (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
+        if(plan.ContainsKey("members")) target=(reconcile?"Review recovery":"Shared Compose file")+"    ·    "+plan.Items("members").Length+" services";
         if(plan.Str("target")=="config/photoprism/options")
             target=(reconcile?"Review recovery":"Thumbnail sizes")+"    ·    options.yml";
         if(plan.ContainsKey("archive")) {
@@ -3806,10 +3816,13 @@ partial class Dashboard {
             }
         } else if(route=="config") {
             changes.Columns[0].FillWeight=180;
-            foreach(string key in plan.Map("after").Keys)
-                if(key=="restart") changes.Rows.Add("Restart policy",PolicyName(plan.Map("before").Str(key)),PolicyName(plan.Map("after").Str(key)),PolicyName(plan.Map("running").Str(key)));
-                else if(key=="mem_limit" || key=="memswap_limit") changes.Rows.Add(LabelFor(key),LimitValue(key,plan.Map("before").Get(key)),LimitValue(key,plan.Map("after").Get(key)),LimitValue(key,plan.Map("running").Get(key)));
-                else changes.Rows.Add(LabelFor(key),plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
+            foreach(string field in plan.Map("after").Keys) {
+                var parts=field.Split('/');
+                string key=parts.Last();
+                string label=(parts.Length==2?ServiceName(parts[0])+" · ":"")+(key=="restart"?"Restart policy":LabelFor(key));
+                Func<string,string> display=column=>key=="restart"?PolicyName(plan.Map(column).Str(field)):LimitValue(key,plan.Map(column).Get(field));
+                changes.Rows.Add(label,display("before"),display("after"),display("running"));
+            }
             Fact(exact,"File",Path.GetFileName(plan.Str("path")));
             Fact(exact,"File order",plan.Str("fileChain"));
             bool saved=plan.ContainsKey("savedReceipt");
@@ -3847,8 +3860,9 @@ partial class Dashboard {
             }
             if(plan.Str("target")=="config/photoprism/options")
                 impact="Saves options.yml and checks PhotoPrism configuration. No restart or rebuild. The running process may still use earlier settings.";
-            if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
-            if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";
+            if(plan.ContainsKey("members")) impact="One shared file will change. Running containers stay unchanged. History restores the group together while all service identities and files match.";
+            if(plan.Map("after").Keys.Any(k=>k=="interval" || k.EndsWith("/interval"))) impact+=" Longer intervals can delay detection.";
+            if(plan.Map("after").Keys.Any(k=>k=="mem_limit" || k.EndsWith("/mem_limit"))) impact+=" Lower limits can stop the service on recreation.";
             if(reconcile) {
                 Fact(exact,"Interrupted receipt",plan.Str("recoveryReceipt"));
                 Fact(exact,"Observed SHA-256",plan.Str("observed"));
@@ -4241,7 +4255,7 @@ partial class Dashboard {
         approve.Enabled=changes.RowCount>0;
         if(route=="deploy" || route=="restart" || route=="power" || route=="config" || route=="memory" || repair) {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power" || reconcile?"":" Failed checks trigger rollback when safe.");
-            var confirm=new TextBox {AccessibleName=repair?"Confirm task name":route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
+            var confirm=new TextBox {AccessibleName=repair?"Confirm task name":route=="config" && !plan.ContainsKey("members")?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
             approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":plan.ContainsKey("volumeBackup")?"Restore copy":repair?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;

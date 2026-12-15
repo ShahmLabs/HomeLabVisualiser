@@ -2304,25 +2304,30 @@ def saved_media(db):
                 data = text.encode()
             if plan["path"]!=str(path) or hashlib.sha256(data).hexdigest()!=plan["proposed"]:
                 break
-            name = plan["name"]
+            parts = plan.get("members",[plan])
             if "savedReceipt" not in plan:
-                actual,data = patch_preferences(data,name,plan["before"])
-                if actual!=plan["after"] or hashlib.sha256(data).hexdigest()!=plan["sha256"]:
+                for part in parts:
+                    actual,data = patch_preferences(data,part["name"],part["before"])
+                    if actual!=part["after"]:
+                        raise ValueError
+                if hashlib.sha256(data).hexdigest()!=plan["sha256"]:
                     break
-            if name in MEDIA_MODELS and name not in closed:
-                latest = saves.get(name)
-                if ("recreate" in plan or not media_fields(plan["after"].keys()) or
-                        latest and (not media_fields(plan["after"].keys()|latest["after"].keys()) or
-                                    any(plan[k]!=latest[k] for k in ("uid","layers","serviceTarget")))):
-                    closed.add(name)
-                elif latest is None:
-                    saves[name] = dict(plan,savedReceipts=[rid])
-                else:
-                    # Walk back to Docker's original values, keeping the newest edit to each field.
-                    latest["before"].update(plan["before"])
-                    latest["after"] = {**plan["after"],**latest["after"]}
-                    latest["running"] = {**plan["running"],**latest["running"]}
-                    latest["savedReceipts"].append(rid)
+            for plan in parts:
+                name = plan["name"]
+                if name in MEDIA_MODELS and name not in closed:
+                    latest = saves.get(name)
+                    if ("recreate" in plan or not media_fields(plan["after"].keys()) or
+                            latest and (not media_fields(plan["after"].keys()|latest["after"].keys()) or
+                                        any(plan[k]!=latest[k] for k in ("uid","layers","serviceTarget")))):
+                        closed.add(name)
+                    elif latest is None:
+                        saves[name] = dict(plan,savedReceipts=[rid])
+                    else:
+                        # Walk back to Docker's original values, keeping the newest edit to each field.
+                        latest["before"].update(plan["before"])
+                        latest["after"] = {**plan["after"],**latest["after"]}
+                        latest["running"] = {**plan["running"],**latest["running"]}
+                        latest["savedReceipts"].append(rid)
             if closed.issuperset(MEDIA_MODELS):
                 break
         except (OSError,ValueError,TypeError,KeyError,AttributeError):
@@ -2543,12 +2548,17 @@ def existing_override(request,services):
     except (ValueError,TypeError,RecursionError,OverflowError):
         raise ValueError("Check the override syntax and duplicate keys.") from None
     if (not isinstance(doc,dict) or doc.keys()!={"name","services"} or not isinstance(doc["name"],str)
-            or not isinstance(doc["services"],dict) or len(doc["services"])!=1):
-        raise ValueError("Specify the exact project name and one existing service.")
-    service,spec = next(iter(doc["services"].items()))
-    target = f"compose/{doc['name']}/{service}"
+            or not isinstance(doc["services"],dict) or not 1<=len(doc["services"])<=6):
+        raise ValueError("Specify the exact project name and one to six existing services.")
+    if recreate and len(doc["services"])!=1:
+        raise ValueError("Save the shared file first. Review recreation one service at a time.")
+    return [override_service(doc["name"],name,spec,services,recreate) for name,spec in doc["services"].items()]
+
+
+def override_service(project,service,spec,services,recreate):
+    target = f"compose/{project}/{service}"
     item = services.get(target)
-    if "/" in doc["name"] or "/" in service or not item or not item.get("uid"):
+    if "/" in project or "/" in service or not item or not item.get("uid"):
         raise ValueError("Select a registered project and service with a verified file editor.")
     if not isinstance(spec,dict) or not spec:
         raise ValueError("The service must specify settings to change.")
@@ -2572,7 +2582,56 @@ def existing_override(request,services):
     return dict(target=target,source=item["source"],version=item.get("version",0),values=values,recreate=recreate)
 
 
-def file_plan(db,draft,restore=None):
+def shared_file_plan(db,drafts,rows,services,restore=None):
+    # Prove every service edit independently against the same input, then verify the combined model.
+    members = []
+    for draft in drafts:
+        target = draft["target"]
+        _,project,name = target.split("/")
+        if project not in ("unowned-services","standalone-migration") or draft.get("recreate"):
+            raise ValueError("Group only file changes in a shared canonical project.")
+        part,raw,edited,chain,model,hashes = file_plan(db,draft,snapshot=(rows,services))
+        if Path(part["path"])!=chain[0] or chain[0]!=mapping.ROOTS[0]/project/"compose.canonical.json":
+            raise ValueError("Each service must use the same canonical base file.")
+        if not members:
+            paths,stamps,original,candidate,combined = chain,hashes,raw,edited,model
+        else:
+            if paths!=chain or stamps!=hashes or raw!=original or part["version"]!=members[0]["version"]:
+                raise ValueError("The services do not share the same file revision and override order.")
+            before,candidate = patch_preferences(candidate,name,part["after"])
+            if before!=part["before"]:
+                raise ValueError("The service changed during review.")
+            combined["services"][name] = model["services"][name]
+        members.append(part)
+    if (mapping.project_config(project,paths,replacement=candidate.decode())!=combined
+            or [network.read_config(p)[1] for p in paths]!=stamps):
+        raise ValueError("The shared override changed unrelated settings or the files changed during review.")
+    proposed = hashlib.sha256(candidate).hexdigest()
+    for part in members:
+        part["proposed"] = proposed
+    first = members[0]
+    if restore and (restore["sha256"]!=proposed or restore["proposed"]!=stamps[0] or restore["layers"]!=first["layers"]
+                    or [m["uid"] for m in restore["members"]]!=[m["uid"] for m in members]):
+        raise ValueError("A service or shared file changed. Review the current project.")
+    plan = dict(target=first["target"],scope="config",serviceTarget="compose/"+project,name=project,
+                version=first["version"],path=first["path"],layers=first["layers"],fileChain=first["fileChain"],
+                sha256=stamps[0],proposed=proposed,members=members,siblings=len(combined["services"])-len(members),
+                creationMatches=all(m["creationMatches"] for m in members))
+    for field in ("before","after","running"):
+        plan[field] = {m["name"]+"/"+key:v for m in members for key,v in m[field].items()}
+    return plan,original,candidate,paths,combined,stamps
+
+
+def file_plan(db,draft,restore=None,*,snapshot=None):
+    if restore and "members" in restore:
+        rows = docker()
+        services = file_services(db,rows)
+        drafts = []
+        for member in restore["members"]:
+            target = member["serviceTarget"]
+            item = services.get(target,{})
+            drafts.append(dict(target=target,source=item.get("source"),version=item.get("version",0),values=member["before"]))
+        return shared_file_plan(db,drafts,rows,services,restore)
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.CPU_TARGET:
         return cpu_alias_plan(db,docker(),draft,restore)
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.POCKET_TARGET:
@@ -2586,10 +2645,16 @@ def file_plan(db,draft,restore=None):
                 or draft.get("target")!=prior["serviceTarget"] or draft.get("values")!=prior["after"]):
             raise ValueError("Select the latest verified save for this service and its exact settings.")
         restore = prior
-    rows = docker()
-    services = file_services(db,rows)
+    if snapshot is None:
+        rows = docker()
+        services = file_services(db,rows)
+    else:
+        rows,services = snapshot
     if draft and "override" in draft:
-        draft = existing_override(draft,services)
+        drafts = existing_override(draft,services)
+        if len(drafts)>1:
+            return shared_file_plan(db,drafts,rows,services)
+        draft = drafts[0]
     if (restore and restore["target"]==PHOTO_TARGET or not restore and draft.get("target")==PHOTO_SERVICE
             and isinstance(draft.get("values"),dict) and draft["values"].keys() & PHOTO_FIELDS.keys()):
         if PHOTO_SERVICE not in services:
@@ -2812,6 +2877,18 @@ def file_recovery(db,request):
     rows = docker()
     pocket = prior["serviceTarget"]==mapping.POCKET_TARGET
     services = mapping.registry(db,rows,review=True) if pocket or prior["serviceTarget"]==mapping.CPU_TARGET else file_services(db,rows)
+    if "members" in prior:
+        evidence = [recover_member(m,rows,services,record[0],rid,request,False) for m in prior["members"]]
+        result,_,paths,stamps = evidence[0]
+        if any(chain!=paths or hashes!=stamps for _,_,chain,hashes in evidence):
+            raise ValueError("The shared file evidence changed. Check each service.")
+        result.update({key:prior[key] for key in ("members","name","serviceTarget","before","after","running","siblings","creationMatches")})
+        result.pop("uid")
+        return result,prior,paths,stamps
+    return recover_member(prior,rows,services,record[0],rid,request,pocket)
+
+
+def recover_member(prior,rows,services,target,rid,request,pocket):
     item = services.get(prior["serviceTarget"],{})
     row = next((r for r in rows if "container:"+r[0]==item.get("uid")),None)
     if pocket:
@@ -2820,7 +2897,7 @@ def file_recovery(db,request):
         raise ValueError("Check the original Compose service and its health.")
     proxy = prior["serviceTarget"]==PROXY
     paths = proxy_files(item) if proxy else list(map(Path,item["files"] if pocket else item["owner"]["files"]))
-    photo = record[0]==PHOTO_TARGET
+    photo = target==PHOTO_TARGET
     if photo:
         _,_,values = photo_options(row,item)
         check_photo_options(row,item,values)
@@ -2868,7 +2945,7 @@ def file_recovery(db,request):
                {k:item["observed"].get(k) for k in keys})
     if running!=(prior["after"] if saved and proof and not waiting else prior["running"]):
         raise ValueError("Running settings changed. Review Docker before recovery.")
-    result = dict(target=record[0],scope="config",action="reconcile",name=row[7],serviceTarget=prior["serviceTarget"],
+    result = dict(target=target,scope="config",action="reconcile",name=row[7],serviceTarget=prior["serviceTarget"],
                   recoveryReceipt=rid,receiptFingerprint=request["fingerprint"],uid=item["uid"],path=str(path),
                   sha256=prior["sha256"],proposed=prior["proposed"],layers=prior["layers"],fileChain=prior["fileChain"],
                   before=prior["before"],after=prior["after"],observed=stamp,fileOnly=waiting,
@@ -2906,6 +2983,22 @@ def file_preview(db,draft,restore=None):
     return dict(plan=plan,fingerprint=sign({"config":plan}))
 
 
+def recheck_file(db,plan):
+    draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
+    if "recreate" in plan:
+        draft["recreate"] = True
+    if "savedReceipt" in plan:
+        draft["savedReceipt"] = plan["savedReceipt"]
+    rollback = None
+    if (plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
+            or plan["after"].get("httpProbe")=="Absent"):
+        last = control.latest(db,plan["target"])
+        if not last or last[0]!=plan["version"]:
+            raise ValueError("The configuration receipt changed.")
+        rollback = json.loads(last[1])
+    return file_plan(db,draft,rollback)
+
+
 def file_apply(db,approval):
     plan,fp = approval.get("plan"),approval.get("fingerprint")
     if not isinstance(plan,dict) or sign({"config":plan})!=fp or approval.get("confirm")!=plan["name"]:
@@ -2917,19 +3010,14 @@ def file_apply(db,approval):
             check_locks(locks)
             if plan.get("action")=="reconcile":
                 return reconcile_file(db,plan,fp)
-            draft = dict(target=plan["serviceTarget"],values=plan["after"],source=plan["source"],version=plan["draftVersion"])
-            if "recreate" in plan:
-                draft["recreate"] = True
-            if "savedReceipt" in plan:
-                draft["savedReceipt"] = plan["savedReceipt"]
-            rollback = None
-            if (plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
-                    or plan["after"].get("httpProbe")=="Absent"):
-                last = control.latest(db,plan["target"])
-                if not last or last[0]!=plan["version"]:
-                    raise ValueError("The configuration receipt changed.")
-                rollback = json.loads(last[1])
-            checked,original,candidate,paths,model,stamps = file_plan(db,draft,rollback)
+            if "members" in plan:
+                rows = docker()
+                drafts = [dict(target=m["serviceTarget"],values=m["after"],source=m["source"],version=m["draftVersion"])
+                          for m in plan["members"]]
+                reviewed = shared_file_plan(db,drafts,rows,file_services(db,rows))
+            else:
+                reviewed = recheck_file(db,plan)
+            checked,original,candidate,paths,model,stamps = reviewed
             if dict(checked,nonce=plan["nonce"],expires=plan["expires"])!=plan:
                 raise ValueError("The file or service changed. Preview again.")
             sealed = control.protect_token(original.hex())

@@ -48,6 +48,56 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_shared_file_rechecks_each_service_and_restores_one_revision(self):
+        import hashlib
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+        rows,items = [],{}
+        apps = ("sonarr","radarr")
+        model = dict(name="unowned-services",services={app:dict(environment=dict(TZ="UTC")) for app in apps})
+        original = data = json.dumps(model,indent=2).replace("\n","\r\n").encode()
+        for app in apps:
+            row = [app]+[None]*32
+            row[4:8] = ["running","healthy","unowned-services",app]
+            row[17],row[19] = False,"a"*64
+            rows.append(row)
+            items["compose/unowned-services/"+app] = dict(uid="container:"+app,source=app,observed=dict(TZ="UTC"),
+                policy="ManualRegistry",owner=dict(state="Same files",files=[str(path)]))
+        def read(p):
+            return data.decode(),hashlib.sha256(data).hexdigest()
+        def write(p,stamp,new):
+            nonlocal data
+            self.assertEqual((p,stamp),(path,read(path)[1]))
+            data = new
+        def config(project,paths,**kwargs):
+            return json.loads(kwargs.get("replacement",data))
+        request = dict(override=json.dumps(dict(name=model["name"],services={
+            app:dict(environment=dict(TZ="Asia/Amman")) for app in apps})))
+        with (patch.object(deployment,"docker",return_value=rows),patch.object(deployment,"check_locks"),
+              patch.object(deployment,"file_services",return_value=items),patch("pathlib.Path.stat",return_value=SimpleNamespace(st_nlink=1)),
+              patch("network.read_config",read),patch("network.commit_config",side_effect=write) as save,
+              patch.object(compose,"read_project",side_effect=lambda *args:(json.loads(data),{},0)),
+              patch.object(compose,"project_config",config),patch.object(control,"protect_token",side_effect=lambda value,**kw:value)):
+            with self.assertRaisesRegex(ValueError,"one service"):
+                deployment.file_preview(db,dict(request,recreate=True))
+            def preview(restore=None):
+                return dict(deployment.file_preview(db,None if restore else request,restore),confirm=model["name"])
+            approval = preview()
+            rows[1][5] = "unhealthy"
+            with self.assertRaises(ValueError):
+                deployment.file_apply(db,approval)
+            save.assert_not_called()
+            rows[1][5] = "healthy"
+            self.assertEqual(deployment.file_apply(db,preview())["outcome"],"Verified")
+            self.assertEqual(save.call_count,1)
+            self.assertEqual(set(deployment.saved_media(db)),set(items))
+            receipt = json.loads(control.latest(db,"config/unowned-services")[1])
+            self.assertEqual(deployment.file_apply(db,preview(receipt))["outcome"],"Verified")
+            self.assertEqual(data,original)
+            self.assertFalse(deployment.saved_media(db))
+
     def test_saved_media_keeps_sibling_saves_only_across_verified_edits(self):
         import hashlib
         db = sqlite3.connect(":memory:")
@@ -309,9 +359,9 @@ class ComposeDeployment(unittest.TestCase):
         services = {target:dict(uid="container:sample",source="digest",version=7)}
         def parse(body,**args):
             return deployment.existing_override(dict(override="name: unowned-services\nservices:\n  sonarr: "+body,**args),services)
-        self.assertEqual(parse("{environment: [TZ=UTC]}",recreate=True),
+        self.assertEqual(parse("{environment: [TZ=UTC]}",recreate=True)[0],
                          dict(target=target,source="digest",version=7,values={"TZ":"UTC"},recreate=True))
-        self.assertEqual(parse("{healthcheck: {interval: 30s, timeout: 5s, retries: 3}}")["values"]["retries"],"3")
+        self.assertEqual(parse("{healthcheck: {interval: 30s, timeout: 5s, retries: 3}}")[0]["values"]["retries"],"3")
         for body in ("{image: redis, environment: {TZ: UTC}}","{environment: [TZ=UTC, TZ=UTC]}",
                      "{environment: {TZ: UTC, TZ: UTC}}","{environment: {TOKEN: private}}",
                      "{environment: {TZ: '${TZ}'}}","{healthcheck: {test: [CMD, true], interval: 30s, retries: 3}}",

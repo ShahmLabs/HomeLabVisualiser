@@ -1153,9 +1153,12 @@ def remember(adapter, approval):
             view["impact"] = "Only the saved file changes. Unresolved references prevent a creation hash comparison. Docker keeps its current settings until recreation."
         elif plan["fileChain"]=="Runtime file only":
             view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
-        if "interval" in plan["after"]:
+        if "members" in plan:
+            view["services"] = [m["serviceTarget"] for m in plan["members"]]
+            view["impact"] = "Save one shared Compose file. Docker stays unchanged. History restores the group together."
+        if any(k.split("/")[-1]=="interval" for k in plan["after"]):
             view["impact"] += " Only health timing and retries change on recreation. Longer intervals can delay detection."
-        if "mem_limit" in plan["after"]:
+        if any(k.split("/")[-1]=="mem_limit" for k in plan["after"]):
             view["impact"] += " Combined memory and swap includes RAM. Lower caps may stop the service after recreation."
         if plan.get("action")=="reconcile":
             view.update(fields(plan,"resolution recoveryReceipt receiptFingerprint deployment fileOnly"))
@@ -1853,7 +1856,7 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_existing_service(override: str, recreate: bool=False) -> dict[str,Any]:
-    """Preview one existing Compose service without creating an hv- stack. Supply YAML or JSON with name and one services entry. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
+    """Preview registered Compose settings without creating an hv- stack. Supply YAML or JSON with name and one service or up to six services sharing a canonical file. Recreate one service at a time. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
     return remember("config",api("config/preview",dict(override=override,recreate=recreate)))
 
 
@@ -1976,6 +1979,8 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
         return {"applied":False,"reason":"Confirmation declined"}
     if route in ("deploy","restart","power","config","memory","winget","vhdx","guard"):
         subject = "Compose recovery record" if view.get("action")=="reconcile" else "Updates worker change" if route=="winget" else "network guard change" if route=="guard" else "cleanup coordinator change" if route=="vhdx" else "live Docker change"
+        if route=="config" and view.get("action")!="reconcile" and "recreate" not in view:
+            subject = "shared Compose file change" if "services" in view else "configuration file change"
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the "+subject+".",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}

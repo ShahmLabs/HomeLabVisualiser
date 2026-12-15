@@ -2095,6 +2095,71 @@ partial class Dashboard {
     }
     const string TaskAgeImpact="The Kuma collector uses this limit on its next run. A longer limit delays overdue alerts. The task schedule and result stay unchanged.";
     const string WslImpact="Applies to all WSL 2 distributions, including Docker, at the next cold start. Lower limits can interrupt workloads. No restart is requested.";
+    Form TextDraft(string caption,Obj current,Dictionary<string,object[]> options,
+                   Dictionary<string,int[]> bounds,Action<Obj> load) {
+        var form=Sheet(caption+" · Text editor",480,explain:()=>
+            "Edit the listed keys, one per line. Blank lines and # comments are ignored. Apply draft returns to the form for preview. Other file contents stay unchanged.");
+        var description=Caption("One KEY=value per line. Only listed settings can be changed.",TextFont,Hint);
+        description.SetBounds(D(20),D(10),D(550),D(34));
+        var box=new TextBox {Multiline=true,AcceptsReturn=true,WordWrap=false,ScrollBars=ScrollBars.Both,
+            MaxLength=65536,AccessibleName="Settings draft",BackColor=Rail,ForeColor=Ink,
+            BorderStyle=BorderStyle.FixedSingle,Font=new Font("Consolas",11),
+            Text=String.Join("\r\n",current.Select(p=>p.Key+"="+Convert.ToString(p.Value)))};
+        box.SetBounds(D(20),D(49),D(550),D(315));
+        var status=Caption("Draft only. Review changes before saving.",Small,Hint);
+        status.SetBounds(D(20),D(370),D(550),D(48));
+        form.Controls.AddRange(new Control[]{description,box,status});
+        var reset=Command(form,"Reset",20,425,87);
+        string original=box.Text;
+        reset.Click+=delegate { box.Text=original; status.Text="Original draft restored."; status.ForeColor=Hint; };
+        var cancel=Command(form,"Cancel",322,425,94);
+        form.CancelButton=cancel; cancel.DialogResult=DialogResult.Cancel;
+        var apply=Command(form,"Apply draft",428,425,142);
+        Accent(apply);
+        apply.Click+=delegate {
+            var result=new Obj();
+            status.ForeColor=Amber;
+            int number=0;
+            foreach(var raw in box.Lines) {
+                number++;
+                string line=raw.Trim();
+                if(line=="" || line.StartsWith("#")) continue;
+                int split=line.IndexOf('=');
+                string key=split>0?line.Substring(0,split).Trim():"";
+                if(!current.ContainsKey(key) || result.ContainsKey(key)) {
+                    status.Text="Line "+number+" · "+(result.ContainsKey(key)?"Duplicate key.":"Expected a listed key and an equals sign.");
+                    return;
+                }
+                string value=line.Substring(split+1).Trim();
+                if(options.ContainsKey(key)) {
+                    var choices=options[key];
+                    int index=Array.FindIndex(choices,v=>Convert.ToString(v)==value);
+                    if(index<0) {
+                        status.Text="Line "+number+" · "+key+" accepts "+String.Join(", ",choices.Select(v=>Convert.ToString(v)))+".";
+                        return;
+                    }
+                    result[key]=choices[index];
+                } else {
+                    int parsed;
+                    var range=bounds[key];
+                    if(!Int32.TryParse(value,out parsed) || parsed<range[0] || parsed>range[1]) {
+                        status.Text="Line "+number+" · "+key+" needs a whole number from "+range[0]+" to "+range[1]+".";
+                        return;
+                    }
+                    result[key]=parsed;
+                }
+            }
+            if(result.Count!=current.Count) {
+                status.Text="Missing "+current.Keys.First(k=>!result.ContainsKey(k))+". Keep each key once.";
+                return;
+            }
+            load(result);
+            form.DialogResult=DialogResult.OK;
+        };
+        form.Shown+=delegate { box.Select(0,0); box.Focus(); };
+        return form;
+    }
+
     Form EditorSheet(Entry r,string route,string focus,string access,int? suggested,Obj imported) {
         var n=r.record;
         var labels=new Dictionary<string,string>();
@@ -2518,6 +2583,20 @@ partial class Dashboard {
             form.Close(); Edit(new Entry{id=r.id,record=n.Map("rss"),cells=r.cells},"media");
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
+        if(!training && (route=="config" || route=="settings") && values.Count>0 && canSet) {
+            head.Width=D(396);
+            var textMode=Command(form,"Text editor",430,14,137);
+            textMode.Click+=delegate {
+                var current=new Obj();
+                foreach(var p in controls) {
+                    var combo=p.Value as ComboBox;
+                    if(combo!=null && combo.SelectedIndex<0) { error.Text="Choose a supported value first."; return; }
+                    current[p.Key]=combo==null?(object)(int)((NumericUpDown)p.Value).Value:options[p.Key][combo.SelectedIndex];
+                }
+                using(var editor=TextDraft(caption,current,options,bounds,load))
+                    if(editor.ShowDialog(form)==DialogResult.OK) error.Text="";
+            };
+        }
         bool memoryEditor=route=="config" && values.ContainsKey("mem_limit");
         bool deployEditor=route=="config" && ((MediaDeployment(r.id) && values.ContainsKey("TZ")) || (n.Yes("deployProbe") && values.ContainsKey("interval")));
         var live=memoryEditor || deployEditor?Command(form,deployEditor?"Preview deployment":"Preview Docker",22,y+33,193):null;

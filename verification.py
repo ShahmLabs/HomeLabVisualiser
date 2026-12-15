@@ -2200,11 +2200,80 @@ def run(db, root, snapshot, probes):
         LOCK.release()
 
 
+def recovery_guide(snapshot,uid,service,images):
+    docker = snapshot["sources"]["Docker"]
+    nodes = docker["nodes"]
+    name = nodes[uid].get("name")
+    backup = service.get("backup")
+    if not backup and name not in ("photoprism","photoprism-mariadb"):
+        return
+    steps = []
+    guide = dict(steps=steps,restore="Unknown",recoveryTime="Unmeasured",images={})
+    if backup and backup.get("app") in media.APPS:
+        name = backup["app"]
+        guide.update(observed=backup["observed"],source="Media")
+        if uid in images:
+            guide["images"][name] = images[uid]
+        if backup["status"]!="Passed" or not backup.get("archive") or backup.get("created") is None:
+            guide["blocker"] = "Select and verify an intact, recent scheduled archive before a restore trial."
+            return guide
+        guide.update(archive=backup["archive"],created=backup["created"],retained=backup.get("retained"),
+                     lastGapSeconds=backup.get("lastGapSeconds"))
+        steps.extend([
+            "Preserve the live configuration. Copy the checked ZIP to independent storage and verify the copy.",
+            f"Prepare {name.title()} {media.APPS[name][2]} with an empty configuration volume. Block outbound traffic and exclude live media and downloads.",
+            f"Restore {name}.db and config.xml together in the isolated volume. Keep credentials private.",
+            "Start the isolated app. Check database migration, login, settings and scheduled jobs against the saved inventory.",
+        ])
+    elif name in ("photoprism","photoprism-mariadb"):
+        copies = snapshot["sources"].get("Backups",{})
+        if not network.fresh(snapshot,copies) or copies.get("reused"):
+            return
+        guide.update(observed=copies["observed"],source="Backups")
+        for cid,image in images.items():
+            role = nodes.get(cid,{}).get("name")
+            if role in ("photoprism","photoprism-mariadb"):
+                guide["images"][role] = image
+        rows = list(copies.get("nodes",{}).values())
+        external = sorted((r for r in rows if r.get("location")=="External"),key=lambda r:r["snapshotName"],reverse=True)
+        originals = max((r for r in rows if r.get("originals")),key=lambda r:r.get("namedAt",0),default={})
+        guide.update(retained=len(external),originals=originals.get("coverage","Unknown"))
+        pair = service.get("sqlPair",{})
+        candidate = external[0] if external else {}
+        if candidate:
+            guide.update(archive=candidate["snapshotName"],copyDisks=candidate.get("copyDisks","Unknown"))
+            try:
+                times = [datetime.strptime(r["verifiedLocalTime"],"%Y-%m-%d %H:%M:%S").timestamp() for r in external[:2]]
+                guide["jobCompleted"] = times[0]
+                if len(times)==2 and times[0]>times[1]:
+                    guide["lastGapSeconds"] = times[0]-times[1]
+            except (KeyError,ValueError,OverflowError,OSError):
+                pass
+        if (not external or pair.get("status")!="Passed" or pair.get("snapshotName")!=guide["archive"]
+                or set(candidate.get("sections",[]))!={"database","storage","deployment"}):
+            guide["blocker"] = "Verify a matching external SQL copy, storage and deployment files together before a trial."
+            return guide
+        if guide["originals"]!="Root matches":
+            guide["blocker"] = "Full recovery needs an independent copy of the entire originals mount. SQL alone cannot restore media."
+        steps.extend([
+            "Confirm the external disk identity. Preserve live volumes and verify the selected copy against the job receipt.",
+            "Import a copy of the checked SQL dump into an empty isolated MariaDB instance. Check the schema and record counts.",
+            "Restore matching storage and deployment files into isolated volumes. Attach a verified originals copy read-only.",
+            "Start PhotoPrism against the isolated database with external jobs disabled. Test login, media counts, thumbnails and playback.",
+        ])
+    else:
+        return
+    steps.append("Record elapsed time and any missing data. Keep production unchanged until rollback and cutover are approved.")
+    return guide
+
+
 def service_assessments(snapshot,checks):
     docker = snapshot["sources"].get("Docker",{})
     if not network.fresh(snapshot,docker):
         return {}
     nodes = docker.get("nodes",{})
+    images = {e["a"]:e["b"][6:] for e in docker.get("edges",[]) if e["relation"]=="uses image"
+              and re.fullmatch(r"image:sha256:[0-9a-f]{64}",e["b"])}
     services = {uid:dict(privileged=n.get("privileged"),dockerSocket=False,
                          preferences=dict(matches=0,differs=0,unknown=0))
                 for uid,n in nodes.items() if n["kind"]=="container"}
@@ -2225,7 +2294,9 @@ def service_assessments(snapshot,checks):
         if uid not in services or check.get("invalid") or check.get("source")!="Media":
             continue
         if key.startswith(("backup:","health:")):
-            services[uid][key.split(":")[0]] = {k:check[k] for k in ("status","detail","observed","created") if k in check}
+            services[uid][key.split(":")[0]] = {k:check[k] for k in ("status","detail","observed","created","archive","retained","lastGapSeconds") if k in check}
+            if key.startswith("backup:"):
+                services[uid]["backup"]["app"] = key[7:]
     backups = snapshot["sources"].get("Backups",{})
     if network.fresh(snapshot,backups):
         for edge in backups.get("edges",[]):
@@ -2235,7 +2306,12 @@ def service_assessments(snapshot,checks):
             check = checks.get(edge["a"],{})
             if (node.get("location")=="Local" and node.get("rank")==1 and
                     check.get("source")=="Backups" and not check.get("invalid")):
-                services[edge["b"]]["sqlPair"] = {k:check[k] for k in ("status","observed","detail")}
+                services[edge["b"]]["sqlPair"] = dict(snapshotName=node.get("snapshotName"),
+                    **{k:check[k] for k in ("status","observed","detail")})
+    for uid,service in services.items():
+        guide = recovery_guide(snapshot,uid,service,images)
+        if guide:
+            service["recovery"] = guide
     return services
 
 

@@ -462,6 +462,22 @@ class InventoryTests(unittest.TestCase):
         check["invalid"] = "Expired"
         self.assertNotIn("backup",service())
 
+    def test_photo_recovery_requires_the_checked_pair_and_keeps_originals_gap_visible(self):
+        import verification,time
+        copy = dict(location="External",snapshotName="auto-20261214-234506",sections=["database","storage","deployment"])
+        sources = dict(Backups=dict(observed=time.time(),nodes={"external":copy,
+            "photos":dict(originals=True,coverage="Subfolder only")}),Docker=dict(nodes={"app":dict(name="photoprism")}))
+        pair = dict(status="Passed",snapshotName="auto-20261213-234506")
+        def guide():
+            return verification.recovery_guide(dict(sources=sources),"app",dict(sqlPair=pair),{})
+        self.assertEqual(guide()["steps"],[])
+        pair["snapshotName"] = copy["snapshotName"]
+        self.assertIn("originals",guide()["blocker"])
+        self.assertTrue(guide()["steps"])
+        self.assertEqual(guide()["restore"],"Unknown")
+        sources["Backups"]["pending"] = True
+        self.assertIsNone(guide())
+
     def test_service_reliability_separates_missing_checks_and_restarts(self):
         app = ["id", "/web","image","web:v1","running",None,"demo","web","db:service_healthy",{}, {},[],[],0,"a"]
         db = ["data","/db","image","db:v1","running","healthy","demo","db","",{}, {},[],[],0,"a"]

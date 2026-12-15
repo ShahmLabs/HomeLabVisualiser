@@ -1030,6 +1030,21 @@ partial class Dashboard {
         }
         if(ServiceCheck(checks,"backup").Count==0 && ServiceCheck(checks,"sqlPair").Count==0)
             show("Backup check","No current result. Run Verification for supported services.");
+        var plan=ServiceCheck(checks,"recovery");
+        if(plan.Count==0 || plan.Str("source")=="Backups" && !Fresh("Backups")) return;
+        var recovery=DetailPage(f,"Recovery");
+        if(plan.Get("blocker")!=null) Fact(recovery,"Needs attention",plan.Str("blocker"));
+        if(plan.Get("archive")!=null) Fact(recovery,"Selected copy",plan.Str("archive"));
+        if(plan.Get("created")!=null) Fact(recovery,"Created",When(plan.Get("created"))+"    ·    "+((Now-plan.Num("created"))/3600).ToString("0.0")+" h ago");
+        if(plan.Get("jobCompleted")!=null) Fact(recovery,"Job completed",When(plan.Get("jobCompleted")));
+        if(plan.Get("retained")!=null) Fact(recovery,"Copies listed",plan.Str("retained")+(plan.Get("lastGapSeconds")==null?"":
+            "    ·    Last gap "+(plan.Num("lastGapSeconds")/3600).ToString("0.0")+" h"));
+        if(plan.Get("copyDisks")!=null) Fact(recovery,"Copy disks",plan.Str("copyDisks"));
+        if(plan.Get("originals")!=null) Fact(recovery,"Originals scope",plan.Str("originals"));
+        Fact(recovery,"Full restore","Unverified    ·    Recovery time unmeasured");
+        int step=0;
+        foreach(var text in plan.Items("steps")) Fact(recovery,"Step "+(++step),Convert.ToString(text));
+        foreach(var image in plan.Map("images")) Fact(recovery,"Running image",image.Key+"    ·    "+Convert.ToString(image.Value));
     }
     void UpdateEvidence(Obj watch,Action<string,string> show) {
         if(!Fresh("Windows")) { show("Windows Update","Current state unavailable"); return; }

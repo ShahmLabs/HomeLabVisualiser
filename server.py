@@ -563,8 +563,8 @@ def restore_preview(db,request,docker):
             raise ValueError("Application identity or preferences changed. Review the current settings.")
         return media.preview(db,dict(app=plan["app"],section=section,source=current["source"],
             revision=version,action="set",values=plan["before"]),docker)
-    if route=="windows" and plan.get("emptyOverride"):
-        return control.empty_override_preview(db,plan["target"],plan)
+    if route=="windows" and plan.get("emptyOverride") and "batch" not in plan:
+        return control.empty_override_preview(db,[plan["target"]],[(version,plan)])
     def reverse_preference(i,item):
         return dict(target=item["target"],version=i,action="set",observed=item["after"],value=item["before"])
     draft = reverse_preference(version,plan)
@@ -576,6 +576,8 @@ def restore_preview(db,request,docker):
             (plan["batch"],))]
         if len(members)!=plan["batchSize"]:
             raise ValueError("Incomplete Windows receipt group. Review History.")
+        if plan.get("emptyOverride"):
+            return control.empty_override_preview(db,[p["target"] for _,p in members],members)
         review = control.preview(db,dict(changes=[reverse_preference(i,p) for i,p in members]))
         for (_,item),change in zip(members,review["plan"]["changes"]):
             if change["source"]["machine"]!=item["source"]["machine"]:

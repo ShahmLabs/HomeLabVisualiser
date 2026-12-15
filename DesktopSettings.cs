@@ -112,7 +112,7 @@ partial class Dashboard {
             grid.Columns[6].MinimumWidth=D(96);
             foreach(var n in extra.Rows("windowsScopes").OrderByDescending(n=>n.Yes("typed")).ThenBy(n=>n.Str("key"))) {
                 Row("windows/"+n.Str("key"),n,n.Str("key"),"Windows",WindowsValue(n.Get("machine"),n.Str("key")),WindowsValue(n.Get("user"),n.Str("key")),
-                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status")=="Empty override"?"Unset":n.Str("status"));
+                    WindowsValue(n.Get("session"),n.Str("key")),n.Str("probe"),n.Str("status")=="Name only"?"—":n.Str("status")=="Empty override"?"Empty entry":n.Str("status"));
             }
         } else if(compareFiles) {
             Columns("Declarations","Variable","Owner","File","Declared","Docker","Status");
@@ -892,12 +892,13 @@ partial class Dashboard {
     }
     const string WatchImpact="Local outage alerts follow the selected service names. Windows services and startup settings stay unchanged.";
     bool Watched(string id) { return Sources.Map("Windows").Map("serviceWatches").ContainsKey(id); }
-    async void PreviewEmptyOverride(Obj item) {
+    async void PreviewEmptyOverride(Obj item,string[] targets=null) {
         int token=generation;
         try {
-            var approval=await Api("windows/preview",new {target=item.Str("target"),removeEmpty=true});
+            object draft=targets==null?(object)new {target=item.Str("target"),removeEmpty=true}:new {removeEmpty=targets};
+            var approval=await Api("windows/preview",draft);
             if(IsDisposed || token!=generation) return;
-            if(await Confirm(this,"Remove empty "+item.Str("key"),"windows",approval,"")) Navigate("History");
+            if(await Confirm(this,targets==null?"Remove empty "+item.Str("key"):"Remove empty user entries","windows",approval,"")) Navigate("History");
         } catch(Exception ex) {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Refresh Windows scopes and check History.";
         }
@@ -3199,7 +3200,7 @@ partial class Dashboard {
         if(userGroup) {
             changes.Columns[0].FillWeight=210;
             foreach(var item in plan.Rows("changes")) {
-                string label=LabelFor(item.Str("key"));
+                string label=item.Yes("emptyOverride")?item.Str("key"):LabelFor(item.Str("key"));
                 changes.Rows.Add(label,WindowsValue(item.Get("before"),item.Str("key")),WindowsValue(item.Get("after"),item.Str("key")),
                     item.Get("effective")==null?"Unset":WindowsValue(item.Get("effective"),item.Str("key"))+" · "+item.Str("originAfter"));
                 Fact(exact,label,item.Str("key")+"\nUser "+Val(item.Get("before"))+" → "+Val(item.Get("after"))+"   ·   Machine "+Val(item.Map("source").Get("machine"))+
@@ -3520,6 +3521,8 @@ partial class Dashboard {
         if(route=="windows" && approval.Map("plan").Rows("changes").DefaultIfEmpty(plan).Any(item=>
             item.Str("key")=="PYTHONNOUSERSITE" || item.Str("key")=="PYTHONSAFEPATH"))
             impact="New Python sessions may find different packages or fail to import local modules. Running processes keep their environment.";
+        if(userGroup && plan.Rows("changes").First().Yes("emptyOverride"))
+            impact="Only empty user entries change. New sessions should still omit these variables. No folders or machine settings change.";
         if(plan.Yes("emptyOverride")) impact=(plan.Str("after")=="Absent"?"Remove the empty user entry. ":"Restore the empty user entry. ")+
             "New sessions should still omit this variable. No folders or machine settings change.";
         if(trial) impact="Temporarily write this user preference, check the new Windows environment, then restore and verify the original. New processes may inherit the temporary value.";

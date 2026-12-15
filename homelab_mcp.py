@@ -1175,6 +1175,8 @@ def remember(adapter, approval):
         elif adapter=="windows":
             view["changes"] = [fields(c,"target path version before after source effectiveBefore effective originBefore originAfter pythonStartup") for c in plan["changes"]]
             view["impact"] = "Current user only. New sessions inherit these values. Failed verification triggers conditional rollback."
+            if plan["changes"][0].get("emptyOverride"):
+                view["impact"] = "Only empty user entries change. New sessions should still omit these variables. No files or machine settings change."
         else:
             view["changes"] = [fields(c,"target version before after observed policy baseline fileChain") for c in plan["changes"]]
         view["rollback"] = "Restoring any member reverses the entire batch. All members must still match."
@@ -1578,7 +1580,7 @@ def preview_path(action,values=None):
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For access "Remove empty" in homelab_environment(view="windows"), use removeEmpty=true with the returned user target. For user/PATH move a folder with moveFrom and moveTo (1-based user positions) and userDigest from view="path". Use removeFolder=<existing user position> with userDigest to remove a local folder. For cleanup use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
+    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For access "Remove empty" in homelab_environment(view="windows"), use removeEmpty=true with the returned user target. For a group use target="user/empty" with removeEmpty set to a list of those exact user targets. For user/PATH move a folder with moveFrom and moveTo (1-based user positions) and userDigest from view="path". Use removeFolder=<existing user position> with userDigest to remove a local folder. For cleanup use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
     if target=="idle/flaresolverr":
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Choose enabled=true or false for idle/flaresolverr.")
@@ -1591,6 +1593,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Use enabled=true or false with the service watchTarget from homelab_components.")
         return remember("watch",api("watch/preview",dict(target=target,enabled=values["enabled"])))
+    if target=="user/empty" and set(values)=={"removeEmpty"} and isinstance(values["removeEmpty"],list):
+        return remember("windows",api("windows/preview",values))
     if target.startswith("user/") and set(values)=={"removeEmpty"} and values["removeEmpty"] is True:
         return remember("windows",api("windows/preview",dict(target=target,removeEmpty=True)))
     if target=="user/PATH":

@@ -82,8 +82,9 @@ def stored(scope, key):
         return None
 
 
-DIRECTORY_KEYS = ("ANDROID_HOME","ANDROID_SDK_ROOT","ANDROID_AVD_HOME","ANDROID_EMULATOR_HOME",
-                  "ANDROID_STUDIO_HOME","ANDROID_USER_HOME","NPU_GIT_HOME")
+EMPTY_OVERRIDE_KEYS = ("ANDROID_HOME","ANDROID_SDK_ROOT","ANDROID_AVD_HOME","ANDROID_EMULATOR_HOME",
+                  "ANDROID_STUDIO_HOME","ANDROID_USER_HOME","FLUTTER_ROOT",
+                  "NPU_GIT_HOME","NPU_GIT_MODEL","NPU_GIT_SERVER","NPU_GIT_DIFF")
 
 
 def fresh_environment(*,path_only=False):
@@ -756,9 +757,9 @@ def registry(db, include_session=False):
     return report
 
 
-def directory_scopes(key):
-    if key not in DIRECTORY_KEYS:
-        raise ValueError("Unsupported directory variable.")
+def override_scopes(key):
+    if key not in EMPTY_OVERRIDE_KEYS:
+        raise ValueError("Unsupported environment variable.")
     result = {}
     for scope in SCOPES:
         try:
@@ -770,9 +771,9 @@ def directory_scopes(key):
     return result
 
 
-def empty_override_preview(db,target,prior=None):
+def empty_override_plan(db,target,prior=None):
     key = target.removeprefix("user/")
-    source = directory_scopes(key)
+    source = override_scopes(key)
     last = latest(db,target)
     check_recovery(last,"set")
     before = source["user"]
@@ -780,19 +781,37 @@ def empty_override_preview(db,target,prior=None):
         raise ValueError("A machine or session value could become active. Refresh the scope comparison.")
     if prior:
         if prior["source"]["machine"]!=source["machine"] or prior["after"]!=before:
-            raise ValueError("Directory settings changed since the receipt.")
+            raise ValueError("Environment settings changed since the receipt.")
     elif before!="Empty":
         raise ValueError("No empty user override.")
     plan = dict(target=target,scope="user",key=key,action="set",version=last[0] if last else 0,
                 emptyOverride=True,before=before,after="Absent" if before=="Empty" else "Empty",
                 source=source,effectiveBefore="Absent",effective="Absent",originBefore="Unset",originAfter="Unset",
                 path=r"HKCU\Environment",expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return plan
+
+
+def empty_override_preview(db,targets,members=None):
+    if (not isinstance(targets,list) or not 1<=len(targets)<=len(EMPTY_OVERRIDE_KEYS)
+            or any(not isinstance(t,str) or not t.startswith("user/") for t in targets)
+            or len(set(targets))!=len(targets)):
+        raise ValueError("Select distinct empty user overrides.")
+    plans = []
+    for i,target in enumerate(targets):
+        prior = members[i][1] if members else None
+        item = empty_override_plan(db,target,prior)
+        if members and (not prior.get("emptyOverride") or item["version"]!=members[i][0]):
+            raise ValueError("An environment receipt changed. Review History.")
+        plans.append(item)
+    plan = plans[0] if len(plans)==1 else dict(changes=plans,scope="user",action="set",expires=plans[0]["expires"])
     return dict(plan=plan,fingerprint=sign({"windows":plan}))
 
 
 def preview(db, draft):
     if set(draft)=={"target","removeEmpty"} and draft["removeEmpty"] is True and str(draft["target"]).startswith("user/"):
-        return empty_override_preview(db,draft["target"])
+        return empty_override_preview(db,[draft["target"]])
+    if set(draft)=={"removeEmpty"}:
+        return empty_override_preview(db,draft["removeEmpty"])
     trial = draft.get("testAndRestore",False)
     if type(trial) is not bool or trial and draft.get("target")=="user/PATH":
         raise ValueError("Test and restore requires one user preference.")
@@ -998,7 +1017,7 @@ def write_machine(plan, fingerprint):
 def verify(plan, value, require_broker=False):
     key, scope = plan["key"], plan["scope"]
     if plan.get("emptyOverride"):
-        return directory_scopes(key)==dict(plan["source"],user=value) and key not in fresh_environment()
+        return override_scopes(key)==dict(plan["source"],user=value) and key not in fresh_environment()
     if scope=="path":
         machine,user = path_values()
         return (path_identity(machine)==plan["machine"] and path_identity(user)==value and
@@ -1124,7 +1143,7 @@ def apply_user(db, plan, fingerprint):
                         and ("folderPosition" not in item or item["restoreEntries"] or path_folder(folder)=="Folder")):
                     write_user(key,user)
                 elif item.get("emptyOverride"):
-                    if key in written and directory_scopes(key)==dict(item["source"],user=item["after"]):
+                    if key in written and override_scopes(key)==dict(item["source"],user=item["after"]):
                         write_user(key,"" if item["before"]=="Empty" else None)
                 elif not path_edit and key in written and stored("user",key)==item["after"]:
                     write_user(key,item["before"])

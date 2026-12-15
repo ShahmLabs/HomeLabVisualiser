@@ -1580,7 +1580,7 @@ class WindowsPreferences(unittest.TestCase):
             self.assertIn(value,("",None))
             state["user"] = "Absent" if value is None else "Empty"
         self.write.side_effect = write
-        with patch.object(control,"directory_scopes",side_effect=lambda k:state.copy()):
+        with patch.object(control,"override_scopes",side_effect=lambda k:state.copy()):
             preview = control.preview(self.db,draft)
             state["machine"] = "Present"
             with self.assertRaises(ValueError):
@@ -1600,6 +1600,34 @@ class WindowsPreferences(unittest.TestCase):
             self.fresh.side_effect = lambda:{key:"Present"}
             with self.assertRaises(ValueError):
                 control.preview(self.db,draft)
+
+    def test_empty_group_rollback_and_restore_require_current_members(self):
+        settings.initialize_settings(self.db)
+        keys = ["FLUTTER_ROOT","NPU_GIT_MODEL"]
+        targets = ["user/"+k for k in keys]
+        state = dict.fromkeys(keys,"Empty")
+        self.enterContext(patch.object(control,"override_scopes",side_effect=lambda k:dict(machine="Absent",user=state[k])))
+        def write(key,value):
+            if key==keys[1] and value is None and self.write.call_count==2:
+                raise OSError()
+            state[key] = "Absent" if value is None else "Empty"
+        self.write.side_effect = write
+        draft = dict(removeEmpty=targets)
+        with self.assertRaises(ValueError):
+            control.preview(self.db,dict(removeEmpty=targets*2))
+        with self.assertRaisesRegex(ValueError,"Rolled back"):
+            control.apply(self.db,control.preview(self.db,draft))
+        self.assertEqual(state,dict.fromkeys(keys,"Empty"))
+        result = control.apply(self.db,control.preview(self.db,draft))
+        self.assertEqual(state,dict.fromkeys(keys,"Absent"))
+        request = dict(id=result["receipts"][1]["id"],fingerprint=result["fingerprint"])
+        restore = restore_preview(self.db,request,None)
+        restored = control.apply(self.db,restore)
+        self.assertEqual(state,dict.fromkeys(keys,"Empty"))
+        request = dict(id=restored["receipts"][1]["id"],fingerprint=restored["fingerprint"])
+        control.apply(self.db,control.preview(self.db,dict(target=targets[0],removeEmpty=True)))
+        with self.assertRaises(ValueError):
+            restore_preview(self.db,request,None)
 
     def test_windows_scopes_merge_case_and_keep_untyped_values_private(self):
         self.fresh.side_effect = lambda: {self.key:"false","PATH":"Present","TOKEN":"private","BLANK":"Empty"}

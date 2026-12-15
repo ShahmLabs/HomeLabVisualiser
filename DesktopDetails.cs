@@ -470,8 +470,14 @@ partial class Dashboard {
         }
         return true;
     }
+    static string WaitName(string task) {
+        if(task=="AWAC-Mobile-Web") return "AWAC Mobile Web";
+        if(task=="Custom - AWAC - WhisperSubs Kuma Maintenance") return "WhisperSubs Kuma sync";
+        if(task=="Custom - Media - HEVC Unattended Coordinator") return "HEVC coordinator";
+        return DisplayName(task).Replace("Custom - ","");
+    }
     static string WaitNames(Obj report) {
-        return String.Join(", ",report.Items("waitingFor").OfType<string>().Select(s=>DisplayName(s).Replace("Custom - ","")));
+        return String.Join(", ",report.Items("waitingFor").OfType<string>().Select(WaitName));
     }
     void CoordinatorDetails(Form f,Obj node,Action<string,string> show,Action<string,int,Action> action) {
         var reports=Sources.Map("WUD").Rows("automatic").ToArray();
@@ -534,7 +540,7 @@ partial class Dashboard {
                     string state=wait.Str("state");
                     string reading=wait.ContainsKey("observed")?state+"    ·    "+wait.Str("source")+" "+When(wait.Get("observed")):
                         state=="Ambiguous"?"Several tasks share this name":"No current task reading";
-                    Fact(table,mobile?"AWAC Mobile Web":"WhisperSubs sync",reading+"    ·    "+wait.Str("rule"));
+                    Fact(table,WaitName(wait.Str("name")),reading+"    ·    "+wait.Str("rule"));
                     if(mobile && wait.Yes("skipNew") && wait.Yes("unlimited"))
                         Fact(table,"Launch policy","No time limit. New starts are skipped while running.");
                     var sample=wait.Map("instance");

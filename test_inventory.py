@@ -1380,14 +1380,14 @@ class InventoryTests(unittest.TestCase):
         import discovery
         report = dict(Schema=1,Apply=True,TrialOnly=False,Status="PreflightBlocked",
                       StartedUtc="2026-01-01T01:00:00+00:00",FinishedUtc="2026-01-01T01:05:00+00:00",
-                      Error="Maintenance wait expired: AWAC-Mobile-Web, private",AuthorizationId="private")
+                      Error="Maintenance wait expired: AWAC-Mobile-Web, private, "+discovery.HEVC_TASK[1:],AuthorizationId="private")
         path = discovery.WUD_AUTOMATIC/"WUD-V19-Automatic-20260101-010000-000.json"
         with patch.object(discovery,"WUD_AUTOMATIC") as root, patch.object(discovery.network,"read_config",
                 return_value=(json.dumps(report),"hash")):
             root.resolve.return_value = root
             root.glob.return_value = [path]
             result = discovery.automatic_reports()
-        self.assertEqual(result[0]["waitingFor"], ["AWAC-Mobile-Web"])
+        self.assertEqual(result[0]["waitingFor"], ["AWAC-Mobile-Web",discovery.HEVC_TASK[1:]])
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
@@ -1396,7 +1396,7 @@ class InventoryTests(unittest.TestCase):
         from unittest.mock import patch
         from time import time
         now = time()
-        mobile,sync = maintenance.discovery.WUD_WAITS
+        mobile,sync = maintenance.discovery.WUD_WAITS[:2]
         task = dict(kind="task",name="\\"+mobile,state="Running")
         windows = dict(observed=now-15,nodes={"mobile":task})
         wud = dict(observed=now,automatic=[dict(finished=now-3600,waitingFor=[mobile,sync])])

@@ -182,7 +182,7 @@ partial class Dashboard {
             var tasks=extra.Map("tasks");
             var waits=tasks.Rows("reportedWaits").ToArray();
             foreach(var wait in waits) Row("wait/"+wait.Str("name"),wait,
-                wait.Str("name")=="AWAC-Mobile-Web"?"AWAC Mobile Web":"WhisperSubs Kuma sync",
+                WaitName(wait.Str("name")),
                 wait.Str("state"),"WUD wait in "+wait.Str("named")+" of "+wait.Str("attempts")+" attempts",When(wait.Get("observed")));
             foreach(var p in extra.Map("markers")) {
                 var marker=(Obj)p.Value;

@@ -636,7 +636,7 @@ def wsl():
 WUD_REPORT = Path("D:/Docker/Maintenance/WUD-Custom-Updates/registry-status.json")
 WUD_AUTOMATIC = WUD_REPORT.parent/"V19-Automatic"/"Reports"
 WUD_TASK = r"\Custom - WUD - Automatic Update Coordinator V19"
-WUD_WAITS = ("AWAC-Mobile-Web","Custom - AWAC - WhisperSubs Kuma Maintenance")
+WUD_WAITS = ("AWAC-Mobile-Web",SYNC_TASK[1:],HEVC_TASK[1:])
 WUD_STATES = {
     "DigestChangedReview": "Digest changed",
     "ObservedSourceChanged": "Source changed",

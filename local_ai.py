@@ -10,7 +10,7 @@ import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 import control
-from network import fresh, monitor_targets
+from network import fresh, heartbeat_check, monitor_targets
 from settings import SCHEMA, sign
 
 ENDPOINTS = {"loopback": "http://127.0.0.1:11434", "https": "https://ollama.lab.home.arpa"}
@@ -271,6 +271,11 @@ def brief(snapshot, uid):
             "Check process identity and shared service hosting. Socket counts alone cannot establish traffic volume or a fault.",
             "Network","resources",sockets["observed"])
     if kind == "monitor" and key == "Kuma" and available:
+        reason = node.get("failureReason")
+        stamp = node.get("heartbeat")
+        if (node.get("state")=="down" and not source.get("reused") and heartbeat_check(reason)
+                and stamp and 0<=source["observed"]-stamp<=2*node.get("intervalSeconds",0)):
+            add("Kuma reported DOWN · "+reason+".",heartbeat_check(reason),observed=stamp)
         target = monitor_targets(snapshot).get(uid)
         if target:
             route = "through a proxy" if target["via"]=="proxy" else "by network alias"

@@ -10,7 +10,7 @@ from math import ceil
 import control
 from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from discovery import UX_TASK, UX_PROGRAM
-from network import fresh, monitor_targets
+from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
 
 
@@ -559,7 +559,7 @@ def record(db, source, current, settings, old, docker=None):
             ))
             db.executemany("""INSERT OR IGNORE INTO heartbeat_reason
                 SELECT uid,observed,? FROM heartbeats WHERE uid=? AND observed=? AND state='down'""",
-                ((reason,"monitor:"+str(mid),stamp) for mid,stamp,reason in current.pop("reasons",[])))
+                ((reason,"monitor:"+str(mid),stamp) for mid,stamp,reason in current.pop("reasons",[]) if heartbeat_check(reason)))
         for uid, node in current["nodes"].items():
             if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
@@ -758,14 +758,7 @@ def notification_evidence(runs, failure):
 def heartbeat_finding(snapshot, node):
     reason = node["failureReason"]
     at = node["heartbeat"]
-    check = {
-        "Connection refused":"Check the listener, published port and service state from the monitor network.",
-        "DNS lookup failed":"Check the hostname and resolver used by the monitor.",
-        "Timeout":"Compare response times with the check timeout and look for service delays.",
-        "TLS or certificate error":"Check certificate validity, hostname and trust from the monitor.",
-        "Missed heartbeat":"Check the sender schedule, last successful run and push interval.",
-        "Missing keyword":"Compare the configured keyword with the response body.",
-    }.get(reason,"Compare the failed check with the service log at the heartbeat time.")
+    check = heartbeat_check(reason)
     finding = dict(candidate=reason,confidence="Reported",at=at,basis="Kuma reported DOWN · "+reason+".",check=check)
     target = node.get("pushTarget","")
     code = re.fullmatch(r"Task result (0x[0-9a-f]{1,8}|[0-9]{1,10})",reason,re.I)

@@ -364,7 +364,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
         issues = [(uid,n) for uid,n in sources["Kuma"]["nodes"].items()
                   if n["kind"] in ("monitor","group") and n.get("state")!="up"]
         result["kumaAllUp"] = not issues
-        result["kumaReview"] = [dict(fields(n,"kind state heartbeat intervalSeconds groupName childStates downChildren"),componentId=reference(uid),name=component_label(n))
+        result["kumaReview"] = [dict(fields(n,"kind state heartbeat intervalSeconds groupName childStates downChildren failureReason"),componentId=reference(uid),name=component_label(n))
                                 for uid,n in sorted(issues,key=lambda x:x[1]["kind"]=="group")[:10]]
     incidents = snap.get("incidents",[])
     opened = [i for i in incidents if i.get("ended") is None]
@@ -477,7 +477,7 @@ def inventory(snap):
                     if "ioRates" in sample:
                         rows[uid]["resources"]["ioRates"] = sample["ioRates"]
             if n["kind"] in ("monitor","group"):
-                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping groupName childStates downChildren"))
+                rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping groupName childStates downChildren failureReason"))
                 if n.get("pushTarget"):
                     rows[uid]["pushTargetId"] = reference(n["pushTarget"])
                 if n.get("pushExecution"):
@@ -586,7 +586,7 @@ def homelab_preview_dns(component_id: str, ttl: int) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600,21600,86400]=3600) -> dict[str,Any]:
-    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error. forecastResults compares estimates recorded in the last day with completed hourly means, in the metric's units. Windows cpuLeaders and memoryLeaders rank up to ten processes by host CPU percentage and private committed bytes respectively. Host lowMemorySamples counts consecutive intervals with at most 10% RAM available at sampling and pages read from disk. This does not attribute paging to a specific process. engineOwners lists processes reporting this same busiest WDDM engine. Activity alone does not establish starvation. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Correlated relationships are inferred. A TCP peer is socket evidence only. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately. assessment.recovery lists isolated rehearsal steps, current image IDs and blockers where available. A measured backup gap is not a guaranteed recovery point."""
+    """Read scoped evidence, relations and recent resource or latency samples. Monitor trend counts include all retained checks in the requested window. Recent failures are the last 20 down checks, not distinct incidents. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error. forecastResults compares estimates recorded in the last day with completed hourly means, in the metric's units. Windows cpuLeaders and memoryLeaders rank up to ten processes by host CPU percentage and private committed bytes respectively. Host lowMemorySamples counts consecutive intervals with at most 10% RAM available at sampling and pages read from disk. This does not attribute paging to a specific process. engineOwners lists processes reporting this same busiest WDDM engine. Activity alone does not establish starvation. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Correlated relationships are inferred. A TCP peer is socket evidence only. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately. assessment.recovery lists isolated rehearsal steps, current image IDs and blockers where available. A measured backup gap is not a guaranteed recovery point."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
@@ -672,6 +672,11 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
         result["trend"] = dict(seconds=seconds,end=trend["end"],count=len(trend["points"]),
             columns=["time","latencyMs","state"] if uid.startswith("monitor:") else ["time","cpuPercent","memoryPercent"],
             latest=trend["points"][-20:])
+        if uid.startswith("monitor:"):
+            reasons = trend.get("reasons",{})
+            failed = [at for at,_,state in trend["points"] if state=="down"]
+            result["trend"].update(states=dict(Counter(state for _,_,state in trend["points"])),
+                recentFailures=[dict(at=at,reason=reasons.get(str(at))) for at in failed[-20:]])
     return result
 
 

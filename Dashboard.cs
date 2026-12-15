@@ -1852,7 +1852,7 @@ partial class Dashboard : Form {
                     detail=next=="Task running"?"Running now · Previous timeout":next!=""?"Timeout · "+next:"Last attempt timed out";
                 }
                 if(i.ContainsKey("pushTarget") && nodes.ContainsKey(i.Str("pushTarget")) && CurrentIncident(i))
-                    detail="Checks "+ComponentName(nodes.Map(i.Str("pushTarget")));
+                    detail=node.Str("failureReason","Checks "+ComponentName(nodes.Map(i.Str("pushTarget"))));
                 if(run!=null) {
                     string error=RunError(run);
                     if(run.Items("holds").Length>0) detail="Sync hold · "+run.Rows("holds").Last().Str("category");

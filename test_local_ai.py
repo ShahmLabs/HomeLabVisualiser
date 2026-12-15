@@ -98,6 +98,13 @@ class BriefTests(unittest.TestCase):
                                    for uid,offset in [("m", 901), ("m", -1), ("c", 1), ("m", 42)]]
         context = ai.brief(self.snapshot, "m")
         self.assertIn("Possible target through a proxy. Docker probe healthy", str(context["facts"]))
+        check = self.snapshot["sources"]["Kuma"]["nodes"]["m"]
+        check.update(heartbeat=now,intervalSeconds=30,failureReason="HTTP 503")
+        self.assertIn("HTTP 503",str(ai.brief(self.snapshot,"m")["facts"]))
+        check["heartbeat"] = now-120
+        self.assertNotIn("HTTP 503",str(ai.brief(self.snapshot,"m")["facts"]))
+        check.update(heartbeat=now,failureReason="HTTP 503 private")
+        self.assertNotIn("private",str(ai.brief(self.snapshot,"m")))
         self.assertNotIn("private", json.dumps(context))
         change, = [p for p in context["provenance"].values() if p["area"] == "configuration"]
         self.assertEqual(change["observed"], now-42)

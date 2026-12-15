@@ -430,6 +430,25 @@ def push_links(snapshot):
                 node["mapping"] = "Task history only"
 
 
+def heartbeat_check(reason):
+    if not isinstance(reason,str):
+        return None
+    if re.fullmatch(r"HTTP [45][0-9]{2}",reason):
+        return "Compare the expected HTTP status with proxy and application logs at the heartbeat time."
+    if re.fullmatch(r"Task result (?:0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})",reason):
+        return "Compare the task action result and run log with the push check. A push may repeat an older result."
+    return {
+        "Connection refused":"Check the listener, published port and service state from the monitor network.",
+        "DNS lookup failed":"Check the hostname and resolver used by the monitor.",
+        "Timeout":"Compare response times with the check timeout and look for service delays.",
+        "TLS or certificate error":"Check certificate validity, hostname and trust from the monitor.",
+        "Missed heartbeat":"Check the sender schedule, last successful run and push interval.",
+        "Missing keyword":"Compare the configured keyword with the response body.",
+        "Connection reset":"Check the upstream service and proxy logs for a closed connection.",
+        "Unreachable":"Check the route and interface from the monitor network.",
+    }.get(reason)
+
+
 def monitor_targets(snapshot):
     """Resolve only one current candidate per monitor, optionally through one proxy."""
     sources = snapshot["sources"]

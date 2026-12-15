@@ -199,6 +199,11 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
 def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=None):
     network.correlate(sources)
     containers = sources.get("Docker",{}).get("nodes",{})
+    for uid,sample in sources.get("Stats",{}).get("samples",{}).items():
+        counters = sample.pop("counters",{})
+        node = containers.get(uid,{})
+        if node.get("state")!="running" or counters.get("started")!=node.get("started"):
+            sample.pop("ioRates",None)
     if containers:
         def add_power(node,target):
             if target not in (deployment.PHOTO_DB,deployment.PHOTO_APP):

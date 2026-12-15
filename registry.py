@@ -618,6 +618,7 @@ def read(db, docker, snapshot, variables_only=False):
         if snapshot.get("effective"):
             samples = dict(samples=db.execute("SELECT count(*) FROM samples").fetchone()[0],
                            hardware=db.execute("SELECT count(*) FROM hardware").fetchone()[0],
+                           containerIo=db.execute("SELECT count(*) FROM containerIo").fetchone()[0],
                            heartbeats=db.execute("SELECT count(*) FROM heartbeats").fetchone()[0])
             retained = dict(historyHours=samples,historyThousands=samples,
                             historyDays=dict(hourly=db.execute("SELECT count(*) FROM hourly").fetchone()[0]),
@@ -639,7 +640,7 @@ def read(db, docker, snapshot, variables_only=False):
                 scope = "History"
                 impact = "The next scan expires older rows. Open incidents, receipts and backups are kept."
                 if key=="historyThousands":
-                    impact = "Separate limits for resource samples, hardware readings and monitor heartbeats. Zero uses the time limit alone."
+                    impact = "Separate limits for resource samples, container I/O, hardware readings and monitor heartbeats. Zero uses the time limit alone."
             row = field("settings","monitoring",key,"Visualizer",scope,"inventory.sqlite",
                         impact,config,stored=value,desired=value,status="Current" if ready else "Awaiting scan",**rule)
             if key in retained:

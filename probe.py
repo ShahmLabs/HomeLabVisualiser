@@ -103,3 +103,48 @@ def run(*args, input_text=None, timeout=20, encoding="utf8"):
         if child.returncode:
             raise subprocess.CalledProcessError(child.returncode,args)
         return output
+
+
+def docker_counters():
+    """Read exact totals. The caller limits this entire optional pass to a few seconds."""
+    import http.client
+    import json
+    import re
+    import sys
+
+    class PipeReader:
+        def makefile(self, mode):
+            return pipe
+
+    fields = ("rx_bytes","tx_bytes","rx_packets","tx_packets","rx_dropped","tx_dropped","rx_errors","tx_errors")
+    for cid in sys.stdin.read(65536).split():
+        if not re.fullmatch("[0-9a-f]{64}",cid):
+            continue
+        try:
+            with open(r"\\.\pipe\dockerDesktopLinuxEngine","r+b",buffering=0) as pipe:
+                pipe.write((f"GET /v1.47/containers/{cid}/stats?stream=false&one-shot=true HTTP/1.1\r\n"
+                            "Host: localhost\r\nConnection: close\r\n\r\n").encode("ascii"))
+                response = http.client.HTTPResponse(PipeReader())
+                response.begin()
+                if response.status!=200:
+                    continue
+                data = json.loads(response.read(524288))
+            if data.get("id")!=cid:
+                continue
+            counters = dict(read=data["read"],net={},block={})
+            for device,metrics in (data.get("networks") or {}).items():
+                values = [metrics.get(k) for k in fields]
+                if all(type(v) is int and v>=0 for v in values):
+                    counters["net"][device] = values
+            for item in data.get("blkio_stats",{}).get("io_service_bytes_recursive") or []:
+                operation = item["op"].lower()
+                if operation in ("read","write") and type(item["value"]) is int and item["value"]>=0:
+                    device = f"{item['major']}:{item['minor']}"
+                    counters["block"].setdefault(device,{})[operation] = item["value"]
+            print(json.dumps([cid,counters]))
+        except (OSError,http.client.HTTPException,ValueError,KeyError,TypeError):
+            continue
+
+
+if __name__=="__main__":
+    docker_counters()

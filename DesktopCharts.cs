@@ -46,14 +46,17 @@ partial class Dashboard {
         return b;
     }
 
-    Form HardwareSheet() {
-        var form=Sheet(training?"Training · Sample data · Host activity":"Host activity",620,false);
+    Form HardwareSheet() { return ActivitySheet(null); }
+    Form ActivitySheet(string container) {
+        bool io=container!=null;
+        string heading=io?"Container I/O · "+ComponentName(nodes.Map(container)):"Host activity";
+        var form=Sheet((training?"Training · Sample data · ":"")+heading,620,false);
         form.FormBorderStyle=FormBorderStyle.Sizable;
         form.MaximizeBox=true;
         var work=Screen.FromControl(this).WorkingArea;
-        form.ClientSize=new Size(Math.Min(work.Width-D(60),D(1080)),Math.Min(work.Height-D(80),D(800)));
+        form.ClientSize=new Size(Math.Min(work.Width-D(60),D(1080)),Math.Min(work.Height-D(80),D(io?644:800)));
         form.MinimumSize=new Size(D(640),D(440));
-        var title=Caption(training?"Sample data":"Windows host",Section,training?Amber:Ink);
+        var title=Caption(training?"Sample data":io?"Container I/O":"Windows host",Section,training?Amber:Ink);
         var info=Caption("",Small,Hint);
         title.SetBounds(D(18),D(8),D(127),D(34));
         info.SetBounds(D(150),D(8),form.ClientSize.Width-D(360),D(34));
@@ -87,12 +90,13 @@ partial class Dashboard {
             int selected=choice;
             try {
                 int seconds=windows[selected];
-                var data=training?TourHardware(seconds):await Api("trend",new {uid="visualizer:hardware",seconds});
+                var data=training?TourHardware(seconds):await Api("trend",new {uid=io?"io:"+container.Substring(10):"visualizer:hardware",seconds});
                 seconds=Math.Min(seconds,3600*Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24));
                 if(form.IsDisposed) return;
                 var rows=data.Rows("points").ToArray();
                 double end=data.Num("end");
-                info.Text=rows.Length==0?"Waiting for a Windows scan":"Last sample   "+When(rows.Last().Get("at"));
+                info.Text=rows.Length==0?(io?"No paired Docker samples in this range":"Waiting for a Windows scan"):
+                    "Last sample   "+When(rows.Last().Get("at"));
                 var scroll=area.AutoScrollPosition;
                 area.SuspendLayout();
                 foreach(var p in panels) p.Dispose();
@@ -102,17 +106,25 @@ partial class Dashboard {
                     var p=HardwarePlot(name,unit,keys,rows,end,seconds,cursors);
                     panels.Add(p); area.Controls.Add(p);
                 };
-                add("GPU activity","%",new[]{"gpu","memoryBusy"});
-                add("VRAM used","MiB",new[]{"vram"});
-                add("GPU temperature","°C",new[]{"gpuTemp"});
-                add("GPU power","W",new[]{"gpuPower"});
-                foreach(string op in new[]{"read","write"})
-                    add(op=="read"?"Disk read":"Disk write","MiB/s",rows.SelectMany(r=>r.Keys)
-                        .Where(k=>k.StartsWith(op+" ")).Distinct().OrderBy(k=>k).ToArray());
-                add("Network","MiB/s",new[]{"download","upload"});
-                add("Host resources","%",new[]{"cpu","memory"});
-                foreach(string key in new[]{"cpuTemp","cpuPower"})
-                    add(key=="cpuTemp"?"CPU temperature":"CPU power",key=="cpuTemp"?"°C":"W",new[]{key});
+                if(io) {
+                    add("Network","KiB/s",new[]{"receive","send"});
+                    add("Block I/O","KiB/s",new[]{"read","write"});
+                    add("Packets","per second",new[]{"rxPackets","txPackets"});
+                    add("Drops","per interval",new[]{"rxDropped","txDropped"});
+                    add("Errors","per interval",new[]{"rxErrors","txErrors"});
+                } else {
+                    add("GPU activity","%",new[]{"gpu","memoryBusy"});
+                    add("VRAM used","MiB",new[]{"vram"});
+                    add("GPU temperature","°C",new[]{"gpuTemp"});
+                    add("GPU power","W",new[]{"gpuPower"});
+                    foreach(string op in new[]{"read","write"})
+                        add(op=="read"?"Disk read":"Disk write","MiB/s",rows.SelectMany(r=>r.Keys)
+                            .Where(k=>k.StartsWith(op+" ")).Distinct().OrderBy(k=>k).ToArray());
+                    add("Network","MiB/s",new[]{"download","upload"});
+                    add("Host resources","%",new[]{"cpu","memory"});
+                    foreach(string key in new[]{"cpuTemp","cpuPower"})
+                        add(key=="cpuTemp"?"CPU temperature":"CPU power",key=="cpuTemp"?"°C":"W",new[]{key});
+                }
                 layout();
                 area.ResumeLayout();
                 area.AutoScrollPosition=new Point(-scroll.X,-scroll.Y);
@@ -155,7 +167,7 @@ partial class Dashboard {
             panel.Tag=D(38);
             return panel;
         }
-        double divisor=unit=="MiB/s"?1048576:1;
+        double divisor=unit=="MiB/s"?1048576:unit=="KiB/s"?1024:1;
         double gap=5+1.6*Math.Max(1,snapshot.Map("effective").Num("pollSeconds"));
         var model=ChartModel(new object[0][],end,seconds,gap,1,false,scale,false);
         model.Series.Clear();
@@ -173,7 +185,7 @@ partial class Dashboard {
         panel.Tag=top+D(103);
         for(int i=0;i<keys.Length;i++) {
             string key=keys[i];
-            names[i]=key=="memoryBusy"?"VRAM busy":key=="gpu"?"GPU":key=="cpu"?"CPU":key.StartsWith("read ")||key.StartsWith("write ")?
+            names[i]=key.StartsWith("rx")?"Receive":key.StartsWith("tx")?"Send":key=="memoryBusy"?"VRAM busy":key=="gpu"?"GPU":key=="cpu"?"CPU":key.StartsWith("read ")||key.StartsWith("write ")?
                 "Disk "+key.Substring(key.IndexOf(' ')+1):keys.Length==1?"":Sentence(key);
             Color color=colors[i%colors.Length];
             var label=labels[i]=Caption("",Small,color);
@@ -227,11 +239,16 @@ partial class Dashboard {
         return panel;
     }
 
-    readonly Button hardware=ActionButton("Expand");
+    readonly Button hardware=ActionButton("Expand"),ioCharts=ActionButton("I/O");
     void CreateCharts() {
         hardware.AccessibleName="Expand Windows host activity";
         hardware.Click+=delegate { using(var form=HardwareSheet()) form.ShowDialog(this); };
-        metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings});
+        ioCharts.AccessibleName="Container network and block I/O charts";
+        ioCharts.Click+=delegate {
+            if(Selected!=null && Selected.id.StartsWith("container:"))
+                using(var form=ActivitySheet(Selected.id)) form.ShowDialog(this);
+        };
+        metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings,ioCharts});
         scanSettings.Click+=async delegate {
             if(training) { TourNavigate("Settings"); return; }
             int view=generation;
@@ -279,7 +296,9 @@ partial class Dashboard {
         chartSummary.Visible=scanSettings.Visible=CollectorCharts || page=="Containers";
         scanSettings.Text=page=="Containers"?"Restart alert":"Scan settings";
         scanSettings.SetBounds(start-D(134),D(5),D(122),D(32));
-        chartSummary.SetBounds(0,0,start-D(142),D(42));
+        ioCharts.Visible=page=="Containers";
+        ioCharts.SetBounds(start-D(196),D(5),D(54),D(32));
+        chartSummary.SetBounds(0,0,start-D(ioCharts.Visible?204:142),D(42));
         for(int i=0;i<4;i++) {
             ranges[i].SetBounds(start+i*D(42),Latency?D(7):0,D(42)-1,D(Latency?30:42));
             counters[i].Visible=page=="Overview";
@@ -317,6 +336,7 @@ partial class Dashboard {
             recent=recent.OfType<object[]>().Where(r=>r.Length==3 && Convert.ToDouble(r[0])<=snapshot.Num("scannedAt")).ToArray();
         } else fresh=Fresh(Latency?"Kuma":page=="Overview"?"Windows":"Stats") && (page!="Containers" || Fresh("Docker"));
         if(page=="Containers") {
+            ioCharts.Enabled=uid.StartsWith("container:");
             var window=nodes.Map(uid).Map("restartWindow");
             string limit=window.Num("threshold")==0?"Alerts off":"Alert at "+window.Str("threshold")+" in 15 min";
             chartSummary.Text=uid==""?"Select a container":!Fresh("Docker")?"Docker stale":

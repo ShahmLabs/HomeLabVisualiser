@@ -3,6 +3,7 @@ import json
 import time
 import re
 from collections import defaultdict
+from datetime import datetime
 from statistics import linear_regression, median
 from math import ceil
 
@@ -21,6 +22,11 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS snapshot(source TEXT PRIMARY KEY, body TEXT);
         CREATE TABLE IF NOT EXISTS changes(observed REAL, name TEXT, change TEXT);
         CREATE TABLE IF NOT EXISTS hardware(observed REAL PRIMARY KEY, body TEXT);
+        CREATE TABLE IF NOT EXISTS containerIo(
+            observed REAL, uid BLOB, measured REAL, receive REAL, send REAL, read REAL, write REAL,
+            rxPackets REAL, txPackets REAL, rxDropped INTEGER, txDropped INTEGER, rxErrors INTEGER, txErrors INTEGER,
+            PRIMARY KEY(observed,uid)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS samples(
             observed REAL, uid TEXT, cpu REAL, memory REAL, PRIMARY KEY(observed, uid)
         );
@@ -225,6 +231,50 @@ def host_alerts(db, current, old, settings, observations):
     observations[uid] = (current["nodes"][uid]["name"], " · ".join(active) or None)
 
 
+IO_KEYS = ("receive","send","read","write","rxPackets","txPackets","rxDropped","txDropped","rxErrors","txErrors")
+
+
+def container_rates(db,current,old,settings,docker):
+    if not docker or docker.get("error") or docker.get("pending"):
+        return
+    for uid,sample in current["samples"].items():
+        node = docker["nodes"].get(uid,{})
+        counters = sample.get("counters")
+        if not counters or node.get("state")!="running" or not node.get("started"):
+            continue
+        counters["started"] = node["started"]
+        previous = old.get("samples",{}).get(uid,{}).get("counters",{})
+        if previous.get("started")!=node["started"]:
+            continue
+        try:
+            end = datetime.fromisoformat(counters["read"]).timestamp()
+            start = datetime.fromisoformat(previous["read"]).timestamp()
+            elapsed = end-start
+            if (not 1<=elapsed<=2*settings["pollSeconds"]+30 or abs(current["observed"]-end)>30
+                    or start<datetime.fromisoformat(node["started"]).timestamp()):
+                continue
+        except (ValueError,TypeError,OverflowError,OSError):
+            continue
+        rates = {}
+        net = counters["net"]
+        if net and net.keys()==previous["net"].keys():
+            changes = [[a-b for a,b in zip(values,previous["net"][key])] for key,values in net.items()]
+            if all(min(row)>=0 for row in changes):
+                for key,values in zip(("receive","send",*IO_KEYS[4:]),zip(*changes)):
+                    rates[key] = round(sum(values)/elapsed,3) if key in ("receive","send","rxPackets","txPackets") else sum(values)
+        block = counters["block"]
+        if block and block.keys()==previous["block"].keys():
+            for op in ("read","write"):
+                if all(op in v and op in previous["block"][k] for k,v in block.items()):
+                    diff = [v[op]-previous["block"][k][op] for k,v in block.items()]
+                    if min(diff)>=0:
+                        rates[op] = round(sum(diff)/elapsed,3)
+        if rates:
+            sample["ioRates"] = dict(at=end,seconds=round(elapsed,3),**rates)
+            db.execute("INSERT OR REPLACE INTO containerIo VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (current["observed"],bytes.fromhex(uid[10:]),end,*(rates.get(k) for k in IO_KEYS)))
+
+
 def ram_alerts(db,current,old,settings,observations,docker):
     now = current["observed"]
     previous = old.get("pressure",{})
@@ -367,6 +417,7 @@ def record(db, source, current, settings, old, docker=None):
                     symptom = None if service["state"]=="Running" else "Windows service "+service["state"].lower()
                     observations[uid] = (service.get("display") or service["name"],symptom)
         if source == "Stats":
+            container_rates(db,current,old,settings,docker)
             ram_alerts(db,current,old,settings,observations,docker)
         if source == "Docker":
             service_readings(db,current,old,settings,readings)
@@ -849,10 +900,14 @@ def summaries(db, now):
 def trend(db, request):
     uid, seconds = request.get("uid"), request.get("seconds")
     if (set(request) != {"uid", "seconds"} or not isinstance(uid, str)
-            or not (uid in ("visualizer:collector","visualizer:hardware") or uid.startswith(("host:", "container:", "monitor:")))
+            or not (re.fullmatch(r"io:[0-9a-f]{64}",uid) or uid in ("visualizer:collector","visualizer:hardware") or uid.startswith(("host:", "container:", "monitor:")))
             or type(seconds) is not int or seconds not in (900, 3600, 21600, 86400)):
         raise ValueError("Choose a component and a supported chart range")
     end = time.time()
+    if uid.startswith("io:"):
+        rows = db.execute("""SELECT * FROM containerIo WHERE uid=? AND observed BETWEEN ? AND ? ORDER BY observed""",
+                          (bytes.fromhex(uid[3:]),end-seconds,end))
+        return dict(end=end,points=[dict(at=row[2],**dict(zip(IO_KEYS,row[3:]))) for row in rows])
     if uid=="visualizer:hardware":
         rows = db.execute("""SELECT h.observed,h.body,s.cpu,s.memory FROM hardware h
             LEFT JOIN samples s ON s.observed=h.observed AND s.uid LIKE 'host:%'

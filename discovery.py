@@ -222,6 +222,16 @@ def docker_stats():
             "pids": int(item["PIDs"]) if str(item.get("PIDs")).isdigit() else None,
             "usage": item["MemUsage"], "network": item["NetIO"], "io": item["BlockIO"],
         }
+    ids = [uid[10:] for uid in samples if re.fullmatch(r"container:[a-f0-9]{64}",uid)]
+    if ids and len(ids)<=1000:
+        try:
+            totals = run(sys.executable,"-I","-B",ROOT/"probe.py",input_text=" ".join(ids),timeout=4)
+            for line in totals.splitlines():
+                cid,values = json.loads(line)
+                if "container:"+cid in samples:
+                    samples["container:"+cid]["counters"] = values
+        except (OSError,SubprocessError,ValueError):
+            pass
     return samples
 
 

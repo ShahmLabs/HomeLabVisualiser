@@ -235,7 +235,7 @@ async def check(entry):
                 assert capacity["values"]==dict(capacity["before"],**archives["suggestedLimits"])
                 assert (await call("apply",fingerprint=capacity["fingerprint"]))["applied"] is False
                 assert (await call("backups"))["limits"]==archives["limits"]
-            assert set(history["retained"])=={"samples","heartbeats","hardware"}
+            assert set(history["retained"])=={"samples","heartbeats","hardware","containerIo"}
             if history["retained"]["hardware"] and status["collectors"]["Windows"]["status"]=="Current":
                 host = (await call("components",kind="host",source="Windows"))["rows"][0]
                 hardware = (await call("component",id=host["id"]))["hardware"]

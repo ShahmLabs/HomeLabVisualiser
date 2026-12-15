@@ -307,6 +307,13 @@ partial class Dashboard {
                 if(Fresh("Docker") && Fresh("Stats") && sample.Count>0) {
                     show("CPU",Percent(sample,"cpu"));
                     show("Memory",Units(sample.Str("usage"))+"    ("+Percent(sample,"memory")+")");
+                    var rates=sample.Map("ioRates");
+                    if(rates.Count>0) {
+                        Func<string,string> speed=k=>rates.Get(k)==null?"—":(rates.Num(k)/1024).ToString("N2")+" KiB/s";
+                        show("Network",speed("receive")+" in    ·    "+speed("send")+" out");
+                        show("Block I/O",speed("read")+" read    ·    "+speed("write")+" write");
+                        show("I/O window",rates.Str("seconds")+" s    ·    Network totals cover the container namespace");
+                    }
                     show("Configured cap",RamCap(node.Map("limits").Get("memory")));
                     if(node.Map("limits").Num("reservation")>0) show("Reserved",Capacity(node.Map("limits").Get("reservation")));
                 }

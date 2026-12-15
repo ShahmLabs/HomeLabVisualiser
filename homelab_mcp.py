@@ -455,6 +455,8 @@ def inventory(snap):
                     rows[uid]["resources"] = dict(observed=stats["observed"],cpuPercent=sample.get("cpu"),
                         memoryPercent=sample.get("memory"),usedBytes=sample.get("usedBytes"),pids=sample.get("pids"),
                         capBytes=n.get("limits",{}).get("memory"),reservedBytes=n.get("limits",{}).get("reservation"))
+                    if "ioRates" in sample:
+                        rows[uid]["resources"]["ioRates"] = sample["ioRates"]
             if n["kind"] in ("monitor","group"):
                 rows[uid].update(fields(n,"check intervalSeconds heartbeat maintenanceRules mapping groupName childStates downChildren"))
                 if n.get("pushTarget"):
@@ -520,11 +522,18 @@ def homelab_container_logs(component_id: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_components(query: str="", kind: str="", source: str="", offset: int=0, limit: int=20,
-                        rank_processes_by: Literal["","cpuPercent","workingSet","readBps","writeBps","handles","enginePercent","dedicatedBytes"]="") -> dict[str,Any]:
-    """Find components by label, exact kind or collector. rank_processes_by returns only current Windows processes with the requested reading. CPU is host percentage over intervalSeconds. I/O rates are bytes/s across all devices. WDDM reports the busiest engine and dedicated allocations, which may include shared resources. busyPeers identifies other observed processes on a busy engine, not proven starvation. Socket counts belong to a process. A service's processSockets covers the entire hosting process. TCP peers are paired endpoints, with no inferred client direction. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. A pushExecutionId links only to same-name history via homelab_task_runs. It does not verify a current task. Use taskAgeTarget with homelab_settings and homelab_preview. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
+                        rank_processes_by: Literal["","cpuPercent","workingSet","readBps","writeBps","handles","enginePercent","dedicatedBytes"]="",
+                        rank_containers_by: Literal["","receive","send","read","write"]="") -> dict[str,Any]:
+    """Find components by label, exact kind or collector. rank_containers_by ranks current Docker I/O in bytes/s. Network totals cover the container namespace, which can be shared. Packet rates are per second, drops and errors per measured interval. rank_processes_by returns only current Windows processes with the requested reading. CPU is host percentage over intervalSeconds. I/O rates are bytes/s across all devices. WDDM reports the busiest engine and dedicated allocations, which may include shared resources. busyPeers identifies other observed processes on a busy engine, not proven starvation. Socket counts belong to a process. A service's processSockets covers the entire hosting process. TCP peers are paired endpoints, with no inferred client direction. For WUD updates dockerByName identifies the current namesake only. startedAfterReport compares Docker start with report file time. For Kuma compare heartbeat (Unix seconds) with observed and intervalSeconds. Query maintenanceRules for direct assignments. For push monitors use pushTargetId with homelab_component to inspect the configured collector target. A pushExecutionId links only to same-name history via homelab_task_runs. It does not verify a current task. Use taskAgeTarget with homelab_settings and homelab_preview. Enabled schedules may be outside their window. For services check serviceCoverage. For containers restartWindow covers up to 15 minutes. Check freshness. Use IDs with homelab_component or homelab_impact."""
     rows = inventory(api("topology"))
     selected = (r for r in rows.values() if (not kind or r["kind"]==kind) and
                 (not source or r["source"].casefold()==source.casefold()))
+    if rank_containers_by:
+        if rank_processes_by:
+            raise ToolError("Choose container or process ranking.")
+        def speed(r):
+            return r.get("resources",{}).get("ioRates",{}).get(rank_containers_by)
+        selected = sorted((r for r in selected if speed(r) is not None),key=speed,reverse=True)
     if rank_processes_by:
         def reading(r):
             return r.get("gpu",{}).get(rank_processes_by,r.get(rank_processes_by))
@@ -613,6 +622,10 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
         result["evidence"] = fields(api("brief",{"id":uid}),"facts checks provenance current")
     except ToolError:
         result["evidence"] = None
+    if uid.startswith("container:"):
+        io = api("trend",dict(uid="io:"+uid[10:],seconds=seconds))
+        result["ioTrend"] = dict(seconds=seconds,end=io["end"],count=len(io["points"]),latest=io["points"][-20:],
+                                 units="Network and block bytes/s, packets/s, drops and errors per interval")
     if uid.startswith(("host:","monitor:","container:")):
         trend = api("trend",dict(uid=uid,seconds=seconds))
         result["trend"] = dict(seconds=seconds,end=trend["end"],count=len(trend["points"]),

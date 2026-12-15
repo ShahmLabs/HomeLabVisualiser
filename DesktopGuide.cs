@@ -185,6 +185,9 @@ Administrator session|Request elevation for one supported change or up to one ho
                 {"gpu",load-5},{"gpuTemp",40+load/3},{"gpuPower",30+load*2},
                 {"memoryBusy",load/2},{"vram",2400+load*12},{"cpuTemp",37+load/2},{"cpuPower",10+load},
                 {"download",load*52000},{"upload",10000*(i%8)},
+                {"receive",load*6000},{"send",1000*(i%8)},{"read",load*5000},{"write",(i%5)*21000},
+                {"rxPackets",load*5},{"txPackets",i%8},{"rxDropped",0},{"txDropped",i%15==0?1:0},
+                {"rxErrors",0},{"txErrors",0},
                 {"read 0 C:",load*1500000},{"read 1 D:",(i%7)*4300000},
                 {"write 0 C:",(i%5)*2100000},{"write 1 D:",load*720000}};
         }).ToArray();

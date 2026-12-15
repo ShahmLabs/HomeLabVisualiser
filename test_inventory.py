@@ -450,6 +450,30 @@ class InventoryTests(unittest.TestCase):
             samples = discovery.docker_stats()
         self.assertEqual([s["usedBytes"] for s in samples.values()],[1536*1024**2,512*1024**2,None])
 
+    def test_container_rates_require_matching_runtime_and_monotonic_counters(self):
+        from datetime import datetime,timezone
+        from monitoring import container_rates,trend
+        import time
+        now = int(time.time())-1
+        uid = "container:"+"a"*64
+        def stamp(at):
+            return datetime.fromtimestamp(at,timezone.utc).isoformat()
+        node = dict(started=stamp(now-100),state="running")
+        def sample(at,total,old):
+            item = dict(counters=dict(read=stamp(at),net={"eth0":[total]*8},block={"8:0":dict(read=total,write=total)}))
+            data = dict(observed=at,samples={uid:item})
+            container_rates(self.db,data,old,dict(pollSeconds=60),dict(nodes={uid:node}))
+            return data
+        first = sample(now-60,100,{})
+        self.assertNotIn("ioRates",first["samples"][uid])
+        self.assertNotIn("ioRates",sample(now,50,first)["samples"][uid])
+        node["started"] = stamp(now-30)
+        self.assertNotIn("ioRates",sample(now,220,first)["samples"][uid])
+        node["started"] = stamp(now-100)
+        sample(now,220,first)
+        point, = trend(self.db,dict(uid="io:"+uid[10:],seconds=900))["points"]
+        self.assertEqual((point["receive"],point["write"],point["rxDropped"]),(2,2,120))
+
     def test_stats_gap_does_not_duplicate_a_stale_sample(self):
         samples = {"container:id": {"cpu": 220, "memory": 95}}
         snapshot = json.loads(scan(self.db, {"Stats": lambda: samples}))

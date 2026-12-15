@@ -168,7 +168,7 @@ def history_expiry(db, values, *, prune=False):
             counts[table] = result.fetchone()[0]
 
     limit = values["historyThousands"]*1000
-    for table in ("samples","heartbeats","hardware"):
+    for table in ("samples","heartbeats","hardware","containerIo"):
         cutoff = now - values["historyHours"]*3600
         if limit:
             overflow = db.execute(f"SELECT observed FROM {table} ORDER BY observed DESC LIMIT 1 OFFSET ?",(limit,)).fetchone()

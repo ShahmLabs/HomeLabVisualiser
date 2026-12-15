@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.334 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.335 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -21,6 +21,9 @@ These adjacent windows had different background workloads. Their difference cann
 After restart all 14 sources were current, the Docker stream was listening, all 81 monitors and 30 groups were up, and all 36 containers were running. The original WUD finding survived the restart. At 21:41:50 a live loopback health review of the AWAC controller returned three verified evidence references in 1.068 s on the resident Qwen 4B model. The repeat used the cache in 0.118 s. The gateway residency check passed before and after inference. The backend used 78 ms of CPU time during the first request. This single request excludes model server CPU and GPU cost. Controlled idle, gaming, sustained inference, standby transitions, GPU wakeups and end-to-end notification delivery still need separate measurements.
 
 ## Remaining verification
+
+- On December 16 at 00:24 Amman, PocketRisu receipt 12 passed detached startup and the Docker HTTP check in 13.23 seconds. This measures decryption and rehearsal after the checksum check. Production recovery and cutover remain unmeasured.
+- The new link menu recognizes absolute drive paths, network shares, owner-relative paths and HTTP(S) URLs. Verify real Explorer selection, browser handoff and the container menu with the operator. Default-app file opening remains deferred. The automated desktop menu exercise was blocked. The copy entry, path matcher and state colors passed separate checks.
 
 - In 0.298 the AWAC relay command passed on the pinned running image. Docker preserved the command and all four settings in a temporary image from a stopped, isolated container. The trial image and container were removed. The live container ID was unchanged. A production release still requires the AWAC owner to pin the updated image, matching override, manifest and activation fingerprint. The current Docker check remains unknown. Both independent Ollama APIs passed. The native HTML export returned 1,719 components and 2,857 relationships with names omitted in a portable snapshot.
 

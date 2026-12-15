@@ -420,7 +420,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "wsl": ("version","sha256","values","choices"),
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
-                "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory","fileProbe","probeChoices","runningProbe"),
+                "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory","fileProbe","probeChoices","runningProbe","deployProbe"),
                 "restart": ("uid","policy","basePolicy"),
                 "ram": ("uid","limit","version","before","after","running"),
                 "compose": ("uid","version","source","observed","policy","baseline","previous","sourceChanged","fileValues","portOverride"),
@@ -619,8 +619,9 @@ def read(db, docker, snapshot, variables_only=False):
                     for key,value in item.get("fileProbe",{}).items():
                         running = item["runningProbe"][key]
                         field("config","probes/"+target[8:],key,target.split("/")[-1],"Health check",
-                              item["owner"]["files"][0],"Timings apply on recreation. Longer intervals can delay detection.",
-                              item,containerUid=item["uid"],stored=value,effective=running,choices=item["probeChoices"][key],
+                              item["owner"]["files"][0],"Save for later or replace this service now. Requests may fail during restart." if item["deployProbe"] else
+                              "Timings apply on recreation. Longer intervals can delay detection.",
+                              item,containerUid=item["uid"],stored=value,effective=running,choices=item["probeChoices"][key],canRecreate=item["deployProbe"],
                               status="Matches" if value==running else "File differs")
                     for key,value in item.get("fileMemory",{}).items():
                         running = item["runningMemory"][key]

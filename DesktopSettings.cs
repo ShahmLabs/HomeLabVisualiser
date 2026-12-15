@@ -58,6 +58,7 @@ partial class Dashboard {
         }
     }
     static string SettingAccess(Obj n) {
+        if(n.Str("adapter")=="config" && n.Yes("canRecreate")) return "File + deploy";
         if(!n.ContainsKey("fileValue")) return n.Str("access","Read only");
         return n.Yes("canRecreate")?"File + deploy":"File + draft";
     }
@@ -1969,7 +1970,8 @@ partial class Dashboard {
             impact="Applies immediately without restarting the container. Recreating it can restore the Compose policy.";
         } else if(route=="config" && n.Map("fileProbe").ContainsKey(focus)) {
             caption=ComposeName(r.id)+" · Health check";
-            impact="Changes apply on recreation. Longer intervals or more retries can delay detection. The probe command stays unchanged.";
+            impact=n.Yes("deployProbe")?"Preview deployment replaces this service now. Preview file saves for later. Longer intervals can delay detection.":
+                "Changes apply on recreation. Longer intervals or more retries can delay detection. The probe command stays unchanged.";
             foreach(var p in n.Map("fileProbe")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("runningProbe").Str(p.Key);
                 options[p.Key]=n.Map("probeChoices").Items(p.Key);
@@ -2244,7 +2246,7 @@ partial class Dashboard {
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
         bool memoryEditor=route=="config" && values.ContainsKey("mem_limit");
-        bool deployEditor=route=="config" && MediaDeployment(r.id) && values.ContainsKey("TZ");
+        bool deployEditor=route=="config" && ((MediaDeployment(r.id) && values.ContainsKey("TZ")) || (n.Yes("deployProbe") && values.ContainsKey("interval")));
         var live=memoryEditor || deployEditor?Command(form,deployEditor?"Preview deployment":"Preview Docker",22,y+33,193):null;
         var preview=Command(form,memoryEditor || deployEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
         Button trial=route=="windows" && !userGroup && n.Str("scope")=="user" && canSet?

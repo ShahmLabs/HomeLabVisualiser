@@ -698,6 +698,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
             row.update(fields(r,"fileValue fileDiffers canRecreate"),fileTarget=r["target"])
         if r["adapter"]=="config" or r["adapter"]=="restart" and r.get("basePolicy"):
             row["fileTarget"] = "compose/"+r["target"].split("/",1)[1]
+            row.update(fields(r,"canRecreate"))
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
         if r["adapter"]=="ollama":
@@ -1629,7 +1630,7 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. Otherwise Docker stays unchanged."""
+    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. Otherwise Docker stays unchanged."""
     editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")

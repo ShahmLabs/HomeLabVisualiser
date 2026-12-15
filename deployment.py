@@ -1261,6 +1261,7 @@ def compose_settings(db,rows):
             if schedule:=probe_schedule(row):
                 try:
                     item.update(fileProbe=probe_values(spec["healthcheck"]),probeChoices=PROBE_CHOICES,runningProbe=schedule)
+                    item["deployProbe"] = project=="unowned-services" and service in MEDIA_MODELS and item["fileProbe"]==schedule
                 except (ValueError,KeyError,AttributeError):
                     pass
             if all(v>0 and v%1048576==0 for v in row[20:22]):
@@ -1271,7 +1272,24 @@ def compose_settings(db,rows):
     return services
 
 
-# Reviewed service and network fingerprints with TZ and S6_VERBOSITY reset.
+def compose_probe(entries):
+    result = {}
+    for key,value in entries.items():
+        if key=="retries":
+            result[key] = int(value)
+        else:
+            minutes,seconds = divmod(int(value[:-1]),60)
+            result[key] = (f"{minutes}m" if minutes else "")+f"{seconds}s"
+    return result
+
+
+def matching_probe(row,service):
+    schedule = probe_schedule(row)
+    return (schedule.keys()==PROBE_CHOICES.keys() and all(v in PROBE_CHOICES[k] for k,v in schedule.items())
+            and all(service.get("healthcheck",{}).get(k)==v for k,v in compose_probe(schedule).items()))
+
+
+# Reviewed fingerprints with TZ, S6_VERBOSITY and probe timings reset. The command stays pinned.
 MEDIA_MODELS = {
     "prowlarr":"6bca5db5389c9765b656504b96087d2c4d191589408aae549e792a90472bab88",
     "sonarr":"2ed00091a8b0eb83355307b4e187447166fb5e6bf1f2113d57a4fe1ee1936645",
@@ -1291,7 +1309,8 @@ def media_check(app,rows,model,expected):
     env = model["services"][app]["environment"]
     observed = preferences(row[12],row[18])
     checks = mapping.compare_model(row,model,observed,{app:expected})[0]
-    if (not all(v is True for v in checks.values()) or any(observed.get(k)!=env[k] for k in ("TZ","S6_VERBOSITY"))
+    if (not matching_probe(row,model["services"][app]) or not all(v is True for v in checks.values())
+            or any(observed.get(k)!=env[k] for k in ("TZ","S6_VERBOSITY"))
             or media.identity(app,binding)!=media.APPS[app][2] or media.health(app,binding)!=[]):
         raise ValueError("Docker, the mapped model or application health does not match.")
     return binding
@@ -1321,9 +1340,10 @@ def media_plan(db,plan,rows,paths,model,candidate,previous):
     import media
     from verification import check_zip
     app = plan["name"]
+    probe = plan["after"].keys()==PROBE_CHOICES.keys()
     if (app not in MEDIA_MODELS or plan["serviceTarget"]!="compose/unowned-services/"+app
             or plan["fileChain"] not in ("Same files","Map has additional layers")
-            or not plan["after"].keys()<= {"TZ","S6_VERBOSITY"} or plan["before"]!=plan["running"]):
+            or not (probe or plan["after"].keys()<={"TZ","S6_VERBOSITY"}) or plan["before"]!=plan["running"]):
         raise ValueError("Recreation requires matching media service files and current Docker settings.")
     for prefix in ("power","memory","restart"):
         control.check_recovery(control.latest(db,prefix+"/unowned-services/"+app),"set")
@@ -1331,9 +1351,12 @@ def media_plan(db,plan,rows,paths,model,candidate,previous):
         raise ValueError("Wait for maintenance requests to clear.")
     service = model["services"][app]
     normalized = dict(service,environment=dict(service["environment"],TZ="Asia/Amman",S6_VERBOSITY="1"))
+    normalized["healthcheck"] = dict(service.get("healthcheck",{}),interval="1m0s",timeout="10s",start_period="1m30s",retries=3)
     if media.digest(dict(service=normalized,networks=model["networks"]))!=MEDIA_MODELS[app]:
         raise ValueError("The reviewed application model changed. Use file preview only.")
-    original = dict(service,environment={**service["environment"],**plan["before"]})
+    original = dict(service)
+    field = "healthcheck" if probe else "environment"
+    original[field] = {**service[field],**(compose_probe(plan["before"]) if probe else plan["before"])}
     base = dict(model,services={**model["services"],app:original})
     row = next(r for r in rows if "container:"+r[0]==plan["uid"])
     if plan["fileChain"]!="Same files":
@@ -1400,7 +1423,8 @@ def recreate_media(plan,paths,stamps,operation,reverse=False):
             service = model["services"][app]
             if (binding["uid"]!=plan["uid"] or targets[0][19]!=proof["creation"]
                     or targets[0][20:22]!=[mapping.memory_bytes(service[k]) for k in MEMORY_KEYS]
-                    or targets[0][22]!=service.get("restart","no")):
+                    or targets[0][22]!=service.get("restart","no")
+                    or ("interval" in plan["before"] and probe_schedule(targets[0])!=plan["before"])):
                 raise ValueError("Service changed before recreation.")
             media_idle(app,binding)
             if time.time()>=plan["expires"]:
@@ -1585,14 +1609,7 @@ def file_plan(db,draft,restore=None):
         settings = spec["healthcheck"] if probe else spec if policy or memory else spec["environment"]
         def normalized(entries):
             if probe:
-                model_values = {}
-                for k,v in entries.items():
-                    if k=="retries":
-                        model_values[k] = int(v)
-                    else:
-                        minutes,seconds = divmod(int(v[:-1]),60)
-                        model_values[k] = (f"{minutes}m" if minutes else "")+f"{seconds}s"
-                return model_values
+                return compose_probe(entries)
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory else entries
         if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
             raise ValueError

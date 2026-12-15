@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import subprocess
 import time
 
@@ -339,9 +340,11 @@ def parse(text,override="",inputs=""):
         if (not isinstance(deps,list) or not all(isinstance(d,str) and d!=name and d in services for d in deps)
                 or len(deps)!=len(set(deps))
                 or not isinstance(ports,list) or len(ports)>4 or not all(isinstance(p,str) and
-                re.fullmatch(r"127\.0\.0\.1:[1-9]\d{3,4}:[1-9]\d{0,4}",p) and
+                re.fullmatch(r"127\.0\.0\.1:[1-9]\d{3,4}:[1-9]\d{0,4}",p,re.ASCII) and
                 1024<=int(p.split(":")[1])<=65535 and int(p.split(":")[2])<=65535 for p in ports)):
             raise ValueError("Use local dependencies and loopback ports such as 127.0.0.1:8080:80.")
+        if len({p.split(":")[1] for p in ports})!=len(ports):
+            raise ValueError("Use a different host port for each binding.")
         if (spec.setdefault("restart","no") not in ("no","unless-stopped","on-failure")
                 or spec.setdefault("mem_limit","256m") not in ("128m","256m","512m","1024m")
                 or type(spec.setdefault("cpus",0.5)) not in (float,int) or not 0.1<=spec["cpus"]<=2):
@@ -499,7 +502,7 @@ def edit_service(before,request,version):
     env = current["environment"].copy()
     updated = dict(current,environment=env)
     for key,value in changes.items():
-        if key in ("cpus","mem_limit","restart","depends_on"):
+        if key in ("cpus","mem_limit","restart","depends_on","ports"):
             updated[key] = value
         elif key in STACK_TIMING:
             check = dict(updated.get("healthcheck",{}))
@@ -671,6 +674,15 @@ def preview(db,request):
 
 
 def ready(plan,*,preview=False):
+    def published(side):
+        return {int(p.split(":")[1]) for s in plan[side].values() for p in s.get("ports",[])}
+    for port in published("after")-published("before"):
+        try:
+            with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+                sock.bind(("127.0.0.1",port))
+        except OSError:
+            raise ValueError(f"Local TCP port {port} is unavailable. Choose another host port.") from None
     if plan.get("migration"):
         if plan["migration"]["checker"]!=CHECK_IMAGE or cli("image","inspect","--format","{{.Id}}",CHECK_IMAGE)!=CHECK_IMAGE:
             raise ValueError("The pinned local volume checker is unavailable.")

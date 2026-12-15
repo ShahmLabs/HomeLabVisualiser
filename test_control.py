@@ -404,7 +404,8 @@ class ComposeDeployment(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     deployment.parse(body.replace("{TZ: '${TZ}'}", "["+invalid+"]"))
             for field in ("privileged: true","command: anything","volumes: [data:/data]",
-                          "ports: ['0.0.0.0:8080:80']","env_file: ../.env","build: ."):
+                          "ports: ['0.0.0.0:8080:80']","ports: ['127.0.0.1:8080:80','127.0.0.1:8080:81']",
+                          "env_file: ../.env","build: ."):
                 with self.assertRaises(ValueError):
                     deployment.parse(body+"\n    "+field,inputs="TZ=UTC")
             with self.assertRaises(ValueError):

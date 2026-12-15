@@ -2528,17 +2528,35 @@ partial class Dashboard {
             label(labels[i],20+162*i,151,148,TextFont);
             field(form,key,20+162*i,181,148,new object[]{null}.Concat(timings.Items(key)).ToArray(),health.Get(key));
         }
-        label("Environment overrides",20,235,295,Strong);
+        int offset=0;
+        if(services.Keys.Any(k=>services.Map(k).Items("ports").Length>0)) {
+            offset=46;
+            label("Local ports · host:container",20,230,242,TextFont);
+            var ports=spec.Items("ports").Select(Convert.ToString).ToArray();
+            var input=new TextBox {AccessibleName="Local ports",MaxLength=64,BackColor=Paper,ForeColor=Ink,
+                Text=String.Join(", ",ports.Select(p=>p.Substring("127.0.0.1:".Length)))};
+            input.SetBounds(D(270),D(231),D(384),D(29)); form.Controls.Add(input);
+            input.TextChanged+=delegate {
+                var values=String.IsNullOrWhiteSpace(input.Text)?new string[0]:
+                    input.Text.Split(',').Select(p=>"127.0.0.1:"+p.Trim()).ToArray();
+                if(ports.SequenceEqual(values)) changes.Remove("ports"); else changes["ports"]=values;
+                review.Enabled=changes.Count>0;
+            };
+            input.Enter+=delegate { status.Text="Local TCP only. Separate pairs with commas, for example 8080:80, 8443:443."; };
+            input.Leave+=delegate { status.Text="Recreation uses the saved image ID and discards temporary data."; };
+        }
+        label("Environment overrides",20,235+offset,295,Strong);
         var list=new Panel {AutoScroll=true};
-        list.SetBounds(D(20),D(278),D(634),D(183)); form.Controls.Add(list);
-        var add=Command(form,"Add variable…",495,232,159);
+        list.SetBounds(D(20),D(278+offset),D(634),D(183)); form.Controls.Add(list);
+        var add=Command(form,"Add variable…",495,232+offset,159);
         var available=choices.Keys.OrderBy(k=>k).ToList();
         Action fit=delegate {
-            int height=Math.Max(1,Math.Min(4,list.Controls.Count/2))*41;
+            int height=Math.Min(4,list.Controls.Count/2)*41;
+            list.Visible=height>0;
             list.Height=D(height);
-            status.Top=D(283+height);
-            review.Top=cancel.Top=D(342+height);
-            form.ClientSize=new Size(D(674),D(397+height));
+            status.Top=D(283+height+offset);
+            review.Top=cancel.Top=D(342+height+offset);
+            form.ClientSize=new Size(D(674),D(397+height+offset));
         };
         Action<string> variable=delegate(string key) {
             int y=list.Controls.Count/2*41;
@@ -3554,7 +3572,12 @@ partial class Dashboard {
                         key=="image" && row.Str(key)==row.Str("id")?"Pinned image":
                         key=="mem_limit"?row.Str(key).TrimEnd('m')+" MiB":key=="restart" && row.Str(key)=="no"?"Never":
                         row.Get(key) is object[]?String.Join(", ",row.Items(key)):row.Str(key);
-                    if(key=="depends_on") changes.Rows.Add(label,a.Items(key).Length==0?"None":display(a),b.Items(key).Length==0?"None":display(b));
+                    if(key=="ports") {
+                        var left=a.Items(key); var right=b.Items(key);
+                        for(int i=0;i<Math.Max(left.Length,right.Length);i++)
+                            changes.Rows.Add(i==0?label:"",left.ElementAtOrDefault(i)??"—",right.ElementAtOrDefault(i)??"—");
+                    }
+                    else if(key=="depends_on") changes.Rows.Add(label,a.Items(key).Length==0?"None":display(a),b.Items(key).Length==0?"None":display(b));
                     else changes.Rows.Add(label,display(a),display(b));
                 }
                 Fact(exact,service,plan.Map("live").Map("containers").Str(service,"New container"));

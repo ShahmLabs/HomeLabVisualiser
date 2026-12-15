@@ -1107,7 +1107,7 @@ def graph(source, rows):
                 nodes[c].update(restartPolicy=row[22], oomKilled=row[28],
                                 limits=dict(memory=row[20], swapTotal=row[21], reservation=row[23],
                                             nanoCpus=row[24], quota=row[25], period=row[26], cpus=row[27], pids=row[29]))
-            if schedule:=probe_schedule(row):
+            if schedule:=probe_schedule(row,allow_no_grace=True):
                 nodes[c]["probeSchedule"] = schedule
             if len(row)>30:
                 requests = row[30][:-1]

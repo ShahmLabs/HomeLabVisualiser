@@ -1070,7 +1070,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 IMPACT = {
     "idle":"FlareSolverr only. Reclaim idle file cache via Docker Desktop WSL after at least 90 quiet seconds. No restart or memory cap change. Disable to stop future checks.",
-    "volume":"Encrypt all named volumes of a stopped service. Verify a detached file restore before removing the listed previous copy. Only supported standalone Redis snapshots also test startup.",
+    "volume":"Encrypt all named volumes of a stopped service. Verify a detached file restore before removing the listed previous copy. Supported Redis and PostgreSQL snapshots also test offline startup. PostgreSQL checks data checksums and runs a local query.",
     "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
     "config":"Save selected preferences to the mapped Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
     "power":"Changes the live container. Sessions and jobs can be interrupted or resumed. No Compose file or restart policy change.",

@@ -483,6 +483,31 @@ exit 1
     return True
 
 
+def postgres_startup(archive):
+    # volume_archive already proved the manifest and excluded links and unsafe paths.
+    script = """
+set -eu
+cd /var/lib/postgresql
+tar --warning=no-unknown-keyword --strip-components=1 --no-same-owner -xf -
+test "$(cat "$PGDATA/PG_VERSION")" = 19
+test ! -e "$PGDATA/postmaster.pid"
+pg_checksums --check -D "$PGDATA" >/dev/null
+echo 'local postgres postgres peer' > /tmp/pg_hba.conf
+pg_ctl -s -w -t 15 -l /tmp/start.log -o "-h '' -k /tmp -c hba_file=/tmp/pg_hba.conf" start
+trap 'pg_ctl -s -m immediate stop || true' EXIT
+test "$(psql -X -w -h /tmp -U postgres -d postgres -Atqc 'SELECT 1')" = 1
+pg_ctl -s -w -t 10 -m fast stop
+trap - EXIT
+echo Verified
+"""
+    args = compose.isolated_checker()+["--user","999:999","--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=8m,uid=999,gid=999",
+            "--tmpfs","/var/lib/postgresql:rw,noexec,nosuid,nodev,size=192m,uid=999,gid=999",
+            "--entrypoint","sh",deployment.POSTGRES19,"-c",script]
+    run = subprocess.run(args,input=archive,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode or run.stdout.strip()!=b"Verified":
+        raise ValueError("PostgreSQL failed offline checksums, startup, local query or shutdown.")
+
+
 def stack_snapshot(db,project,service):
     version,specs,plan = deployment.state(db,project)
     spec = specs.get(service,{})
@@ -621,6 +646,9 @@ def workload_backup(db,root,request,docker,*,stack=False):
             if (record.get("image")==REDIS_IMAGE and list(record["volumes"].values())==["/data"]
                     and redis_startup(archive,record["volumes"])):
                 return "Redis passed"
+            if record.get("image")==deployment.POSTGRES19 and list(record["volumes"].values())==["/var/lib/postgresql"]:
+                postgres_startup(archive)
+                return "PostgreSQL passed"
             return "Untested"
         elif probe:
             compose.rehearse_save(record["image"],record["manifest"],archive,probe=True,scripts=record.get("scripts"))

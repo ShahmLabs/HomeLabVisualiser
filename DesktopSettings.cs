@@ -2605,6 +2605,17 @@ partial class Dashboard {
         var live=memoryEditor || deployEditor?Command(form,deployEditor?"Preview deployment":"Preview Docker",22,y+33,193):null;
         var preview=Command(form,memoryEditor || deployEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
         if(training) {
+            if(route=="startup" || route=="windows") {
+                var choice=(ComboBox)controls["value"];
+                preview.Click+=delegate {
+                    if(choice.SelectedIndex<0 || !Equals(options["value"][choice.SelectedIndex],route=="startup"?(object)true:null)) {
+                        tourHint.Text=Lesson[5]; choice.Focus(); return;
+                    }
+                    form.Dispose(); TourAction();
+                };
+                form.Shown+=delegate { choice.Focus(); };
+                return form;
+            }
             var field=(NumericUpDown)controls[route=="latency"?"milliseconds":route=="ram"?"percent":"pollSeconds"];
             int answer=route=="latency"?400:route=="ram"?85:75;
             if(controls.ContainsKey("required")) controls["required"].Enabled=false;

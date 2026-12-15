@@ -447,6 +447,40 @@ class ComposeDeployment(unittest.TestCase):
         with self.assertRaises(ValueError):
             deployment.edit_service(before,request,3)
 
+    def test_deployment_profile_reaches_only_final_explicit_consumers(self):
+        import environment
+        import monitoring
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        monitoring.initialize(db)
+        base = environment.save_profile(db,dict(name="shared",values={"TZ":"UTC","LANG":"C","LOG_LEVEL":"warn"}))[0]
+        profile = environment.save_profile(db,dict(name="project",parent=base["id"],project="hv-test",
+                                                   values={"TZ":"Asia/Amman"}))[-1]
+        body = dict(name="hv-test",services={
+            "web":dict(image="local/web:1",environment={"TZ":"${TZ:-UTC}","LANG":"${LANG}"}),
+            "api":dict(image="local/web:1",environment={"TZ":"${TZ}"}),
+            "other":dict(image="local/web:1",env_file=".env")})
+        request = dict(text=json.dumps(body),profileId=profile["id"],inputs="LANG=C.UTF-8",
+                       override="services: {api: {environment: {TZ: UTC}}}")
+        with (patch.object(deployment,"image_id",return_value="sha256:"+"b"*64),
+              patch.object(deployment,"hashes",return_value={}),patch.object(deployment,"ready"),
+              patch.object(deployment,"check_locks"),patch.object(deployment,"verify",return_value=dict(containers={})),
+              patch.object(deployment,"transition") as transition):
+            approval = deployment.preview(db,request)
+            plan = approval["plan"]
+            self.assertEqual(plan["profile"]["consumers"],{"web":["TZ"]})
+            self.assertEqual(plan["after"]["web"]["environment"],{"TZ":"Asia/Amman","LANG":"C.UTF-8"})
+            self.assertEqual(plan["after"]["api"]["environment"],{"TZ":"UTC"})
+            self.assertEqual(plan["after"]["other"]["environment"],{"LANG":"C.UTF-8"})
+            with self.assertRaisesRegex(ValueError,"No service uses"):
+                deployment.preview(db,dict(request,inputs="TZ=UTC\nLANG=C"))
+            with self.assertRaisesRegex(ValueError,"belonging"):
+                deployment.preview(db,dict(request,text=json.dumps(dict(body,name="hv-other"))))
+            environment.save_profile(db,dict(remove=profile["id"]))
+            with self.assertRaisesRegex(ValueError,"current environment profile"):
+                deployment.apply(db,dict(approval,confirm="hv-test"))
+            transition.assert_not_called()
+
     def test_only_stateless_services_and_approved_inputs_reach_compose(self):
         body = "name: hv-test\nservices:\n  web:\n    image: local/web:1\n    environment: {TZ: '${TZ}'}"
         with patch.object(deployment,"image_id",return_value="sha256:"+"b"*64):

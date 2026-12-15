@@ -17,7 +17,7 @@ import maintenance
 import network
 from compose import CHECK_IMAGE
 from discovery import DOCKER, docker, probe_schedule
-from environment import compose_document, declarations, preferences, PREFERENCES, WUD_LIMITS
+from environment import compose_document, declarations, preferences, profiles, PREFERENCES, WUD_LIMITS
 from settings import sign
 
 OWNER = "io.homelab.visualizer.owner"
@@ -248,7 +248,17 @@ def document(name,services):
     return result
 
 
-def parse(text,override="",inputs=""):
+def deployment_profile(db,uid):
+    if type(uid) is int:
+        for profile in profiles(db):
+            if profile["id"]==uid:
+                return profile
+    raise ValueError("Choose a current environment profile.")
+
+
+def parse(text,override="",inputs="",*,profile=None,consumers=None):
+    if consumers is None:
+        consumers = {}
     if not all(isinstance(v,str) and len(v)<=16384 for v in (text,override,inputs)):
         raise ValueError("Use documents up to 16 KiB each.")
     try:
@@ -261,6 +271,8 @@ def parse(text,override="",inputs=""):
             not isinstance(base["name"],str) or not re.fullmatch(NAME,base["name"]) or
             not isinstance(base["services"],dict) or not 1<=len(base["services"])<=6):
         raise ValueError("Use name: hv-<stack> and one to six services.")
+    if profile and profile["project"] not in ("",base["name"]):
+        raise ValueError("Select a shared profile or one belonging to this project.")
     services = base["services"]
     volumes = base.get("volumes",{})
     if (not isinstance(volumes,dict) or len(volumes)>8 or any(
@@ -290,6 +302,7 @@ def parse(text,override="",inputs=""):
             paths.add(path)
             attached.add(key)
         env = {}
+        inherited = set()
         # Resolve the supplied document before either explicit environment layer.
         for layer in (spec,patch):
             if "env_file" in layer:
@@ -315,6 +328,7 @@ def parse(text,override="",inputs=""):
             if not isinstance(fields,dict):
                 raise ValueError("Use an environment mapping or a list of KEY=value entries.")
             for key,value in fields.items():
+                inherited.discard(key)
                 ref = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-|-)([^{}$]+))?\}",value) if isinstance(value,str) else None
                 if ref:
                     fallback = ref[3]
@@ -322,7 +336,12 @@ def parse(text,override="",inputs=""):
                         raise ValueError("Use a matching input name and a supported non-secret default.")
                     if key in values:
                         used.add(key)
-                    value = values.get(key,fallback)
+                        value = values[key]
+                    elif profile and key in profile["effective"]:
+                        inherited.add(key)
+                        value = profile["effective"][key]
+                    else:
+                        value = fallback
                     if ref[2]==":-" and value=="empty":
                         value = fallback
                 if type(value) is int:
@@ -330,6 +349,8 @@ def parse(text,override="",inputs=""):
                 if value not in PREFERENCES.get(key,()):
                     raise ValueError("Use supported non-secret environment preferences and explicit values.")
                 env[key] = value
+        if inherited:
+            consumers[name] = sorted(inherited)
         spec.update(patch)
         spec["environment"] = env
         deps,ports = spec.get("depends_on",[]),spec.get("ports",[])
@@ -354,6 +375,8 @@ def parse(text,override="",inputs=""):
         spec["id"] = image_id(spec.get("image"),paths,test)
     if attached!=volumes.keys():
         raise ValueError("Remove unused volume declarations. Existing data is retained.")
+    if profile and not consumers:
+        raise ValueError("No service uses this profile. Reference a profile key such as ${TZ} or clear the profile.")
     if used!=values.keys():
         raise ValueError("Use each input in env_file or reference it by the same environment key.")
     return base["name"],services
@@ -591,6 +614,8 @@ def migration(before,after,storage):
 
 
 def preview(db,request):
+    profile = None
+    consumers = {}
     undo = "restore" in request
     remove = "remove" in request
     edit = "project" in request
@@ -603,9 +628,12 @@ def preview(db,request):
         if len(request)!=1 or not isinstance(name,str) or not re.fullmatch(NAME,name):
             raise ValueError("Choose a visualizer project.")
     else:
-        if "text" not in request or set(request)-{"text","override","inputs"}:
+        if "text" not in request or set(request)-{"text","override","inputs","profileId"}:
             raise ValueError("Select a Compose file.")
-        name,after = parse(**request)
+        if request.get("profileId") is not None:
+            profile = deployment_profile(db,request["profileId"])
+        name,after = parse(request["text"],request.get("override",""),request.get("inputs",""),
+                           profile=profile,consumers=consumers)
     version,before,last = state(db,name)
     if edit:
         after = edit_service(before,request,version)
@@ -664,6 +692,8 @@ def preview(db,request):
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if profile:
+        plan["profile"] = dict(id=profile["id"],name=profile["name"],project=profile["project"],consumers=consumers)
     plan["healthTimings"] = {}
     for side in ("before","after"):
         plan["healthTimings"][side] = {key:{k:v for k,v in stack_health(spec.get("healthcheck",{})).items() if k in STACK_TIMING}
@@ -840,6 +870,13 @@ def apply(db,approval):
                     time.time()>=plan["expires"]):
                 raise ValueError("Stale or expired deployment. Preview again.")
             check_storage(plan,plan["live"]["containers"])
+            if "profile" in plan:
+                source = plan["profile"]
+                current = deployment_profile(db,source["id"])
+                if (current["project"]!=source["project"] or current["name"]!=source["name"] or
+                        any(current["effective"].get(key)!=plan["after"][service]["environment"][key]
+                            for service,keys in source["consumers"].items() for key in keys)):
+                    raise ValueError("Environment profile changed. Preview the deployment again.")
             with db:
                 uid = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
                     VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,json.dumps(plan),os.getlogin())).lastrowid

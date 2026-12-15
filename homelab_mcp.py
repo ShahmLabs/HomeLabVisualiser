@@ -1148,7 +1148,7 @@ def remember(adapter, approval):
         if plan["action"]=="adopt":
             view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")
     if adapter=="deploy":
-        view.update(fields(plan,"live oldHashes newHashes added removed healthTimings"))
+        view.update(fields(plan,"live oldHashes newHashes added removed healthTimings profile"))
         if plan["removed"]:
             view["impact"] += " Removed services lose all transient data."
         if not plan["after"]:
@@ -1846,9 +1846,9 @@ def homelab_preview_remove_stack(project: str) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_deployment(text: str, override: str="", inputs: str="") -> dict[str,Any]:
-    """Preview a managed hv- Compose project from YAML or JSON text. Keep built-in health checks. For images without one, base healthcheck.test accepts ["CMD","redis-cli","-e","-h","127.0.0.1","ping"], ["CMD","pg_isready","-h","127.0.0.1"] or ["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"] with the service port. Optional base user must be a quoted non-root UID:GID. Map each image volume to a project volume, e.g. store:/data. For an image-only upgrade, migration.copies maps each new volume to its original. Supports environment mappings or KEY=value lists, same-key inputs like ${TZ:-UTC}, and env_file: .env using only supplied non-secret inputs. Explicit environment entries take precedence. Supports loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
-    return remember("deploy",api("deploy/preview",dict(text=text,override=override,inputs=inputs)))
+def homelab_preview_deployment(text: str, override: str="", inputs: str="", profile_id: int | None=None) -> dict[str,Any]:
+    """Preview a managed hv- Compose project from YAML or JSON text. Keep built-in health checks. For images without one, base healthcheck.test accepts ["CMD","redis-cli","-e","-h","127.0.0.1","ping"], ["CMD","pg_isready","-h","127.0.0.1"] or ["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"] with the service port. Optional base user must be a quoted non-root UID:GID. Map each image volume to a project volume, e.g. store:/data. For an image-only upgrade, migration.copies maps each new volume to its original. Supports environment mappings or KEY=value lists, same-key inputs like ${TZ:-UTC}, and env_file: .env using only supplied non-secret inputs. Optional profile_id from homelab_profiles supplies only matching explicit references absent from inputs. Inputs win over the profile and the profile wins over reference defaults. Profiles do not populate env_file. Supports loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
+    return remember("deploy",api("deploy/preview",dict(text=text,override=override,inputs=inputs,profileId=profile_id)))
 
 
 class ProjectApproval(BaseModel):

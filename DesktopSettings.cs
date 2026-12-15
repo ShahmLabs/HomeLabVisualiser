@@ -2653,10 +2653,17 @@ partial class Dashboard {
         var remove=Command(form,"Review removal…",233,458,169);
         remove.Visible=false;
         var insert=Command(form,"Add probe ▾",416,458,150);
+        var profile=Command(form,"Profile ▾",416,458,150);
+        Obj selectedProfile=null;
+        Action<Obj> chooseProfile=row=>{
+            selectedProfile=row;
+            form.Text="Deploy Compose project"+(row==null?"":"   ·   Profile   "+row.Str("name"));
+        };
         int selected=0;
         Action<int> select=delegate(int index) {
             selected=index;
             insert.Visible=index==0;
+            profile.Visible=index!=0;
             useInputs.Visible=index==0 && remove.Tag==null;
             for(int i=0;i<tabs.Count;i++) {
                 editors[i].Visible=i==index;
@@ -2679,6 +2686,35 @@ partial class Dashboard {
         status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
         var managed=Command(form,"Saved stacks",420,16,136);
+        profile.Click+=async delegate {
+            profile.Enabled=false;
+            try {
+                var data=await Api("profiles");
+                if(form.IsDisposed || !profile.Visible) return;
+                var menu=new ContextMenuStrip {Font=TextFont};
+                menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
+                menu.Items.Add(new ToolStripMenuItem("No profile",null,delegate {
+                    chooseProfile(null);
+                    status.Text="References use Inputs and explicit defaults.";
+                }) {Checked=selectedProfile==null});
+                foreach(var row in data.Rows("profiles").Where(p=>p.Str("project")=="" || p.Str("project").StartsWith("hv-"))) {
+                    string scope=row.Str("project")==""?"Shared":row.Str("project");
+                    menu.Items.Add(new ToolStripMenuItem(row.Str("name")+"   ·   "+scope,null,delegate {
+                        chooseProfile(row);
+                        status.Text="Use matching references such as ${TZ}. Inputs take priority. Available keys   ·   "+
+                            String.Join(", ",row.Map("effective").Keys);
+                    }) {Checked=selectedProfile!=null && selectedProfile.Str("id")==row.Str("id")});
+                }
+                if(menu.Items.Count==1 && selectedProfile==null) {
+                    menu.Dispose();
+                    status.Text="No shared or hv- profiles. Save one from Edit draft → Profiles or use MCP.";
+                    return;
+                }
+                menu.Show(profile,new Point(0,profile.Height));
+            } catch(Exception) {
+                if(!form.IsDisposed) status.Text="Could not read profiles. Check the collector connection.";
+            } finally { if(!form.IsDisposed) profile.Enabled=true; }
+        };
         var probes=new ContextMenuStrip {Font=TextFont};
         insert.ContextMenuStrip=probes;
         insert.Click+=delegate { probes.Show(insert,new Point(0,insert.Height)); };
@@ -2744,6 +2780,7 @@ partial class Dashboard {
                     item.Click+=delegate {
                         if(editors.Any(e=>e.TextLength>0) && MessageBox.Show(form,"Replace all three editor contents?",project.Str("name"),
                             MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+                        chooseProfile(null);
                         foreach(var box in editors) box.Clear();
                         editors[0].Text=project.Str("text").Replace("\n","\r\n"); select(0);
                         remove.Tag=retained?null:project.Str("name"); remove.Visible=!retained; useInputs.Visible=retained;
@@ -2767,6 +2804,7 @@ partial class Dashboard {
                     var box=editors[selected];
                     if(box.TextLength>0 && MessageBox.Show(form,"Replace the current editor contents?",tabs[selected].Text,
                         MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+                    if(selected==0) chooseProfile(null);
                     box.Text=value.Replace("\r\n","\n").Replace("\n","\r\n");
                     status.Text="Loaded "+picker.SafeFileName+". Changes here leave the original file untouched.";
                 } catch(Exception) { status.Text="Choose a readable UTF-8 file with at most 16,384 characters."; }
@@ -2778,7 +2816,7 @@ partial class Dashboard {
             form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
             try {
                 object request=sender==remove?(object)new {remove=remove.Tag}:
-                    new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text};
+                    new {text=editors[0].Text,@override=editors[1].Text,inputs=editors[2].Text,profileId=selectedProfile.Get("id")};
                 var approval=await Api("deploy/preview",request);
                 if(form.IsDisposed) return;
                 form.Enabled=true;
@@ -3556,6 +3594,12 @@ partial class Dashboard {
                 impact="Removed or recreated services lose temporary data. Removal waits for the remaining services to pass health checks.";
             foreach(var service in plan.Items("removed")) changes.Rows.Add(service,"Running","Remove service");
             foreach(var service in plan.Items("added")) changes.Rows.Add(service,"—","Add service");
+            var profile=plan.Map("profile");
+            if(profile.Count>0) {
+                Fact(exact,"Profile",profile.Str("name")+"   ·   "+(profile.Str("project")==""?"Shared":profile.Str("project")));
+                foreach(var service in profile.Map("consumers").Keys)
+                    Fact(exact,service+" · Profile inputs",Val(profile.Map("consumers").Get(service)));
+            }
             if(plan.Map("volumeActions").Count>0) {
                 impact="Temporary data is lost on removal or recreation. Named volumes stay on disk. Rollback restores configuration only.";
                 var migration=plan.Map("migration");

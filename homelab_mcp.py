@@ -1166,7 +1166,7 @@ def remember(adapter, approval):
             else:
                 view["impact"] = "Save one shared Compose file. Docker stays unchanged. History restores the group together."
         if any(k.split("/")[-1]=="interval" for k in plan["after"]):
-            view["impact"] += " Only health timing and retries change on recreation. Longer intervals can delay detection."
+            view["impact"] += " Health timings take effect on recreation. Longer intervals can delay detection."
         if any(k.split("/")[-1]=="mem_limit" for k in plan["after"]):
             view["impact"] += " Combined memory and swap includes RAM. Lower caps may stop the service after recreation."
         if plan.get("action")=="reconcile":

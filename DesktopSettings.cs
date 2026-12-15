@@ -3853,6 +3853,8 @@ partial class Dashboard {
                 string key=parts.Last();
                 string label=(parts.Length==2?ServiceName(parts[0])+" · ":"")+(key=="restart"?"Restart policy":LabelFor(key));
                 Func<string,string> display=column=>key=="restart"?PolicyName(plan.Map(column).Str(field)):LimitValue(key,plan.Map(column).Get(field));
+                if(plan.ContainsKey("members") && !reconcile && Object.Equals(plan.Map("before").Get(field),plan.Map("after").Get(field))
+                        && Object.Equals(plan.Map("before").Get(field),plan.Map("running").Get(field))) continue;
                 changes.Rows.Add(label,display("before"),display("after"),display("running"));
             }
             if(!plan.ContainsKey("fileChanges")) Fact(exact,"File",Path.GetFileName(plan.Str("path")));

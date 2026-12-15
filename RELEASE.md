@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.268
+# Homelab Visualizer 0.269
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.269 preview
+
+- Compose imports accept ordinary project names or derive one from the first service. Review shows the new hv- project and any TCP ports restricted to loopback. Updating a saved project requires its explicit managed name.
+- Imports support simple long-form named volumes and TCP mappings, version 2 and 3 headers and CPU and memory limits under deploy.resources.limits. Existing image, probe, environment and storage checks still apply.
+- A disposable Redis 8 import with isolated History passed under live maintenance locks. Docker reported 128 MiB, 0.75 CPU and healthy status. Redis answered PING on the assigned loopback port. Removal was verified and the retained trial volume was deleted.
 
 ## 0.268 preview
 

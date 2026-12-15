@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.188
+# Homelab Visualizer 0.189
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -348,6 +348,8 @@ Use **homelab_components** with kind `dns` or `proxy`, then pass the ID to **hom
 Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 
 ## Windows automation and WSL
+
+Under **Settings → Kuma task age**, select a linked task to change how long its last run counts as recent. MCP exposes `maxAgeMinutes` and its supported choices. Preview checks the collector version and live Kuma registration. History can restore the old limit while the file still matches. The collector reads the limit on its next run. Changing it leaves failures and schedules intact.
 
 For a Kuma push check, open the monitor and choose **Task**, **Container**, **Service** or **Disk** to inspect its collector target. The collector compares monitor IDs and one-time proofs from the local push registrations. Push tokens stay at their respective sources. A link requires a single matching resource in current inventory. A configured check does not establish the cause of a failure. **Related** groups open alerts sharing that target. MCP returns `pushTargetId` for the linked component.
 

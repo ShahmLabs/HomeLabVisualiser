@@ -1816,6 +1816,7 @@ partial class Dashboard {
             case "endpoint":return "Gateway";
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";
+            case "httpProbe":return "HTTP check · 60 s";
             case "flareAlias":return "local-flaresolverr";
             case "portOverride":return "Port override";
             case "TZ":return "Time zone";
@@ -2993,7 +2994,8 @@ partial class Dashboard {
                 if(model.ContainsKey("probeCheck")) {
                     show("Probe test",model.Str("probeCheck")+"    ·    "+
                         (model.Yes("relayHashReproduced")?"Gateway model list":"PocketRisu home page"));
-                    if(report.Get("probeDraft")!=null) show("HTTP probe","Every 60 s after deployment. Export for owner review. Requires recreation.");
+                    if(report.Get("probeDraft")!=null) show("HTTP probe",report.Yes("probeEditable")?
+                        "Save the check now. It runs every 60 s after recreation.":"Every 60 s after deployment. Export for owner review. Requires recreation.");
                 }
                 if(!report.Yes("readOnly") && model.Get("changed")!=null) {
                     var changed=model.Items("changed");
@@ -3117,7 +3119,13 @@ partial class Dashboard {
                 copy.Enabled=true; template.Enabled=report.Get("template")!=null;
                 save.Text=report.Get("probeDraft")!=null?"Export probe":report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
                 save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null || report.Get("probeDraft")!=null;
-                if(report.Yes("fileEditable")) {
+                if(report.Yes("probeEditable")) {
+                    copy.Text="Copy"; copy.Width=D(72);
+                    volume.Left=D(102); volume.Width=D(124);
+                    save.Text="Export"; save.Left=D(234); save.Width=D(88);
+                    recheck.Left=D(330); recheck.Width=D(104);
+                    write.Text="Save probe…"; write.Left=D(442); write.Width=D(132); write.Visible=true; Accent(write);
+                } else if(report.Yes("fileEditable")) {
                     copy.Text="Copy"; copy.Width=D(74);
                     template.Text="Template"; template.Left=D(104); template.Width=D(100);
                     save.Text="Export"; save.Left=D(212); save.Width=D(92);
@@ -3159,7 +3167,10 @@ partial class Dashboard {
         write.Click+=async delegate {
             sheet.Enabled=false;
             try {
-                var approval=await Api("config/preview",draft);
+                object request=draft;
+                if(report.Yes("probeEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
+                    source=report.Str("source"),values=new {httpProbe="Enabled"}};
+                var approval=await Api("config/preview",request);
                 if(sheet.IsDisposed) return;
                 sheet.Enabled=true;
                 if(await Confirm(sheet,"Save Compose file · "+approval.Map("plan").Str("name"),"config",approval,"")) {
@@ -3224,7 +3235,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
+                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
             var archive=plan.Map("archive");
@@ -3356,6 +3367,8 @@ partial class Dashboard {
             if(plan.Map("historical").Count>0) Fact(exact,"Earlier hash match",EarlierFields(plan.Map("historical")));
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
+                plan.Map("after").Str("httpProbe")=="Enabled"?"Save the tested home page check. Docker runs it every 60 seconds after recreation. No restart or data changes.":
+                plan.Map("after").Str("httpProbe")=="Absent"?"Restore the file without the HTTP check. The running container stays unchanged.":
                 plan.Map("after").Str("flareAlias")=="Included"?"Keep local-flaresolverr on local-ai-network for future deployments. No restart or live network change.":
                 plan.Map("after").Str("flareAlias")=="Omitted"?"Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.":
                 plan.Map("after").Str("portOverride")=="Included"?"Future deployments use Docker's restricted bindings. "+

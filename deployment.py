@@ -1652,7 +1652,59 @@ def saved_media(db):
     return pending
 
 
+def pocket_probe_plan(db,rows,draft,restore):
+    item = mapping.registry(db,rows,review=True).get(mapping.POCKET_TARGET,{})
+    path = mapping.REVIEW_PROJECTS["pocketrisu"]
+    if (item.get("owner",{}).get("state")!="Runtime file only" or item["files"]!=[str(path)]
+            or path.stat().st_nlink!=1 or not restore and (draft.get("source")!=item["source"]
+            or draft.get("version")!=item.get("version",0) or draft.get("values")!={"httpProbe":"Enabled"}
+            or draft.get("recreate") or "savedReceipt" in draft)):
+        raise ValueError("Reopen the PocketRisu review and choose Save probe without recreation.")
+    row = mapping.pocketrisu_source(item["uid"],lambda:rows)
+    if not single_service(row,rows) or row[5] or row[19]!="0fd037e4a25bd9a5a56a3f860269bf1ba4bab7bae1aac21019aaa447459663f6":
+        raise ValueError("PocketRisu or its active health check changed.")
+    last = control.latest(db,"config/pocketrisu")
+    control.check_recovery(last,"set")
+    text,stamp = network.read_config(path)
+    original = text.encode()
+    anchor = "    stop_grace_period: 30s\r\n"
+    block = "    healthcheck: "+json.dumps(mapping.POCKET_CHECK)+"\r\n"
+    enabled = block in text
+    base = text.replace(anchor+block,anchor)
+    if (hashlib.sha256(original).hexdigest()!=stamp or hashlib.sha256(base.encode()).hexdigest()!=mapping.POCKET_FILE
+            or (enabled and not restore) or base.count(anchor)!=1):
+        raise ValueError("The PocketRisu file differs from the reviewed version.")
+    candidate = base if enabled else base.replace(anchor,anchor+block)
+    proposed = hashlib.sha256(candidate.encode()).hexdigest()
+    if restore and (restore["uid"]!=item["uid"] or restore["proposed"]!=stamp or restore["sha256"]!=proposed):
+        raise ValueError("PocketRisu changed since the last save.")
+    model,hashes,missing = mapping.read_project("pocketrisu",[path])
+    spec = model["services"]["pocketrisu"]
+    if missing or set(model["services"])!={"pocketrisu"} or spec["image"]!=row[3]:
+        raise ValueError("Check PocketRisu image and ownership.")
+    if enabled:
+        if spec.pop("healthcheck",None)!=mapping.POCKET_CHECK:
+            raise ValueError("The saved probe changed.")
+    else:
+        result = {}
+        mapping.check_probe(result,row,model,[path],mapping.POCKET_PROBE)
+        if result.get("probeCheck")!="Passed" or hashes.get("pocketrisu")!=row[19]:
+            raise ValueError("The live PocketRisu probe or Compose identity check failed.")
+        spec["healthcheck"] = mapping.POCKET_CHECK
+    if mapping.project_config("pocketrisu",[path],replacement=candidate)!=model:
+        raise ValueError("Only the reviewed HTTP probe can change.")
+    layers = hashlib.sha256(json.dumps([[str(path)],[]]).encode()).hexdigest()
+    plan = dict(target="config/pocketrisu",serviceTarget=mapping.POCKET_TARGET,scope="config",name="pocketrisu",
+                uid=item["uid"],path=str(path),version=last[0] if last else 0,draftVersion=item.get("version",0),
+                source=item["source"],sha256=stamp,proposed=proposed,layers=layers,fileChain="Runtime file only",
+                before=dict(httpProbe="Enabled" if enabled else "Absent"),after=dict(httpProbe="Absent" if enabled else "Enabled"),
+                running=dict(httpProbe="Absent"),creationMatches=hashes.get("pocketrisu")==row[19],siblings=0)
+    return plan,original,candidate.encode(),[path],model,[stamp]
+
+
 def file_plan(db,draft,restore=None):
+    if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.POCKET_TARGET:
+        return pocket_probe_plan(db,docker(),draft,restore)
     saved = draft.get("savedReceipt") if draft else None
     if saved is not None:
         if not isinstance(draft.get("target"),str):
@@ -1840,12 +1892,16 @@ def file_recovery(db,request):
     control.check_recovery((rid,*record[1:]),"adopt")
     prior = json.loads(record[1])
     rows = docker()
-    item = file_services(db,rows).get(prior["serviceTarget"],{})
+    pocket = prior["serviceTarget"]==mapping.POCKET_TARGET
+    services = mapping.registry(db,rows,review=True) if pocket else file_services(db,rows)
+    item = services.get(prior["serviceTarget"],{})
     row = next((r for r in rows if "container:"+r[0]==item.get("uid")),None)
-    if not single_service(row,rows) or row[4:6]!=["running","healthy"] or row[7]!=prior["name"]:
+    if pocket:
+        mapping.pocketrisu_source(prior["uid"],lambda:rows)
+    if not single_service(row,rows) or row[4:6]!=["running",None if pocket else "healthy"] or row[7]!=prior["name"]:
         raise ValueError("Check the original Compose service and its health.")
     proxy = prior["serviceTarget"]==PROXY
-    paths = proxy_files(item) if proxy else list(map(Path,item["owner"]["files"]))
+    paths = proxy_files(item) if proxy else list(map(Path,item["files"] if pocket else item["owner"]["files"]))
     if "portOverride" in prior["after"]:
         paths.append(mapping.MAP)
     path = Path(prior["path"])
@@ -1881,7 +1937,8 @@ def file_recovery(db,request):
     elif item["uid"]!=prior["uid"]:
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
-    running = (flare_alias(row,rows) if "flareAlias" in keys else probe_schedule(row) if keys==PROBE_CHOICES.keys() else
+    running = ({"httpProbe":"Absent"} if pocket else flare_alias(row,rows) if "flareAlias" in keys else
+               probe_schedule(row) if keys==PROBE_CHOICES.keys() else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
                {k:item["observed"].get(k) for k in keys})
@@ -1940,7 +1997,8 @@ def file_apply(db,approval):
             if "savedReceipt" in plan:
                 draft["savedReceipt"] = plan["savedReceipt"]
             rollback = None
-            if plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted":
+            if (plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
+                    or plan["after"].get("httpProbe")=="Absent"):
                 last = control.latest(db,plan["target"])
                 if not last or last[0]!=plan["version"]:
                     raise ValueError("The configuration receipt changed.")

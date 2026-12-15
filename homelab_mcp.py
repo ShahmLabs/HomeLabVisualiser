@@ -1083,6 +1083,9 @@ def remember(adapter, approval):
             if "savedReceipt" in plan:
                 view["impact"] = f"Replace {plan['name']} now using the saved file. Requests may fail during restart."
             view["rollback"] = "Restore the pre-save file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
+        elif "httpProbe" in plan["after"]:
+            view["impact"] = ("Save the tested PocketRisu home page check. It runs every 60 seconds after recreation. No restart."
+                              if plan["after"]["httpProbe"]=="Enabled" else "Restore the file without the HTTP check. No restart.")
         elif "flareAlias" in plan["after"]:
             view["impact"] = ("Keep local-flaresolverr on local-ai-network for future deployments. No live network change."
                               if plan["after"]["flareAlias"]=="Included" else
@@ -1390,9 +1393,11 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
     report = api("compose/review",draft)
     model = report["model"]
     result = fields(report,"target status checked version policy baseline observed values health fileChain deployable readOnly restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig")
+    if report.get("probeEditable"):
+        result.update(readOnly=False,fileActions=["Save HTTP probe"])
     result.update(compose_checks(model),componentId=reference(report["uid"]),staleDraftExcluded=stale,
                   aliasDraftVerified=bool(report.get("aliasDraft")),
-                  probeDraft=report.get("probeDraft"),
+                  probeDraft=report.get("probeDraft"),probeEditable=bool(report.get("probeEditable")),probeSaved=bool(model.get("probeSaved")),
                   runtimeFileIds=report.get("runtimeFileIds") or [reference(p) for p in report["files"]],
                   mappedFileIds=[reference(p) for p in report["mappedFiles"]],
                   **fields(model,"checks mapped inherited changed siblings backupStorage relayHashReproduced probeCheck"))
@@ -1758,8 +1763,13 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
-    editor = api("compose").get(target)
+    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
+    if target=="compose/pocketrisu/pocketrisu":
+        editor = api("compose/review",dict(target=target,inspect=True))
+        if not editor.get("probeEditable") or recreate or saved_receipt is not None or values!={"httpProbe":"Enabled"}:
+            raise ToolError("Check the PocketRisu probe and choose a file-only save.")
+    else:
+        editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")
     draft = dict(target=target,source=editor["source"],version=editor.get("version",0),values=values)

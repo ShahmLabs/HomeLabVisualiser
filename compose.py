@@ -763,6 +763,11 @@ def isolated_checker(*,create=False):
                "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m"]
 
 
+POCKET_TARGET = "compose/pocketrisu/pocketrisu"
+POCKET_FILE = "bf553c60e62218224838997638eec8bd728643697ac99ab6f60c9cf77c77740c"
+POCKET_CHECK = dict(test=["CMD",*POCKET_PROBE],**PROBE_TIMING)
+
+
 def save_archive(row):
     args = isolated_checker()+["--volumes-from",row[0]+":ro",CHECK_IMAGE,"python","-IB","-","archive"]
     run = subprocess.run(args,input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
@@ -1035,6 +1040,12 @@ def compare_project(row,item,values,cache=None):
             check_probe(result,row,base,paths[:2],["python","-I","-B","-c",test])
     if runtime:
         notes.append("Compared with the running project's file. No deployment map entry.")
+        if (not row[5] and service=="pocketrisu" and services[service].get("healthcheck")==POCKET_CHECK):
+            result["probeSaved"] = True
+            notes.append("The HTTP check is saved. Docker needs recreation before it can run.")
+            if cache is None and row[4]=="running":
+                checks["Mounted scripts"] = pocketrisu_scripts(row)
+                result["backupStorage"] = pocketrisu_backups(row)
         if (cache is None and not unresolved and not row[5] and not values and service=="pocketrisu"
                 and row[2] in POCKETRISU_IMAGES
                 and set(services)=={service} and "healthcheck" not in services[service]
@@ -1283,6 +1294,8 @@ def review(db,draft,docker):
                   override=export,aliasDraft=alias_export,probeDraft=model.pop("probeDraft",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if target==POCKET_TARGET and report["probeDraft"] and read_config(REVIEW_PROJECTS["pocketrisu"])[1]==POCKET_FILE:
+        report["probeEditable"] = True
     if report["fileChain"] in ("Project only","External override"):
         report["runtimeFileIds"] = [file_identity(Path(p))["fileId"] for p in report["files"]]
         report["files"] = [*item["files"][:-1],Path(item["files"][-1]).name+" (unchecked)"]

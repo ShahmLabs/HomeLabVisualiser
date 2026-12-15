@@ -30,7 +30,7 @@ partial class Dashboard {
             menu.Items.Add("RAM alert...").Click+=delegate { Edit(row,"ram"); };
             menu.Items.Add("AI brief").Click+=delegate { ComponentBrief(id); };
         }
-        if(Fresh("Docker") && !disconnected && node.ContainsKey("powerActions")) {
+        if(Fresh("Docker") && !disconnected && (node.ContainsKey("powerActions") || node.ContainsKey("restartTarget"))) {
             menu.Items.Add(new ToolStripSeparator());
             var blocker=node.Map("powerBlocker");
             if(nodes.ContainsKey(blocker.Str("uid")))
@@ -40,7 +40,7 @@ partial class Dashboard {
                 menu.Items.Add(label+"...").Click+=delegate { leave(); PreviewContainerAction(id,op); };
             }
             if(node.ContainsKey("restartTarget")) {
-                menu.Items.Add(new ToolStripSeparator());
+                if(node.ContainsKey("powerActions")) menu.Items.Add(new ToolStripSeparator());
                 var runtime=new ToolStripMenuItem("Restart policy · "+PolicyName(node.Str("restartPolicy")));
                 menu.Items.Add(runtime);
                 foreach(string policy in new[]{"unless-stopped","always","on-failure","no"}) {
@@ -49,7 +49,7 @@ partial class Dashboard {
                     item.Click+=delegate { leave(); PreviewRestartPolicy(id,policy); };
                 }
             }
-            if(node.ContainsKey("restartTarget")) {
+            if(node.ContainsKey("restartTarget") && node.ContainsKey("powerActions")) {
                 var file=new ToolStripMenuItem("Compose file");
                 menu.Items.Add(file);
                 file.DropDownItems.Add("Reading saved policy…").Enabled=false;
@@ -1251,7 +1251,7 @@ partial class Dashboard {
                     action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {
                     if(incident && !disconnected && left<=510) action("Logs",68,()=>ContainerLogs(id,node));
-                    if(!incident && node.ContainsKey("powerActions") && Fresh("Docker")) {
+                    if(!incident && (node.ContainsKey("powerActions") || node.ContainsKey("restartTarget")) && Fresh("Docker")) {
                         var button=Command(f,"Manage ▾",left,463,110); button.BringToFront(); left+=120;
                         button.Click+=delegate { ContainerMenu(id,node,f).Show(button,new Point(0,button.Height)); };
                     } else if(!incident && node.ContainsKey("stack")) action("Manage",95,()=>ManageStack(id,node));

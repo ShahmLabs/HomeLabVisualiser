@@ -278,6 +278,12 @@ class ComposeDeployment(unittest.TestCase):
         row[8],row[15] = "",str(path)+",override.yaml"
         with self.assertRaisesRegex(ValueError,"deployment"):
             deployment.power_preview(db,request)
+        row[1],row[6],row[7],row[15] = "/open-webui","local-webui","open-webui",str(path)
+        project["Services"] = [row[7]]
+        with patch.object(compose,"deployment_map",return_value={row[6]:project}):
+            self.assertTrue(deployment.restart_state(request["uid"])[2])
+            with self.assertRaisesRegex(ValueError,"Only the Docker restart policy"):
+                deployment.power_preview(db,request)
         command.assert_not_called()
 
     def test_live_memory_rechecks_usage_and_keeps_swap_distinct(self):

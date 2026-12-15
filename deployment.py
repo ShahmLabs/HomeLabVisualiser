@@ -28,6 +28,10 @@ RESTART_SERVICES = {
     "unowned-services/audiobookshelf","unowned-services/seerr","unowned-services/kavita",
 }
 MAPPED_RUNTIME = {
+    # No interruption notice means policy changes only. The workload owner controls power.
+    "local-webui/open-webui": ("open-webui",None),
+    "whispersubs-worker/whisper-subs-worker": ("local-whispersubs-gpu-worker",None),
+    "whispersubs-worker/whisper-chunk-proxy": ("local-whispersubs-chunk-proxy",None),
     "local-proxy/nginx-proxy-manager": ("nginx-proxy-manager","All proxied sites may become unavailable. Active connections will close."),
     "local-monitoring/uptime-kuma": ("local-uptime-kuma","Kuma checks and notifications will pause."),
     "private-dns/coredns": ("private-coredns","Clients using this DNS server may lose name resolution."),
@@ -814,6 +818,8 @@ def service_state(uid,db=None,action=None,rows=None):
     version = None
     service = f"{row[6]}/{row[7]}"
     if service in MAPPED_RUNTIME:
+        if MAPPED_RUNTIME[service][1] is None and action!="policy":
+            raise ValueError("Only the Docker restart policy is available for this service.")
         owner = runtime_owner(row,mapping.deployment_map())
         if not owner:
             raise ValueError("Container name, dependencies or deployment files changed. Review the deployment map.")
@@ -833,7 +839,7 @@ def service_state(uid,db=None,action=None,rows=None):
 
 
 def restart_state(uid):
-    identity,policy,state,health = service_state(uid)
+    identity,policy,state,health = service_state(uid,action="policy")
     return identity,policy,(state,health)==("running","healthy")
 
 
@@ -1183,7 +1189,7 @@ def file_services(db,rows):
             except maintenance.READ_ERRORS:
                 pass
             continue
-        if (name not in MAPPED_RUNTIME or project not in mapping.REVIEW_PROJECTS or
+        if (name not in MAPPED_RUNTIME or MAPPED_RUNTIME[name][1] is None or project not in mapping.REVIEW_PROJECTS or
                 not single_service(row,rows) or not standard_policy(row) or row[4:6]!=["running","healthy"]):
             continue
         digest = runtime_owner(row,projects)

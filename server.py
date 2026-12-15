@@ -209,7 +209,9 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
                 if not node.get("privileged") and node.get("restartPolicy") in deployment.POLICIES:
                     if node.get("health")=="healthy" and node.get("state")=="running":
                         node["restartTarget"] = edge["a"][8:]
-                    add_power(node,edge["a"][8:])
+                    service = edge["a"][8:]
+                    if service in deployment.RESTART_SERVICES or deployment.MAPPED_RUNTIME[service][1] is not None:
+                        add_power(node,service)
         for _,target,body,status in deployment.latest_projects(db):
             if status in ("Verified","Rolled back"):
                 plan = json.loads(body)

@@ -1543,9 +1543,12 @@ partial class Dashboard : Form {
                 var n=p.Value as Obj;
                 int count=n.Map("desired").Count;
                 string policy=n.Str("policy");
-                string values=String.Join("  ·  ",n.Map("observed").OrderByDescending(v=>v.Key=="TZ").Select(v=>
-                    (v.Key=="S6_VERBOSITY"?"s6":v.Key=="LOG_LEVEL" || v.Key=="AIO_LOG_LEVEL" || v.Key=="PHOTOPRISM_LOG_LEVEL"?"Log":
-                     v.Key.StartsWith("PHOTOPRISM_")?"Workers":v.Key.StartsWith("WUD_REGISTRY_")?LabelFor(v.Key).Replace(" requests",""):v.Key)+" "+v.Value));
+                var observed=n.Map("observed");
+                string values=observed.ContainsKey("PHOTOPRISM_INDEX_SCHEDULE")
+                    ? "Index "+observed.Str("PHOTOPRISM_INDEX_SCHEDULE").TrimStart('@')+"  ·  "+observed.Count+" settings"
+                    : String.Join("  ·  ",observed.OrderByDescending(v=>v.Key=="TZ").Select(v=>
+                        (v.Key=="S6_VERBOSITY"?"s6":v.Key.EndsWith("LOG_LEVEL")?"Log":
+                         v.Key.StartsWith("PHOTOPRISM_")?LabelFor(v.Key):v.Key.StartsWith("WUD_REGISTRY_")?LabelFor(v.Key).Replace(" requests",""):v.Key)+" "+v.Value));
                 int saved=n.Map("fileValues").Count;
                 Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,
                     saved==0?"—":n.Items("fileDifferences").Length>0?"Differs":saved==n.Map("observed").Count?"Matches":"Partial",

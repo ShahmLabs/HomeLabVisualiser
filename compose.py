@@ -1245,6 +1245,8 @@ def service_links(rows, row, model):
 PHOTO_CONFIG = r"""/opt/photoprism/bin/photoprism config --tsv 2>/dev/null |
 /usr/bin/awk -F '\t' 'NF==2 && (($1=="index-workers" && $2~/^[1-9][0-9]? \(configured\)$/) ||
     ($1=="log-level" && $2~/^(info|warning|error)$/) ||
+    ($1=="index-schedule" && $2~/^@every [0-9]+[mh]$/) ||
+    (($1=="thumb-size" || $1=="thumb-size-uncached") && $2~/^[0-9]+$/) ||
     (($1=="debug" || $1=="trace") && $2~/^(true|false)$/)) {print $1 "\t" $2}'"""
 
 
@@ -1277,9 +1279,9 @@ def photo_config(row,item,model):
             match = re.fullmatch(r"([1-9][0-9]?) \(configured\)",options.get("index-workers",""))
             value = match[1] if match else None
         else:
-            if options.get("debug")!="false" or options.get("trace")!="false":
+            if key=="PHOTOPRISM_LOG_LEVEL" and (options.get("debug")!="false" or options.get("trace")!="false"):
                 continue
-            value = options.get("log-level")
+            value = options.get(key.removeprefix("PHOTOPRISM_").lower().replace("_","-"))
         if value in PHOTO_OPTIONS[key]:
             values[key] = value
     different = [k for k,v in values.items() if observed[k]!=v]

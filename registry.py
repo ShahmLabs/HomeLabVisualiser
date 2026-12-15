@@ -695,11 +695,17 @@ def read(db, docker, snapshot, variables_only=False):
                     if key not in PREFERENCES:
                         continue
                     state = "Unavailable" if key not in observed else "Staged" if key in staged else "No draft"
-                    impact = "Local draft only. Deployment requires recreation by the stack owner."
+                    impact = ("Edit the saved Compose file or stage a draft. Docker keeps its current value until recreation."
+                              if key in item.get("fileValues",{}) else
+                              "Local draft only. Deployment requires recreation by the stack owner.")
                     if key in PHOTO_WORKERS:
                         impact += " Indexing concurrency can affect CPU and memory. Check PhotoPrism config."
                     elif key=="PHOTOPRISM_LOG_LEVEL":
                         impact += " Filters application logs. Check PhotoPrism config."
+                    elif key=="PHOTOPRISM_INDEX_SCHEDULE":
+                        impact += " Longer intervals delay indexing new photos."
+                    elif key.startswith("PHOTOPRISM_THUMB_SIZE"):
+                        impact += " PhotoPrism options.yml can override the pixel limit. Check the app configuration."
                     elif key in WUD_LIMITS:
                         impact += " Simultaneous registry requests. Higher limits can trigger rate limiting."
                     row = field("compose",target,key,target[8:],"Compose",item.get("files",[]),
@@ -710,7 +716,6 @@ def read(db, docker, snapshot, variables_only=False):
                         row["effective"] = observed[key]
                     if key in item.get("fileValues",{}):
                         row.update(fileValue=item["fileValues"][key],fileDiffers=key in item["fileDifferences"])
-                        row["impact"] = "Edit the saved Compose file or stage a draft. Docker keeps its current value until recreation."
                         row["canRecreate"] = (key in ("TZ","S6_VERBOSITY") and target.startswith("compose/unowned-services/")
                                               and target.split("/")[-1] in deployment.MEDIA_MODELS)
                         if target==deployment.PROXY and item.get("portOverride")=="Omitted":

@@ -1826,6 +1826,9 @@ partial class Dashboard {
             case "AIO_LOG_LEVEL":return "AIO log level";
             case "PHOTOPRISM_WORKERS":case "PHOTOPRISM_INDEX_WORKERS":return "Indexing workers";
             case "PHOTOPRISM_LOG_LEVEL":return "Log level";
+            case "PHOTOPRISM_INDEX_SCHEDULE":return "Indexing schedule";
+            case "PHOTOPRISM_THUMB_SIZE":return "Prebuilt thumbnails (px)";
+            case "PHOTOPRISM_THUMB_SIZE_UNCACHED":return "On-demand thumbnails (px)";
             case "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY":return "Docker Hub requests";
             case "WUD_REGISTRY_GHCR_PUBLIC_CONCURRENCY":return "GitHub registry requests";
             case "WUD_REGISTRY_LSCR_PUBLIC_CONCURRENCY":return "LinuxServer requests";
@@ -2079,6 +2082,7 @@ partial class Dashboard {
             impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
             if(MediaDeployment(r.id)) impact="Preview file saves settings for later. Preview deployment also replaces the service and briefly interrupts requests.";
             if(n.Str("portOverride")=="Omitted") impact="Edits the shared base file. Docker and the deployment map use different port settings. Recreation stays disabled.";
+            if(r.id=="compose/standalone-migration/photoprism") impact="Saved values apply after recreation. PhotoPrism options.yml can override them. Compare the app values in Preferences.";
             if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);

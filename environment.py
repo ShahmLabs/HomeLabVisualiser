@@ -16,7 +16,10 @@ KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 REFERENCE = re.compile(r"\$\{(" + KEY.pattern + r")(?:(:?[-+?])[^{}$\r\n]*)?\}")
 PHOTO_WORKERS = ("PHOTOPRISM_INDEX_WORKERS","PHOTOPRISM_WORKERS")
 PHOTO_OPTIONS = {**dict.fromkeys(PHOTO_WORKERS,("auto",*map(str,range(1,17)))),
-                 "PHOTOPRISM_LOG_LEVEL":("info","warning","error")}
+                 "PHOTOPRISM_LOG_LEVEL":("info","warning","error"),
+                 "PHOTOPRISM_INDEX_SCHEDULE":tuple("@every "+t for t in ("15m","30m","1h","3h","6h","12h","24h")),
+                 "PHOTOPRISM_THUMB_SIZE":("720","1080","1280","1920","2560","3840"),
+                 "PHOTOPRISM_THUMB_SIZE_UNCACHED":("1920","2560","3840","5120","7680")}
 # Managed WUD 9.9.0. Only registry request concurrency, never pull or trigger settings.
 WUD_IMAGE = "sha256:4943341d0e502f32e958711e66dc0b615b1e7a29ee69ba1358b9a99aa704c2b8"
 WUD_LIMITS = {f"WUD_REGISTRY_{registry}_PUBLIC_CONCURRENCY":("1","2","3","4")

@@ -747,6 +747,23 @@ partial class Dashboard {
             e.Graphics.DrawRectangle(pen,x-w/2,y-h/2,w,h);
         }
     }
+    // Keep the original endpoints for arrow direction and clip only the straight stroke.
+    static bool ClipStroke(Rectangle area,ref PointF start,ref PointF end) {
+        float dx=end.X-start.X,dy=end.Y-start.Y,low=0,high=1;
+        if(dx!=0) {
+            float left=(area.Left-start.X)/dx,right=(area.Right-start.X)/dx;
+            low=Math.Max(low,Math.Min(left,right)); high=Math.Min(high,Math.Max(left,right));
+        } else if(start.X<area.Left || start.X>area.Right) return false;
+        if(dy!=0) {
+            float top=(area.Top-start.Y)/dy,bottom=(area.Bottom-start.Y)/dy;
+            low=Math.Max(low,Math.Min(top,bottom)); high=Math.Min(high,Math.Max(top,bottom));
+        } else if(start.Y<area.Top || start.Y>area.Bottom) return false;
+        if(high<low) return false;
+        if(high<1) end=new PointF(start.X+high*dx,start.Y+high*dy);
+        if(low>0) start=new PointF(start.X+low*dx,start.Y+low*dy);
+        return true;
+    }
+
     void DrawGraph(Graphics g,GraphInk ink) {
         var center=GraphCenter();
         float unit=GraphUnit();
@@ -794,16 +811,30 @@ partial class Dashboard {
         }
         g.SetClip(viewport);
         g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var strokeArea=Rectangle.Inflate(viewport,D(3),D(3));
+        var headArea=Rectangle.Inflate(viewport,D(80),D(80));
+        bool hideArrows=display.Yes("hideArrows");
+        int firstPass=active!=null && display.Yes("focusOnly")?1:0;
         using(var pen=new Pen(Blue)) {
-            for(int pass=0;pass<=(active==null?0:1);pass++) foreach(var edge in edges) {
-                bool marked=edge.from==active || edge.to==active;
-                if(marked!=(pass==1) || active!=null && !marked && display.Yes("focusOnly")) continue;
+            for(int pass=firstPass;pass<=(active==null?0:1);pass++) foreach(var edge in pass==1?focused:edges) {
+                bool marked=pass==1;
+                if(!marked && (edge.from==active || edge.to==active)) continue;
                 if(marked) {
                     if(edge.from==active) outgoing.Add(edge.to);
                     if(edge.to==active) incoming.Add(edge.from);
                 }
                 var a=edge.from.screen; var b=edge.to.screen;
-                if(Math.Max(a.X,b.X)<0 || Math.Min(a.X,b.X)>canvas.Width || Math.Max(a.Y,b.Y)<0 || Math.Min(a.Y,b.Y)>canvas.Height) continue;
+                var start=a; var end=b;
+                bool straight=individual && (!marked || dense);
+                if(straight) {
+                    if(!ClipStroke(strokeArea,ref start,ref end)) continue;
+                } else {
+                    // The grouped curve bows by up to 5.25% of the span. Focus routing can bend further.
+                    float bend=marked && !dense?D(76):0;
+                    float mx=Math.Max(bend,Math.Abs(a.Y-b.Y)*.0525f),my=Math.Max(bend,Math.Abs(a.X-b.X)*.0525f);
+                    if(Math.Max(a.X,b.X)+mx<strokeArea.Left || Math.Min(a.X,b.X)-mx>strokeArea.Right ||
+                       Math.Max(a.Y,b.Y)+my<strokeArea.Top || Math.Min(a.Y,b.Y)-my>strokeArea.Bottom) continue;
+                }
                 float dx=b.X-a.X,dy=b.Y-a.Y,len=(float)Math.Sqrt(dx*dx+dy*dy);
                 if(len<1) continue;
                 pen.Color=marked?Color.FromArgb(!dense?255:focused.Length>100?24:90,edge.from==active?Sea:Blue):Color.FromArgb(spread?(active!=null?4:14):active!=null?24:individual?42:102,126,163,190);
@@ -828,10 +859,10 @@ partial class Dashboard {
                             break;
                         }
                     }
-                } else if(individual) ink.DrawLine(pen,a,b);
+                } else if(individual) ink.DrawLine(pen,start,end);
                 else ink.Path(pen,new[]{a,new PointF(a.X+(dx-dy*curve)/3,a.Y+(dy+dx*curve)/3),
                     new PointF(b.X-(dx+dy*curve)/3,b.Y-(dy-dx*curve)/3),b},true);
-                if(size<=1 || display.Yes("hideArrows")) continue;
+                if(size<=1 || hideArrows || straight && !headArea.Contains(Point.Round(b))) continue;
                 // Walk back from the destination along the curve until the whole head is clear.
                 float limit=Math.Min(len-edge.from.radius-size,edge.to.radius+D(56));
                 for(float distance=edge.to.radius+D(2);distance<=limit;distance+=D(3)) {

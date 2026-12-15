@@ -377,7 +377,7 @@ partial class Dashboard : Form {
         add("hideDisks","Show disk activity",22,335,true);
         add("hideNetwork","Show host network activity",300,335,true);
         add("hideChecks","Show pills below latency",22,368,true);
-        add("hidePeaks","Show CPU and memory peaks",300,368,true);
+        add("hidePeaks","Show chart peaks",300,368,true);
         Action explain=()=>note.Text=!options["accelerate"].Checked?"Software rendering. Uses no dedicated GPU surface.":
             graphFallback || SystemInformation.TerminalServerSession || System.Windows.Media.RenderCapability.Tier==0?
             "Hardware rendering unavailable. The map will use software.":

@@ -261,82 +261,105 @@ partial class Dashboard {
         }
     }
 
+    Panel CreateChart(out Label title,out Label stat,out PlotView plot) {
+        var panel=new Panel {BackColor=Surface};
+        title=Caption("",Section,Ink);
+        stat=Caption("",Small,Hint);
+        stat.TextAlign=ContentAlignment.MiddleRight;
+        plot=NewPlot();
+        panel.Controls.AddRange(new Control[]{plot,title,stat});
+        return panel;
+    }
+
+    void SizeChart(Panel panel,Label title,Label stat,PlotView plot,int split,int right,int extra=0,int bottom=0) {
+        title.SetBounds(D(14),D(5),split-D(14),D(34));
+        stat.SetBounds(split,D(7),panel.Width-split-right,D(32));
+        plot.SetBounds(D(7),D(42)+extra,panel.Width-D(14),panel.Height-D(46)-extra-bottom);
+    }
+
+    int LegendLines(int count,int width) {
+        if(count==0 || count==2 && width>=D(640)) return 0;
+        int columns=Math.Max(1,width/D(162));
+        return (count+columns-1)/columns;
+    }
+
     Panel HardwarePlot(string name,string unit,string[] keys,Obj[] rows,double end,int seconds,System.Collections.Generic.List<Action<Obj>> cursors) {
-        var panel=new Panel {BackColor=Surface,Width=D(420)};
-        var title=Caption(name+"   ·   "+unit,Strong,Ink);
-        title.SetBounds(D(12),D(3),D(225),D(29));
-        panel.Controls.Add(title);
-        var stamp=Caption("",Small,Hint);
-        stamp.TextAlign=ContentAlignment.MiddleRight;
-        stamp.SetBounds(D(238),D(3),D(170),D(29));
-        panel.Resize+=delegate {
-            int stampWidth=Math.Min(D(142),panel.Width/2-D(12));
-            stamp.SetBounds(panel.Width-stampWidth-D(12),D(3),stampWidth,D(29));
-            title.Width=panel.Width-stampWidth-D(26);
-        };
-        panel.Controls.Add(stamp);
+        Label title,stat;
+        PlotView plot;
+        var panel=CreateChart(out title,out stat,out plot);
+        title.Text=plot.AccessibleName=name;
+        panel.Tag=0;
         if(!rows.Any(r=>keys.Any(k=>r.Get(k)!=null))) {
-            stamp.Text=rows.Length==0?"Waiting for samples":"Unavailable";
-            panel.Tag=D(38);
+            stat.Text=rows.Length==0?"Waiting for samples":"Unavailable";
+            plot.Visible=false;
+            panel.Resize+=delegate { SizeChart(panel,title,stat,plot,panel.Width/2,D(14)); };
             return panel;
         }
         double divisor=unit=="MiB/s"?1048576:unit=="KiB/s"?1024:1;
         double gap=5+1.6*Math.Max(1,snapshot.Map("effective").Num("pollSeconds"));
-        var model=ChartModel(new object[0][],end,seconds,gap,1,false,scale,false);
-        model.Series.Clear();
-        var axis=(LinearAxis)model.Axes[1];
         double peak=rows.Max(r=>keys.Max(k=>r.Num(k)))/divisor;
         bool counts=unit=="per interval";
-        axis.LabelFormatter=v=>v.ToString(peak<1?"0.###":"0.##");
-        axis.Maximum=unit=="%"?102:peak==0?1:Math.Max(.01,peak*1.1);
-        axis.Minimum=-axis.Maximum*.045;
-        axis.MajorStep=unit=="%"?50:counts && peak<=3?1:Double.NaN;
-        var colors=new[]{Sea,Blue,Amber,Color.FromArgb(235,150,192),Color.FromArgb(183,170,250),Color.FromArgb(194,222,116)};
+        string suffix=unit=="%"?"%":counts?"":unit=="per second"?"/s":" "+unit;
+        string format=peak<1?"0.###":"0.##";
+        double step=Math.Pow(10,Math.Floor(Math.Log10(Math.Max(.001,peak))));
+        double max=unit=="%"?100:peak==0?1:Math.Max(.002,step*(peak<=step?1:peak<=2*step?2:peak<=5*step?5:10));
+        var model=ChartFrame(end,seconds,scale,max,suffix,unit=="%"?50:unit.EndsWith("/s")?94:82,format);
+        if(counts && max<=2) model.Axes[1].MajorStep=1;
+        var colors=new[]{Blue,Sea,Amber,Color.FromArgb(235,150,192),Color.FromArgb(183,170,250),Color.FromArgb(194,222,116)};
+        bool single=keys.Length==1 && !name.StartsWith("Disk ");
         var labels=new Label[keys.Length];
         var names=new string[keys.Length];
-        int columns=keys.Length<2?1:2;
-        int top=D(34+21*((keys.Length+columns-1)/columns));
-        panel.Tag=top+D(103);
         for(int i=0;i<keys.Length;i++) {
             string key=keys[i];
-            names[i]=key.StartsWith("rx")?"Receive":key.StartsWith("tx")?"Send":key=="memoryBusy"?"VRAM busy":key=="gpu"?"GPU":key=="cpu"?"CPU":key.StartsWith("read ")||key.StartsWith("write ")?
-                "Disk "+key.Substring(key.IndexOf(' ')+1):keys.Length==1?"":Sentence(key);
-            Color color=colors[i%colors.Length];
-            var label=labels[i]=Caption("",Small,color);
-            panel.Controls.Add(label);
-            var series=new LineSeries {Color=ChartColor(color),StrokeThickness=1.8*scale,MinimumSegmentLength=0,
-                MarkerType=MarkerType.Circle,MarkerSize=(rows.Length>100?1:2)*scale,MarkerFill=ChartColor(color)};
-            double last=0;
-            foreach(var row in rows) {
-                double at=row.Num("at");
-                if(last>0 && (at-last>gap || row.Get(key)==null)) series.Points.Add(DataPoint.Undefined);
-                if(row.Get(key)==null) { last=0; continue; }
-                series.Points.Add(new DataPoint(at,row.Num(key)/divisor)); last=at;
+            names[i]=key.StartsWith("rx")?"Receive":key.StartsWith("tx")?"Send":key=="memoryBusy"?"VRAM busy":key=="gpu"?"GPU activity":key=="cpu"?"CPU":key.StartsWith("read ")||key.StartsWith("write ")?
+                key.Substring(key.IndexOf(' ')+1):Sentence(key);
+            Color color=colors[(i+(key=="vram" || key.EndsWith("Power")?1:0))%colors.Length];
+            if(single) title.ForeColor=color;
+            else {
+                labels[i]=Caption("",Strong,color);
+                panel.Controls.Add(labels[i]);
             }
-            model.Series.Add(series);
+            AddReadings(model,rows.Select(r=>new DataPoint(r.Num("at"),r.Get(key)==null?double.NaN:r.Num(key)/divisor)),gap,ChartColor(color),scale);
         }
-        var plot=NewPlot();
         plot.Model=model;
-        plot.AccessibleName=name;
-        panel.Controls.Add(plot);
+        panel.Tag=single?0:keys.Length;
         panel.Resize+=delegate {
-            int width=(panel.Width-D(18))/columns;
-            for(int i=0;i<keys.Length;i++) labels[i].SetBounds(D(12)+width*(i%columns),D(32+21*(i/columns)),width,D(21));
-            plot.SetBounds(D(6),top,panel.Width-D(12),panel.Height-top-D(4));
+            int lines=LegendLines((int)panel.Tag,panel.Width);
+            int split=panel.Width-D(116);
+            SizeChart(panel,title,stat,plot,split,D(14),D(23*lines));
+            if(single) return;
+            bool inline=lines==0;
+            title.Visible=!inline || name!="GPU activity" && keys[0]!="download" && keys[0]!="cpu";
+            int left=D(14)+(inline && title.Visible?D(118):0);
+            int columns=inline?keys.Length:(keys.Length+lines-1)/lines;
+            int width=inline?Math.Min(D(245),(split-left)/columns):(panel.Width-D(28))/columns;
+            for(int i=0;i<keys.Length;i++) {
+                labels[i].Font=inline?Section:Strong;
+                labels[i].SetBounds(left+width*(i%columns),inline?D(5):D(39+23*(i/columns)),width,inline?D(34):D(22));
+            }
         };
         Action<Obj> show=row=>{
-            for(int i=0;i<keys.Length;i++) labels[i].Text="● "+names[i]+"  "+
-                (row.Get(keys[i])==null?"—":(row.Num(keys[i])/divisor).ToString("0.###"));
-            stamp.Text=When(row.Get("at"));
+            bool inspect=row!=null;
+            row=row??rows.Last();
+            for(int i=0;i<keys.Length;i++) {
+                string value=row.Get(keys[i])==null?"—":(row.Num(keys[i])/divisor).ToString(format)+suffix;
+                if(single) title.Text=name+"   "+value;
+                else labels[i].Text=names[i]+"   "+value;
+            }
+            stat.Text=inspect?When(row.Get("at")):display.Yes("hidePeaks")?"":"Peak "+peak.ToString(format)+suffix;
         };
-        show(rows.Last());
+        show(null);
         Obj hover=null;
         cursors.Add(row=>{
             if(row==hover) return;
-            hover=row; show(row??rows.Last());
+            hover=row; show(row);
             model.Annotations.Clear();
-            if(row!=null) model.Annotations.Add(new LineAnnotation {Type=LineAnnotationType.Vertical,X=row.Num("at"),
-                Color=ChartColor(Hint),StrokeThickness=scale,LineStyle=LineStyle.Dash});
+            if(row!=null) {
+                double at=row.Num("at");
+                ChartCursor(model,at,scale);
+                for(int i=0;i<keys.Length;i++) if(row.Get(keys[i])!=null)
+                    ChartMarker(model,at,row.Num(keys[i])/divisor,(single?title:labels[i]).ForeColor,scale);
+            }
             plot.InvalidatePlot(false);
         });
         Action<Obj> select=row=>{ foreach(var cursor in cursors) cursor(row); };
@@ -377,15 +400,11 @@ partial class Dashboard {
             } finally { if(!IsDisposed) scanSettings.Enabled=true; }
         };
         for(int i=0;i<2;i++) {
-            var half=halves[i]=new Panel {BackColor=Surface};
+            var half=halves[i]=CreateChart(out plotNames[i],out plotStats[i],out plots[i]);
             chartStack.Controls.Add(half);
-            plotNames[i]=Caption("",Section,Ink);
-            plotStats[i]=Caption("",Small,Hint);
-            plotStats[i].TextAlign=ContentAlignment.MiddleRight;
-            var plot=plots[i]=NewPlot();
+            var plot=plots[i];
             plot.MouseMove+=delegate(object sender,MouseEventArgs e) { InspectChart((PlotView)sender,e); };
             plot.MouseLeave+=delegate { if(!heartbeats.Focused) Highlight(-1); };
-            half.Controls.AddRange(new Control[]{plot,plotNames[i],plotStats[i]});
         }
         heartbeats.Paint+=DrawHeartbeats;
         heartbeats.MouseMove+=InspectHeartbeat;
@@ -454,9 +473,10 @@ partial class Dashboard {
             sensorButton.SetBounds(available-D(150),bottom+D(2),D(150),D(28));
             bottom+=D(32);
             for(int i=0;i<activityPlots.Count;i+=2) {
-                int rowHeight=activityPlots.Skip(i).Take(2).Max(p=>(int)p.Tag);
+                int rowWidth=i+1==activityPlots.Count?available:width;
+                int rowHeight=height+D(23*activityPlots.Skip(i).Take(2).Max(p=>LegendLines((int)p.Tag,rowWidth)));
                 for(int j=0;j<2 && i+j<activityPlots.Count;j++)
-                    activityPlots[i+j].SetBounds(j*(width+D(12)),bottom,i+1==activityPlots.Count?available:width,rowHeight);
+                    activityPlots[i+j].SetBounds(j*(width+D(12)),bottom,rowWidth,rowHeight);
                 bottom+=rowHeight+D(10);
             }
         }
@@ -464,10 +484,9 @@ partial class Dashboard {
         for(int i=0;i<(Latency?1:2);i++) {
             halves[i].SetBounds(i*(width+D(12)),0,width,height);
             int label=Latency?D(227):CollectorCharts?D(158):D(170);
-            plotNames[i].SetBounds(D(14),D(5),label-D(14),D(34));
             plotStats[i].Visible=Latency || CollectorCharts || !display.Yes("hidePeaks");
-            plotStats[i].SetBounds(label,D(7),width-label-D(Latency?195:i==1 && hardware.Visible && !expandedCharts?95:14),D(32));
-            plots[i].SetBounds(D(7),D(42),width-D(14),height-D(Latency?72:46));
+            SizeChart(halves[i],plotNames[i],plotStats[i],plots[i],label,
+                D(Latency?195:i==1 && hardware.Visible && !expandedCharts?95:14),0,Latency?D(26):0);
         }
         return viewport+head;
     }
@@ -630,15 +649,21 @@ partial class Dashboard {
 
     static PlotModel ChartModel(object[][] rows,double end,int seconds,double gap,int column,bool latency,double dpi,bool collector) {
         var color=ChartColor(column==1 && !latency?Blue:Sea);
-        var model=new PlotModel {
-            PlotAreaBorderThickness=new OxyThickness(0),Background=ChartColor(Surface),
-            PlotMargins=new OxyThickness((collector && column==2?70:latency?62:50)*dpi,10*dpi,22*dpi,26*dpi),
-            Padding=new OxyThickness(0),DefaultFont="Segoe UI",DefaultFontSize=12*dpi,TextColor=ChartColor(Hint)
-        };
         double peak=rows.Where(r=>r[column]!=null).Select(r=>Convert.ToDouble(r[column])).DefaultIfEmpty().Max();
         double step=Math.Pow(10,Math.Floor(Math.Log10(Math.Max(1,peak))));
         double max=column==2 && peak<=100?100:peak<=2?2:step*(peak<=step?1:peak<=2*step?2:peak<=5*step?5:10);
         if(collector && column==1 && peak<=1) max=peak<=0.2?0.2:peak<=0.5?0.5:1;
+        var model=ChartFrame(end,seconds,dpi,max,latency?" ms":collector && column==2?" MiB":"%",collector && column==2?70:latency?62:50);
+        AddReadings(model,rows.Select(r=>new DataPoint(Convert.ToDouble(r[0]),r[column]==null?double.NaN:Convert.ToDouble(r[column]))),gap,color,dpi);
+        return model;
+    }
+
+    static PlotModel ChartFrame(double end,int seconds,double dpi,double max,string suffix,int margin,string format="0.##") {
+        var model=new PlotModel {
+            PlotAreaBorderThickness=new OxyThickness(0),Background=ChartColor(Surface),
+            PlotMargins=new OxyThickness(margin*dpi,10*dpi,22*dpi,26*dpi),
+            Padding=new OxyThickness(0),DefaultFont="Segoe UI",DefaultFontSize=12*dpi,TextColor=ChartColor(Hint)
+        };
         model.Axes.Add(new LinearAxis {
             Position=AxisPosition.Bottom,Minimum=end-seconds*1.015,Maximum=end+seconds*0.015,
             MajorStep=seconds==900?300:seconds==21600?7200:seconds/4,
@@ -647,32 +672,44 @@ partial class Dashboard {
         });
         model.Axes.Add(new LinearAxis {
             Position=AxisPosition.Left,Minimum=-max*0.08,Maximum=max*1.08,MajorStep=max/2,
-            LabelFormatter=y=>y.ToString("0.##")+(latency?" ms":collector && column==2?" MiB":"%"),
+            LabelFormatter=y=>y.ToString(format)+suffix,
             IsPanEnabled=false,IsZoomEnabled=false,TickStyle=TickStyle.None,AxisTickToLabelDistance=7*dpi,
             MajorGridlineStyle=LineStyle.Solid,MajorGridlineColor=ChartColor(Line),MajorGridlineThickness=dpi
         });
+        return model;
+    }
+
+    static void AddReadings(PlotModel model,System.Collections.Generic.IEnumerable<DataPoint> readings,double gap,OxyColor color,double dpi) {
         var endpoints=new ScatterSeries {MarkerType=MarkerType.Circle,MarkerSize=2.9*dpi,MarkerFill=color};
         AreaSeries line=null;
         double last=0;
-        foreach(var row in rows) {
-            double at=Convert.ToDouble(row[0]);
-            if(line!=null && (row[column]==null || at-last>gap)) {
+        foreach(var point in readings) {
+            double at=point.X;
+            if(line!=null && (double.IsNaN(point.Y) || at-last>gap)) {
                 var p=line.Points.Last();
                 endpoints.Points.Add(new ScatterPoint(p.X,p.Y));
                 line=null;
             }
-            if(row[column]==null) continue;
+            if(double.IsNaN(point.Y)) continue;
             if(line==null) {
                 line=new AreaSeries {Color=color,Color2=OxyColors.Transparent,StrokeThickness=1.8*dpi,
                     Fill=OxyColor.FromAColor(27,color),ConstantY2=0,MinimumSegmentLength=0};
                 model.Series.Add(line);
             }
-            line.Points.Add(new DataPoint(at,Convert.ToDouble(row[column])));
+            line.Points.Add(point);
             last=at;
         }
         if(line!=null) endpoints.Points.Add(new ScatterPoint(last,line.Points.Last().Y));
         model.Series.Add(endpoints);
-        return model;
+    }
+
+    static void ChartCursor(PlotModel model,double at,double dpi) {
+        model.Annotations.Add(new LineAnnotation {Type=LineAnnotationType.Vertical,X=at,
+            Color=ChartColor(Hint),StrokeThickness=dpi,LineStyle=LineStyle.Dash});
+    }
+    static void ChartMarker(PlotModel model,double at,double value,Color color,double dpi) {
+        model.Annotations.Add(new PointAnnotation {
+            X=at,Y=value,Shape=MarkerType.Circle,Size=4*dpi,Fill=ChartColor(color),Stroke=ChartColor(Surface),StrokeThickness=dpi});
     }
 
     void InspectChart(PlotView plot,MouseEventArgs e) {
@@ -730,11 +767,8 @@ partial class Dashboard {
                 if(Latency) value=Sentence(Convert.ToString(sample[2]))+(sample[1]!=null?"   "+value:"");
                 plotNames[i].Text=plots[i].AccessibleName+"   "+value;
                 plotStats[i].Text=When(at);
-                model.Annotations.Add(new LineAnnotation {Type=LineAnnotationType.Vertical,X=at,
-                    Color=ChartColor(Hint),StrokeThickness=scale,LineStyle=LineStyle.Dash});
-                if(sample[i+1]!=null) model.Annotations.Add(new PointAnnotation {
-                    X=at,Y=Convert.ToDouble(sample[i+1]),Shape=MarkerType.Circle,Size=4*scale,
-                    Fill=ChartColor(plotNames[i].ForeColor),Stroke=ChartColor(Surface),StrokeThickness=scale});
+                ChartCursor(model,at,scale);
+                if(sample[i+1]!=null) ChartMarker(model,at,Convert.ToDouble(sample[i+1]),plotNames[i].ForeColor,scale);
             }
             plots[i].InvalidatePlot(false);
         }

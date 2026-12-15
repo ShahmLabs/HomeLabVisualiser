@@ -805,6 +805,21 @@ class InventoryTests(unittest.TestCase):
             discovery.update_failures([run])
             self.assertEqual(run["upgradeFailures"],[dict(package="Tool.Example",code="0x8A15007D")])
 
+    def test_cleanup_check_tracks_running_jobs_and_unverified_or_imminent_starts(self):
+        from datetime import datetime,timedelta
+        import discovery
+        now = datetime.now().astimezone()
+        nodes = {"task:"+name:dict(state="Ready",registration="current",dailyFixed=True,
+                 schedule=[{}],nextRun=(now+timedelta(hours=3)).isoformat()) for name in discovery.CLEANUP_PEERS}
+        self.assertEqual(discovery.cleanup_check(nodes,now)["blockers"],[])
+        worker = nodes["task:"+discovery.HEVC_TASK]
+        worker.update(state="Running",lastRun=(now-timedelta(hours=3)).isoformat())
+        nodes["task:"+discovery.WUD_TASK]["nextRun"] = (now+timedelta(hours=2)).isoformat()
+        del nodes[next(k for k in nodes if "PhotoPrism" in k)]
+        issues = discovery.cleanup_check(nodes,now)["blockers"]
+        self.assertEqual({i["task"]:i["reason"] for i in issues},
+                         {"HEVC":"Running","WUD V19":"Starts within 2 h","PhotoPrism backup":"Schedule unverified"})
+
     def test_cleanup_window_requires_fixed_registered_schedules_and_handles_midnight(self):
         from datetime import datetime,timedelta
         import discovery

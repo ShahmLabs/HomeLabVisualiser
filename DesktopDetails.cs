@@ -864,6 +864,7 @@ partial class Dashboard {
                     if(error!="") show(failure.Str("event","Task result"),TaskResult(error,true));
                     else if(last.Str("outcome")!="Action needs review") show("Last result",last.Str("outcome"));
                     if(failure.ContainsKey("compaction")) {
+                        CleanupCheck(summary,failure.Map("cleanupCheck"));
                         var recovery=failure.Map("compaction");
                         show("Cleanup log","Stopped before compaction while waiting for "+recovery.Str("blocker"));
                         show("Recovery log",recovery.Str("restored")+" of "+recovery.Str("paused")+" tasks restored    ·    "+

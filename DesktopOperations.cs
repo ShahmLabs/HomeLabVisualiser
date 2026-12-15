@@ -300,6 +300,17 @@ partial class Dashboard {
         } catch(FormatException) { return raw; }
         catch(OverflowException) { return raw; }
     }
+    void CleanupCheck(Table table,Obj check) {
+        if(!Fresh("Windows") || check.Count==0) return;
+        if(check.Items("blockers").Length==0)
+            Fact(table,"Next 2 hours","No conflict seen among "+check.Str("checked")+" jobs. Recheck before stopping Docker.");
+        foreach(var job in check.Rows("blockers")) {
+            string detail=job.Str("reason");
+            if(job.ContainsKey("lastRun")) detail+=" since "+DateLabel(job.Str("lastRun"),true);
+            if(job.ContainsKey("nextRun")) detail+=" at "+DateLabel(job.Str("nextRun"),true);
+            Fact(table,"Wait · "+job.Str("task"),detail);
+        }
+    }
     void CleanupWindow(Table table,Obj window) {
         if(!Fresh("Windows") || window.Count==0) return;
         Fact(table,"Cleanup start",DateLabel(window.Str("nextRun"),true)+"    ·    2 h limit");
@@ -310,8 +321,9 @@ partial class Dashboard {
         }
     }
     void TaskSchedule(Form f,Obj task) {
-        var schedule=DetailPage(f,Fresh("Windows") && task.ContainsKey("cleanupWindow")?"Conflicts":"Current schedule");
+        var schedule=DetailPage(f,Fresh("Windows") && (task.ContainsKey("cleanupWindow") || task.Map("cleanupCheck").Items("blockers").Length>0)?"Conflicts":"Current schedule");
         Fact(schedule,"Windows scan",Fresh("Windows")?When(Sources.Map("Windows").Get("observed")):"Stale");
+        CleanupCheck(schedule,task.Map("cleanupCheck"));
         CleanupWindow(schedule,task.Map("cleanupWindow"));
         foreach(var trigger in task.Rows("schedule")) {
             string kind=Words(trigger.Str("kind"));

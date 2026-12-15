@@ -39,10 +39,15 @@ function Get-DockerDesktopInstance($Task) {
 
 function Get-DockerMaintenanceConflicts {
     $now=Get-Date
-    foreach($name in 'Custom - Media - HEVC Unattended Coordinator','Custom - WUD - Automatic Update Coordinator V19','Custom - WUD - Managed Update Coordinator'){
+    foreach($name in 'Custom - Media - HEVC Unattended Coordinator','Custom - WUD - Automatic Update Coordinator V19','Custom - WUD - Managed Update Coordinator',
+        'Custom - Media - HEVC Torrent Cleanup','Custom - Nextcloud Originals - External Verified Backup','Custom - PhotoPrism Backup - External Verified Snapshot'){
         $task=Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction Stop
         $next=($task|Get-ScheduledTaskInfo -ErrorAction Stop).NextRunTime
-        if($task.State -in 'Running','Queued' -or ($task.Settings.Enabled -and (!$next -or $next -le $now.AddHours(2)))){ $name }
+        if($task.State -ne 'Ready' -or !$task.Settings.Enabled -or !$next -or $next -le $now.AddHours(2) -or
+            !$task.Triggers.Count -or ($task.Triggers | Where-Object {
+                $_.CimClass.CimClassName -ne 'MSFT_TaskDailyTrigger' -or $_.DaysInterval -ne 1 -or
+                !$_.Enabled -or $_.EndBoundary -or $_.RandomDelay -or $_.Repetition.Interval
+            })){ $name }
     }
 }
 

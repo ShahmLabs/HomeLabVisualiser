@@ -765,12 +765,39 @@ CLEANUP_PEERS = {
 }
 
 
+def cleanup_check(nodes,now):
+    blockers = []
+    for name,label in CLEANUP_PEERS.items():
+        peer = nodes.get("task:"+name,{})
+        state = peer.get("state")
+        if state in ("Running","Queued"):
+            job = dict(task=label,reason=state)
+            if state=="Running" and peer.get("lastRun"):
+                job["lastRun"] = peer["lastRun"]
+            blockers.append(job)
+            continue
+        try:
+            if state!="Ready" or not peer.get("registration") or not peer.get("dailyFixed") or not peer.get("schedule"):
+                raise ValueError
+            start = datetime.fromisoformat(peer["nextRun"]).astimezone()
+            if start<=now:
+                raise ValueError
+            if start.timestamp()-now.timestamp()<=7200:
+                blockers.append(dict(task=label,reason="Starts within 2 h",nextRun=peer["nextRun"]))
+        except (KeyError,TypeError,ValueError,OverflowError,OSError):
+            blockers.append(dict(task=label,reason="Schedule unverified"))
+    return dict(checked=len(CLEANUP_PEERS),durationMinutes=120,blockers=blockers)
+
+
 def cleanup_window(nodes):
     cleanup = nodes.get("task:"+VHDX_TASK,{})
+    if not cleanup:
+        return
+    now = datetime.now().astimezone()
+    cleanup["cleanupCheck"] = cleanup_check(nodes,now)
     if not cleanup.get("registration") or cleanup.get("state")!="Ready" or cleanup.get("timeout")!="PT2H":
         return
     try:
-        now = datetime.now().astimezone()
         next_run = datetime.fromisoformat(cleanup["nextRun"]).astimezone()
         if next_run<=now or next_run.second or next_run.microsecond or next_run.utcoffset()!=now.utcoffset():
             return

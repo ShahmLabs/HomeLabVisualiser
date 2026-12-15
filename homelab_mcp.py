@@ -652,6 +652,8 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
         result["schedule"] = dict(fields(node,"state lastRun nextRun lastResult missed runDetails timeout overlap retryCount catchUp networkRequired idleRequired actionTypes cleanupWindow"),
                                   componentId=reference(key),freshness=freshness(snap,"Windows"),observed=windows.get("observed"),
                                   fingerprintAvailable=bool(node.get("registration")),triggers=node.get("schedule"))
+        if result["schedule"]["freshness"] in ("Current","Cached") and "cleanupCheck" in node:
+            result["schedule"]["cleanupCheck"] = node["cleanupCheck"]
     rows = []
     for run in events.get("runs",{}).get(check.get("name",task),[]):
         holds = run.get("holds",[])

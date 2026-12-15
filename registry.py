@@ -451,8 +451,9 @@ def read(db, docker, snapshot, variables_only=False):
 
         path = control.path_report(db)
         row = field("path","user/PATH","PATH","Windows","User",r"HKCU\Environment",
-                    "Remove exact repeats or one selected missing user folder. New sessions only.",
-                    path if path["status"] in ("Duplicates","Missing folder","Recovery required") and path.get("matches") else None,
+                    "Reorder user folders, remove exact repeats or remove a missing entry. New sessions only.",
+                    path if path.get("matches") and (path["status"] in ("Duplicates","Missing folder","Recovery required") or
+                            path["status"]=="Current" and path["user"]["count"]>1) else None,
                     stored=path.get("user",{}).get("count"),duplicates=len(path["duplicates"]),status=path["status"])
         if path.get("matches"):
             row["sessionEntries"] = path["machine"]["count"]+path["user"]["count"]

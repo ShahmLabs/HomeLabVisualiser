@@ -705,15 +705,17 @@ partial class Dashboard {
         remove.Visible=canRemove; remove.Enabled=false; remove.BringToFront();
         var both=Command(f,"Review both…",448,463,132);
         both.Visible=combined; both.Enabled=missing.Length==1; both.BringToFront(); Accent(both);
-        Action<int,bool> reviewPath=async (position,duplicates)=>{
+        Table userList=null;
+        Action<int,bool,int> reviewPath=async (position,duplicates,destination)=>{
             f.Enabled=false;
             try {
                 var draft=new Obj{{"target","user/PATH"},{"version",report.Get("version")},{"user",report.Get("user")},
                     {"machine",report.Get("machine")},{"action",recovery?"adopt":"set"}};
-                if(position>0) draft["removeMissing"]=position;
+                if(destination>0) { draft["moveFrom"]=position; draft["moveTo"]=destination; }
+                else if(position>0) draft["removeMissing"]=position;
                 if(duplicates) draft["removeDuplicates"]=true;
                 var approval=await Api("windows/preview",draft);
-                string caption=duplicates?"Clean up user PATH":position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
+                string caption=destination>0?"Reorder user PATH":duplicates?"Clean up user PATH":position>0?"Remove missing folder":recovery?"Review interrupted change":"Remove duplicate entries";
                 if(!f.IsDisposed && await Confirm(f,caption,"path",approval,PathImpact)) {
                     f.Close(); Reload(true);
                 }
@@ -721,12 +723,13 @@ partial class Dashboard {
                 if(!f.IsDisposed) MessageBox.Show(f,ex is ApiError?ex.Message:"Check History before retrying.","Windows PATH");
             } finally { if(!f.IsDisposed) f.Enabled=true; }
         };
-        remove.Click+=delegate { if(remove.Tag is int) reviewPath((int)remove.Tag,false); };
-        both.Click+=delegate { reviewPath(missing.Length==1?missing[0]:(int)remove.Tag,true); };
+        remove.Click+=delegate { if(remove.Tag is int) reviewPath((int)remove.Tag,false,0); };
+        both.Click+=delegate { reviewPath(missing.Length==1?missing[0]:(int)remove.Tag,true,0); };
         string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)+"\\";
         foreach(string scope in new[]{"Review","user","machine"}) {
             bool review=scope=="Review";
             var list=DetailPage(f,Sentence(scope),review?"Entry":"Order","Folder","Finding");
+            if(scope=="user") userList=list;
             list.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
             list.Columns[1].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
             list.Columns[0].FillWeight=65; list.Columns[1].FillWeight=235;
@@ -758,7 +761,7 @@ partial class Dashboard {
         if(report.Yes("matches") && (status=="Duplicates" || recovery)) {
             preview=Command(f,recovery?"Review recovery":"Deduplicate…",combined?310:408,463,combined?128:172);
             preview.BringToFront(); if(!combined) Accent(preview);
-            preview.Click+=delegate { reviewPath(0,false); };
+            preview.Click+=delegate { reviewPath(0,false,0); };
         }
         var tools=DetailPage(f,"Tools","Executable","Entry","Folder","Skipped");
         tools.Columns[2].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
@@ -780,13 +783,34 @@ partial class Dashboard {
         var note=Caption("Stored order only. Linked and unreadable locations are skipped.",TextFont,Hint);
         note.SetBounds(D(22),D(463),D(560),D(36)); note.Visible=false;
         f.Controls.Add(note); note.BringToFront();
-        tools.VisibleChanged+=delegate {
+        var moveLabel=Caption("Move to",TextFont,Hint);
+        moveLabel.SetBounds(D(310),D(463),D(72),D(36));
+        var destinationBox=new NumericUpDown {AccessibleName="Final user position",Minimum=1,Maximum=user.Length};
+        destinationBox.SetBounds(D(382),D(467),D(66),D(30));
+        f.Controls.AddRange(new Control[]{moveLabel,destinationBox});
+        var move=Command(f,"Review move…",456,463,124);
+        Accent(move);
+        moveLabel.BringToFront(); destinationBox.BringToFront(); move.BringToFront();
+        int start=0;
+        EventHandler refreshMove=delegate {
+            bool show=userList.Visible && report.Yes("matches") && user.Length>1 && !recovery && status!="Pending";
+            moveLabel.Visible=destinationBox.Visible=move.Visible=show;
+            start=show && userList.SelectedRows.Count==1?Convert.ToInt32(userList.SelectedRows[0].Cells[0].Value):0;
+            destinationBox.Enabled=start>0 && report.Rows("rows").Any(r=>r.Str("scope")=="user" && r.Num("position")==start && r.Str("state")=="Folder");
+            if(start>0) destinationBox.Value=start;
+            move.Enabled=false;
             note.Visible=tools.Visible;
             history.Visible=!tools.Visible;
             remove.Visible=!tools.Visible && canRemove;
-            both.Visible=!tools.Visible && combined;
-            if(preview!=null) preview.Visible=!tools.Visible;
+            both.Visible=!tools.Visible && !show && combined;
+            if(preview!=null) preview.Visible=!tools.Visible && !show;
         };
+        userList.SelectionChanged+=refreshMove;
+        userList.VisibleChanged+=refreshMove;
+        tools.VisibleChanged+=refreshMove;
+        refreshMove(null,EventArgs.Empty);
+        destinationBox.ValueChanged+=delegate { move.Enabled=destinationBox.Enabled && start!=destinationBox.Value; };
+        move.Click+=delegate { reviewPath(start,false,(int)destinationBox.Value); };
         return f;
     }
     const string WatchImpact="Local outage alerts follow the selected service names. Windows services and startup settings stay unchanged.";
@@ -2857,7 +2881,8 @@ partial class Dashboard {
         if(route=="power") target=ServiceName(plan.Str("target").Split('/').Last())+"    ·    Docker Desktop";
         if(route=="watch") target=watchGroup?plan.Items("changes").Length+" Windows services":plan.Str("name");
         if(route=="dns") target=plan.Str("name")+"    ·    "+plan.Str("routeCount")+" matching proxy names";
-        if(route=="path") target="User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
+        if(route=="path") target=plan.ContainsKey("moveFrom")?"User PATH    ·    Entry "+plan.Str("moveFrom")+" → "+plan.Str("moveTo"):
+            "User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
         var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last());
         bool trial=plan.Yes("testAndRestore");
@@ -3052,7 +3077,16 @@ partial class Dashboard {
             }
             impact="All users see changes after reload. Each app’s display preferences will be tracked. On failure, matching writes are reversed when safe. Check History for recovery.";
         } else if(route=="path") {
-            if(plan.Yes("missingEntry")) {
+            if(plan.ContainsKey("moveFrom")) {
+                var entries=PathEntries(plan.Map("before"),EnvironmentVariableTarget.User);
+                int index=(int)plan.Num("moveFrom")-1;
+                if(entries!=null && index>=0 && index<entries.Length) Fact(exact,"Folder",entries[index]);
+                changes.Rows.Add("User position",plan.Str("moveFrom"),plan.Str("moveTo"));
+                foreach(var tool in plan.Rows("userTools"))
+                    changes.Rows.Add(tool.Str("name"),"Entry "+tool.Str("before"),"Entry "+tool.Str("after"));
+                impact=(plan.Rows("userTools").Any()?"Tool changes use original user entry numbers.":"First confirmed user matches for checked tools stay the same.")+
+                    " Machine entries come first. Other commands may change in new sessions.";
+            } else if(plan.Yes("missingEntry")) {
                 impact=plan.Yes("restoreEntries")?"Restores the listed entries in their original order for new sessions. No files change.":
                     "New sessions will skip the listed entries. Restore requires this Windows profile and a still-missing folder.";
                 var entries=PathEntries(plan.Map("before"),EnvironmentVariableTarget.User);

@@ -262,11 +262,34 @@ def missing_entry(raw,positions,prior=None):
     return (revised if prior is not None else edit_path(raw,positions,False,folder)),folder
 
 
+def move_path(raw,source,destination):
+    parts = raw.split(";")
+    if (any(type(p) is not int or not 1<=p<=len(parts) for p in (source,destination))
+            or source==destination):
+        raise ValueError("Choose two different user PATH positions.")
+    rows = [dict(scope="user",position=i,state=path_folder(folder)) for i,folder in enumerate(parts,1)]
+    if rows[source-1]["state"]!="Folder":
+        raise ValueError("Choose an existing local user folder.")
+    order = list(range(1,len(parts)+1))
+    order.insert(destination-1,order.pop(source-1))
+    revised = ";".join(parts[i-1] for i in order)
+    if revised==raw:
+        raise ValueError("These entries already have the same order.")
+    changes = []
+    for tool in path_tools(rows,parts):
+        hits = [hit["position"] for hit in tool["hits"]]
+        if hits:
+            first = min(hits,key=order.index)
+            if first!=hits[0]:
+                changes.append(dict(name=tool["name"],before=hits[0],after=first))
+    return revised,changes
+
+
 def path_preview(db,draft,prior=None):
     required = {"target","version","machine","user","action"}
-    if (set(draft) not in (required,required|{"removeMissing"},required|{"removeMissing","removeDuplicates"})
+    if (set(draft) not in (required,required|{"moveFrom","moveTo"},required|{"removeMissing"},required|{"removeMissing","removeDuplicates"})
             or draft["target"]!="user/PATH" or draft.get("removeDuplicates",True) is not True):
-        raise ValueError("Choose duplicate cleanup or one missing user folder.")
+        raise ValueError("Choose one user PATH move or cleanup operation.")
     missing = "removeMissing" in draft or bool(prior and prior.get("missingEntry"))
     report = path_report(db,inspect=missing)
     if (not report.get("matches") or type(draft.get("version")) is not int or draft["version"]!=report["version"]
@@ -279,7 +302,10 @@ def path_preview(db,draft,prior=None):
     if not adopting and action!="set":
         raise ValueError("Choose PATH cleanup or review an interrupted change.")
     restore = prior is not None and not prior["restoreEntries"]
-    positions = [] if adopting else prior["positions"] if prior else report["duplicates"]
+    moving = "moveFrom" in draft or bool(prior and "moveFrom" in prior)
+    if moving and action!="set":
+        raise ValueError("Review the interrupted change before moving an entry.")
+    positions = [] if adopting or moving else prior["positions"] if prior else report["duplicates"]
     if missing:
         position = prior["positions"][0]["position"] if prior else draft["removeMissing"]
         if (action!="set" or type(position) is not int or
@@ -289,17 +315,23 @@ def path_preview(db,draft,prior=None):
             raise ValueError("No exact duplicates in the user PATH.")
         if not prior:
             positions = [dict(position=position)]+(report["duplicates"] if draft.get("removeDuplicates") else [])
-    if not adopting and not positions:
+    if not adopting and not moving and not positions:
         raise ValueError("No exact duplicates in the user PATH.")
     machine,user = path_values()
     if path_identity(machine)!=report["machine"] or path_identity(user)!=report["user"]:
         raise ValueError("PATH changed. Refresh and review again.")
-    revised = missing_entry(user,positions,prior if restore else None)[0] if missing else edit_path(user,positions,restore)
+    if moving:
+        source,destination = (prior["moveTo"],prior["moveFrom"]) if prior else (draft["moveFrom"],draft["moveTo"])
+        revised,tools = move_path(user,source,destination)
+    else:
+        revised = missing_entry(user,positions,prior if restore else None)[0] if missing else edit_path(user,positions,restore)
     if prior and path_identity(revised)!=prior["before"]:
         raise ValueError("Could not reconstruct the previous PATH.")
     plan = dict(target="user/PATH",scope="path",action=action,key="Path",path=r"HKCU\Environment",
                 version=report["version"],machine=report["machine"],before=report["user"],after=path_identity(revised),
                 positions=positions,restoreEntries=restore,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if moving:
+        plan.update(moveFrom=source,moveTo=destination,userTools=tools)
     if missing:
         plan["missingEntry"] = True
     if adopting:
@@ -627,12 +659,13 @@ def receipts(db, target=None, receipt_id=None):
                                    CASE WHEN target LIKE 'latency/%' THEN json_extract(plan,'$.name') END,
                                    json_extract(plan,'$.batchSize'),NULL,
                                    CASE WHEN target='user/PATH' AND json_extract(plan,'$.missingEntry')
-                                        THEN json_extract(plan,'$.positions[0].position') END
+                                        THEN json_extract(plan,'$.positions[0].position') END,
+                                   json_extract(plan,'$.moveFrom'),json_extract(plan,'$.moveTo')
                             FROM control_changes c
                             WHERE (:target IS NULL OR c.target=:target) AND (:receipt IS NULL OR c.id=:receipt)
                             UNION ALL
                             SELECT revision,'Monitoring',approved,approved,fingerprint,actor,'Saved',previous,desired,NULL,
-                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL,source,NULL
+                                   CASE WHEN revision=(SELECT max(revision) FROM current_revisions) THEN 'settings' END,'monitoring',NULL,NULL,source,NULL,NULL,NULL
                             FROM current_revisions LEFT JOIN archive_restores USING(revision)
                             WHERE (:target IS NULL OR :target='monitoring') AND (:receipt IS NULL OR revision=:receipt)
                             ORDER BY approved DESC,id DESC LIMIT 50""",dict(target=target,receipt=receipt_id))
@@ -642,7 +675,8 @@ def receipts(db, target=None, receipt_id=None):
                  after=json.loads(new) if new and (t in ("Monitoring","assistant","user/PATH") or t.startswith(("media/","compose/","config/","deploy/","environment/","ram/","latency/","ollama/"))) else new)
             | ({"archive":json.loads(source)} if source else {})
             | ({"missingPosition":position} if position else {})
-            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size,source,position in changes]
+            | ({"moveFrom":start,"moveTo":end} if start else {})
+            for i,t,a,f,h,u,o,old,new,tracking,route,key,monitor,size,source,position,start,end in changes]
 
 
 def registry(db, include_session=False):
@@ -913,7 +947,11 @@ def apply_user(db, plan, fingerprint):
     sealed = None
     if path_edit:
         machine,user = path_values()
-        if plan.get("missingEntry"):
+        if "moveFrom" in plan:
+            revised,tools = move_path(user,plan["moveFrom"],plan["moveTo"])
+            if tools!=plan["userTools"]:
+                raise ValueError("Tool precedence changed. Review PATH again.")
+        elif plan.get("missingEntry"):
             position = plan["positions"][0]["position"]
             prior = None
             if plan["restoreEntries"]:

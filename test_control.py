@@ -863,6 +863,28 @@ class SearchPath(unittest.TestCase):
         report = control.path_report(self.db,inspect=False)
         self.draft = dict(target="user/PATH",version=0,user=report["user"],machine=report["machine"],action="set")
 
+    def test_move_rechecks_tool_order_and_restores_without_cleanup(self):
+        self.enterContext(patch.object(control,"path_folder",return_value="Folder"))
+        tools = self.enterContext(patch.object(control,"path_tools",return_value=[]))
+        draft = dict(self.draft,moveFrom=2,moveTo=1)
+        with self.assertRaises(ValueError):
+            control.preview(self.db,dict(draft,moveTo=True))
+        request = control.preview(self.db,draft)
+        tools.return_value = [dict(name="python.exe",hits=[dict(position=1),dict(position=2)])]
+        with self.assertRaisesRegex(ValueError,"precedence"):
+            control.apply(self.db,request)
+        self.write.assert_not_called()
+        request = control.preview(self.db,draft)
+        self.assertEqual(request["plan"]["userTools"],[dict(name="python.exe",before=1,after=2)])
+        result = control.apply(self.db,request)
+        self.assertEqual(self.user,r"D:\Private;C:\Tools;C:\Tools;C:\tools;D:\Private;C:\Tools")
+        receipt = control.receipts(self.db)[0]
+        self.assertEqual((receipt["moveFrom"],receipt["moveTo"]),(2,1))
+        self.assertNotIn("Private",str(request)+str(receipt))
+        reverse = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+        self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
+        self.assertEqual(self.user,self.original)
+
     def test_preserve_order_and_restore_from_positions(self):
         request = control.preview(self.db,self.draft)
         result = control.apply(self.db,request)

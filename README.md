@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.205
+# Homelab Visualizer 0.206
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -508,6 +508,12 @@ For containers with recognized TZ, LANG, S6_VERBOSITY or AIO_LOG_LEVEL choices, 
 **Check impact → Preferences** compares Docker, the mapped project, the proposal and the current [PhotoPrism configuration](https://docs.photoprism.app/getting-started/config-options/). The CLI can read settings from `options.yml` that override environment variables. Its report cannot establish what a running process loaded at startup. Check again after the owner recreates the service. Staging never restarts PhotoPrism.
 
 An individual review runs a fixed `photoprism config --tsv` command only for a healthy, nonprivileged container with the expected storage mount and a matching local image. Filtering inside the container allows only known log settings and explicit worker counts. Unrecognized counts, debug or trace logging and unavailable reports leave the corresponding comparison unknown. Automatic scans and fleet reviews skip the command. MCP returns `applicationConfig` separately from the Compose checks for **homelab_compose_review** and **homelab_preview** on that target.
+
+### Edit a managed service
+
+In **Environment → By owner**, select **Service settings** in the Access column to change CPU, memory, restart policy or supported environment overrides. Choose **Use image default** to remove an override. Review the deployment before applying it. Recreating a service discards temporary data.
+
+Open the owner to compare saved overrides with Docker's creation values. The editor requires a current container matching the deployment receipt, service, image and Compose hash. MCP environment rows expose `stack`, `stackService` and `stackVersion` for `homelab_preview_stack_settings`.
 
 ### Deploy a managed Compose stack
 

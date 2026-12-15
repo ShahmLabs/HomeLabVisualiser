@@ -316,6 +316,23 @@ partial class Dashboard {
             if(e.KeyCode==Keys.Enter && list.CurrentCell!=null) { e.SuppressKeyPress=true; locate(list.CurrentCell.RowIndex); }
         };
     }
+    static async System.Threading.Tasks.Task<string> ReadDriveWear(string id) {
+        if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"\Adrive:[A-F0-9]{64}\z")) return "Drive identity unavailable";
+        string script;
+        using(var reader=new System.IO.StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DriveWear.ps1")))
+            script=reader.ReadToEnd().Replace("DRIVE_HASH",id.Substring(6));
+        try {
+            using(var process=StartSensorReader(script)) {
+                await System.Threading.Tasks.Task.Run(()=>process.WaitForExit());
+                int code=process.ExitCode;
+                if(code>=1000 && code<=1100) return (code-1000)+"% used    ·    "+DateTime.Now.ToString("HH:mm:ss");
+                return code==2?"Drive changed. Refresh inventory.":"Windows did not report SSD wear";
+            }
+        } catch(System.ComponentModel.Win32Exception ex) {
+            return ex.NativeErrorCode==1223?"Read cancelled":"Sensor reader could not start";
+        }
+    }
+
     void ComponentSummary(Table summary,string id,Obj node) {
         Action<string,string> show=(key,value)=>Fact(summary,key,value);
         var issue=snapshot.Rows("incidents").FirstOrDefault(r=>r.Str("uid")==id && r.Get("ended")==null);
@@ -1699,6 +1716,23 @@ partial class Dashboard {
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="host" && Sources.Map("Windows").Map("nodes").ContainsKey(id))
                     action("Processes",102,()=>Navigate("Inventory",view:new Obj{{"name","Processes"},{"kind","process"},{"provider","Windows"}}));
+                if(kind=="drive" && node.Yes("ssd") && !incident && !training && !disconnected && Fresh("Windows")) {
+                    var read=Command(f,"Read wear…",left,463,126);
+                    left+=136; read.BringToFront();
+                    read.AccessibleDescription="Request administrator access for a single SSD endurance reading.";
+                    var rowIndex=summary.Rows.Add("SSD endurance","Read wear requires administrator access");
+                    read.Click+=async delegate {
+                        read.Enabled=false;
+                        f.Controls.OfType<Button>().First(b=>b.Tag==summary).PerformClick();
+                        string result;
+                        using(var progress=new BusyLine(f,"Reading SSD wear from Windows…",D(60)))
+                            result=await ReadDriveWear(id);
+                        if(f.IsDisposed) return;
+                        summary.Rows[rowIndex].Cells[1].Value=result;
+                        summary.CurrentCell=summary.Rows[rowIndex].Cells[1];
+                        read.Enabled=true;
+                    };
+                }
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
                 if(kind=="dns" && !incident && node.Num("ttl")<=Int32.MaxValue) action("Review TTL",118,()=>{
                     using(var sheet=DnsTtlSheet(id,node)) sheet.ShowDialog(this);

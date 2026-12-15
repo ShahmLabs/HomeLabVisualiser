@@ -187,6 +187,15 @@ partial class Dashboard {
         sensorStop.Set(); sensorStop.Dispose(); sensorStop=null;
     }
 
+    static System.Diagnostics.Process StartSensorReader(string script) {
+        var info=new System.Diagnostics.ProcessStartInfo {
+            FileName=PowerShellPath,WorkingDirectory=System.IO.Path.GetDirectoryName(PowerShellPath),
+            UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,
+            Arguments="-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script))
+        };
+        return System.Diagnostics.Process.Start(info);
+    }
+
     async void ToggleSensors() {
         if(training) return;
         if(sensorStop!=null) { StopSensors(); sensorButton.Text="CPU sensors · 1h"; return; }
@@ -198,12 +207,7 @@ partial class Dashboard {
             string script;
             using(var reader=new System.IO.StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("CpuSensors.ps1")))
                 script=reader.ReadToEnd().Replace("STOP_TOKEN",token).Replace("PARENT_PID",System.Diagnostics.Process.GetCurrentProcess().Id.ToString(Inv));
-            var info=new System.Diagnostics.ProcessStartInfo {
-                FileName=PowerShellPath,WorkingDirectory=System.IO.Path.GetDirectoryName(PowerShellPath),
-                UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden,
-                Arguments="-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script))
-            };
-            using(var process=System.Diagnostics.Process.Start(info)) {
+            using(var process=StartSensorReader(script)) {
                 await System.Threading.Tasks.Task.Run(()=>process.WaitForExit());
                 if(!IsDisposed && sensorStop==signal && process.ExitCode!=0)
                     activityStatus.Text=process.ExitCode==2?"Sensor library changed. Check the FanControl installation.":"No CPU package readings available.";

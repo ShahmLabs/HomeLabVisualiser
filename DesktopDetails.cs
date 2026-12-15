@@ -953,10 +953,12 @@ partial class Dashboard {
                     show("Evidence",n.Str("detail"));
                     show("Guest boot",When(guest.Get("boot")));
                     show("Usable memory",Capacity(guest.Get("memoryBytes"))+"    ·    "+Capacity(guest.Get("availableBytes"))+" available");
-                    show("Docker memory",Capacity(guest.Get("engineBytes")));
+                    if(guest.ContainsKey("processors")) show("Logical processors",guest.Str("processors"));
+                    if(guest.ContainsKey("engineBytes")) show("Docker memory",Capacity(guest.Get("engineBytes")));
+                    if(guest.ContainsKey("engineProcessors")) show("Docker processors",guest.Str("engineProcessors"));
                     show("Guest swap",Capacity(guest.Get("swapBytes"))+"    ·    "+Capacity(guest.Get("freeSwapBytes"))+" free");
                     foreach(string key in saved.Keys) show("Saved "+LabelFor(key).ToLowerInvariant(),LimitValue(key,saved[key]));
-                    show("Scope","Usable memory excludes reservations. The configured cap and reclaim policy are unverified.");
+                    show("Scope","Shared WSL 2 capacity. The configured cap and reclaim policy are unverified.");
                 } else if(n.Map("answers").Count>0) {
                     show("Configured TTL",n.Str("ttl")+" s");
                     foreach(string protocol in new[]{"UDP","TCP"}) {

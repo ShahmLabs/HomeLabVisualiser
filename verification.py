@@ -1872,45 +1872,61 @@ def wsl_resources(snapshot):
     source = snapshot["sources"].get("WSL",{})
     if not network.fresh(snapshot,source):
         return {}
+    checks = {}
     for uid,node in source.get("nodes",{}).items():
-        if (node.get("kind"),node.get("name"),node.get("version"),node.get("state"))!=("wsl","docker-desktop",2,"Running"):
+        if (node.get("kind"),node.get("version"),node.get("state"))!=("wsl",2,"Running"):
             continue
-        row = dict(name="Docker Desktop · WSL 2 memory",source="WSL",observed=time.time(),status="Unknown",
-                   fingerprint=wsl_fingerprint(node),detail="Guest memory check unavailable")
+        name = node["name"]
+        docker = name=="docker-desktop"
+        row = dict(name=("Docker Desktop" if docker else name)+" · WSL 2 resources",source="WSL",
+                   observed=time.time(),status="Unknown",fingerprint=wsl_fingerprint(node),
+                   detail="Guest resource check unavailable")
+        checks[uid] = row
         try:
-            text,stamp = network.read_config(WSL_CONFIG)
-            saved = wsl_layout(text)[0]
-            modified = WSL_CONFIG.stat().st_mtime
-            engine = probe.run(discovery.DOCKER,"--context","desktop-linux","info",
-                               "--format","{{.OperatingSystem}}|{{.MemTotal}}|{{.KernelVersion}}",timeout=5).strip()
-            os_name,total,kernel = engine.split("|")
-            if os_name!="Docker Desktop" or "WSL2" not in kernel.upper():
-                raise ValueError
-            if not any(r["name"]=="docker-desktop" and r["state"]=="Running" and r["key"]==uid[4:]
+            try:
+                text,stamp = network.read_config(WSL_CONFIG)
+                saved = wsl_layout(text)[0]
+                modified = WSL_CONFIG.stat().st_mtime
+            except FileNotFoundError:
+                saved,modified,stamp = {},0,None
+            if digest([name,2,"Running",stamp])!=row["fingerprint"]:
+                continue
+            if docker:
+                engine = probe.run(discovery.DOCKER,"--context","desktop-linux","info",
+                                   "--format","{{.OperatingSystem}}|{{.MemTotal}}|{{.KernelVersion}}|{{.NCPU}}",timeout=5).strip()
+                os_name,total,kernel,cpus = engine.split("|")
+                if os_name!="Docker Desktop" or "WSL2" not in kernel.upper():
+                    raise ValueError
+            if not any(r["name"]==name and r["version"]==2 and r["state"]=="Running" and r["key"]==uid[4:]
                        for r in discovery.wsl()):
                 raise ValueError
-            reading = probe.run(r"C:\Windows\System32\wsl.exe","-d","docker-desktop","--user","nobody","--exec",
+            reading = probe.run(r"C:\Windows\System32\wsl.exe","-d",name,"--user","nobody","--exec",
                                 "/bin/cat","/proc/meminfo","/proc/stat",timeout=5)
             memory = {k:int(v)*1024 for k,v in re.findall(r"(?m)^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+) kB$",reading)}
+            processors = len(re.findall(r"(?m)^cpu\d+\s",reading))
             boot, = re.findall(r"(?m)^btime (\d+)$",reading)
             if (not 0<=memory["MemAvailable"]<=memory["MemTotal"] or not 0<=memory["SwapFree"]<=memory["SwapTotal"]
-                    or not 0<int(boot)<=time.time() or network.read_config(WSL_CONFIG)[1]!=stamp):
+                    or not 0<int(boot)<=time.time() or not processors
+                    or wsl_fingerprint(node)!=row["fingerprint"]):
                 raise ValueError
             row.update(guest=dict(memoryBytes=memory["MemTotal"],availableBytes=memory["MemAvailable"],
                                   swapBytes=memory["SwapTotal"],freeSwapBytes=memory["SwapFree"],boot=int(boot),
-                                  engineBytes=int(total),configured=saved))
-            if int(total)!=memory["MemTotal"]:
+                                  processors=processors,configured=saved))
+            if docker:
+                row["guest"].update(engineBytes=int(total),engineProcessors=int(cpus))
+            if docker and int(cpus)!=processors:
+                row.update(status="Review",detail="Docker and guest processor counts differ")
+            elif docker and int(total)!=memory["MemTotal"]:
                 row.update(status="Review",detail="Docker and guest memory totals differ")
             elif modified>=int(boot):
                 row.update(status="Review",detail="Settings file changed since guest startup")
             elif "swap" in saved and int(saved["swap"][:-2])*2**30!=memory["SwapTotal"]:
                 row.update(status="Review",detail="Guest swap differs from the saved limit")
             else:
-                row.update(status="Passed",detail="Docker and guest memory totals agree")
+                row.update(status="Passed",detail="Docker and guest memory and CPU counts agree" if docker else "Shared WSL 2 resources observed")
         except (OSError,ValueError,KeyError,subprocess.SubprocessError):
             pass
-        return {uid:row}
-    return {}
+    return checks
 
 
 def collector_elevated():

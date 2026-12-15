@@ -6,6 +6,27 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_wsl_checks_skip_stopped_and_changed_registrations(self):
+        import time
+        from unittest.mock import patch
+        import discovery
+        import verification
+        rows = [dict(name=key,key=key,version=2,state="Running") for key in ("example","changed","stopped")]
+        rows[-1]["state"] = "Stopped"
+        source = discovery.graph("WSL",rows)
+        source["observed"] = time.time()
+        reading = "MemTotal: 42 kB\nMemAvailable: 23 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\ncpu0 1\nbtime 120\n"
+        with patch("discovery.wsl",return_value=[rows[0],dict(rows[1],key="other")]), \
+             patch("network.read_config",side_effect=FileNotFoundError), \
+             patch("probe.run",return_value=reading) as run:
+            checks = verification.wsl_resources({"sources":{"WSL":source}})
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[2:5],("example","--user","nobody"))
+        self.assertEqual(checks["wsl:example"]["guest"]["processors"],1)
+        self.assertNotIn("engineBytes",checks["wsl:example"]["guest"])
+        self.assertEqual(checks["wsl:changed"]["status"],"Unknown")
+        self.assertNotIn("wsl:stopped",checks)
+
     def test_wsl_disk_allocation_needs_both_completed_hours(self):
         from monitoring import summaries
         disk = dict(identity="test",hostVolume="D:",fileBytes=200,allocatedBytes=100,state="Present")

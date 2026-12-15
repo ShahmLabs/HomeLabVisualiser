@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.266
+# Homelab Visualizer 0.267
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.267 preview
+
+- Settings → WSL 2 can preview a logical processor limit or reset to Default. The app verifies the saved file. A cold start is required for runtime changes. Isolated tests verified insertion, reset and exact History restoration.
+- Verification checks running WSL 2 registrations and compares Docker Desktop CPU and memory totals with its guest. A live check found 24 logical processors on both sides. The other distribution was stopped, so its running state remains untested.
+- Windows Update incidents identify a failed MusNotification.exe launch and show the current System32 file state. An adjacent start failure must match the same task, millisecond and result. These checks leave Windows tasks unchanged.
 
 ## 0.266 preview
 

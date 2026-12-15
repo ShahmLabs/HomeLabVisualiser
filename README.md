@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.192
+# Homelab Visualizer 0.193
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -349,7 +349,7 @@ Mappings require matching Docker mounts and a unique alias or DNS name on a shar
 
 ## Windows automation and WSL
 
-For Nginx Proxy Manager, open **Containers → Manage → Compose file** to edit the saved time zone or restart policy. The reviewed installation uses different Docker and deployment-map overrides. Preview validates both lists. If the deployment map omits Docker’s port override, choose **Review port mismatch** to preview adding it while preserving the rename override. MCP accepts `{"portOverride":"Included"}` through `homelab_preview_compose_file`. The repair checks the running ports, aliases, image, volumes, supported environment values and limits. It does not resolve a differing creation hash. Reversing this repair in History can widen HTTP exposure and narrow HTTPS access on a later deployment. File edits leave listeners, routes and the running container unchanged.
+For Nginx Proxy Manager, open **Containers → Manage → Compose file** to edit the saved time zone or restart policy. The reviewed installation uses different Docker and deployment-map overrides. Preview validates both lists. If the deployment map omits Docker’s port override, choose **Review port mismatch** to preview adding it while preserving the rename override. MCP accepts `{"portOverride":"Included"}` through `homelab_preview_compose_file`. The repair checks the running ports, aliases, image, volumes, supported environment values and limits. The current Compose hash still differs. The earlier memory limits reproduce the Docker hash with its runtime file list. The corrected map also needs the original container name and network aliases to reproduce that hash. Reversing this repair in History can widen HTTP exposure and narrow HTTPS access on a later deployment. File edits leave listeners, routes and the running container unchanged.
 
 For a blocked Docker disk cleanup, open the incident or scheduled task and select **Conflicts**. Homelab compares the next two-hour cleanup with daily HEVC, torrent cleanup, WUD, Nextcloud and PhotoPrism job starts. When those schedules are confirmed, a suggested time maximizes the gap from those starts among whole-hour slots on the same day. Running jobs can still overlap. MCP includes the comparison in `homelab_task_runs` under `schedule.cleanupWindow`.
 
@@ -530,7 +530,7 @@ Use `homelab_preview(target="idle/flaresolverr", values={"enabled":true})` and a
 
 ### Start, stop and restart
 
-Open **Containers → Manage** on a visualizer-deployed service or one of the nineteen existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
+Open **Containers → Manage** on a visualizer-deployed service or one of the twenty existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
 
 On a saved stack, **Service settings** keeps the original CPU, memory, restart policy and environment editor. For a service with dependencies, start its dependencies first and wait for Docker health. Stop dependent services before stopping or restarting their dependency. The detail view names the next service. Use **Manage → Open** to select it. MCP supplies the reason and component ID in `powerBlocker`. This covers declared Compose dependencies only.
 
@@ -542,9 +542,11 @@ MCP lists `powerActions` on eligible containers. Use `homelab_preview_container_
 
 Open **Containers**, inspect a healthy service, then choose **Manage → Restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
 
-Eight services have runtime controls tied to the deployment map. These are Uptime Kuma, CoreDNS, PostgreSQL and Redis in local-databases, both RustDesk servers, WUD and its event watcher. Check the interruption warning before stopping or restarting them. Keep independent access when working on DNS or remote access. Other clients and jobs are not stopped automatically.
+Nine services have runtime controls tied to the deployment map. These are Nginx Proxy Manager, Uptime Kuma, CoreDNS, PostgreSQL and Redis in local-databases, both RustDesk servers, WUD and its event watcher. Check the interruption warning before stopping or restarting them. Keep independent access when working on DNS or remote access. Other clients and jobs are not stopped automatically.
 
-The dashboard checks the container name, project, service, single instance, policy and ordered file list. It requires no declared upstream Compose dependencies on these eight containers. A changed file or map entry invalidates the signed preview. Docker labels supply comparison data only. These controls leave the saved files unchanged.
+The dashboard checks the container name, project, service, single instance, policy and ordered file list. It requires no declared upstream Compose dependencies on these nine containers. A changed file or map entry invalidates the signed preview. Docker labels supply comparison data only. These controls leave the saved files unchanged.
+
+Nginx Proxy Manager was renamed after creation. Its runtime controls require the reviewed image and creation hash, Docker’s three original files, and the mapped rename override. Restart and stop can interrupt every proxied site. Runtime commands address the existing container ID. Recreation remains unavailable.
 
 The other supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
 

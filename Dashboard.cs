@@ -196,13 +196,18 @@ partial class Dashboard : Form {
         string suffix = BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Root))).Substring(0,20);
         using (var wake = new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabWindow-"+suffix,out first)) {
             if (!first) { wake.Set(); return; }
+            string dataId=BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(DataFolder.ToUpperInvariant()))).Replace("-","").Substring(0,24).ToLowerInvariant();
+            using (var updated=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabData-"+dataId))
             using (var session = new DesktopSession())
             using (var sync = new WindowsFormsSynchronizationContext()) {
                 var listener=ThreadPool.RegisterWaitForSingleObject(wake,delegate {
                     sync.Post(delegate { session.Open(null); },null);
                 },null,-1,false);
+                var changes=ThreadPool.RegisterWaitForSingleObject(updated,delegate {
+                    sync.Post(delegate { session.DataChanged(); },null);
+                },null,-1,false);
                 try { Application.Run(session); }
-                finally { listener.Unregister(null); }
+                finally { changes.Unregister(null); listener.Unregister(null); }
             }
         }
     }
@@ -240,6 +245,12 @@ partial class Dashboard : Form {
                 feed=new CollectorClient();
                 Check();
             }
+        }
+        public void DataChanged() {
+            var window=MainForm as Dashboard;
+            if(window!=null && !window.IsDisposed) {
+                if(window.WindowState!=FormWindowState.Minimized || window.tray.Visible) window.Reload(false);
+            } else if(feed!=null && poll.Enabled) Check();
         }
         async void Check() {
             poll.Stop();

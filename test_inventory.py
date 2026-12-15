@@ -759,6 +759,33 @@ class InventoryTests(unittest.TestCase):
         replay = json.loads(scan(self.db,{"Events":lambda:dict(events=[failure])},updated))
         self.assertEqual(replay["sources"]["Events"]["failureRead"],read)
 
+    def test_failure_publishes_before_slow_probe_and_advances_cursor(self):
+        from discovery import task_events
+        from threading import Event
+        from time import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        first = dict(task="Example",run="abc",record=41,at=int(time()*1000)-100,event=100,result=None)
+        old = json.loads(scan(self.db,{"Events":lambda:dict(events=[first]),"Kuma":lambda:[]}))
+        failure = dict(first,record=42,event=201,at=first["at"]+50,result="1")
+        released = Event()
+        signal = SimpleNamespace(subscription=True,changed=lambda:not released.is_set())
+        updates = []
+        def slow():
+            if not released.wait(3):
+                raise TimeoutError()
+            return []
+        def publish_failure():
+            updates.append(json.loads(scan(self.db,{"Events":task_events},old,task_signal=signal)))
+            released.set()
+        with patch("discovery.scheduler_records",side_effect=[[failure,first],[failure]]) as read, patch("discovery.sync_records",return_value=None):
+            final = json.loads(scan(self.db,{"Kuma":slow,"Events":task_events},task_signal=signal,on_failure=publish_failure))
+            read.assert_called_with((42,failure["at"]))
+        self.assertEqual(len(updates),1)
+        self.assertNotIn("error",final["sources"]["Kuma"])
+        self.assertEqual(updates[0]["incidents"][0]["source"],"Events")
+        self.assertEqual(updates[0]["sources"]["Events"]["failureRead"],final["sources"]["Events"]["failureRead"])
+
     def test_event_cursor_survives_failure_and_detects_reused_record_ids(self):
         from unittest.mock import patch
         from discovery import task_events

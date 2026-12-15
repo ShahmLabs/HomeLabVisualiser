@@ -1,4 +1,5 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+import _winapi
 from contextlib import closing
 from datetime import datetime
 from functools import lru_cache, partial
@@ -64,7 +65,15 @@ def inventory_graph(source,rows):
     return result
 
 
-def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signal=None):
+def event_probe(db):
+    anchor = db.execute("""SELECT json_extract(body,'$.records[0].record'),json_extract(body,'$.records[0].at')
+                           FROM snapshot WHERE source='Events'""").fetchone()
+    if anchor and all(type(n) is int and n>0 for n in anchor):
+        return partial(task_events,anchor)
+    return task_events
+
+
+def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signal=None, on_failure=None):
     start = time.monotonic()
     config = settings.read(db) if prior is None else dict(values=prior["effective"], revision=prior["revision"])
     sources = {}
@@ -77,22 +86,30 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
             if 0 <= time.time()-previous["observed"] < minutes*60:
                 sources["Network"] = dict(previous,reused=True)
                 probes = {name:probe for name,probe in probes.items() if name!="Network"}
-    if probes.get("Events") is task_events:
-        anchor = db.execute("""SELECT json_extract(body,'$.records[0].record'),json_extract(body,'$.records[0].at')
-                               FROM snapshot WHERE source='Events'""").fetchone()
-        if anchor and all(type(n) is int and n>0 for n in anchor):
-            probes = dict(probes, Events=partial(task_events,anchor))
+    interruptible = on_failure and task_signal and task_signal.subscription and probes.get("Events") is task_events
     if probes.get("Kuma") is kuma:
         cursor = db.execute("""SELECT json_extract(body,'$.cursor[0]'),json_extract(body,'$.cursor[1]')
                                FROM snapshot WHERE source='Kuma'""").fetchone()
         if cursor and all(type(n) is int and n>0 for n in cursor):
             probes = dict(probes, Kuma=partial(kuma,cursor))
-    # Serialize the three PowerShell inventory jobs without occupying another worker while they wait.
+    # Serialize the Windows and Network PowerShell jobs. Scheduler queries use the native event API.
     with ThreadPoolExecutor(max_workers=1) as inventory, ThreadPoolExecutor(max_workers=2) as pool:
         pending = {}
         for source, probe in probes.items():
-            worker = inventory if source in ("Windows", "Network", "Events") else pool
+            if source=="Events" and probe is task_events:
+                if interruptible:
+                    continue
+                probe = event_probe(db)
+            worker = inventory if source in ("Windows", "Network") else pool
             pending[source] = worker.submit(observe, source, probe, time.monotonic(), inventory_graph, meter)
+        if interruptible:
+            next_read = start
+            while wait(pending.values(),timeout=0.25).not_done:
+                if time.monotonic()>=next_read and task_signal.changed():
+                    on_failure()
+                    next_read = time.monotonic()+1
+            # A failure read may have advanced the cursor while the other probes were busy.
+            pending["Events"] = pool.submit(observe,"Events",event_probe(db),time.monotonic(),inventory_graph,meter)
     if prior is not None:
         for name, previous in prior["sources"].items():
             if name in probes:
@@ -359,22 +376,39 @@ def watch_docker():
         stopping.wait(15)
 
 
-def collect():
+def publish(body):
     global latest
+    latest = body
+    # The notification carries no inventory or credentials. The client still authenticates every read.
+    name = "Local\\HomelabData-"+hashlib.sha256(str(DATA).upper().encode()).hexdigest()[:24]
+    try:
+        event = _winapi.OpenEventW(2,False,name)  # EVENT_MODIFY_STATE
+        try:
+            _winapi.SetEvent(event)
+        finally:
+            _winapi.CloseHandle(event)
+    except OSError:
+        pass  # Dashboard closed or running in a different Windows session.
+
+
+def collect():
     while not stopping.is_set():
         try:
             DATA.mkdir(exist_ok=True)
             with closing(sqlite3.connect(DATA / "inventory.sqlite")) as db, closing(TaskSignal()) as tasks:
                 initialize(db)
-                latest = cached_snapshot(db)
+                publish(cached_snapshot(db))
                 meter = CollectorMeter()
+                def publish_failure():
+                    publish(scan(db,{"Events":task_events},json.loads(latest),meter=meter,task_signal=tasks))
                 routine = False
                 while not stopping.is_set():
                     reload_settings.clear()
                     docker_changed.clear()
                     tasks.subscribe()
                     flare_idle.tick(db)
-                    latest = scan(db,routine=routine,meter=meter,task_signal=tasks)
+                    publish(scan(db,routine=routine,meter=meter,task_signal=tasks,
+                                 on_failure=publish_failure if meter.previous else None))
                     deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
                     while not stopping.is_set() and time.monotonic() < deadline:
                         if reload_settings.wait(min(0.5, max(0, deadline-time.monotonic()))):
@@ -386,14 +420,14 @@ def collect():
                             docker_changed.clear()
                             changed["Docker"] = PROBES["Docker"]
                         if changed:
-                            latest = scan(db, changed, json.loads(latest), meter=meter,task_signal=tasks)
+                            publish(scan(db, changed, json.loads(latest), meter=meter,task_signal=tasks))
                             if reload_settings.wait(1):
                                 break
                     routine = not reload_settings.is_set()
         except Exception as exc:
             failed = json.loads(latest)
             failed["collectorError"] = type(exc).__name__
-            latest = json.dumps(failed).encode()
+            publish(json.dumps(failed).encode())
             stopping.wait(15)
 
 

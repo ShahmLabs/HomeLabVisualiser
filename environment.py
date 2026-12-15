@@ -127,10 +127,37 @@ def save_profile(db, draft):
         return profiles(db)
 
 
-def yaml_document(text, *, inventory=False):
+def yaml_document(text, *, inventory=False, replacements=None):
     import yaml
 
     class StrictLoader(yaml.SafeLoader):
+        def construct_document(self,node):
+            # Only the inventory accepts whole-field merge tags on service overrides.
+            if replacements is not None and isinstance(node,yaml.MappingNode):
+                for key,services in node.value:
+                    if key.value!="services" or not isinstance(services,yaml.MappingNode):
+                        continue
+                    for service,spec in services.value:
+                        if not isinstance(spec,yaml.MappingNode):
+                            continue
+                        for pos,(field,value) in enumerate(spec.value):
+                            if field.value not in ("environment","env_file") or value.tag not in ("!override","!reset"):
+                                continue
+                            if value.tag=="!reset":
+                                if value.value not in ([], "", "null"):
+                                    raise ValueError("Unsupported reset value")
+                                spec.value[pos] = field, yaml.SequenceNode("tag:yaml.org,2002:seq",[])
+                            elif isinstance(value,yaml.SequenceNode):
+                                value.tag = "tag:yaml.org,2002:seq"
+                            elif isinstance(value,yaml.MappingNode) and field.value=="environment":
+                                value.tag = "tag:yaml.org,2002:map"
+                            else:
+                                raise ValueError("Unsupported replacement")
+                            if not isinstance(service.value,str):
+                                raise ValueError("Unsupported service name")
+                            replacements.setdefault(service.value,set()).add(field.value)
+            return super().construct_document(node)
+
         def compose_node(self,parent,index):
             if self.check_event(yaml.AliasEvent) or self.peek_event().anchor is not None:
                 raise ValueError
@@ -160,13 +187,13 @@ def yaml_document(text, *, inventory=False):
         raise ValueError("Unsupported Compose YAML") from exc
 
 
-def compose_document(text):
+def compose_document(text, *, replacements=None):
     def unique(pairs):
         result = dict(pairs)
         if len(result)!=len(pairs):
             raise ValueError("Duplicate Compose key")
         return result
-    return json.loads(text,object_pairs_hook=unique) if text.lstrip().startswith("{") else yaml_document(text,inventory=True)
+    return json.loads(text,object_pairs_hook=unique) if text.lstrip().startswith("{") else yaml_document(text,inventory=True,replacements=replacements)
 
 
 def literal(key, value, quoted=False, references=None):
@@ -288,8 +315,10 @@ def compose_inventory(rows):
         return read_config(path)[0]
 
     @lru_cache(maxsize=96)
-    def document(path):
-        return compose_document(read(path))
+    def document(path,override):
+        replacements = {}
+        data = compose_document(read(path),replacements=replacements if override else None)
+        return data, replacements
 
     for row in rows[128:]:
         if row[7] and row[15]:
@@ -303,6 +332,7 @@ def compose_inventory(rows):
         paths = labels.split(",")
         project = Path(paths[0]).parent
         start = len(entries)
+        replaced = {}
         skipped = {}
         def skip(reason, role, path=None, count=1):
             skipped[reason] = skipped.get(reason, 0) + count
@@ -332,9 +362,12 @@ def compose_inventory(rows):
                     skip("Unsupported file type",role,path)
                     continue
                 references = {}
-                env, files = service_block(document(path), service, references)
+                data, replacements = document(path,index>0)
+                env, files = service_block(data, service, references)
                 if not isinstance(files,list):
                     raise ValueError
+                for scope in replacements.get(service,()):
+                    replaced[scope] = len(entries)
                 evidence("container:"+cid,role,path,keys=env)
                 if env:
                     record("environment",path,env,references)
@@ -399,10 +432,14 @@ def compose_inventory(rows):
         # itself a container environment source.
         seen = set()
         for scope in ("environment", "env_file"):
-            for item in reversed(entries[start:]):
+            for i in range(len(entries)-1,start-1,-1):
+                item = entries[i]
                 if item["scope"] != scope:
                     continue
-                item["shadowed"] = sorted(seen.intersection(item["keys"]))
                 item["partial"] = bool(skipped)
-                seen.update(item["keys"])
+                if i < replaced.get(scope,start):
+                    item["shadowed"] = sorted(item["keys"])
+                else:
+                    item["shadowed"] = sorted(seen.intersection(item["keys"]))
+                    seen.update(item["keys"])
     return entries, gaps, sources

@@ -244,6 +244,9 @@ def environment(snapshot, index, managed=None):
             row = dict(uid=uid,key=key,owner=node["name"],observed=observed,observedAt=docker.get("observed"),access="Read only",
                        source=top["scope"] if top else "Docker" if key in runtime else ".env candidate",
                        declarations=entries,gaps=gaps)
+            overridden = not top and key not in runtime and any(e["rank"]=="Overridden" for e in entries)
+            if overridden:
+                row["source"] = "Overridden"
             if image is not None:
                 baseline = image.get(key,"Absent")
                 if not reading and key in OLLAMA_READINGS and baseline in OLLAMA_READINGS[key]:
@@ -268,7 +271,8 @@ def environment(snapshot, index, managed=None):
             elif gaps:
                 status = "Partial"
             elif not top:
-                status = row.get("imageComparison","No declaration" if key in runtime else "Candidate")
+                fallback = "No declaration" if key in runtime else "Overridden" if overridden else "Candidate"
+                status = row.get("imageComparison",fallback)
             elif top["value"] in ("null","unresolved"):
                 status = "Unresolved"
             elif top["value"]=="masked" and observed!="Absent":

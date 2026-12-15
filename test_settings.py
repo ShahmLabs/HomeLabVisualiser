@@ -719,6 +719,24 @@ class EnvironmentTests(unittest.TestCase):
         self.assertTrue(entries[-1]["partial"])
         self.assertNotIn("hidden", str(entries))
 
+    def test_override_replaces_only_its_environment_layer(self):
+        from environment import compose_inventory
+        paths = "D:/Docker/Compose/web/base.yaml,D:/Docker/Compose/web/change.yaml"
+        row = ["id"] + [None]*6 + ["web"] + [None]*7 + [paths]
+        files = {"base.yaml":"services:\n  web:\n    env_file: app.env\n    environment: {TZ: UTC, BASE: hidden}",
+                 "app.env":"TZ=Asia/Amman\nFILE=hidden", ".env":""}
+        for field,expected in (("environment: !override {NEW: hidden}",{"TZ","FILE","NEW"}),
+                               ("environment: !reset null",{"TZ","FILE"}),
+                               ("env_file: !reset []",{"TZ","BASE"})):
+            files["change.yaml"] = "services:\n  web:\n    "+field
+            with patch("environment.read_config",side_effect=lambda p:(files[p.name],"")):
+                entries,gaps,_ = compose_inventory([row])
+            self.assertFalse(gaps)
+            visible = {k:v for e in entries for k,v in e["keys"].items() if k not in e["shadowed"]}
+            self.assertEqual(set(visible),expected)
+            self.assertEqual(visible["TZ"],"UTC" if field.startswith("env_file") else "Asia/Amman")
+            self.assertNotIn("hidden",str(entries))
+
     def test_bad_env_file_preserves_later_evidence_and_partial_status(self):
         from environment import compose_inventory
         files = {"compose.yaml":"services:\n  web:\n    env_file:\n      - bad.env\n      - later.env",

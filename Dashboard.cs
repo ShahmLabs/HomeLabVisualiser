@@ -1331,6 +1331,9 @@ partial class Dashboard : Form {
             if(extra.Yes("stale")) footer.Text="Activity unavailable    ·    Previous events may be stale    ·    F5 to retry";
             else if(extra.Count>0) footer.Text=state+"    ·    "+(rows.Count==0?"No events recorded":total<rows.Count?footer.Text:
                 extra.Items("events").Length+" events    ·    "+extra.Items("notices").Length+" stream notices");
+            var delivery=extra.Map("delivery");
+            if(!extra.Yes("stale") && total==rows.Count && delivery.Num("samples")>0)
+                footer.Text+="    ·    P95 "+delivery.Str("p95Ms")+" ms across "+delivery.Str("samples")+" receipts";
         }
         if(Board=="Scheduled tasks" && extra.ContainsKey("observed")) footer.Text="Broker snapshot   ·   "+When(extra.Get("observed"))+"   ·   "+extra.Items("rows").Length+" of "+extra.Str("expected")+" tasks";
     }

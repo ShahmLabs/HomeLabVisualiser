@@ -385,6 +385,13 @@ partial class Dashboard {
                 add("Sequence",n.Str("sequence"));
                 add("Container ID",n.Str("uid").Replace("container:",""));
                 add("Delay","Includes time spent waiting for replay and differences between clocks.");
+                var delivery=extra.Map("delivery");
+                if(delivery.Num("samples")>0) {
+                    add("All containers",delivery.Str("samples")+" receipts since "+When(delivery.Get("firstReceipt")));
+                    add("Receipt delay","Median "+delivery.Str("medianMs")+" ms    ·    P95 "+delivery.Str("p95Ms")+" ms    ·    Peak "+delivery.Str("peakMs")+" ms");
+                    add("2 seconds or more",delivery.Str("atLeastTwoSeconds")+" receipts");
+                }
+                if(delivery.Num("clockAhead")>0) add("Clock ahead",delivery.Str("clockAhead")+" excluded from delay statistics");
             }
             return;
         }

@@ -33,7 +33,7 @@ import verification
 from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, wud_hevc_overlap, admission, container_logs, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
-from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
+from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_batch, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
@@ -338,21 +338,20 @@ def alert_feed(body):
 
 
 def consume_docker(db, pipe):
+    # Commit complete records from one pipe read without waiting for another event.
+    tail = b""
     while not stopping.is_set():
-        line = pipe.readline(256)
-        if not line:
+        chunk = pipe.read1(8192)
+        if not chunk and not tail:
             return
-        if len(line)==256:
-            while line and not line.endswith(b"\n") and not stopping.is_set():
-                line = pipe.readline(256)
-            changed = docker_notice(db,"Oversized event")
-        else:
-            try:
-                changed = docker_event(db,line.decode("ascii"))
-            except ValueError as exc:
-                changed = docker_notice(db,"Docker clock ahead" if str(exc)=="Docker clock ahead" else "Invalid event")
-        if changed:
+        lines = (tail+chunk).split(b"\n")
+        if chunk:
+            # Keep only enough of an unfinished line to identify an oversized record.
+            tail = lines.pop()[:255]
+        if lines and docker_batch(db,lines):
             docker_changed.set()
+        if not chunk:
+            return
 
 
 def watch_docker():

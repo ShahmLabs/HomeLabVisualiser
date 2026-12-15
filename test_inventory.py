@@ -1805,13 +1805,13 @@ class InventoryTests(unittest.TestCase):
 
     def test_docker_stream_replay_and_partial_reconciliation(self):
         from time import time_ns
-        from monitoring import docker_event, recent_activity
+        from monitoring import docker_event, docker_activity
         line = str(time_ns()) + " " + "a"*64 + " health_status: healthy"
         self.assertTrue(docker_event(self.db, line))
         self.assertFalse(docker_event(self.db, line))
-        self.assertEqual(len(recent_activity(self.db)), 1)
+        self.assertEqual(len(docker_activity(self.db)["events"]), 1)
         self.assertTrue(docker_event(self.db,line.replace("health_status: healthy","oom")))
-        self.assertEqual(recent_activity(self.db)[0]["action"],"oom")
+        self.assertEqual(docker_activity(self.db)["events"][0]["action"],"oom")
         with self.assertRaises(ValueError):
             docker_event(self.db, line + " private")
         initial = json.loads(scan(self.db, {"Docker": lambda: [], "Stats": lambda: {"container:id": {"cpu": 1, "memory": 2}}}))
@@ -1836,6 +1836,26 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual({r["reason"]:r["occurrences"] for r in result["notices"]},
                          {"Docker clock ahead":1,"Oversized event":1,"Invalid event":2})
         self.assertNotIn("private",json.dumps(result))
+
+    def test_docker_chunks_preserve_partial_records_and_bound_burst_history(self):
+        from monitoring import docker_activity
+        from server import consume_docker, docker_changed
+        from unittest.mock import Mock,patch
+        self.addCleanup(docker_changed.clear)
+        def event(i):
+            return f"{i*1000000000} {'a'*64} start\n".encode()
+        pipe = Mock()
+        pipe.read1.side_effect = [event(1700000000)[:10],event(1700000000)[10:]+b"x"*256,
+                                  b"x"*1024,b"\n"+event(1700000000),
+                                  *(b"".join(event(1700000000+i) for i in range(n,n+50)) for n in range(1,501,50)),b""]
+        with patch("monitoring.time.time",return_value=1700000499):
+            consume_docker(self.db,pipe)
+        result = docker_activity(self.db)
+        self.assertEqual(result["notices"][0]["reason"],"Oversized event")
+        self.assertEqual(len(result["events"]),50)
+        self.assertEqual(result["delivery"],dict(samples=499,clockAhead=1,firstReceipt=1700000499,
+                         lastReceipt=1700000499,atLeastTwoSeconds=497,medianMs=249000,p95Ms=474000,peakMs=498000))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM docker_events").fetchone()[0],500)
 
     def test_docker_checkpoint_outside_replay_does_not_skip_the_available_window(self):
         from monitoring import docker_activity, docker_resume

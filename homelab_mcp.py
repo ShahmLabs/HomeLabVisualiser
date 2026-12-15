@@ -333,7 +333,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
                               p95=values[math.ceil(0.95*len(values))-1],peak=values[-1])
         result["collectorResources"] = costs
     activity = api("activity")
-    result["dockerStream"] = dict(status=activity["status"],lastReceipt=next((r["received"] for r in activity["events"]),None),
+    result["dockerStream"] = dict(status=activity["status"],delivery=activity.get("delivery"),lastReceipt=next((r["received"] for r in activity["events"]),None),
                                   lastNotice=next(iter(activity.get("notices",[])),None))
     if freshness(snap,"Windows")=="Current":
         result["updateWatch"] = sources["Windows"].get("updateWatch",{})
@@ -475,9 +475,9 @@ def inventory(snap):
 @mcp.tool(annotations=READ)
 def homelab_activity(view: Literal["events","notices","changes"]="events", component_id: str="",
                      query: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """Docker lifecycle receipts, stream interruptions or observed inventory changes. Delay includes replay and clock differences. Notices count attempts, not distinct lost events."""
+    """Docker lifecycle receipts, stream interruptions or observed inventory changes. Delivery summarizes up to 500 retained events across all containers before filtering. Delays include replay and clock differences. Clock-ahead events are counted separately. Notices count attempts, not distinct lost events."""
     data = api("activity")
-    result = fields(data,"status ai busy checkpoint")
+    result = fields(data,"status ai busy checkpoint delivery")
     if view=="notices":
         if component_id:
             raise ToolError("Stream notices apply to the collector as a whole.")

@@ -963,12 +963,14 @@ class InventoryTests(unittest.TestCase):
     def test_process_rates_follow_creation_time_and_gpu_engine(self):
         from discovery import graph
         from monitoring import process_activity
-        def observe(tick,previous):
-            tasks = [dict(Name="job",pid=i,parent=0,workingSet=100,created=str(tick if i==3 else i),
+        def observe(tick,previous,pages=None):
+            memory = dict(availableBytes=9000,committedBytes=120000,commitLimit=200000,
+                          pagesIn=tick if pages is None else pages,clock=tick*10000)
+            tasks = [dict(Name="job",pid=i,parent=0,workingSet=100,privateBytes=4*tick+i,created=str(tick if i==3 else i),
                           cpuTicks=tick*6000,readBytes=tick*2,writtenBytes=1000000-tick,
                           gpu=dict(engine="3D",enginePercent=45,engineId=f"0x00_0xabcd_phys_0_eng_{int(i==3)}"))
                      for i in (1,2,3)]
-            current = graph("Windows",dict(resources=dict(total=100,free=20,cpu=95,logicalCpus=2,readyThreads=1),
+            current = graph("Windows",dict(resources=dict(total=100,free=20,cpu=95,logicalCpus=2,readyThreads=1,memoryCounters=memory),
                                            processTick=tick,process=tasks))
             process_activity(current,previous,dict(pollSeconds=60))
             return current
@@ -978,6 +980,14 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual((a["cpuPercent"],a["readBps"],a["gpu"]["busyPeers"]),(30,2000,1))
         self.assertNotIn("writeBps",b)
         self.assertNotIn("cpuPercent",c)
+        self.assertNotIn("privateDelta",c)
+        self.assertEqual(a["privateDelta"],240000)
+        host = next(iter(second["samples"]))
+        self.assertEqual(second["nodes"][host]["memoryCounters"]["pagesInPerSecond"],1000)
+        third = observe(130000,second)
+        self.assertEqual(third["nodes"][host]["memoryCounters"]["lowMemorySamples"],2)
+        self.assertNotIn("pagesInPerSecond",observe(190000,third,0)["nodes"][host]["memoryCounters"])
+        self.assertNotIn("lowMemorySamples",observe(300000,second)["nodes"][host]["memoryCounters"])
         self.assertNotIn("busyPeers",c["gpu"])
         nodes = second["nodes"]
         self.assertEqual([nodes[k]["pid"] for k in nodes[a["activeEngine"]]["engineOwners"]],[1,2])

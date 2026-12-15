@@ -300,6 +300,11 @@ if ($awake) {
         }
     } catch {}
 }
+$memory = try {
+    $counters = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -Property AvailableBytes,CommittedBytes,CommitLimit,PagesInputPerSec,Timestamp_Sys100NS -ErrorAction Stop
+    @{availableBytes=$counters.AvailableBytes; committedBytes=$counters.CommittedBytes; commitLimit=$counters.CommitLimit
+      pagesIn=$counters.PagesInputPerSec; clock=$counters.Timestamp_Sys100NS}
+} catch { $null }
 $readyThreads = try { (Get-CimInstance Win32_PerfFormattedData_PerfOS_System -Property ProcessorQueueLength).ProcessorQueueLength } catch { $null }
 $diskHealth = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Disk -Property Number,SerialNumber,HealthStatus } catch { $null }
 $timers = try { Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk } catch { $null }
@@ -391,7 +396,7 @@ if ($watch.lastPackage.event -eq 'Installation started') {
 @{
     updateWatch = $watch
     storage = $storage
-    resources = @{logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
+    resources = @{memoryCounters=$memory; logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
     service = @(foreach ($service in Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop) {
@@ -399,11 +404,11 @@ if ($watch.lastPackage.event -eq 'Installation started') {
           delayed=$service.DelayedAutoStart; pid=$service.ProcessId; acceptsStop=$service.AcceptStop}
     })
     processTick = [Environment]::TickCount64
-    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,HandleCount,UserModeTime,KernelModeTime,ReadTransferCount,WriteTransferCount) {
+    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,PrivatePageCount,HandleCount,UserModeTime,KernelModeTime,ReadTransferCount,WriteTransferCount) {
         if (!$process.CreationDate) { continue }
         $created = $process.CreationDate.ToUniversalTime()
         $item = @{Name=$process.Name; pid=$process.ProcessId; parent=$process.ParentProcessId
-          created=$created.ToString('o'); workingSet=$process.WorkingSetSize; handles=$process.HandleCount
+          created=$created.ToString('o'); workingSet=$process.WorkingSetSize; privateBytes=$process.PrivatePageCount; handles=$process.HandleCount
           readBytes=$process.ReadTransferCount; writtenBytes=$process.WriteTransferCount}
         if ($null -ne $process.UserModeTime -and $null -ne $process.KernelModeTime) {
             $item.cpuTicks = $process.UserModeTime + $process.KernelModeTime

@@ -1268,6 +1268,10 @@ def graph(source, rows):
         sample = dict(cpu=int(resources["cpu"]), memory=round(100 * (total-free) / total, 2),
                       usage=f"{(total-free)/2**20:.2f} / {total/2**20:.2f} GiB")
         nodes[host].update({k:resources[k] for k in ("logicalCpus","readyThreads","gpuState") if resources.get(k) is not None})
+        memory = resources.get("memoryCounters")
+        if memory and all(type(memory.get(k)) is int and memory[k]>=0
+                          for k in ("availableBytes","committedBytes","commitLimit","pagesIn","clock")) and memory["commitLimit"]:
+            nodes[host]["memoryCounters"] = dict(memory,physicalBytes=total*1024)
         processes = {}
         for proc in rows.get("process", []):
             pid = proc["pid"]
@@ -1275,7 +1279,7 @@ def graph(source, rows):
             uid = node("process", f"{proc['Name']} ({pid})", key, pid=pid,
                        created=proc["created"], workingSet=proc["workingSet"])
             if pid:
-                nodes[uid].update({k:proc[k] for k in ("handles","readBytes","writtenBytes","cpuTicks","gpu")
+                nodes[uid].update({k:proc[k] for k in ("handles","privateBytes","readBytes","writtenBytes","cpuTicks","gpu")
                                    if proc.get(k) is not None})
             processes[pid] = uid
             edge(uid, "runs on", host)

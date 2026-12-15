@@ -274,22 +274,35 @@ partial class Dashboard {
         if(seconds%3600==0) return seconds/3600+" h";
         return seconds%60==0?seconds/60+" min":seconds+" s";
     }
-    void ResourceOwners(Form f,Obj node) {
+    static string PrivateChange(Obj process) {
+        if(process.Get("privateDelta")==null) return "—";
+        double bytes=process.Num("privateDelta");
+        return bytes==0?"No change":(bytes>0?"+":"−")+Capacity(Math.Abs(bytes));
+    }
+    void ResourceOwners(Form f,Obj node,bool memory=false) {
         bool cpu=node.Str("kind")=="host";
         var resource=node.ContainsKey("activeEngine")?nodes.Map(node.Str("activeEngine")):node;
-        var ids=resource.Items(cpu?"cpuLeaders":"engineOwners").OfType<string>().Where(nodes.ContainsKey).ToArray();
+        var ids=resource.Items(memory?"memoryLeaders":cpu?"cpuLeaders":"engineOwners").OfType<string>().Where(nodes.ContainsKey).ToArray();
         if(ids.Length==0) return;
-        var list=DetailPage(f,cpu?"Top CPU":"GPU peers","Process",cpu?"Host CPU":"Engine use",cpu?"Working set":"Dedicated","Started");
+        var list=memory?DetailPage(f,"Top memory","Process","Private","Working set","Private change"):
+            DetailPage(f,cpu?"Top CPU":"GPU peers","Process",cpu?"Host CPU":"Engine use",cpu?"Working set":"Dedicated","Started");
         list.Columns[0].FillWeight=160;
-        list.Columns[1].FillWeight=80;
+        list.Columns[1].FillWeight=memory?106:80;
         list.Columns[3].FillWeight=130;
-        list.Columns[1].ToolTipText=cpu?"Average share of all logical CPUs over the sample window.":"Only processes reporting this as their busiest WDDM engine.";
+        if(memory) {
+            list.Columns[2].ToolTipText="Resident memory may include pages shared by multiple processes.";
+            list.Columns[3].ToolTipText="Change in private bytes since the previous scan for the same process.";
+        }
+        list.Columns[1].ToolTipText=memory?"Private committed memory. Some of it may be outside physical RAM.":cpu?"Average share of all logical CPUs over the sample window.":"Only processes reporting this as their busiest WDDM engine.";
         foreach(var uid in ids) {
             var process=nodes.Map(uid);
             var gpu=process.Map("gpu");
-            int i=list.Rows.Add(ComponentName(process),cpu?Percent(process,"cpuPercent"):Percent(gpu,"enginePercent"),
+            int i=memory?list.Rows.Add(ComponentName(process),Capacity(process.Get("privateBytes")),Capacity(process.Get("workingSet")),PrivateChange(process)):
+                list.Rows.Add(ComponentName(process),cpu?Percent(process,"cpuPercent"):Percent(gpu,"enginePercent"),
                 Capacity(cpu?process.Get("workingSet"):gpu.Get("dedicatedBytes")),DateLabel(process.Str("created")));
             list.Rows[i].Tag=uid;
+            if(memory && process.Get("privateDelta")!=null)
+                list.Rows[i].Cells[3].ToolTipText=process.Str("intervalSeconds")+" s    ·    Started "+DateLabel(process.Str("created"));
             if(process==node) list.Rows[i].Cells[0].Style.ForeColor=Sea;
             list.Rows[i].Cells[0].ToolTipText="Double-click or press Enter to locate this process in the topology.";
         }
@@ -389,6 +402,15 @@ partial class Dashboard {
                     show("CPU",Percent(host,"cpu"));
                     show("Memory",host.Str("usage")+"    ("+Percent(host,"memory")+")");
                     var machine=Sources.Map("Windows").Map("nodes").Map(id);
+                    var memory=machine.Map("memoryCounters");
+                    if(memory.Count>0) {
+                        show("Available RAM",Capacity(memory.Get("availableBytes")));
+                        show("System commit",Capacity(memory.Get("committedBytes"))+" / "+Capacity(memory.Get("commitLimit"))+"    ("+Percent(memory,"commitPercent")+")");
+                        if(memory.Get("pagesInPerSecond")!=null)
+                            show("Memory page reads",memory.Str("pagesInPerSecond")+" pages/s over "+memory.Str("intervalSeconds")+" s");
+                        if(memory.Num("lowMemorySamples")>=2)
+                            show("Possible memory pressure",memory.Str("lowMemorySamples")+" consecutive samples with at most 10% RAM available and pages read from disk.");
+                    }
                     if(machine.Get("readyThreads")!=null) {
                         show("CPU queue",machine.Str("readyThreads")+" ready threads    ·    "+machine.Str("logicalCpus")+" logical CPUs");
                         if(machine.Num("queuedSamples")>=2)
@@ -444,6 +466,8 @@ partial class Dashboard {
                 show("Working set",Capacity(node.Get("workingSet")));
                 if(node.Get("handles")!=null) show("Open handles",node.Str("handles"));
                 if(!Fresh("Windows")) break;
+                if(node.Get("privateBytes")!=null) show("Private commit",Capacity(node.Get("privateBytes")));
+                if(node.Get("privateDelta")!=null) show("Private change",PrivateChange(node));
                 if(node.Get("intervalSeconds")!=null) {
                     show("Sample window",node.Str("intervalSeconds")+" s");
                     if(node.Get("cpuPercent")!=null) show("CPU",Percent(node,"cpuPercent")+" of host capacity");
@@ -1578,7 +1602,10 @@ partial class Dashboard {
                     SyncCheckPage(f);
                 if(kind=="coordinator" && (!incident || CurrentIncident(n))) CoordinatorDetails(f,node,show,action);
                 if(!disconnected && source=="Windows" && Fresh(source) && (kind=="host" || kind=="gpuEngine" || node.ContainsKey("activeEngine")))
+                {
                     ResourceOwners(f,node);
+                    if(kind=="host") ResourceOwners(f,node,true);
+                }
                 var sockets=node.Map(kind=="service"?"processSockets":"sockets");
                 if(sockets.Count>0 && Fresh("Windows") && Fresh("Network")) {
                     var traffic=DetailPage(f,"Sockets");

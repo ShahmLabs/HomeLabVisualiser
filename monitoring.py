@@ -224,6 +224,9 @@ def process_activity(current,old,settings):
         before = old["nodes"].get(uid) if continuous else None
         if not before:
             continue
+        if "privateBytes" in node and "privateBytes" in before:
+            node["privateDelta"] = node["privateBytes"]-before["privateBytes"]
+            node["intervalSeconds"] = round(elapsed,2)
         for key,rate in (("cpuTicks","cpuPercent"),("readBytes","readBps"),("writtenBytes","writeBps")):
             if key not in node or key not in before or node[key]<before[key]:
                 continue
@@ -243,6 +246,20 @@ def process_activity(current,old,settings):
     nodes = current["nodes"]
     machine["cpuLeaders"] = sorted((uid for uid,n in nodes.items() if n["kind"]=="process" and n.get("cpuPercent",0)>0),
                                    key=lambda uid:-nodes[uid]["cpuPercent"])[:10]
+    machine["memoryLeaders"] = sorted((uid for uid,n in nodes.items() if n["kind"]=="process" and n.get("privateBytes",0)>0),
+                                      key=lambda uid:-nodes[uid]["privateBytes"])[:10]
+    memory = machine.get("memoryCounters")
+    previous = prior.get("memoryCounters")
+    if memory:
+        memory["commitPercent"] = round(100*memory["committedBytes"]/memory["commitLimit"],2)
+        if continuous and previous and previous["physicalBytes"]==memory["physicalBytes"]:
+            span = (memory["clock"]-previous["clock"])/1e7
+            pages = memory["pagesIn"]-previous["pagesIn"]
+            if pages>=0 and abs(span-elapsed)<=elapsed*.1:
+                memory["pagesInPerSecond"] = round(pages/span,2)
+                memory["intervalSeconds"] = round(span,2)
+                low = memory["availableBytes"]*10<=memory["physicalBytes"] and pages>0
+                memory["lowMemorySamples"] = previous.get("lowMemorySamples",0)+1 if low else 0
     for engine,owners in engines.items():
         nodes[engine]["engineOwners"] = sorted(owners,key=lambda uid:-nodes[uid]["gpu"]["enginePercent"])
         if len(owners)>1 and sum(nodes[uid]["gpu"]["enginePercent"] for uid in owners)>=90:

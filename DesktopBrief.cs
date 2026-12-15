@@ -7,10 +7,17 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 partial class Dashboard {
     const string AssistantImpact="AI briefs start with this selection. Only Ask model starts a review.";
     void ComponentBrief(string uid) {
+        using(var f=BriefSheet(uid)) f.ShowDialog(this);
+    }
+    Form BriefSheet(string uid) {
         var node=nodes.Map(uid);
         string name=ComponentName(node);
         bool container=node.Str("kind")=="container";
-        using(var f=Sheet("AI brief · "+name,550,topic:"AI brief")) {
+        var f=Sheet("AI brief · "+name,550,topic:"AI brief");
+        BindBrief(f,uid,name,container);
+        return f;
+    }
+    void BindBrief(Form f,string uid,string name,bool container) {
             f.ClientSize=new Size(D(820),D(550));
             var heading=Caption(name,Section,Ink);
             heading.SetBounds(D(20),D(8),D(438),D(36));
@@ -58,7 +65,7 @@ partial class Dashboard {
             var reload=Command(f,"Reload evidence",20,490,150);
             bool compare=false;
             var environment=container?Command(f,"Environment",181,490,134):null;
-            if(container) environment.Click+=delegate {
+            if(container && !training) environment.Click+=delegate {
                 bool files=compare;
                 f.Close(); Navigate("Environment",ownerId:uid,files:files);
             };
@@ -127,6 +134,26 @@ partial class Dashboard {
                         data.Map("ram").Str("high")+"% of the Docker cap. This leaves the cap unchanged.":
                     "Ask the model to rank evidence when AWAC is idle.";
             };
+            if(training) {
+                data=TourData(@"{
+                    'current':true,
+                    'facts':{'E1':'Cedar API is healthy.','E2':'Cedar HTTPS responded in 520 ms.','E3':'Cedar API depends on Cedar database. No database timing was collected.'},
+                    'checks':{'E1':'Compare the health check with the user-facing endpoint.','E2':'Check how often the endpoint was slow.','E3':'Measure query time before blaming the database.'},
+                    'provenance':{'E1':{'source':'Docker','observed':@now},'E2':{'source':'Kuma','observed':@now},'E3':{'source':'Compose','observed':@now}}}");
+                result=TourData("{'answer':['E2','E1'],'created':@now}");
+                stamp.Text="Sample ranking";
+                foreach(Control control in f.Controls) if(control.Top>=D(362) && control!=more) control.Visible=false;
+                facts.Width=check.Width=D(672);
+                stamp.Left=D(352); more.Location=new Point(D(288),D(375));
+                display();
+                more.Click+=delegate {
+                    expanded=true; display(); facts.CurrentCell=facts[0,2];
+                    more.Visible=false;
+                    lessonStep=2; TourPrompt();
+                };
+                f.Shown+=delegate { more.Focus(); };
+                return;
+            }
             more.Click+=delegate { expanded=!expanded; display(); };
             EventHandler reset=delegate { if(!busy) { result=null; expanded=false; display(); working(false); } };
             topic.SelectedIndexChanged+=reset; model.SelectedIndexChanged+=reset; endpoint.SelectedIndexChanged+=reset;
@@ -213,7 +240,5 @@ partial class Dashboard {
                 } finally { if(f.Visible) working(false); }
             };
             edit.Visible=save.Visible=false; working(true);
-            f.ShowDialog(this);
-        }
     }
 }

@@ -127,7 +127,7 @@ partial class Dashboard {
             status.ForeColor=Amber;
         var divider=new Panel { BackColor=Line };
         divider.SetBounds(D(22),D(117),D(682),D(1));
-        var foot=new Panel { BackColor=Paper };
+        var foot=new Panel { BackColor=Paper,Visible=!training };
         foot.SetBounds(0,D(446),D(726),D(70));
         form.Controls.AddRange(new Control[]{heading,source,status,divider,foot});
         var close=Command(form,"Close",595,463,109); close.DialogResult=DialogResult.Cancel;

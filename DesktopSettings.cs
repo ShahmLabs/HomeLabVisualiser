@@ -3897,7 +3897,7 @@ partial class Dashboard {
         if(route=="path") target=plan.ContainsKey("moveFrom")?"User PATH    ·    Entry "+plan.Str("moveFrom")+" → "+plan.Str("moveTo"):
             "User PATH    ·    "+plan.Map("before").Str("count")+" → "+plan.Map("after").Str("count")+" entries";
         if(route=="media" && plan.ContainsKey("health")) target+="    ·    Health    "+MediaHealth(plan);
-        var review=Details("Review change",heading,target,plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last(),
+        var review=Details("Review change",heading,target,training?"Sample":plan.Yes("previewOnly")?"Preview only":"Expires "+When(plan.Get("expires")).Split(' ').Last(),
             reconcile?"History":EditorTopic(route),reconcile?"Compare the recorded change with the verified state. Resolving the receipt updates History without repeating the operation.":
             plan.Yes("previewOnly")?"This preview cannot apply changes. Check the affected resources and resolve the listed issues before requesting another review.":
             "Check the target, changed values and recovery options. Approve only this exact change. If the plan expires, review a fresh comparison.");
@@ -4455,6 +4455,13 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
+        if(training) {
+            back.Visible=false;
+            review.Controls.OfType<Button>().First(b=>b.Tag==exact).Visible=false;
+            approve.Click+=delegate { review.Dispose(); TourAction(); };
+            review.Shown+=delegate { approve.Focus(); };
+            return review;
+        }
         if(route=="deploy" || route=="restart" || route=="power" || route=="config" || route=="memory" || repair) {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power" || reconcile?"":" Failed checks trigger rollback when safe.");
             var confirm=new TextBox {AccessibleName=repair?"Confirm task name":route=="config" && !plan.ContainsKey("members")?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};

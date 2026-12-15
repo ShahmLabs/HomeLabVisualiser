@@ -35,8 +35,8 @@ Startup|Review the effect of delaying a service before changing how it starts. C
 Settings|Compare the saved scan interval with the observed value. Open the monitoring editor to preview a new interval.|Cedar scanner|Saved 60 s, observed 75 s|Edit|Enter 75 seconds and choose Preview change.|Preview change|The draft changes the scan interval from 60 to 75 seconds. In the live app, review the change before applying it.
 Verification|Compare independent checks and their observation times. A listening socket does not prove that the application responds correctly.|Cedar web|HTTP 503|Inspect|The port accepts connections but the service is unavailable.|Test probe|The next request returned HTTP 200. Verify sustained health.
 Backups|Choose a recovery destination and rehearse startup. Rotation permanently deletes the listed old copy only after verification.|Cedar archive|At copy limit|Review rotation|The oldest sample copy is marked for removal after verification.|Verify recovery|Offline startup failed. Rotation stopped and the old copy was kept.
-History|Check the receipt, current values and rollback scope. Restoring configuration cannot reverse completed external jobs or recover deleted data.|Cedar scanner|Interval changed to 75 s|Preview restore|The stored value still matches. The earlier interval was 60 seconds.|Restore|The simulated scanner returned to 60 seconds and recorded a new receipt.
-AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|The sample summary suggests database contention.|Inspect evidence|No database timing was collected. The cause remains unconfirmed.
+History|Check the receipt, current values and rollback scope. Restoring configuration cannot reverse completed external jobs or recover deleted data.|Cedar scanner|Interval changed to 75 s|Preview restore|Check that the interval goes from 75 to 60 seconds. Choose Approve this plan to restore the sample value.|Approve this plan|The scanner returned to 60 seconds. Revision 2 records the restore and revision 1 keeps the original change.
+AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|Choose All evidence (3) to check whether the slow HTTPS response came from the database.|All evidence (3)|E3 confirms a dependency. It gives no query times, so the cause of the delay is still unknown.
 Alerts|Choose which incidents generate notifications. Muting affects alerts only. Enable tray alerts explicitly to keep them active after closing.|Cedar warning|Repeated notifications|Mute for one hour|Notifications are suppressed. Incident tracking continues.|Resume alerts|Future alerts can appear again.
 Saved views|Filter by owner or component and save the selection. A saved view keeps the filter and uses the latest inventory when reopened.|Cedar services|Docker containers|Views|Name this filter Cedar services and choose Save as new.|Save as new|This view finds five Cedar containers. Reopening a saved view runs its filter against the latest inventory.
 Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|The example grants only supported actions for one hour.|End session|The simulated session ended. No Windows prompt was opened.
@@ -232,11 +232,11 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             var editor=practiceEditor!=null && !practiceEditor.IsDisposed?practiceEditor:null;
             bool viewsLesson=editor!=null && PracticeRoute=="views";
             var reopen=viewsLesson?editor.Controls.OfType<Button>().FirstOrDefault(b=>b.Text=="Open view" && b.Enabled):null;
-            var target=editor==null?tourTarget:reopen??editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
+            var target=editor==null || lessonStep==2?tourTarget:reopen??editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
             if(target.IsDisposed) return;
-            if(editor!=null) editor.ScrollControlIntoView(target);
+            if(editor!=null && lessonStep!=2) editor.ScrollControlIntoView(target);
             var editBox=editor==null || reopen!=null?null:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
-                (viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown || c is ComboBox));
+                (page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBox || c is NumericUpDown || c is ComboBox));
             var queue=new System.Collections.Generic.Queue<Control>();
             queue.Enqueue(this);
             while(queue.Count>0) {
@@ -268,19 +268,16 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             shade.Region=mask;
             int w=Math.Min(D(358),Width-D(28));
             int h=TextRenderer.MeasureText(tourHint.Text,TextFont,new Size(w-D(34),0),TextFormatFlags.WordBreak).Height+D(32);
-            if(tourInput.Visible) h+=D(38);
             int x=Math.Max(D(12),Math.Min(Width-w-D(12),focus.Left+(focus.Width-w)/2));
             int y=focus.Bottom+D(12)+h<=Height?focus.Bottom+D(12):focus.Top-D(12)-h;
             if(editor==null && lessonStep==0 && grid.Visible && grid.CurrentRow!=null) {
                 var row=RectangleToClient(grid.RectangleToScreen(grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false)));
                 if(y<row.Bottom && y+h>row.Top && row.Bottom+D(12)+h<=Height) y=row.Bottom+D(12);
             }
-            if(editor!=null) { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
+            if(editor!=null && page!="History" && PracticeRoute!="brief") { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
             coach.SetBounds(Math.Min(Width-w-D(10),x),Math.Max(D(8),Math.Min(Height-h-D(8),y)),w,h);
-            tourHint.SetBounds(D(15),D(10),w-D(30),h-D(tourInput.Visible?56:20));
-            tourInput.SetBounds(D(16),h-D(39),w-D(32),D(29));
+            tourHint.SetBounds(D(15),D(10),w-D(30),h-D(20));
             shade.BringToFront(); coach.BringToFront();
-            if(tourInput.Visible) tourInput.Focus();
         }));
     }
 
@@ -290,7 +287,6 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
     bool wholeTour;
     Label tourHint;
     Button tourNext,tourBack;
-    TextBox tourInput;
     ComboBox tourSection;
     Action<bool> endTour;
     string[] Lesson { get { return Lessons[lessonIndex]; } }
@@ -310,7 +306,6 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         sections.Items.AddRange(Lessons.Select(l=>PageName(l[0])).ToArray());
         sections.SelectionChangeCommitted+=delegate { sample.StartLesson(sections.SelectedIndex); };
         var hint=sample.tourHint=Caption("",TextFont,Ink);
-        var entry=sample.tourInput=new TextBox{AccessibleName="Practice value",BackColor=Paper,ForeColor=Ink,Visible=false};
         var back=sample.tourBack=ActionButton("Back");
         var next=sample.tourNext=ActionButton("Next"); Accent(next);
         var pause=ActionButton("Pause"); pause.Visible=full;
@@ -322,7 +317,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         sample.coach.Paint+=delegate(object sender,PaintEventArgs args) {
             using(var edge=new Pen(Amber,D(2))) args.Graphics.DrawLine(edge,1,0,1,sample.coach.Height);
         };
-        sample.coach.Controls.AddRange(new Control[]{hint,entry});
+        sample.coach.Controls.Add(hint);
         sample.Resize+=delegate { sample.PositionCoach(); };
         hint.TextChanged+=delegate { sample.PositionCoach(); };
         strip.Resize+=delegate {
@@ -335,7 +330,6 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             skip.SetBounds(w-D(376),D(8),D(73),D(34));
             pause.SetBounds(w-D(463),D(8),D(79),D(34));
         };
-        entry.KeyDown+=delegate(object s,KeyEventArgs e){ if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true; sample.TourAction();} };
         FormClosingEventHandler closing=null;
         sample.endTour=finished=>{
             if(tourHost==null) return;
@@ -398,7 +392,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         status.ForeColor=Amber;
         rangeIndex=2; focusId="container:proxy"; trail.Clear();
         Navigate(key,ownerId:key=="Settings"?"settings":key=="Environment"?"container:api":"",
-                 selectId:key=="Inventory"?"container:api":Lesson[0]=="Windows"?"user/PYTHONUTF8":"",direct:key=="Topology map");
+                 selectId:key=="Inventory" || Lesson[0]=="AI brief"?"container:api":Lesson[0]=="Windows"?"user/PYTHONUTF8":"",direct:key=="Topology map");
         TourPrompt();
     }
     void TourActions() {
@@ -414,18 +408,12 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         tourBack.Enabled=lessonStep>0 || wholeTour && lessonIndex>0;
         tourNext.Text=wholeTour && lessonIndex<Lessons.Length-1?"Next":"Finish";
         tourNext.Enabled=lessonStep==2;
-        tourInput.Clear(); tourInput.Visible=false;
         string prompt=lessonStep==0?Lesson[1]:Lesson[lessonStep==1?5:7];
         if(lessonStep<2) {
             string action=Lesson[lessonStep==0?4:6];
-            if(lessonStep==1 && TourAnswer()!="") {
-                prompt="Enter the earlier interval of 60 seconds.";
-                tourInput.Visible=true; tourInput.Focus();
-            }
             if((page=="Overview" || page=="Compose" || PracticeRoute!="") && lessonStep==1) prompt=Lesson[5];
             else if(page=="Overview" && lessonStep==0) prompt="Choose 15m above the charts to check recent CPU usage.";
             else if(page=="Topology map" && lessonStep==0) prompt="Select Cedar API on the right to follow the proxy’s outgoing connection.";
-            else if(tourInput.Visible) prompt+=" Then choose "+action+".";
             else prompt="Choose "+action+".  "+prompt;
         }
         tourHint.Text=prompt;
@@ -438,32 +426,30 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         }
         tourTarget=target;
         if(page=="Preferences" && target!=tourNext) preferences.ScrollControlIntoView(target);
-        if(!tourInput.Visible) target.Focus();
+        target.Focus();
         PositionCoach();
     }
     string PracticeRoute {
         get { return Lesson[0]=="Monitors"?"latency":Lesson[0]=="Container resources"?"ram":Lesson[0]=="Settings"?"settings":Lesson[0]=="Saved views"?"views":
-            Lesson[0]=="Windows"?"windows":Lesson[0]=="Startup"?"startup":""; }
-    }
-    string TourAnswer() {
-        switch(Lesson[0]) {
-            case "History": return "60";
-            default: return "";
-        }
+            Lesson[0]=="Windows"?"windows":Lesson[0]=="Startup"?"startup":Lesson[0]=="History"?"history":Lesson[0]=="AI brief"?"brief":""; }
     }
     void TourAction() {
         if(lessonStep==2) return;
         if(page=="Overview" && rangeIndex!=lessonStep) return;
         if(page=="Topology map" && focusId!="container:api") { tourHint.Text="Select Cedar API in the map first."; return; }
-        if(lessonStep==1 && tourInput.Visible && !String.Equals(tourInput.Text.Trim(),TourAnswer(),StringComparison.OrdinalIgnoreCase)) {
-            tourHint.Text="Try "+TourAnswer()+" and choose "+Lesson[6]+"."; tourInput.Focus(); return;
-        }
         if(lessonStep==1 && practiceEditor!=null && !practiceEditor.IsDisposed) return;
         lessonStep++;
         if((page=="Compose" || PracticeRoute!="") && lessonStep==1) {
             TourPrompt();
             if(page=="Compose") practiceEditor=DeploymentSheet();
             else if(PracticeRoute=="views") practiceEditor=ViewSheet("");
+            else if(PracticeRoute=="brief") practiceEditor=BriefSheet("container:api");
+            else if(PracticeRoute=="history") {
+                var original=Selected.record;
+                var plan=new Obj{{"revision",original.Get("id")},{"before",original.Map("after")},{"values",original.Map("before")}};
+                practiceEditor=ApprovalSheet("Restore visualizer preferences","settings",new Obj{{"plan",plan}},
+                    "Restore the sample scan interval. Existing receipts stay in History.");
+            }
             else if(PracticeRoute=="windows" || PracticeRoute=="startup")
                 practiceEditor=EditorSheet(Selected,PracticeRoute,"","Edit",null,null);
             else {
@@ -493,7 +479,14 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 case "Media apps": extra.Rows("apps").First().Map("connection")["state"]="Configured"; break;
                 case "Verification": extra.Map("checks").Map("web")["review"]=false; extra.Map("checks").Map("web")["status"]="Passed"; extra.Map("checks").Map("web")["detail"]="HTTP 200"; reviewOnly=false; break;
                 case "Settings": var setting=extra.Rows("rows").First(); setting["stored"]=75; setting["status"]="Matches"; break;
-                case "History": extra.Rows("receipts").First()["outcome"]="Restored"; break;
+                case "History":
+                    var original=extra.Rows("receipts").First();
+                    var restored=new Obj(original);
+                    restored["id"]=2; restored["approved"]=Now;
+                    restored["before"]=original.Map("after"); restored["after"]=original.Map("before");
+                    extra["receipts"]=new object[]{restored,original};
+                    restoreSelection="2";
+                    break;
                 case "Backups": extra.Rows("rows").First()["result"]=TourData("{'failed':true,'startup':{'status':'Failed'}}"); break;
                 case "Task verification": nodes.Map("event:copy")["state"]="completed"; break;
                 case "Docker activity": extra["events"]=extra.Items("events").Concat(new object[]{TourData("{'sequence':2,'uid':'container:worker','action':'start','received':@now,'delayMs':8}")}).ToArray(); break;

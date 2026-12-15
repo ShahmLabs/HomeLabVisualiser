@@ -560,9 +560,13 @@ def correlate(sources):
             for uid, node in source.get("nodes", {}).items():
                 if node["kind"] not in ("script", "program", "bind"):
                     continue
-                drive, _ = ntpath.splitdrive(node["name"])
+                path = node["name"]
+                host = re.fullmatch(r"/run/desktop/mnt/host/([a-zA-Z])(/.*)?",path) if node["kind"]=="bind" else None
+                if host:
+                    path = host[1]+":"+(host[2] or "/")
+                drive, _ = ntpath.splitdrive(path)
                 disk = disks.get(drive.upper())
-                if disk and ntpath.isabs(node["name"]):
+                if disk and ntpath.isabs(path):
                     source["edges"].append(dict(a=uid, relation="path on", b=disk))
     evidence = local.pop("socketEvidence",None)
     if local and not local.get("error") and not local.get("reused") and not local.get("pending"):

@@ -159,6 +159,28 @@ def pressure_state(value,threshold,required,prior,contiguous):
     return dict(threshold=threshold, required=required, count=count, clear=clear, alert=alert)
 
 
+def disk_latency(current,old,settings):
+    elapsed = ((current.get("processTick") or 0)-(old.get("processTick") or 0))/1000
+    if not old.get("processTick") or not 1<=elapsed<=2*settings["pollSeconds"]+30:
+        return
+    for uid,node in current["nodes"].items():
+        if node["kind"]!="drive" or "io" not in node:
+            continue
+        io = node["io"]
+        before = old["nodes"].get(uid,{}).get("io",{})
+        frequency = io.get("frequency")
+        if not frequency or frequency!=before.get("frequency"):
+            continue
+        for op in ("read","write"):
+            if any(sample.get(k) is None for sample in (io,before) for k in (op,op+"s")):
+                continue
+            ticks = io[op]-before[op]
+            count = io[op+"s"]-before[op+"s"]
+            if ticks>=0 and count>0:
+                node[op+"LatencyMs"] = round(1000*ticks/frequency/count,3)
+                node["intervalSeconds"] = round(elapsed,1)
+
+
 def process_activity(current,old,settings):
     host,sample = next(iter(current["samples"].items()))
     machine = current["nodes"][host]
@@ -376,6 +398,7 @@ def record(db, source, current, settings, old, docker=None):
         observations["collector:" + source] = (source, None)
         readings = []
         if source == "Windows":
+            disk_latency(current,old,settings)
             process_activity(current,old,settings)
             host_alerts(db,current,old,settings,observations)
             host = next(iter(current["samples"]))

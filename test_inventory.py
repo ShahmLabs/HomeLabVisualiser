@@ -6,6 +6,20 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_detached_volumes_require_agreement_with_stopped_container_mounts(self):
+        import discovery
+        from unittest.mock import patch
+        source = dict(nodes={},edges=[dict(a="container:c",relation="mounts",b="volume:"+name)
+                                      for name in ("busy","busy","race")])
+        listing = "\n".join(json.dumps([name,"local","local"]) for name in ("busy","race","unused"))
+        with patch("discovery.run",side_effect=[listing,"race\nunused\nnew\n"]):
+            discovery.volume_inventory(source)
+        self.assertEqual(source["nodes"]["volume:busy"]["consumers"],1)
+        self.assertEqual(source["nodes"]["volume:busy"]["state"],"Referenced")
+        self.assertEqual(source["nodes"]["volume:unused"]["state"],"Unattached")
+        for name in ("race","new"):
+            self.assertEqual(source["nodes"]["volume:"+name]["state"],"Recheck")
+
     def test_wsl_checks_skip_stopped_and_changed_registrations(self):
         import time
         from unittest.mock import patch

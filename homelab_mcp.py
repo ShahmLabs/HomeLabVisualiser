@@ -438,6 +438,13 @@ def inventory(snap):
                 rows[uid]["connection"] = n.get("connection","Unknown")
             if n["kind"]=="wsl":
                 rows[uid].update(fields(n,"version diskStatus dataStatus"))
+            if n["kind"]=="volume":
+                rows[uid].update(fields(n,"driver scope consumers"))
+                rows[uid]["coverage"] = source.get("volumeCoverage","Mounts only")
+            if n["kind"] in ("drive","partition","disk"):
+                rows[uid].update(fields(n,"Size FreeSpace FileSystem"))
+                if status=="Current":
+                    rows[uid].update(fields(n,"readBytesPerSecond writeBytesPerSecond readLatencyMs writeLatencyMs intervalSeconds"))
             if n["kind"]=="vhdx":
                 rows[uid].update(fields(n,"role hostVolume fileBytes allocatedBytes"))
                 rows[uid].update(fields(snap.get("summaries",{}).get(uid,{}),"allocationDelta24h"))

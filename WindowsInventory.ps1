@@ -234,11 +234,21 @@ if ($awake) {
     } catch {}
 }
 $readyThreads = try { (Get-CimInstance Win32_PerfFormattedData_PerfOS_System -Property ProcessorQueueLength).ProcessorQueueLength } catch { $null }
+$diskHealth = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Disk -Property Number,SerialNumber,HealthStatus } catch { $null }
+$timers = try { Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk } catch { $null }
 $storage = try {
     @{
         drives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {
             $identity = [Text.Encoding]::UTF8.GetBytes("$($_.PNPDeviceID)|$($_.SerialNumber)")
-            @{index=$_.Index; model=$_.Model; size=$_.Size; status=$_.Status
+            $index = $_.Index
+            $serial = "$($_.SerialNumber)".Trim()
+            $health = $diskHealth | Where-Object { $_.Number -eq $index -and $serial -and "$($_.SerialNumber)".Trim() -eq $serial }
+            $timer = $timers | Where-Object { $_.Name -match "^$index( |$)" }
+            $io = if ($timer) {
+                @{frequency=$timer.Frequency_PerfTime; read=$timer.AvgDisksecPerRead; reads=$timer.AvgDisksecPerRead_Base
+                  write=$timer.AvgDisksecPerWrite; writes=$timer.AvgDisksecPerWrite_Base}
+            }
+            @{index=$index; model=$_.Model; size=$_.Size; status=$_.Status; health=$health.HealthStatus; io=$io
               id=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($identity))}
         })
         partitions = @(Get-CimInstance Win32_DiskPartition | Select-Object Name,DiskIndex,StartingOffset,Size)
@@ -302,5 +312,5 @@ try {
         user = @(foreach ($key in [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')) { if ($key) { $key.GetValueNames() } })
         process = @([Environment]::GetEnvironmentVariables().Keys)
     }
-    disk = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object @{n='Name';e={$_.DeviceID}},Size,FreeSpace)
+    disk = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object @{n='Name';e={$_.DeviceID}},Size,FreeSpace,FileSystem)
 } | ConvertTo-Json -Depth 6 -Compress

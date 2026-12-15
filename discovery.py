@@ -172,6 +172,34 @@ def container_logs(request,snapshot):
         LOG_READ.release()
 
 
+def volume_inventory(result):
+    command = (DOCKER, "--context", "desktop-linux", "volume", "ls")
+    try:
+        output = run(*command, "--format", '[{{json .Name}},{{json .Driver}},{{json .Scope}}]', timeout=5)
+        listing = {name:(driver,scope) for name,driver,scope in map(json.loads,output.splitlines())}
+        detached = set(run(*command, "--filter", "dangling=true", "-q", timeout=5).splitlines())
+    except (OSError, SubprocessError, ValueError):
+        result["volumeCoverage"] = "Mounts only"
+        return
+    consumers = {}
+    for edge in result["edges"]:
+        if edge["relation"] == "mounts" and edge["b"].startswith("volume:"):
+            consumers.setdefault(edge["b"],set()).add(edge["a"])
+    result["volumeCoverage"] = "Complete"
+    nodes = result["nodes"]
+    for name in sorted(listing.keys() | detached | {uid[7:] for uid in consumers}):
+        uid = "volume:"+name
+        node = nodes.setdefault(uid,dict(kind="volume",name=name))
+        node["consumers"] = len(consumers.get(uid,()))
+        if name in listing:
+            node["driver"],node["scope"] = listing[name]
+        if name not in listing or (name in detached) == bool(node["consumers"]):
+            node["state"] = "Recheck"
+            result["volumeCoverage"] = "Changed during scan"
+        else:
+            node["state"] = "Unattached" if name in detached else "Referenced"
+
+
 def docker():
     ids = run(DOCKER, "--context", "desktop-linux", "ps", "-aq").split()
     if not ids:
@@ -1148,6 +1176,10 @@ def graph(source, rows):
         drives, partitions = {}, {}
         for item in storage.get("drives", []):
             drive = node("drive", item["model"], item["id"], Size=item["size"], state=item["status"])
+            if item.get("io"):
+                nodes[drive]["io"] = item["io"]
+            if item.get("health") in (0,1,2,5):
+                nodes[drive]["health"] = {0:"Healthy",1:"Warning",2:"Unhealthy",5:"Unknown"}[item["health"]]
             drives[item["index"]] = drive
             edge(drive, "attached to", host)
         for item in storage.get("partitions", []):

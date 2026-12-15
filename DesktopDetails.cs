@@ -461,10 +461,26 @@ partial class Dashboard {
                 show("Source",node.Str("role"));
                 show("Guest free space","Not measured");
                 break;
+            case "volume":
+                show("Driver",node.Str("driver","—"));
+                show("Scope",node.Str("scope","—"));
+                if(!Fresh("Docker")) { show("References","Stale"); break; }
+                show("Containers",node.Str("consumers","Unknown"));
+                if(node.Str("state")=="Unattached") show("Review","No container references. A removed stack may still need this data.");
+                else if(node.Str("state")=="Recheck") show("Review","Docker readings disagree. Refresh before making changes.");
+                else if(node.Get("consumers")==null) show("Coverage","Mounts only");
+                break;
             case "disk": case "drive": case "partition":
                 if(node.Get("FreeSpace")!=null && node.Num("Size")>0)
                     show("Free space",Capacity(node.Get("FreeSpace"))+"    ("+(node.Num("FreeSpace")/node.Num("Size")).ToString("0.#%")+")");
                 show("Capacity",Capacity(node.Get("Size")));
+                if(node.Get("FileSystem")!=null) show("File system",node.Str("FileSystem"));
+                if(!Fresh("Windows")) break;
+                if(node.Str("kind")=="drive") show("Windows disk health",node.Str("health","Unavailable"));
+                foreach(string op in new[]{"read","write"}) {
+                    if(node.Get(op+"BytesPerSecond")!=null) show(Sentence(op),(node.Num(op+"BytesPerSecond")/1024).ToString("N1")+" KiB/s");
+                    if(node.Get(op+"LatencyMs")!=null) show(Sentence(op)+" latency",node.Str(op+"LatencyMs")+" ms    ·    "+node.Str("intervalSeconds")+" s average");
+                }
                 break;
             case "backup":
                 show("Directory modified",When(node.Get("modified")));

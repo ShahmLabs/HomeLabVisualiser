@@ -30,7 +30,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, wud_hevc_overlap, admission, container_logs, graph, kuma, task_events
+from discovery import docker, volume_inventory, DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, wud_hevc_overlap, admission, container_logs, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
 from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_batch, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
@@ -49,9 +49,11 @@ TOKEN = secrets.token_urlsafe(32)
 latest = b'{"sources":{},"changes":[]}'
 
 
-def inventory_graph(source,rows):
+def inventory_graph(source,rows,*,volumes=False):
     result = graph(source,rows)
     if source=="Docker":
+        if volumes:
+            volume_inventory(result)
         projects = compose.deployment_map()
         for row in rows:
             service = f"{row[6]}/{row[7]}"
@@ -105,7 +107,8 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
                     continue
                 probe = event_probe(db)
             worker = inventory if source in ("Windows", "Network") else pool
-            pending[source] = worker.submit(observe, source, probe, time.monotonic(), inventory_graph, meter)
+            build = partial(inventory_graph,volumes=True) if source=="Docker" and probe is docker else inventory_graph
+            pending[source] = worker.submit(observe, source, probe, time.monotonic(), build, meter)
         if interruptible:
             next_read = start
             while wait(pending.values(),timeout=0.25).not_done:

@@ -279,7 +279,10 @@ partial class Dashboard {
                 Row(p.id,n,name,Fresh(source)?n.Str("analysis","—"):"Stale",n.Str("commandCount","—"),n.Str("tryBlocks","—"),Val(n.Get("operations")));
             } else if(Board=="Storage and backups" && kind=="vhdx") {
                 Row(p.id,n,name,"VHDX · "+n.Str("hostVolume"),Capacity(n.Get("allocatedBytes")),"—",state,"—");
+            } else if(Board=="Storage and backups" && kind=="volume" && n.Str("state")!="Referenced") {
+                Row(p.id,n,name,"Docker volume","—","—",state,"—");
             } else if(Board=="Storage and backups" && new[]{"drive","disk","backup"}.Contains(kind)) {
+                if(kind=="drive" && Fresh(source)) state=n.Str("health",state);
                 Row(p.id,n,name,Sentence(kind),Capacity(n.Get("Size")),Capacity(n.Get("FreeSpace")),state,n.Str("restoreTest","—"));
             } else if(Board=="Service reliability" && kind=="container") {
                 var summary=snapshot.Map("summaries").Map(p.id);

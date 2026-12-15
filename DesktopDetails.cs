@@ -918,9 +918,12 @@ partial class Dashboard {
                 string mode=n.Str("mode");
                 show("Watcher",mode+(n.Num("checked")>0?"    ·    Last check "+When(n.Get("checked")):""));
                 if(mode!="Unavailable") {
-                    show("Download",n.Items("drift").Contains("NoAutoUpdate") || n.Items("drift").Contains("AUOptions")?"Review policy values":"Automatic download, manual installation");
+                    show("Local policy",n.Items("drift").Contains("NoAutoUpdate") || n.Items("drift").Contains("AUOptions")?"Review policy values":"Download automatically and notify before installation");
+                    var package=n.Map("lastPackage");
+                    if(package.Count>0) show("Latest KB event",package.Str("kb")+"    ·    "+package.Str("event")+"    ·    "+When(package.Get("at")));
+                    else if(n.Yes("eventUnavailable")) show("Latest KB event","Event history unavailable");
                     show("Restart",n.Yes("restartPending")?"Windows Update requests a restart":"No Windows Update restart request detected");
-                    show("Protection","The signed-in user policy covers scheduled installations only. It cannot rule out every restart.");
+                    show("Limits","Policy values cannot confirm who initiated an update or prevent every restart.");
                     if(n.Str("reason")!="" || n.Str("conflict")!="") show("Review",n.Str("conflict")!=""?n.Str("conflict"):n.Str("reason"));
                     if(!WatchInstalled()) show("Setup","Enable UpdateWatch.ps1 once from the reviewed package with administrator access.");
                     else {

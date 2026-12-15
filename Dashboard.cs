@@ -1571,7 +1571,7 @@ partial class Dashboard : Form {
             if(watch.Count>0) {
                 string policy=!Fresh("Windows")?"Stale":watch.Str("mode")=="Unavailable"?"Unavailable":
                     watch.Str("conflict")!=""?"Conflict":watch.Items("drift").Length>0?"Drift":"Matches";
-                Row("policy/updates",watch,"Windows Update","Machine",policy,"—","Watcher "+watch.Str("mode").ToLowerInvariant(),"Manual install");
+                Row("policy/updates",watch,"Windows Update","Machine",policy,Fresh("Windows") && watch.Yes("restartPending")?"Restart pending":"—","Watcher "+watch.Str("mode").ToLowerInvariant(),"Manual install");
             }
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
                 WindowsValue(n.Get(n.Str("scope")),n.Str("key")),WindowsValue(n.Get("effective"),n.Str("key")),n.Str("effectiveSource"),

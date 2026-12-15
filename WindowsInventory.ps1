@@ -191,6 +191,18 @@ try {
     })
 } catch { $serviceLinks = $null }
 $watch = try { & (Join-Path $PSScriptRoot 'UpdateWatch.ps1') } catch { @{ mode='Unavailable' } }
+try {
+    $filter = @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=43,19,20}
+    foreach ($record in Get-WinEvent -FilterHashtable $filter -MaxEvents 50) {
+        $title = ([xml]$record.ToXml()).Event.EventData.Data.Where({$_.Name -eq 'updateTitle'}).'#text'
+        if ([string]$title -match '\bKB[0-9]{6,9}\b') {
+            $watch.lastPackage = @{kb=$Matches[0]; record=$record.RecordId
+                at=([DateTimeOffset]$record.TimeCreated).ToUnixTimeSeconds()
+                event=@{43='Installation started';19='Installed';20='Installation failed'}[[int]$record.Id]}
+            break
+        }
+    }
+} catch { $watch.eventUnavailable = $true }
 @{
     updateWatch = $watch
     storage = $storage

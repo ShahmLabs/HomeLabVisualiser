@@ -335,8 +335,12 @@ partial class Dashboard {
         MapDot active=hover;
         if(active==null && individual && Selected!=null && (filtered || grid.Focused)) dots.TryGetValue(Selected.id,out active);
         if(active==null && !individual) active=hubs.FirstOrDefault(h=>h.id==kindFilter);
-        var near=new HashSet<MapDot>();
+        var incoming=new HashSet<MapDot>();
+        var outgoing=new HashSet<MapDot>();
         var edges=individual?arcs:bundles;
+        var focused=active==null?new MapArc[0]:edges.Where(link=>link.from==active || link.to==active).ToArray();
+        bool dense=focused.Length>12;
+        var labels=new List<Rectangle>();
         var points=individual?(IEnumerable<MapDot>)dots.Values:hubs;
         float spacing=spread?SpreadNodes(center):0;
         if(!spread) foreach(var d in points) {
@@ -350,24 +354,31 @@ partial class Dashboard {
             for(int pass=0;pass<=(active==null?0:1);pass++) foreach(var edge in edges) {
                 bool marked=edge.from==active || edge.to==active;
                 if(marked!=(pass==1)) continue;
-                if(marked) near.Add(edge.from==active?edge.to:edge.from);
+                if(marked) {
+                    if(edge.from==active) outgoing.Add(edge.to);
+                    if(edge.to==active) incoming.Add(edge.from);
+                }
                 var a=edge.from.screen; var b=edge.to.screen;
                 if(Math.Max(a.X,b.X)<0 || Math.Min(a.X,b.X)>canvas.Width || Math.Max(a.Y,b.Y)<0 || Math.Min(a.Y,b.Y)>canvas.Height) continue;
                 float dx=b.X-a.X,dy=b.Y-a.Y,len=(float)Math.Sqrt(dx*dx+dy*dy);
                 if(len<1) continue;
-                pen.Color=marked?(edge.from==active?Sea:Blue):Color.FromArgb(spread?(active!=null?4:14):active!=null?24:individual?42:102,126,163,190);
-                pen.Width=marked?D(2):individual?1:Math.Min(3f,1+(float)Math.Log(edge.count)*.32f);
+                pen.Color=marked?Color.FromArgb(!dense?255:focused.Length>100?24:90,edge.from==active?Sea:Blue):Color.FromArgb(spread?(active!=null?4:14):active!=null?24:individual?42:102,126,163,190);
+                pen.Width=marked?(dense?1:D(2)):individual?1:Math.Min(3f,1+(float)Math.Log(edge.count)*.32f);
                 pen.DashStyle=edge.style;
                 float tip=(edge.to.radius+1)/len;
                 if(individual) g.DrawLine(pen,a.X,a.Y,b.X-dx*tip,b.Y-dy*tip);
                 else g.DrawBezier(pen,a.X,a.Y,a.X+dx*.33f-dy*.07f,a.Y+dy*.33f+dx*.07f,
                     b.X-dx*.33f-dy*.07f,b.Y-dy*.33f+dx*.07f,b.X-dx*tip,b.Y-dy*tip);
-                float size=Math.Min(len-edge.from.radius-edge.to.radius-1,D(marked?9:individual?5:7));
+                float size=Math.Min(len-edge.from.radius-edge.to.radius-1,D(marked && !dense?9:individual?5:7));
                 if(size>1) Arrow(g,pen.Color,b.X-dx*tip,b.Y-dy*tip,dx/len,dy/len,size);
-                if(marked && len-edge.from.radius-edge.to.radius>D(60)) {
+                if(marked && !dense && len-edge.from.radius-edge.to.radius>D(60)) {
                     int x=(int)((a.X+b.X)/2-(individual?0:dy*.0525f));
                     int y=(int)((a.Y+b.Y)/2+(individual?0:dx*.0525f));
-                    TextRenderer.DrawText(g,edge.ratio,Small,new Point(x-D(17),y-D(9)),pen.Color,Surface,TextFormatFlags.PreserveGraphicsClipping);
+                    var bounds=new Rectangle(x-D(19),y-D(10),D(38),D(20));
+                    if(labels.Any(box=>box.IntersectsWith(bounds))) continue;
+                    labels.Add(bounds);
+                    TextRenderer.DrawText(g,edge.ratio,Small,bounds,pen.Color,Surface,TextFormatFlags.PreserveGraphicsClipping|
+                        TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
                 }
             }
         }
@@ -378,8 +389,9 @@ partial class Dashboard {
                 float x=d.screen.X,y=d.screen.Y,r=d.radius;
                 if(x<-r || x>canvas.Width+r || y<-r || y>canvas.Height+r) continue;
                 bool match=filtered && (individual?matches:kinds).Contains(d.id);
-                bool dim=active!=null && d!=active && !near.Contains(d) || filtered && !match && active==null;
-                var color=d==active?Amber:match?Sea:dim?Color.FromArgb(104,104,104):d.color;
+                bool from=incoming.Contains(d),to=outgoing.Contains(d);
+                bool dim=active!=null?d!=active && !from && !to:filtered && !match;
+                var color=d==active?Amber:dim?Color.FromArgb(104,104,104):from && to?Ink:from?Blue:to || match?Sea:d.color;
                 fill.Color=individual?color:Surface;
                 g.FillEllipse(fill,x-r,y-r,2*r,2*r);
                 if(individual) {
@@ -402,9 +414,14 @@ partial class Dashboard {
             }
         }
         g.ResetClip();
-        Legend(g,canvas.Width,canvas.Height-D(44),true);
+        Legend(g,canvas.Width,canvas.Height-D(44),true,active!=null);
         string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":"Select a kind to filter   ·   Double-click to expand"):
             active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
+        if(dense) {
+            string counts=String.Join("    ",focused.GroupBy(edge=>edge.ratio)
+                .OrderByDescending(group=>group.Count()).Select(group=>group.Key.Replace(" ","")+" × "+group.Count()));
+            hint=active.label+"    ·    "+counts;
+        }
         TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(70),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
     }
 
@@ -413,7 +430,7 @@ partial class Dashboard {
         using(var fill=new SolidBrush(color)) g.FillPolygon(fill,new [] {
             new PointF(x,y),new PointF(bx-w*uy,by+w*ux),new PointF(bx+w*uy,by-w*ux)});
     }
-    void Legend(Graphics g,int width,int top,bool overview) {
+    void Legend(Graphics g,int width,int top,bool overview,bool focused=false) {
         string key=overview?"1 = one   N = many   ─ Observed   ··· Configured   – – Possible":
             "→ Direction     1 = one     N = many     ─ Observed     ··· Configured     – – Possible";
         var flags=TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding;
@@ -423,9 +440,9 @@ partial class Dashboard {
             TextRenderer.DrawText(g,"→ Outgoing",Small,new Rectangle(width-D(112),top,D(112),D(22)),Sea,flags);
             return;
         }
-        string[] names=hover!=null || kindFilter!="" || grid.Focused?
-            new[]{"Focus","→ Outgoing","→ Incoming","Dimmed"}:new[]{"Focus","20+ / Match","Linked","Isolated"};
-        Color[] colors={Amber,Sea,Blue,Hint};
+        string[] names=focused?
+            new[]{"Focus","→ Outgoing","→ Incoming","Both"}:new[]{"Focus","20+ / Match","Linked","Isolated"};
+        Color[] colors={Amber,Sea,Blue,focused?Ink:Hint};
         for(int i=0;i<4;i++) TextRenderer.DrawText(g,"● "+names[i],Small,
             new Rectangle(width*i/4,top+D(21),width/4,D(20)),colors[i],flags);
     }

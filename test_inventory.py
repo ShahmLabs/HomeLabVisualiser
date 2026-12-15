@@ -6,6 +6,19 @@ from server import alert_feed, cached_snapshot, initialize, scan
 
 
 class InventoryTests(unittest.TestCase):
+    def test_container_log_counts_never_return_messages_or_count_a_line_twice(self):
+        from discovery import log_counts
+        raw = (b"2026-12-15T00:00:02.123456789Z ERROR connection refused token=private\n"
+               b"2026-12-15T00:00:01Z connection refused\n"
+               b"2026-12-15T00:00:03Z unrelated private data\n"
+               b"bad timestamp: private\n")
+        result = log_counts(raw)
+        self.assertEqual((result["lines"],result["skipped"]),(3,1))
+        finding, = result["findings"]
+        self.assertEqual((finding["category"],finding["count"]),("Connection refused",2))
+        self.assertLess(finding["first"],finding["last"])
+        self.assertNotIn("private",str(result))
+
     def test_elevated_collector_exits_before_opening_inventory(self):
         import server
         from unittest.mock import patch

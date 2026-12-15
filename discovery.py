@@ -8,6 +8,8 @@ import ntpath
 import re
 from pathlib import Path
 import socket
+import subprocess
+import threading
 from subprocess import SubprocessError
 import sys
 import time
@@ -53,6 +55,87 @@ def windows():
     _script_analysis = {s["sha256"]: {k:s[k] for k in ("sha256","analysis","commandCount","tryBlocks","operations")}
                         for s in rows["scripts"].values() if s["analysis"] == "PowerShell AST"}
     return rows
+
+
+LOG_READ = threading.Lock()
+LOG_PATTERNS = [
+    ("Out of memory",rb"\b(?:out of memory|oomkilled|memoryerror)\b"),
+    ("Storage full",rb"\b(?:no space left on device|disk full|enospc)\b"),
+    ("Permission denied",rb"\b(?:permission denied|access denied|eacces)\b"),
+    ("Connection refused",rb"\b(?:connection refused|econnrefused)\b"),
+    ("Connection lost",rb"\b(?:connection reset|econnreset|broken pipe)\b"),
+    ("DNS lookup failed",rb"\b(?:enotfound|eai_again|no such host|name resolution failed)\b"),
+    ("Certificate error",rb"\b(?:certificate verify failed|certificate has expired|unknown authority)\b"),
+    ("Timeout",rb"\b(?:timed out|etimedout|timeoutexception|timeout error)\b"),
+    ("HTTP server error",rb'HTTP/[123](?:\.[01])?[" ]+5\d\d\b'),
+    ("Error",rb"\b(?:fatal|panic|exception|error|critical|err)\b"),
+    ("Warning",rb"\b(?:warn|warning|wrn)\b"),
+]
+LOG_MATCH = re.compile(b"|".join(b"("+pattern+b")" for _,pattern in LOG_PATTERNS),re.I)
+HEALTH_LOG = ('{{if .State.Health}}{{.State.Health.Status}}{{println}}{{range .State.Health.Log}}'
+              '{{json .Start}} {{json .End}} {{.ExitCode}}{{println}}{{end}}{{end}}')
+
+
+def log_counts(data):
+    groups = {}
+    lines = skipped = 0
+    for line in data.split(b"\n"):
+        if not line:
+            continue
+        stamp,_,message = line.partition(b" ")
+        try:
+            if not stamp.endswith(b"Z") or len(stamp)>32:
+                raise ValueError
+            at = datetime.fromisoformat(stamp.decode("ascii")).timestamp()
+        except (ValueError,OSError,OverflowError):
+            skipped += 1
+            continue
+        lines += 1
+        hits = {match.lastindex-1 for match in LOG_MATCH.finditer(message)}
+        if hits:
+            label = LOG_PATTERNS[min(hits)][0]
+            group = groups.setdefault(label,dict(category=label,count=0,first=at,last=at))
+            group.update(count=group["count"]+1,first=min(at,group["first"]),last=max(at,group["last"]))
+    return dict(lines=lines,skipped=skipped,limited=lines+skipped>=200,
+                findings=sorted(groups.values(),key=lambda g:g["last"],reverse=True))
+
+
+def container_logs(request,snapshot):
+    uid = request.get("uid")
+    if (set(request)!={"uid"} or not isinstance(uid,str) or not re.fullmatch("container:[a-f0-9]{64}",uid)
+            or uid not in snapshot.get("sources",{}).get("Docker",{}).get("nodes",{})):
+        raise ValueError("Select a discovered Docker container.")
+    if not LOG_READ.acquire(blocking=False):
+        raise ValueError("Another container log review is running. Retry shortly.")
+    try:
+        args = [DOCKER,"--context","desktop-linux"]
+        history = run(*args,"inspect","--type","container","--format",HEALTH_LOG,uid[10:],timeout=5).strip().splitlines()
+        checks = []
+        for entry in reversed(history[1:]):
+            start,end,code = entry.split()
+            a,b = (datetime.fromisoformat(json.loads(t)).timestamp() for t in (start,end))
+            checks.append(dict(at=b,ms=round((b-a)*1000),exitCode=int(code)))
+        result = dict(observed=time.time(),health=history[0] if history else "No probe",checks=checks)
+        # Docker uses both output streams. Bound bytes as well as the line count.
+        with subprocess.Popen([*args,"logs","--timestamps","--since","1h","--tail","200",uid[10:]],
+                              stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                              creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) as child:
+            watchdog = threading.Timer(6,child.kill)
+            watchdog.start()
+            try:
+                data = child.stdout.read(524289)
+                if len(data)>524288:
+                    child.kill()
+                    return dict(result,status="Size limit")
+                if child.wait()!=0:
+                    return dict(result,status="Unavailable")
+            finally:
+                watchdog.cancel()
+        return dict(result,status="Read",**log_counts(data))
+    except (SubprocessError,OSError,ValueError,OverflowError):
+        raise ValueError("Docker evidence unavailable. Refresh the container and retry.") from None
+    finally:
+        LOG_READ.release()
 
 
 def docker():

@@ -71,6 +71,11 @@ def api(route, body=None):
                           "No verified response. Check gateway availability, placement and citations."):
                 raise ToolError(reason)
             raise ToolError("Local review unavailable. Refresh the model and component selection.")
+        if route=="container-logs" and response.status==400:
+            reason = json.loads(response.read(4096)).get("error")
+            if reason=="Another container log review is running. Retry shortly.":
+                raise ToolError(reason)
+            raise ToolError("Docker evidence unavailable. Refresh the container and retry.")
         if route in ("media/preview","media/apply","history/preview") and response.status==400:
             reason = json.loads(response.read(4096)).get("error","")
             if reason in ("Preview only. Check WUD maintenance and preview again.",
@@ -430,6 +435,15 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
                    freshness=node["freshness"] if node else "No current observation")
         rows.append(row)
     return dict(result,**page(rows,query,offset,limit))
+
+
+@mcp.tool(annotations=READ)
+def homelab_container_logs(component_id: str) -> dict[str,Any]:
+    """Read recent Docker health checks and group known log patterns. Last hour, up to 200 lines and 512 KiB. One category per matching line. Matches are hints only. No raw messages or probe output."""
+    for uid,item in inventory(api("topology")).items():
+        if item["id"]==component_id and item["kind"]=="container":
+            return api("container-logs",dict(uid=uid))
+    raise ToolError("Choose a container ID from homelab_components.")
 
 
 @mcp.tool(annotations=READ)

@@ -129,6 +129,10 @@ async def check(entry):
             if nodes["rows"]:
                 id = nodes["rows"][0]["id"]
                 assert (await call("component",id=id))["component"]["id"]==id
+                logs = await call("container_logs",component_id=id)
+                assert logs["status"] in ("Read","Unavailable","Size limit")
+                assert all(set(item)=={"at","ms","exitCode"} for item in logs["checks"])
+                assert all(set(item)=={"category","count","first","last"} for item in logs.get("findings",[]))
             assert "rows" in await call("environment",limit=1)
             sources = await call("environment",view="files")
             if sources["rows"]:

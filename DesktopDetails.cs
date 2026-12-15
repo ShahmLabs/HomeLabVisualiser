@@ -9,6 +9,8 @@ partial class Dashboard {
     ContextMenuStrip ContainerMenu(string id,Obj node,Form details=null,Entry row=null) {
         var menu=new ContextMenuStrip {Font=TextFont};
         Action leave=delegate { if(details!=null) details.Close(); };
+        if(!disconnected)
+            menu.Items.Add("Logs and health checks…").Click+=delegate { leave(); ContainerLogs(id,node); };
         if(node.ContainsKey("stack"))
             menu.Items.Add("Service settings").Click+=delegate { leave(); ManageStack(id,node); };
         if(node.Str("name")=="flaresolverr") {
@@ -61,6 +63,51 @@ partial class Dashboard {
         }
         menu.Closed+=delegate { if(!IsDisposed) BeginInvoke(new Action(menu.Dispose)); };
         return menu;
+    }
+
+    void ContainerLogs(string id,Obj node) {
+        using(var f=Details("Logs and health checks",ComponentName(node),"Reading Docker…","")) {
+            var logs=DetailPage(f,"Log patterns","Pattern","Lines","First seen","Last seen");
+            logs.Columns[0].FillWeight=142; logs.Columns[1].FillWeight=54;
+            logs.Columns[2].FillWeight=logs.Columns[3].FillWeight=108;
+            var checks=DetailPage(f,"Health checks","Finished","Duration","Exit code","Result");
+            var refresh=Command(f,"Refresh",22,463,103);
+            refresh.BringToFront();
+            var note=Caption("Pattern matches only. Raw messages stay out of the report.",TextFont,Hint);
+            note.SetBounds(D(140),D(463),D(446),D(35)); f.Controls.Add(note); note.BringToFront();
+            EventHandler read=async delegate {
+                if(!refresh.Enabled) return;
+                refresh.Enabled=false;
+                var context=f.Controls["Context"]; var status=f.Controls["State"];
+                context.Text="Reading Docker…"; status.Text="";
+                logs.Rows.Clear(); checks.Rows.Clear();
+                try {
+                    var report=await Api("container-logs",new {uid=id});
+                    if(f.IsDisposed) return;
+                    status.Text=Sentence(report.Str("health"));
+                    status.ForeColor=status.Text=="Healthy"?Sea:status.Text=="Unhealthy"?Amber:Ink;
+                    string scope=report.Str("status")=="Read"?report.Str("lines")+" lines"+(report.Yes("limited")?" (tail limit)":"")+
+                        (report.Num("skipped")>0?"   ·   "+report.Str("skipped")+" skipped":""):"Logs unavailable";
+                    context.Text="Last hour   ·   "+scope+"   ·   Read "+When(report.Get("observed"));
+                    foreach(var row in report.Rows("findings"))
+                        logs.Rows.Add(row.Str("category"),row.Str("count"),When(row.Get("first")),When(row.Get("last")));
+                    if(logs.RowCount==0) logs.Rows.Add(report.Str("status")=="Size limit"?"Over 512 KiB limit":
+                        report.Str("status")!="Read"?"Logs unavailable":report.Num("lines")==0?"No timestamped lines":"No known patterns");
+                    foreach(var row in report.Rows("checks")) {
+                        bool ok=row.Num("exitCode")==0;
+                        int i=checks.Rows.Add(When(row.Get("at")),row.Str("ms")+" ms",row.Str("exitCode"),ok?"Passed":"Failed");
+                        checks.Rows[i].Cells[3].Style.ForeColor=ok?Sea:Amber;
+                    }
+                    if(checks.RowCount==0) checks.Rows.Add("No retained checks");
+                    if(!refresh.Visible || !f.Visible) return;
+                    if(status.Text=="Unhealthy" && logs.Visible) f.Controls.OfType<Button>().First(b=>b.Tag==checks).PerformClick();
+                } catch(Exception ex) {
+                    if(!f.IsDisposed) context.Text=ex is ApiError?ex.Message:"Unable to read Docker. Refresh to retry.";
+                } finally { if(!f.IsDisposed) refresh.Enabled=true; }
+            };
+            refresh.Click+=read; f.Shown+=read;
+            f.ShowDialog(this);
+        }
     }
 
     Form Details(string caption,string name,string context,string state) {
@@ -581,6 +628,7 @@ partial class Dashboard {
                 probe=="unhealthy"?"Both checks failed. Review the container’s health check and recent restarts.":
                 "Verify the route and the service response. Docker has no conclusive result.");
             action("Container",106,()=>Navigate("Containers",selectId:uid));
+            if(!disconnected) action("Logs",68,()=>ContainerLogs(uid,nodes.Map(uid)));
         }
         var ids=incident.Items("related");
         if(ids.Length==0) return;
@@ -1093,6 +1141,7 @@ partial class Dashboard {
                 if(!incident && (kind=="model" || id=="controller:AWAC"))
                     action("Placement",116,()=>Navigate("Settings",ownerId:"awac"));
                 if(kind=="container") {
+                    if(incident && !disconnected && left<=510) action("Logs",68,()=>ContainerLogs(id,node));
                     if(!incident && node.ContainsKey("powerActions") && Fresh("Docker")) {
                         var button=Command(f,"Manage ▾",left,463,110); button.BringToFront(); left+=120;
                         button.Click+=delegate { ContainerMenu(id,node,f).Show(button,new Point(0,button.Height)); };

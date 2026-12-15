@@ -29,7 +29,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, admission, graph, kuma, task_events
+from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, admission, container_logs, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
 from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
@@ -573,7 +573,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/jellyfin/preview", "/api/jellyfin/apply",
                              "/api/windows/preview", "/api/windows/apply", "/api/media/preview", "/api/media/apply",
-                             "/api/media/check-backup", "/api/trend"):
+                             "/api/media/check-backup", "/api/trend", "/api/container-logs"):
             return self.send_error(404)
         if self.headers.get("Content-Type") != "application/json":
             return self.send_error(415)
@@ -598,6 +598,8 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     self.server.shutdown()
                 return
+            if self.path == "/api/container-logs":
+                return self.respond(json.dumps(container_logs(request,json.loads(latest))).encode())
             if self.path in ("/api/brief", "/api/explain"):
                 if not isinstance(request.get("id"), str):
                     raise ValueError("Choose a component")

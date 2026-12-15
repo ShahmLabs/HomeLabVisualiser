@@ -688,7 +688,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
 @mcp.tool(annotations=READ)
 def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]="loss",
                    dependent_id: str="", kind: str="", query: str="", offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List shared resources and upstreams. Supply a component ID to simulate potential impact locally. Filter dependents by kind or add a dependent ID for its path back to the root. Steps are conditional guidance with the root first. Incomplete Windows service links suppress ordering. No failover or outage is verified."""
+    """List shared resources and upstreams. Supply a component ID to simulate potential impact locally. Filter dependents by kind or add a dependent ID for its path back to the root. Steps are conditional guidance with the root first. relatedCounts lists peer and monitor observations outside the affected set. Incomplete Windows service links suppress ordering. No failover or outage is verified."""
     snap = api("topology")
     inventory_rows = inventory(snap)
     nodes = {r["id"]:r for r in inventory_rows.values()}
@@ -750,7 +750,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
             row.update(fields(nodes[row["id"]],"display state serviceCoverage"))
     return dict(page(rows,query,offset,limit),root=nodes[component_id],scenario=scenario,
                 direct=trace["direct"],indirect=len(steps)-trace["direct"],excluded=trace["unknown"],
-                incompleteServices=trace["incompleteServices"],cycle=bool(trace["blocked"]),byKind=dict(counts),scannedAt=snap.get("scannedAt"))
+                relatedCounts=trace["relatedCounts"],incompleteServices=trace["incompleteServices"],cycle=bool(trace["blocked"]),byKind=dict(counts),scannedAt=snap.get("scannedAt"))
 
 
 @mcp.tool(annotations=READ)

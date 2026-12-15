@@ -151,6 +151,10 @@ partial class Dashboard {
                     data.Num("incompleteServices")>0?"Windows service dependencies are incomplete. Restore order withheld.":
                     records.Length==0?"No current paths found. Missing or stale relationships can hide dependencies.":
                     "Possible impact only. The selected component is step 1. Verify owners and interlocks before maintenance.";
+                var related=data.Map("relatedCounts");
+                var countsText=new[]{"tcpPeers","networkPeers","monitors"}.Where(key=>related.Num(key)>0)
+                    .Select(key=>related.Str(key)+(key=="tcpPeers"?" TCP peer":key=="networkPeers"?" network peer":" monitor")+(related.Num(key)==1?"":"s")).ToArray();
+                if(countsText.Length>0) note.Text+="\nOutside impact count    ·    "+String.Join("    ·    ",countsText);
                 populate();
             } catch(Exception) {
                 if(f.Visible) summary.Text="Cannot trace. Check the local Node.js installation.";

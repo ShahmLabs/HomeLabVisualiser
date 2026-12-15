@@ -65,6 +65,19 @@ test('replicas outside the affected set are possible alternatives only', () => {
   assert.equal(analyze(edges, 'host', 'degradation').paths.get('one').conditional,true)
 })
 
+test('peer observations and monitor checks do not create false outages or dependency cycles', () => {
+  const edges = [
+    {a:'client',b:'worker',relation:'TCP peer'}, {a:'worker',b:'client',relation:'TCP peer'},
+    {a:'check',b:'worker',relation:'collector checks'}, {a:'check',b:'worker',relation:'possible monitor target'},
+    {a:'service',b:'worker',relation:'hosted by'}, {a:'service',b:'worker',relation:'TCP peer'},
+    {a:'remote',b:'worker',relation:'active connection'}
+  ]
+  const result = analyze(edges,'worker')
+  assert.deepEqual(result.layers,[['worker'],['service']])
+  assert.deepEqual(result.relatedCounts,{tcpPeers:1,networkPeers:1,monitors:1})
+  assert.deepEqual(result.blocked,[])
+})
+
 test('cycle blocks ordering and context links do not imply impact', () => {
   const result = analyze([
     {a:'api',b:'worker',relation:'depends on'},

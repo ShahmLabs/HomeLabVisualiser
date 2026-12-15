@@ -92,7 +92,10 @@ function trace() {
     return
   }
   const result = simulate(nodes, edges, selected, $('scenario').value, stale)
-  const {paths, direct, layers, blocked, unknown} = result
+  const {paths, direct, layers, blocked, unknown, incompleteServices, relatedCounts} = result
+  const {tcpPeers,networkPeers,monitors} = relatedCounts
+  if (tcpPeers || networkPeers || monitors)
+    add(box,'small','Outside impact count · ' + tcpPeers + ' TCP peers · ' + networkPeers + ' network peers · ' + monitors + ' monitors')
   add(box, 'p', direct + ' direct / ' + (paths.size-direct) + ' indirect candidates')
   if (direct > 1) add(box, 'small', 'Shared dependency. Failover has not been verified.')
   if (unknown.length) add(box, 'small', unknown.length + ' stale or missing links excluded.').className = 'warn'
@@ -101,6 +104,8 @@ function trace() {
     const warning = add(box, 'details', '')
     add(warning,'summary','Cycle or blocked path (' + blocked.length + ')').className = 'warn'
     for (const id of blocked) link(warning,id,'Review before maintenance')
+  } else if (unknown.length || incompleteServices) {
+    add(box,'small','Restore order withheld because dependency evidence is incomplete.').className = 'warn'
   } else if (paths.size) {
     const order = add(box,'details','')
     add(order,'summary','Maintenance order')

@@ -1,6 +1,11 @@
 const contextual = new Set(['attached to', 'grouped under', 'registered on', 'same binding',
   'matching publication', 'started by', 'publishes', 'mentions script', 'possible backup of', 'same container name',
-  'execution of', 'reported wait', 'coordinator task', 'possible monitor target'])
+  'execution of', 'reported wait', 'coordinator task'])
+// A peer relationship or a check can exist without a runtime dependency.
+const observations = new Map([
+  ['TCP peer','tcpPeers'], ['active connection','networkPeers'], ['known peer of','networkPeers'],
+  ['collector checks','monitors'], ['possible monitor target','monitors']
+])
 const conditional = new Map([
   ['uses image', 'Needed on recreation'],
   ['depends on', 'Compose startup condition'],
@@ -30,13 +35,15 @@ export function simulate(nodes, edges, root, scenario, stale) {
   const incoming = new Map()
   const instances = new Map()
   const unknown = new Set()
+  const related = []
   for (const edge of edges) {
+    if (observations.has(edge.relation)) { related.push(edge); continue }
     if (contextual.has(edge.relation)) continue
     if (!incoming.has(edge.b)) incoming.set(edge.b, [])
     incoming.get(edge.b).push(edge)
-    if (edge.relation === 'instantiated by') {
-      if (!instances.has(edge.a)) instances.set(edge.a, [])
-      instances.get(edge.a).push(edge.b)
+    if (edge.relation === 'instantiated by' && !(edge.source && stale(edge.source))) {
+      if (!instances.has(edge.a)) instances.set(edge.a, new Set())
+      instances.get(edge.a).add(edge.b)
     }
   }
 
@@ -61,7 +68,7 @@ export function simulate(nodes, edges, root, scenario, stale) {
   for (const [id, path] of paths) {
     if (id === root) continue
     const edge = path.via
-    path.alternatives = (instances.get(id) || []).filter(other => !paths.has(other) &&
+    path.alternatives = [...(instances.get(id) || [])].filter(other => !paths.has(other) &&
       nodes[other]?.state === 'running' && nodes[other].health !== 'unhealthy' && !stale(nodes[other].source))
     path.reason = conditional.get(edge.relation)
     if (path.alternatives.length) path.reason = 'Other running instances, failover unverified'
@@ -91,9 +98,17 @@ export function simulate(nodes, edges, root, scenario, stale) {
     }
     ready = next
   }
+  const context = {tcpPeers:new Set(),networkPeers:new Set(),monitors:new Set()}
+  for (const edge of related) {
+    if (paths.has(edge.b) && !paths.has(edge.a) && nodes[edge.a] && !stale(nodes[edge.a].source) && !(edge.source && stale(edge.source)))
+      context[observations.get(edge.relation)].add(edge.a)
+  }
+  const relatedCounts = Object.fromEntries(Object.entries(context).map(([key,ids]) => [key,ids.size]))
+  const incompleteServices = queue.filter(id =>
+    nodes[id].kind === 'service' && nodes[id].serviceCoverage !== 'Observed').length
   paths.delete(root)
   const direct = [...paths.values()].filter(path => path.depth === 1).length
-  return {paths, direct, layers, blocked:[...pending.keys()], unknown:[...unknown]}
+  return {paths, direct, layers, blocked:[...pending.keys()], unknown:[...unknown], relatedCounts, incompleteServices}
 }
 
 // The Windows client supplies only the graph, over stdin. Never interpret labels as code.
@@ -104,16 +119,14 @@ export function desktopGraph({nodes,edges,root,scenario,format,anonymous,selecte
     return {text:exportGraph(nodes,ids,links,format,anonymous),count:ids.size,links:links.length}
   }
   if (!nodes[root] || nodes[root].source) throw Error('Current evidence required')
-  const {paths,direct,layers,blocked,unknown} = simulate(nodes,edges,root,scenario,Boolean)
+  const {paths,direct,layers,blocked,unknown,relatedCounts,incompleteServices} = simulate(nodes,edges,root,scenario,Boolean)
   const steps = new Map()
-  const incompleteServices = [root,...paths.keys()].filter(id =>
-    nodes[id].kind === 'service' && nodes[id].serviceCoverage !== 'Observed').length
   if (!blocked.length && !unknown.length && !incompleteServices)
     layers.forEach((layer,i) => layer.forEach(id => steps.set(id,i+1)))
   const rows = [...paths].map(([id,p]) => ({id,depth:p.depth,parent:p.via.b,relation:p.via.relation,
     condition:p.via.condition,collector:p.via.collector,observed:p.via.observed,evidence:evidence(p.via),
     reason:p.reason,conditional:p.conditional,alternatives:p.alternatives,step:steps.get(id)}))
-  return {rows,direct,blocked,unknown:unknown.length,incompleteServices}
+  return {rows,direct,blocked,unknown:unknown.length,incompleteServices,relatedCounts}
 }
 
 class DeclarationError extends Error {}

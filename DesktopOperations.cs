@@ -68,8 +68,10 @@ partial class Dashboard {
     }
     bool readingActivity;
     async void ReadOperation(string path,bool run=false,bool automatic=false) {
-        if(automatic && readingActivity) return;
+        if(automatic && (readingActivity || loading!=null && !loading.IsDisposed)) return;
         int token=++generation;
+        var progress=automatic?null:BeginRead(path=="schedules"?"Checking access to protected schedules…":
+            run?"Running "+Board+" checks…":"Loading "+Board+"…");
         if(path=="activity") readingActivity=true;
         if(!automatic) {
             secondary.Enabled=false;
@@ -101,6 +103,7 @@ partial class Dashboard {
                 else footer.Text=ex is ApiError?ex.Message:"Read failed. Check the collector and refresh.";
             }
         } finally {
+            if(progress!=null) progress.Dispose();
             if(token==generation && !IsDisposed) {
                 if(path=="activity") readingActivity=false;
                 if(!automatic) Actions();

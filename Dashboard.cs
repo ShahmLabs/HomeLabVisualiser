@@ -928,6 +928,7 @@ partial class Dashboard : Form {
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
     void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="",bool files=false,bool direct=false) {
+        if(loading!=null) { loading.Dispose(); loading=null; }
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         if(expandedCharts) { ClearActivity(); expandedCharts=containerIO=false; chartScroll.AutoScrollPosition=Point.Empty; }
@@ -982,10 +983,52 @@ partial class Dashboard : Form {
         else if(snapshot.Count!=0) Populate();
         else Reload(true);
     }
+    sealed class BusyLine : Panel {
+        readonly System.Windows.Forms.Timer animation=new System.Windows.Forms.Timer {Interval=55};
+        readonly Label message;
+        int tick;
+        public BusyLine(Control owner,string text,int height) {
+            DoubleBuffered=true;
+            AccessibleRole=AccessibleRole.ProgressBar;
+            AccessibleName=text;
+            BackColor=Paper;
+            message=Caption(text,Small,Ink);
+            Controls.Add(message);
+            SetBounds(0,owner.ClientSize.Height-height,owner.ClientSize.Width,height);
+            Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
+            owner.Controls.Add(this);
+            BringToFront();
+            animation.Tick+=delegate { tick=(tick+1)%60; Invalidate(); };
+            animation.Start();
+        }
+        protected override void OnPaint(PaintEventArgs e) {
+            base.OnPaint(e);
+            int w=Math.Max(1,Width/5);
+            using(var brush=new SolidBrush(Sea))
+                e.Graphics.FillRectangle(brush,(Width-w)*Math.Abs(tick-30)/30,0,w,Math.Max(2,Height/12));
+        }
+        protected override void OnResize(EventArgs e) {
+            base.OnResize(e);
+            if(message!=null) message.SetBounds(16,3,Math.Max(0,Width-32),Math.Max(0,Height-3));
+        }
+        protected override void Dispose(bool disposing) {
+            if(disposing) animation.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+    BusyLine loading;
+    BusyLine BeginRead(string text) {
+        if(loading!=null) loading.Dispose();
+        return loading=new BusyLine(content,text+(grid.RowCount>0?"    ·    Showing previous results":""),D(36));
+    }
+
     async void LoadSection() {
         int id=++generation;
         string route=endpoints[page];
         subtitle.Text="Reading…";
+        var progress=BeginRead(page=="Settings"?"Comparing configuration with saved values…":
+            page=="Verification"?"Reading verification results…":page=="Backups"?"Checking backup inventory…":
+            page=="Compose"?"Reading Compose projects…":page=="Media apps"?"Checking local media connections…":"Reading "+page+"…");
         try {
             object request=page=="History" && variableOwner!=""?new {target=variableOwner}:null;
             if(page=="Backups" && variableOwner!="") request=new {action="list",disk=variableOwner};
@@ -1004,7 +1047,7 @@ partial class Dashboard : Form {
             if(page=="Environment") { extra=new Obj(); Populate(); }
             subtitle.Text="Unavailable";
             footer.Text=ex is ApiError?ex.Message:"Cannot read "+page+". Check the local collector and refresh.";
-        }
+        } finally { progress.Dispose(); }
     }
     sealed class AlertSession {
         public string scope="";
@@ -1154,11 +1197,12 @@ partial class Dashboard : Form {
     }
     async void Reload(bool force) {
         if(training || tourHost!=null) return;
-        if(force && Board=="Docker activity") ReadOperation("activity");
+        if(force && Board=="Docker activity") { ReadOperation("activity"); return; }
         if(force && Board=="Maintenance review") { ReadOperation("maintenance"); return; }
         if(force && endpoints.ContainsKey(page)) { LoadSection(); return; }
         if(reading) return;
         reading=true;
+        var progress=force || snapshot.Count==0?BeginRead(snapshot.Count==0?"Loading local inventory…":"Refreshing "+PageName(page)+"…"):null;
         try {
             bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
             var data=await Api(compact?"alerts":"topology",null,force);
@@ -1193,7 +1237,7 @@ partial class Dashboard : Form {
         } catch(Exception) {
             if(IsDisposed) return;
             disconnected=true; connection.Reset(); status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
-        } finally { reading=false; if(!IsDisposed) BackupWarning(); }
+        } finally { if(progress!=null) progress.Dispose(); reading=false; if(!IsDisposed) BackupWarning(); }
     }
 
     string Service(string uid) {

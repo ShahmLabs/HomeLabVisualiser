@@ -377,7 +377,9 @@ partial class Dashboard {
     }
     async void Run(string path, object request) {
         int id=generation;
-        primary.Enabled=secondary.Enabled=false; footer.Text="Waiting for "+path+"…";
+        primary.Enabled=secondary.Enabled=false;
+        var progress=BeginRead(path=="verification"?"Running live verification checks…":path=="acknowledge"?
+            "Recording incident acknowledgement…":path=="backups"?"Processing the selected backup…":"Updating "+PageName(page)+"…");
         try {
             var result=await Api(path,request);
             if(id!=generation || IsDisposed) return;
@@ -386,7 +388,7 @@ partial class Dashboard {
             else if(path=="backups") Navigate("Backups",ownerId:variableOwner,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(id==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Request failed. Refresh to verify the outcome.";
-        } finally { if(!IsDisposed && id==generation) Actions(); }
+        } finally { progress.Dispose(); if(!IsDisposed && id==generation) Actions(); }
     }
     void More() {
         var r=Selected;
@@ -4456,7 +4458,9 @@ partial class Dashboard {
         }
         parent.Enabled=false;
         try {
-            var response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
+            Obj response;
+            using(var progress=new BusyLine(parent,"Applying and checking "+caption+"…",D(40)))
+                response=await Api((route=="startup" || route=="path"?"windows":route)+"/apply",approval);
             if(response.ContainsKey("receipts")) {
                 var receipts=response.Rows("receipts").ToArray();
                 if(route=="latency" || route=="ram" || route=="watch") {

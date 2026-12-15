@@ -60,7 +60,11 @@ function Get-WudSchedule {
     $scheduler.Connect()
     $root = $scheduler.GetFolder('\')
     $task = $root.GetTask($title)
-    $xml = $task.Xml
+    $acl = $task.GetSecurityDescriptor(7)
+    if (!$acl) { throw 'Missing WUD permissions.' }
+    # Registration can echo the ACL in XML. Only normalize an exact copy of the live descriptor.
+    $echo = "    <SecurityDescriptor>$acl</SecurityDescriptor>" + [Environment]::NewLine
+    $xml = $task.Xml.Replace($echo,'')
     $early = @('07:12:00','19:12:00')
     $late = @('10:32:30','22:32:30')
     $shifted = $xml.Contains('T10:32:30+03:00')
@@ -88,9 +92,7 @@ function Get-WudSchedule {
     }
     $times = $shifted ? $late : $early
     if (!$xml.Contains('T'+$times[0]+'+03:00') -or !$xml.Contains('T'+$times[1]+'+03:00')) { throw 'Mixed WUD schedule.' }
-    $acl = $task.GetSecurityDescriptor(7)
     $binding = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($original+'|'+$acl)))
-    if (!$acl) { throw 'Missing WUD permissions.' }
     $next = @($times | ForEach-Object {
         $at = $now.Date.Add([TimeSpan]::Parse($_))
         if ($at -le $now.DateTime) { $at = $at.AddDays(1) }

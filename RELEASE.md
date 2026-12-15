@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.277
+# Homelab Visualizer 0.278
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,11 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.278 preview
+
+- Existing Compose imports support up to six services with one shared canonical file. The desktop and MCP show each service and field before a single atomic save. Recreation remains a separate per-service action for grouped edits.
+- A Sonarr and Radarr preview checked eight files and five unchanged services. With writes redirected to memory and isolated History, an interrupted receipt was reconciled, both pending deployments were recovered and the original bytes were restored. No production file was saved and no container was replaced.
 
 ## 0.277 preview
 

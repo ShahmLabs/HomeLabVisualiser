@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.277
+# Homelab Visualizer 0.278
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -573,9 +573,9 @@ Open the owner to compare saved overrides with Docker's creation values. The edi
 
 Docker previews can wait up to ten seconds for WUD’s managed update lock, then check all maintenance locks again. If the conflict persists, check **Operations → WUD updates** before retrying. Applying a change still requires immediate exclusive access.
 
-### Update an existing service
+### Update existing services
 
-Open **Compose → Deploy… → Existing**. Choose **From service** for a template of supported saved settings, paste a single-service override, or open a UTF-8 YAML or JSON file. Remove unchanged keys. Use the exact registered project and service names. Keep credentials out of the document.
+Open **Compose → Deploy… → Existing**. Choose **From service** for a template of supported saved settings, paste an override, or open a UTF-8 YAML or JSON file. Choose another service from the same canonical project to append it. Remove unchanged keys. Use the exact registered project and service names. Keep credentials out of the document.
 
 ```yaml
 name: unowned-services
@@ -587,7 +587,7 @@ services:
 
 **Review file** checks the current service and Compose layers and previews a change to the registered file. The picker only reads the input document. The service keeps running. **Review recreation** also previews replacing a supported media container. Check the target, changes and interruption before approving. History can restore a verified change while its identity and file checks still match.
 
-Use supported literal environment preferences, health timings with integer retries, a restart policy on its own, or both `mem_limit` and `memswap_limit`. Quote string values including `"no"`. Only the four supported media applications can combine environment and timing changes or request recreation. Multiple services, image changes, commands, external inputs and unsupported fields are rejected. MCP uses `homelab_preview_existing_service(override, recreate=False)` with the same checks.
+Use supported literal environment preferences, health timings with integer retries, a restart policy on its own, or both `mem_limit` and `memswap_limit`. Quote string values including `"no"`. Only the four supported media applications can combine environment and timing changes or request recreation. For a shared save, include two to six services from `unowned-services` or `standalone-migration` that use the same canonical file and override order. Each must have an actual change. Review the full list and type the project name. History restores the group together while all service identities and files match. Review each eligible saved deployment separately. Image changes, commands, external inputs and unsupported fields are rejected. MCP uses `homelab_preview_existing_service(override, recreate=False)` with the same checks.
 
 ### Deploy a managed stack
 

@@ -617,8 +617,13 @@ def check_locks(locks=None,*,preview=False):
             continue
         status = maintenance.lock_status(path)
         if status=="Sharing conflict" and preview:
-            # Repeat the entire read-only check once. Never wait while holding exclusive handles.
-            time.sleep(.4)
+            # The managed update lock can stay busy for several seconds each minute.
+            # Poll only that file, then recheck the whole set without another wait.
+            retries = 25 if label=="Managed update" else 1
+            for attempt in range(retries):
+                time.sleep(.4)
+                if attempt+1==retries or maintenance.lock_status(path)!="Sharing conflict":
+                    break
             return check_locks()
         if status!="Readable":
             advice = {"Sharing conflict":"Check WUD maintenance and preview again when idle.",

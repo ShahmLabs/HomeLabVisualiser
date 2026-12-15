@@ -424,6 +424,8 @@ partial class Dashboard : Form {
         };
         grid.CellFormatting+=delegate(object s,DataGridViewCellFormattingEventArgs e) {
             var value=Convert.ToString(e.Value).ToLowerInvariant();
+            if(page=="Overview" && e.ColumnIndex==2 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].reports>1)
+                e.Value+="  ·  "+visible[e.RowIndex].reports+" reports";
             if(page=="Media apps" && e.ColumnIndex==4 && value!="—")
                 e.CellStyle.ForeColor=value=="clear"?Sea:Amber;
             if(showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].record.Yes("review"))
@@ -984,7 +986,7 @@ partial class Dashboard : Form {
     }
 
     class Entry {
-        public string id,searchable; public Obj record; public string[] cells;
+        public string id,searchable; public Obj record; public string[] cells; public int reports;
     }
     Entry Selected { get {
         int n=grid.CurrentCell==null?-1:grid.CurrentCell.RowIndex;
@@ -1011,12 +1013,50 @@ partial class Dashboard : Form {
     string variableOwner="",ownerNote="";
     bool GroupVariables { get { return variableOwner=="" && !allVariables && !compareFiles && search.Text.Trim()==""; } }
     bool GroupSettings { get { return GroupVariables && !reviewOnly; } }
+    IEnumerable<Entry> OverviewRows(bool group) {
+        var byId=rows.ToDictionary(r=>r.id);
+        var linked=new Dictionary<string,string>();
+        if(group) foreach(var parent in rows) {
+            var item=parent.record;
+            bool report=item.Str("source")=="WUD" && item.ContainsKey("updateWindow");
+            if(!report && item.Str("source")!="Events") continue;
+            if(parent.cells[2]!="Open" || !CurrentIncident(item)) continue;
+            foreach(var id in item.Items("related")) {
+                Entry child;
+                if(!byId.TryGetValue(id.ToString(),out child) || child.cells[2]!="Open") continue;
+                var other=child.record;
+                if(!other.Items("related").Contains(item.Get("id")) || !CurrentIncident(other)) continue;
+                if(report) {
+                    if(other.Str("source")!="Events" || !other.ContainsKey("updateWindow") ||
+                        other.Map("updateWindow").Num("started")!=item.Map("updateWindow").Num("started")) continue;
+                } else {
+                    string target=other.Str("pushTarget");
+                    if(other.Str("source")!="Kuma" || !target.StartsWith("task:") ||
+                        !String.Equals("execution:"+target.Substring(5),item.Str("uid"),StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                linked[child.id]=parent.id;
+            }
+        }
+        var counts=linked.Values.GroupBy(id=>id).ToDictionary(g=>g.Key,g=>g.Count()+1);
+        foreach(var row in rows) {
+            if(linked.ContainsKey(row.id)) continue;
+            var cells=(string[])row.cells.Clone();
+            string name=nodes.Map(row.record.Str("uid")).Str("name");
+            if(name==@"\Custom - Docker VHDX - Monthly Cleanup & Compaction") cells[0]="Docker disk cleanup";
+            if(name==@"\Microsoft\Windows\UpdateOrchestrator\USO_UxBroker") cells[0]="Windows Update notification";
+            string reason=row.record.Map("taskFailure").Str("reason");
+            if(group && reason!="" && cells[1].Length>32) cells[1]=reason;
+            int count;
+            counts.TryGetValue(row.id,out count);
+            yield return new Entry{id=row.id,record=row.record,cells=cells,reports=count};
+        }
+    }
     void Filter(int step=0,bool fromTop=false) {
         if(grid.Columns.Count==0) return;
         string term=search.Text.Trim();
         string last=fromTop || Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
-        IEnumerable<Entry> query=rows;
+        IEnumerable<Entry> query=page=="Overview"?OverviewRows(term==""):rows;
         if(page=="Inventory") {
             query=query.Where(r=>MatchesView(r,term));
         } else if(page=="Environment" && term.StartsWith("=")) {
@@ -1371,7 +1411,7 @@ partial class Dashboard : Form {
         if(page=="Overview") {
             counters[0].Text=Fresh("Docker")?containers.Count(p=>State(p.Key)=="running")+" / "+containers.Length+" running":"Docker stale";
             counters[1].Text=Fresh("Kuma")?monitors.Count(p=>State(p.Key)=="up")+" / "+monitors.Length+" monitors up":"Kuma stale";
-            counters[2].Text=open.Length+" open incident"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
+            counters[2].Text=open.Length+" open report"+(open.Length==1?"":"s"); counters[2].ForeColor=open.Length>0?Amber:Sea;
             counters[3].Text=Sources.Keys.Count(Fresh)+" / "+Sources.Count+" collectors";
         }
         if(page=="Containers") {
@@ -1421,8 +1461,8 @@ partial class Dashboard : Form {
             }
         } else if(page=="Incidents" || page=="Overview") {
             Columns(page=="Overview"?"Open incidents":"Incident log","Component","Details","Status","Last evidence");
-            grid.Columns[0].FillWeight=250; grid.Columns[1].FillWeight=179;
-            grid.Columns[2].FillWeight=94; grid.Columns[3].FillWeight=116;
+            grid.Columns[0].FillWeight=page=="Overview"?202:250; grid.Columns[1].FillWeight=page=="Overview"?208:179;
+            grid.Columns[2].FillWeight=page=="Overview"?124:94; grid.Columns[3].FillWeight=116;
             foreach(var i in page=="Overview"?open:snapshot.Rows("incidents")) {
                 string state=i.Str("outcome",i.Get("acknowledged")==null?"Open":"Acknowledged");
                 if(i.Get("ended")==null && notifications.Until(AlertSession.Check(i))>Now) state="Muted";
@@ -1432,7 +1472,7 @@ partial class Dashboard : Form {
                 var run=IncidentRun(i,node);
                 string detail=i.Str("symptom");
                 if(node.Str("kind")=="coordinator" && CurrentIncident(i) && node.Items("waitingFor").Length>0)
-                    detail="Waiting on "+node.Items("waitingFor").Length+(node.Items("waitingFor").Length==1?" task":" tasks")+" at timeout";
+                    detail="Timed out waiting for "+node.Items("waitingFor").Length+(node.Items("waitingFor").Length==1?" task":" tasks");
                 if(i.ContainsKey("pushTarget") && nodes.ContainsKey(i.Str("pushTarget")) && CurrentIncident(i))
                     detail="Checks "+ComponentName(nodes.Map(i.Str("pushTarget")));
                 if(run!=null) {

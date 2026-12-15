@@ -1109,6 +1109,8 @@ def remember(adapter, approval):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
     if adapter=="media" and plan.get("section")=="resume" and plan.get("action")=="set":
         view["impact"] = "Change Jellyfin playback progress rules for all users. Restoring settings cannot reverse playback history."
+    if adapter=="media" and plan.get("section")=="queue" and plan.get("action")=="set":
+        view["impact"] = "Transfers may start or pause immediately. Disabling queueing removes all three caps. Restoration cannot undo transfers."
     if adapter=="media" and plan.get("section")=="imports":
         view["impact"] = "Higher reserves may block imports. Hard links share file contents. Copies may use more space. Restoring settings cannot undo imports."
     if adapter=="media" and plan.get("section")=="retries":

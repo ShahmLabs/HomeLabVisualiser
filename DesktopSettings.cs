@@ -228,6 +228,7 @@ partial class Dashboard {
             return AppName(parts[1])+(parts.Length==2?"":parts[2]=="limits"?" · Release limits":parts[2]=="rss"?" · RSS":" · "+Words(parts[2]));
         return DisplayName(target);
     }
+    const string QueueImpact="Changes can start or pause transfers immediately. Turning off queueing removes all three caps.";
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
         if((key=="mem_limit" || key=="memswap_limit") && Val(value).EndsWith("m")) return Val(value).TrimEnd('m')+" MiB";
@@ -1052,6 +1053,7 @@ partial class Dashboard {
                 route=="path"?PathImpact:
                 route=="windows"?"Updates the Windows environment for new processes.":
                 plan.Str("section")=="rss"?"Changes the RSS schedule for all indexers. A sync may run immediately.":
+                plan.Str("section")=="queue"?QueueImpact:
                 plan.Str("section")=="limits"?LimitsImpact:
                 plan.Str("app")=="qbittorrent"?"Changes transfer limits in both speed modes. Zero removes a limit.":
                 "Restores application preferences for all users.";
@@ -2073,6 +2075,7 @@ partial class Dashboard {
             if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="resume") caption="Jellyfin · Playback progress";
+            if(n.Str("section")=="queue") caption="qBittorrent · Queue";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
             if(n.Str("section")=="imports") caption=AppName(n.Str("app"))+" · Imports";
             if(n.Str("section")=="retries") caption=AppName(n.Str("app"))+" · Failed downloads";
@@ -2089,12 +2092,14 @@ partial class Dashboard {
                 else if(p.Key=="minimumFreeSpaceWhenImporting") bounds[p.Key]=new[]{1,Int32.MaxValue};
                 else if(p.Key=="availabilityDelay") bounds[p.Key]=new[]{-365,365};
                 else if(p.Key=="minimumAge" || p.Key=="maximumSize" || p.Key=="retention") bounds[p.Key]=new[]{0,Int32.MaxValue};
+                else if(n.Str("section")=="queue") bounds[p.Key]=new[]{1,9999};
                 else if(p.Key.EndsWith("_limit")) bounds[p.Key]=new[]{0,2097151};
                 else { footer.Text="Unsupported application field."; return null; }
             }
             draft["app"]=n.Str("app"); draft["revision"]=n.Get("revision"); draft["source"]=n.Str("source"); draft["action"]="set";
             if(n.ContainsKey("section")) draft["section"]=n.Str("section");
             impact=n.Str("section")=="resume"?"Applies to all users. The start percentage must be below the watched percentage. Active playback blocks changes.":
+                n.Str("section")=="queue"?QueueImpact:
                 n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 values.ContainsKey("availabilityDelay")?"A negative offset starts searches earlier, a positive one later. Set an age or size limit to zero to disable it.":
                 n.Str("section")=="limits"?LimitsImpact:
@@ -3558,6 +3563,7 @@ partial class Dashboard {
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);
+        if(route=="media" && plan.Str("section")=="queue" && !tracking) impact=QueueImpact;
         if(route=="media" && plan.Str("section")=="resume" && !tracking)
             impact="Changes playback progress rules for all users. History can restore the settings, but cannot undo playback history.";
         if(route=="media" && plan.Str("section")=="rss" && !tracking)

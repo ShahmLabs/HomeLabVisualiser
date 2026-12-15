@@ -230,6 +230,8 @@ def import_settings(app,binding,version):
 
 def setting_rules(row):
     section = row.get("section")
+    if row["app"]=="qbittorrent":
+        return qbittorrent.QUEUE_FIELDS if section=="queue" else qbittorrent.FIELDS
     if section=="imports":
         return IMPORT_FIELDS
     if section=="retries":
@@ -355,18 +357,28 @@ def seerr_row(db,rows):
                 source=digest([binding,seerr.VERSION,config,connection])), config
 
 
-def transfer_row(db,rows,docker):
+def transfer_row(db,rows,docker,include_queue=False):
     binding,disk = qbittorrent.public(rows)
     connection = connections.connection(db,qbittorrent,binding)
     item = dict(app="qbittorrent",binding=binding,connection=connection,stored=disk,
                 supported=False,observed=time.time())
+    if include_queue:
+        queue = dict(item,section="queue",stored={k:disk[k] for k in qbittorrent.QUEUE if k in disk})
+        item["queueSettings"] = queue
     if connection["state"] != "Configured":
         return item, None
     try:
-        _,live = connections.authorize(db,qbittorrent,binding,disk,docker)
+        key,live = connections.authorize(db,qbittorrent,binding,disk,docker)
     except Exception:
         item["unverified"] = True
         return item, None
+    if include_queue:
+        try:
+            limits = qbittorrent.queue_values(binding,key)
+            queue.update(values=limits,version=qbittorrent.VERSION,supported=queue["stored"]==limits,
+                         source=digest([binding,connection,"queue",limits]))
+        except Exception:
+            queue["unverified"] = True
     values = live["values"]
     matches = all(disk.get(k,v) == v for k,v in values.items())
     item.update(live,version=qbittorrent.VERSION,apiVersion=qbittorrent.API,supported=matches,
@@ -525,7 +537,7 @@ def registry(db, rows, docker=None):
     except Exception:
         results.append(dict(app="seerr", unavailable=True, connection=connections.connection(db,seerr)))
     try:
-        results.append(transfer_row(db,rows,docker)[0])
+        results.append(transfer_row(db,rows,docker,include_queue=True)[0])
     except Exception:
         results.append(dict(app="qbittorrent",unavailable=True,connection=connections.connection(db,qbittorrent)))
     try:
@@ -540,7 +552,7 @@ def registry(db, rows, docker=None):
         results.append(item)
     except Exception:
         results.append(dict(app="jellyfin",unavailable=True,connection=connections.connection(db,Jellyfin)))
-    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS,"resume") if k in r]:
+    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS,"resume","queueSettings") if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue
         section = row.get("section")
@@ -579,7 +591,10 @@ def verified_read(db, app, docker, section=None):
                 return item["resume"],config
             return item,None
         if app == "qbittorrent":
-            row,config = transfer_row(db,docker(),docker)
+            row,config = transfer_row(db,docker(),docker,include_queue=section=="queue")
+            if section=="queue":
+                row = row["queueSettings"]
+                config = row["values"]
         elif section in CONFIG_SECTIONS:
             binding = endpoint(app,docker())
             reader = retry_settings if section=="retries" else import_settings
@@ -650,7 +665,8 @@ def preview(db, draft, docker, *, group_member=False):
     resume = app=="jellyfin" and section=="resume"
     if app=="jellyfin" and not resume and (action=="set" or "values" in draft):
         raise ValueError("Choose the connected Jellyfin resume settings.")
-    if not resume and section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
+    queue = app=="qbittorrent" and section=="queue"
+    if not resume and not queue and section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
     target = "media/"+app+("/"+section if section else "")
     current, config = verified_read(db,app,docker,section)
@@ -662,6 +678,8 @@ def preview(db, draft, docker, *, group_member=False):
     before = current["values"]
     fields = {"seerr":seerr.FIELDS,"qbittorrent":qbittorrent.FIELDS}.get(app)
     values = draft.get("values")
+    if queue:
+        fields = qbittorrent.QUEUE_FIELDS
     if resume:
         fields = RESUME_FIELDS
     if action=="set" and app in APPS:
@@ -690,6 +708,8 @@ def preview(db, draft, docker, *, group_member=False):
     elif app=="jellyfin":
         baseline = saved["after"] if saved else {}
         plan.update(path=str(JELLYFIN_CONFIG),before=baseline,after=before if action=="adopt" else {},trackingOnly=True)
+    elif queue:
+        plan.update(section=section,path="/api/v2/app/setPreferences")
     elif app == "qbittorrent":
         plan.update(path="/api/v2/transfer/setSpeedLimits",alternative=current["alternative"])
     elif app == "seerr":
@@ -729,7 +749,10 @@ def write(db,app,binding,before,after,docker,expires=None,section=None):
     elif app == "qbittorrent":
         key,live = connections.authorize(db,qbittorrent,binding,None,docker)
         disk = qbittorrent.stored()
-        if live["values"] != before or any(disk.get(k,v) != v for k,v in before.items()):
+        if section=="queue":
+            if qbittorrent.queue_values(binding,key) != before or any(disk.get(k)!=v for k,v in before.items()):
+                raise ValueError
+        elif live["values"] != before or any(disk.get(k,v) != v for k,v in before.items()):
             raise ValueError
         qbittorrent.write(binding,key,before,after,expires)
     elif app == "seerr":

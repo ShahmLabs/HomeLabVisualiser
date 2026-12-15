@@ -1,4 +1,4 @@
-"""Loopback qBittorrent transfer limits. No torrent list or native file writes."""
+"""Loopback qBittorrent transfer and queue limits. No torrent list or native file writes."""
 from configparser import RawConfigParser
 import http.client
 import json
@@ -18,6 +18,17 @@ API = "2.16.2"
 LIMITS = {"dl_limit":"GlobalDLSpeedLimit","up_limit":"GlobalUPSpeedLimit",
           "alt_dl_limit":"AlternativeGlobalDLSpeedLimit","alt_up_limit":"AlternativeGlobalUPSpeedLimit"}
 FIELDS = {k:range(2**21) for k in LIMITS}
+QUEUE = {"queue":"queueing_enabled","downloads":"max_active_downloads",
+         "uploads":"max_active_uploads","active":"max_active_torrents"}
+QUEUE_FIELDS = {k:([True,False] if k=="queue" else range(1,10000)) for k in QUEUE}
+
+
+def queue_values(binding,key):
+    preferences = json.loads(request(binding,key,"app/preferences"))
+    values = {k:preferences[name] for k,name in QUEUE.items()}
+    if any(type(values[k]) is not type(rule[0]) or values[k] not in rule for k,rule in QUEUE_FIELDS.items()):
+        raise ValueError
+    return values
 
 
 def endpoint(rows):
@@ -63,10 +74,16 @@ def request(binding,key,path,values=None):
         headers = {"Authorization":"Bearer "+key,"Referer":f"http://127.0.0.1:{binding['port']}/"}
         body = None
         if values is not None:
-            if (path != "transfer/setSpeedLimits" or values.keys() != FIELDS.keys() or
-                    any(type(v) is not int or v not in FIELDS[k] for k,v in values.items())):
+            if path == "app/setPreferences":
+                if not values or not values.keys() <= QUEUE.keys() or any(
+                        type(v) is not type(QUEUE_FIELDS[k][0]) or v not in QUEUE_FIELDS[k] for k,v in values.items()):
+                    raise ValueError
+                body = urlencode({"json":json.dumps({QUEUE[k]:v for k,v in values.items()})})
+            elif (path == "transfer/setSpeedLimits" and values.keys() == FIELDS.keys() and
+                  all(type(v) is int and v in FIELDS[k] for k,v in values.items())):
+                body = urlencode({k:v*1024 for k,v in values.items()})
+            else:
                 raise ValueError
-            body = urlencode({k:v*1024 for k,v in values.items()})
             headers["Content-Type"] = "application/x-www-form-urlencoded"
         conn.request("POST" if body else "GET","/api/v2/"+path,body,headers)
         response = conn.getresponse()
@@ -100,7 +117,10 @@ def authenticate(binding,values,key):
 def write(binding,key,before,after,expires):
     if expires and expires <= time.time():
         raise ValueError
-    request(binding,key,"transfer/setSpeedLimits",after)
+    if after.keys() == QUEUE.keys():
+        request(binding,key,"app/setPreferences",{k:v for k,v in after.items() if before[k]!=v})
+    else:
+        request(binding,key,"transfer/setSpeedLimits",after)
     deadline = time.monotonic()+6
     while True:
         disk = stored()

@@ -1792,10 +1792,17 @@ class TransferSettings(unittest.TestCase):
                             "running",None,None,None,None,{},{"9432/tcp":[{"HostIp":"127.0.0.1","HostPort":"9432"}]},
                             [{"Destination":"/config","Type":"bind","Source":str(qbittorrent.ROOT)}]]]
         saved = dict(dl_limit=120,up_limit=40,alt_dl_limit=5,alt_up_limit=0)
+        queue = dict(downloads=15,uploads=10,active=25,queue=True)
         key = "qbt_"+"X"*28
         writes = []
         def respond(binding,token,path,values=None):
             self.assertEqual(token,key)
+            if path=="app/preferences":
+                return json.dumps({qbittorrent.QUEUE[k]:v for k,v in queue.items()} | {"other":"private-preference"})
+            if path=="app/setPreferences":
+                self.assertEqual(set(values),{"downloads"})
+                queue.update(values)
+                return ""
             if values:
                 self.assertEqual(path,"transfer/setSpeedLimits")
                 saved.update(values)
@@ -1807,7 +1814,7 @@ class TransferSettings(unittest.TestCase):
                     "transfer/getSpeedLimits":json.dumps({k:v*1024 for k,v in saved.items()}),
                     "transfer/info":json.dumps(dict(dl_rate_limit=saved["dl_limit"]*1024,up_rate_limit=40960,
                                                     dl_info_speed=0,up_info_speed=0))}[path]
-        self.enterContext(patch.object(qbittorrent,"stored",side_effect=lambda:dict(saved)))
+        self.enterContext(patch.object(qbittorrent,"stored",side_effect=lambda:{**saved,**queue}))
         self.enterContext(patch.object(qbittorrent,"request",side_effect=respond))
         self.assertFalse(media.transfer_row(db,docker(),docker)[0]["supported"])
         draft = dict(action="connect",version=0,key=key,days=1)
@@ -1826,6 +1833,21 @@ class TransferSettings(unittest.TestCase):
         renewed = dict(row,connection=dict(row["connection"],version=2),alternative=not row["alternative"])
         self.assertFalse(media.owner_changed(approved["plan"],renewed))
         self.assertNotEqual(media.instance(renewed),approved["plan"]["instance"])
+        current,_ = media.verified_read(db,"qbittorrent",docker,"queue")
+        draft = dict(app="qbittorrent",section="queue",action="set",source=current["source"],revision=0,
+                     values=dict(queue,downloads=12))
+        plan = media.preview(db,draft,docker)
+        queue["active"] = 24
+        with self.assertRaisesRegex(ValueError,"Stale"):
+            media.apply(db,plan,docker)
+        queue["active"] = 25
+        receipt = media.apply(db,plan,docker)
+        self.assertEqual(queue["downloads"],12)
+        current,_ = media.verified_read(db,"qbittorrent",docker,"queue")
+        draft.update(source=current["source"],revision=receipt["id"],values=plan["plan"]["before"])
+        self.assertEqual(media.apply(db,media.preview(db,draft,docker),docker)["outcome"],"Verified")
+        self.assertEqual(queue["downloads"],15)
+        self.assertNotIn(b"private-preference",db.serialize())
         self.assertEqual(saved["dl_limit"],100)
         self.assertNotIn(key.encode(),db.serialize())
 

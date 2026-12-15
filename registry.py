@@ -752,7 +752,7 @@ def read(db, docker, snapshot, variables_only=False):
                             row["effective"] = app["runtime"][key]
                         row["observedAt"] = app["observed"]
                     continue
-                for item in [app] + [app[k] for k in (*media.INDEXER_FIELDS,*media.CONFIG_SECTIONS) if k in app]:
+                for item in [app] + [app[k] for k in (*media.INDEXER_FIELDS,*media.CONFIG_SECTIONS,"queueSettings") if k in app]:
                     name = item["app"]
                     section = item.get("section")
                     target = "media/"+name+("/"+section if section else "")
@@ -767,13 +767,13 @@ def read(db, docker, snapshot, variables_only=False):
                     if name == "seerr":
                         source, rules = "/api/v1/settings/public", seerr.FIELDS
                     if name == "qbittorrent":
-                        source, rules = str(qbittorrent.FILE), qbittorrent.FIELDS
+                        source = str(qbittorrent.FILE)
                     stored = item.get("stored",item.get("values",{}))
                     for key in sorted(stored.keys() | item.get("values",{}).keys()):
-                        if key not in rules and not (name == "qbittorrent" and key in ("downloads","uploads","active","queue")):
+                        if key not in rules:
                             continue
-                        edit = item["supported"] and key in rules
-                        scope = {"rss":"RSS","limits":"Release limits","retries":"Failed downloads","imports":"Imports"}.get(section,"Application")
+                        edit = item["supported"]
+                        scope = {"queue":"Queue","rss":"RSS","limits":"Release limits","retries":"Failed downloads","imports":"Imports"}.get(section,"Application")
                         impact = {"minimumAge":"Delay new Usenet releases. Zero disables the delay.",
                                   "copyUsingHardlinks":"Prefer hard links for eligible imports. Copies use more space. Linked files share content.",
                                   "minimumFreeSpaceWhenImporting":"Free space to keep in MB. A higher reserve can block imports.",
@@ -789,18 +789,17 @@ def read(db, docker, snapshot, variables_only=False):
                                     item if edit else None,containerUid=item["binding"].get("uid"),
                                     **({"stored":stored[key]} if key in stored else {}))
                         row["observedAt"] = item["observed"]
-                        if name=="qbittorrent" and key not in rules:
-                            row["impact"] = "Queue settings are observed from disk. Only transfer speed limits have an editor."
-                        if key in rules:
-                            if (section and type(rules[key][0]) is int) or name=="qbittorrent":
-                                row.update(min=rules[key][0],max=rules[key][-1])
-                            else:
-                                row["choices"] = rules[key]
+                        if section=="queue":
+                            row["impact"] = "Changing the queue can start or pause transfers immediately."
+                        if (section or name=="qbittorrent") and type(rules[key][0]) is int:
+                            row.update(min=rules[key][0],max=rules[key][-1])
+                        else:
+                            row["choices"] = rules[key]
                         if section=="rss":
                             row["effective"] = item["effective"]
                         elif name=="qbittorrent" and key in item.get("values",{}):
                             row["effective"] = item["values"][key]
-                            row["runtimeSource"] = "/api/v2/transfer/getSpeedLimits"
+                            row["runtimeSource"] = "/api/v2/app/preferences" if section=="queue" else "/api/v2/transfer/getSpeedLimits"
                         if item.get("unverified"):
                             row["status"] = "Unverified"
                         elif item.get("blockedBy"):
@@ -832,7 +831,7 @@ def read(db, docker, snapshot, variables_only=False):
         editor = editors.get(target,{})
         if adapter=="media" and row["owner"] in media_connections:
             app = row["owner"]
-            if (app=="seerr" and row["key"] in seerr.FIELDS or app=="qbittorrent" and row["key"] in qbittorrent.FIELDS
+            if (app=="seerr" and row["key"] in seerr.FIELDS or app=="qbittorrent" and row["key"] in (*qbittorrent.FIELDS,*qbittorrent.QUEUE)
                     or app=="jellyfin" and row["key"] in media.RESUME_FIELDS):
                 link = media_connections[app]
                 state_name = link["connection"]["state"]

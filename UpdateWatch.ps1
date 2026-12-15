@@ -187,7 +187,7 @@ $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([
 if (!$ConfirmPlan) { [ordered]@{plan=$plan;fingerprint=$fingerprint} | ConvertTo-Json -Depth 5 -Compress; return }
 if ($ConfirmPlan -cne $fingerprint) { throw 'Plan changed. Preview again.' }
 if (!$PSCmdlet.ShouldProcess($taskName,"$Action $fingerprint")) { return }
-if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole('Administrator')) {
+if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Apply the reviewed fingerprint in administrator PowerShell 7.'
 }
 foreach ($path in 'C:\Program Files',$folder,$target) {

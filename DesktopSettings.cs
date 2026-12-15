@@ -452,7 +452,7 @@ partial class Dashboard {
                 if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return false;
             using(var file=File.OpenRead(WatchPath))
             using(var sha=System.Security.Cryptography.SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")=="EC62F3D92EA280CD64D9DA34F01C9C974F354B4BD124E59816003A5357CF9849";
+                return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")=="ED00099501847705C1818DE5F85188C26D0256CBA24DB4086485F47031D099E5";
         } catch(IOException) { return false; }
         catch(UnauthorizedAccessException) { return false; }
     }

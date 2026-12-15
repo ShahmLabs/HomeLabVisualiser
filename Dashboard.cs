@@ -1550,16 +1550,16 @@ partial class Dashboard : Form {
         }
         if(page=="Containers") {
             Columns("Containers","Container","Address","State","Probe","CPU %","RAM %","Restarts","RAM used / limit");
-            grid.Columns[0].FillWeight=190; grid.Columns[7].FillWeight=190;
+            grid.Columns[0].FillWeight=155; grid.Columns[1].FillWeight=56; grid.Columns[7].FillWeight=190;
             grid.Columns[1].HeaderText="Link";
             foreach(DataGridViewColumn col in grid.Columns) {
                 col.DefaultCellStyle.Padding=new Padding(D(4),0,0,0);
                 col.HeaderCell.Style.Padding=col.DefaultCellStyle.Padding;
             }
-            grid.Columns[0].MinimumWidth=D(144); grid.Columns[1].MinimumWidth=D(54);
-            grid.Columns[2].MinimumWidth=D(77); grid.Columns[3].MinimumWidth=D(80);
+            grid.Columns[0].MinimumWidth=D(125); grid.Columns[1].MinimumWidth=D(49);
+            grid.Columns[2].MinimumWidth=D(72); grid.Columns[3].MinimumWidth=D(77);
             grid.Columns[4].MinimumWidth=D(61); grid.Columns[5].MinimumWidth=D(66);
-            grid.Columns[6].MinimumWidth=D(75); grid.Columns[7].MinimumWidth=D(146);
+            grid.Columns[6].MinimumWidth=D(71); grid.Columns[7].MinimumWidth=D(155);
             foreach(var p in containers.OrderBy(p=>State(p.Key)=="running" && ContainerProbe(p.Key)!="Review" && nodes.Map(p.Key).Str("health")!="unhealthy" &&
                 nodes.Map(p.Key).Map("restartWindow").Str("status")!="Alert").ThenBy(p=>nodes.Map(p.Key).Str("name"))) {
                 var n=(Obj)p.Value;

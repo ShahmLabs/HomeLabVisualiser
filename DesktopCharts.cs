@@ -163,7 +163,7 @@ partial class Dashboard {
         stamp.Anchor=AnchorStyles.Top|AnchorStyles.Right;
         panel.Controls.Add(stamp);
         if(!rows.Any(r=>keys.Any(k=>r.Get(k)!=null))) {
-            stamp.Text="Sensor unavailable";
+            stamp.Text=rows.Length==0?"Waiting for samples":"Unavailable";
             panel.Tag=D(38);
             return panel;
         }
@@ -172,11 +172,12 @@ partial class Dashboard {
         var model=ChartModel(new object[0][],end,seconds,gap,1,false,scale,false);
         model.Series.Clear();
         var axis=(LinearAxis)model.Axes[1];
-        axis.LabelFormatter=v=>v.ToString("0.##");
         double peak=rows.Max(r=>keys.Max(k=>r.Num(k)))/divisor;
-        axis.Minimum=0;
-        axis.Maximum=unit=="%"?102:Math.Max(.01,peak*1.1);
-        axis.MajorStep=unit=="%"?50:Double.NaN;
+        bool counts=unit=="per interval";
+        axis.LabelFormatter=v=>v.ToString(peak<1?"0.###":"0.##");
+        axis.Maximum=unit=="%"?102:peak==0?1:Math.Max(.01,peak*1.1);
+        axis.Minimum=-axis.Maximum*.045;
+        axis.MajorStep=unit=="%"?50:counts && peak<=3?1:Double.NaN;
         var colors=new[]{Sea,Blue,Amber,Color.FromArgb(235,150,192),Color.FromArgb(183,170,250),Color.FromArgb(194,222,116)};
         var labels=new Label[keys.Length];
         var names=new string[keys.Length];

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.287
+# Homelab Visualizer 0.288
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -204,7 +204,11 @@ Check **Monitors** for monitor and group totals across the full inventory. The c
 
 In MCP, `homelab_status()` reports `kumaAllUp` for the last scan. A true result requires a current collector, at least one monitor and every reported monitor and group up. A null result means there is no current monitor inventory. Check `monitors` and `groups` for state counts and `kumaReview` for up to ten exceptions. For individual intervals and Unix heartbeat times, use `homelab_components(source="Kuma")`.
 
-The Monitors chart shows the distinct heartbeats the collector has observed within the configured history window (24 hours by default). The first scan imports up to 24 hours from the newest 120,000 Kuma heartbeat records, excluding groups from the resulting chart. Later scans resume from the saved record ID and timestamp. The read-only query imports time, status and response time. Historical failures never open new incidents. The strip below the latency line shows each observed check. Teal squares mean up, amber diamonds mean down, blue squares mean maintenance and triangles mean pending. Hover over a marker for the time and result. The up count includes only completed up or down checks. P95 is the 95th percentile of recorded response times for successful checks. Repeated reads of one heartbeat count once. The import may have gaps if history was purged, the read limit was reached or a monitor was inactive. Checks without a latency measurement still show their status. Use `.\Configure.ps1 -Topology -Trend @{uid=$id;seconds=3600}` with an ID from the inventory. POST `/api/trend` reads one component’s local history using `uid` and a `seconds` value of 900, 3600, 21600 or 86400.
+**Overview → Expand** and **Containers → Expand** show Windows host activity. Hover over a chart to compare the same observation across plots. A disk line represents a physical drive, including all listed drive letters. The network plot sums Windows network interface counters. GPU memory activity measures how often memory was busy. VRAM used measures allocated MiB. These readings do not establish which container owned the load. CPU package temperature and power require the LibreHardwareMonitor WMI provider. The NVIDIA query requires a single NVIDIA display adapter already reporting D0 power state.
+
+For the matching MCP summary, find the Windows host with `homelab_components(kind="host", source="Windows")`, then pass its ID to `homelab_component`. The hardware result contains sample counts, units, median, P95 and peak per metric. A missing latest value means that the last scan lacked the sensor or the source is stale. For individual readings, use `POST /api/trend` with `{"uid":"visualizer:hardware","seconds":3600}`. Each point has a Unix timestamp in `at`. Disk and network rates are bytes per second.
+
+The Monitors chart shows the distinct heartbeats the collector has observed within the configured history window (24 hours by default). The first scan imports up to 24 hours from the newest 120,000 Kuma heartbeat records, excluding groups from the resulting chart. Later scans resume from the saved record ID and timestamp. The read-only query imports time, status and response time. Historical failures never open new incidents. The strip below the latency line shows each observed check. Teal squares mean up, amber diamonds mean down, blue squares mean maintenance and triangles mean pending. Hover over a marker for the time and result. The up count includes only completed up or down checks. P95 is the 95th percentile of recorded response times for successful checks. Repeated reads of one heartbeat count once. The import may have gaps if history was purged, the read limit was reached or a monitor was inactive. When no latency measurements exist in the selected window, a stepped chart shows observed states. Long intervals between checks leave gaps. Use `.\Configure.ps1 -Topology -Trend @{uid=$id;seconds=3600}` with an ID from the inventory. POST `/api/trend` reads one component’s local history using `uid` and a `seconds` value of 900, 3600, 21600 or 86400.
 
 Endpoint matches use an exact hostname hash on a shared Docker network or a configured proxy hostname and listener port. Ambiguous matches and push checks remain unlinked. Container pages also list possible checks through a unique proxy upstream. These matches are correlations, excluded from outage simulation. They cannot verify the destination of earlier checks. Live verification invalidates results when the observed hostname, port or protocol changes. Path changes are outside this check.
 
@@ -839,7 +843,7 @@ In **Settings → Homelab Visualizer**, select **Chart history** to edit the his
 | Closed incidents | 25–1,000 | 200 |
 | Inventory changes | 25–500 | 500 |
 
-The reading limit applies separately to resource samples and monitor heartbeats. The collector expires complete groups of readings with the same timestamp. The recent changes list holds at most 200 entries. Open incidents, approval receipts, Docker lifecycle events and backup files are outside these limits.
+The reading limit applies separately to resource samples, hardware readings and monitor heartbeats. The collector expires complete groups of readings with the same timestamp. The recent changes list holds at most 200 entries. Open incidents, approval receipts, Docker lifecycle events and backup files are outside these limits.
 
 MCP can inspect `homelab_settings(target="monitoring", query="history")` and preview `homelab_preview(target="monitoring", values={"historyHours":6})`. In PowerShell use `.\Configure.ps1 -Preview @{historyHours=6}`. Check **Expiry** in the desktop review or `historyExpiry.rows` in the signed plan. Counts can change between preview and the next scan. **Restoring a limit cannot bring back expired data.** Clients submitting the previous eight settings preserve the current history limits. Saving with an older collector that lacks these controls resets them to defaults on upgrade.
 
@@ -1055,6 +1059,8 @@ Select PocketRisu or AWAC Gateway in **Containers** or **Verification** and choo
 Container details count readiness observations from full scans separately from Docker health. Unknown observations and partial refreshes are excluded. For MCP, pass an endpoint's `probeTarget` from `homelab_status` to `homelab_compose_review` as `target` without values. Check `probeCheck` before using `probeDraft`.
 
 ## Saved Compose preferences
+
+**Text editor** in a mapped base file or monitoring settings form edits the listed keys as a single draft. Use one `KEY=value` per line and keep each key once. **Apply draft** copies the validated values back into the form. Preview the file or settings changes there before approving a save. Blank lines and comments stay out of the resulting settings.
 
 Choose **Compose** and select a service. **Base file** compares supported literal preferences with the environment recorded when Docker created the container. A dash means no eligible comparison. Overrides and application-level settings can still differ.
 

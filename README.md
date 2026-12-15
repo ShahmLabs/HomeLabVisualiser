@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.276
+# Homelab Visualizer 0.277
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -572,6 +572,24 @@ Open the owner to compare saved overrides with Docker's creation values. The edi
 ### Deploy a managed Compose stack
 
 Docker previews can wait up to ten seconds for WUD’s managed update lock, then check all maintenance locks again. If the conflict persists, check **Operations → WUD updates** before retrying. Applying a change still requires immediate exclusive access.
+
+### Update an existing service
+
+Open **Compose → Deploy… → Existing**. Choose **From service** for a template of supported saved settings, paste a single-service override, or open a UTF-8 YAML or JSON file. Remove unchanged keys. Use the exact registered project and service names. Keep credentials out of the document.
+
+```yaml
+name: unowned-services
+services:
+  sonarr:
+    environment:
+      TZ: "UTC"
+```
+
+**Review file** checks the current service and Compose layers and previews a change to the registered file. The picker only reads the input document. The service keeps running. **Review recreation** also previews replacing a supported media container. Check the target, changes and interruption before approving. History can restore a verified change while its identity and file checks still match.
+
+Use supported literal environment preferences, health timings with integer retries, a restart policy on its own, or both `mem_limit` and `memswap_limit`. Quote string values including `"no"`. Only the four supported media applications can combine environment and timing changes or request recreation. Multiple services, image changes, commands, external inputs and unsupported fields are rejected. MCP uses `homelab_preview_existing_service(override, recreate=False)` with the same checks.
+
+### Deploy a managed stack
 
 Open **Compose → Deploy…**. Paste or open a UTF-8 YAML or JSON file. Importing a project without an `hv-` name creates a separate stack using `hv-` plus the project name or first service. Use the explicit `hv-` name for later updates. Standard TCP `published:target` and long-form published ports bind to `127.0.0.1` only. Long-form named volumes support `type: volume`, `source` and `target`. The original file is unchanged. Use **Override** for a second services mapping and **Inputs (.env)** for referenced non-secret preferences. Select **Review deployment**. Review the exact images, container changes and network in **Plan details**, then type the project name to enable deployment. Use **Saved stacks** to edit the merged configuration. Original files stay untouched.
 

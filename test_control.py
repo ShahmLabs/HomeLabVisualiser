@@ -379,6 +379,16 @@ class ComposeOverrides(unittest.TestCase):
         source = compose.bindings(self.docker())[self.target]["source"]
         self.draft = dict(target=self.target,source=source,version=0,values={"TZ":"Asia/Amman"})
 
+    def test_log_level_requires_known_service_and_image(self):
+        self.row[12] = ["LOG_LEVEL"]
+        self.row[18] = ["LOG_LEVEL=warn"]
+        self.assertEqual(compose.container_preferences(self.row),{})
+        self.row[1],self.row[3] = "/seerr","ghcr.io/seerr-team/seerr:latest"
+        self.row[6:8] = ["unowned-services","seerr"]
+        self.assertEqual(compose.container_preferences(self.row),{"LOG_LEVEL":"warn"})
+        self.row[3] = "other:latest"
+        self.assertEqual(compose.container_preferences(self.row),{})
+
     def test_wud_request_limits_require_the_reviewed_image_and_service(self):
         from environment import WUD_IMAGE
         key = "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY"

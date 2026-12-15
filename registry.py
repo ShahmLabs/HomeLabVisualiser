@@ -180,7 +180,7 @@ def environment(snapshot, index):
             if draft and draft.get("effective")==observed and status!="Stale":
                 row.update(adapter="compose",target=draft["target"],access="Draft")
                 if "fileValue" in draft:
-                    row.update(fileValue=draft["fileValue"],fileDiffers=draft["fileDiffers"])
+                    row.update(fileValue=draft["fileValue"],fileDiffers=draft["fileDiffers"],canRecreate=draft.get("canRecreate",False))
                     row["review"] |= draft["fileDiffers"]
                 for field in ("tracked","trackingStatus","replaced"):
                     if field in draft:
@@ -621,6 +621,10 @@ def read(db, docker, snapshot, variables_only=False):
                     if key in item.get("fileValues",{}):
                         row.update(fileValue=item["fileValues"][key],fileDiffers=key in item["fileDifferences"])
                         row["impact"] = "Edit the saved Compose file or stage a draft. Docker keeps its current value until recreation."
+                        row["canRecreate"] = (key in ("TZ","S6_VERBOSITY") and target.startswith("compose/unowned-services/")
+                                              and target.split("/")[-1] in deployment.MEDIA_MODELS)
+                        if row["canRecreate"]:
+                            row["impact"] = "Save for later or preview deployment to replace this service now. Requests may fail during restart."
                         if row["fileDiffers"]:
                             row["status"] = "File differs"
                     if key in staged:

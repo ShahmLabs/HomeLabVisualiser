@@ -1018,7 +1018,7 @@ def verify_flare_migration(db,row,paths,original,model):
         set_probe(spec["healthcheck"],schedule)
     spec.update(container_name="local-flaresolverr",restart="unless-stopped")
     env = spec["environment"]
-    for key,initial in (("TZ","Asia/Amman"),("LANG","C.UTF-8")):
+    for key,initial in (("TZ","Asia/Amman"),("LANG","C.UTF-8"),("LOG_LEVEL","info")):
         matches = [i for i,line in enumerate(env) if line.partition("=")[0]==key]
         if len(matches)!=1 or env[matches[0]].partition("=")[2] not in PREFERENCES[key]:
             raise ValueError

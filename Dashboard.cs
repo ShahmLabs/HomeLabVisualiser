@@ -1345,7 +1345,7 @@ partial class Dashboard : Form {
                 status=="Matches"?"Map matches":status=="Mismatch"?"Map differs":"Unverified";
             if(adapter=="compose" && n.Yes("review") && status!="Source changed") status=n.Str("trackingStatus",status);
             Row(n.Str("target")+"/"+key,n,adapter=="watch"?n.Str("owner"):latency?DisplayName(n.Str("owner")).Replace(" | "," · "):adapter=="path"?"Search path (PATH)":LabelFor(key),DisplayName(owner),
-                SettingValue(n,field),basis,status,n.Str("access"));
+                SettingValue(n,field),basis,status,SettingAccess(n));
         }
         grid.Columns[5].Visible=!monitoring && !assistant && (!latency || entries.Any(n=>n.Str("access")!="Edit"));
         grid.Columns[3].Visible=!assistant && (!monitoring || entries.Any(n=>!n.ContainsKey("effective")));
@@ -1476,7 +1476,7 @@ partial class Dashboard : Form {
                 int count=n.Map("desired").Count;
                 string policy=n.Str("policy");
                 string values=String.Join("  ·  ",n.Map("observed").OrderByDescending(v=>v.Key=="TZ").Select(v=>
-                    (v.Key=="S6_VERBOSITY"?"s6":v.Key=="AIO_LOG_LEVEL" || v.Key=="PHOTOPRISM_LOG_LEVEL"?"Log":
+                    (v.Key=="S6_VERBOSITY"?"s6":v.Key=="LOG_LEVEL" || v.Key=="AIO_LOG_LEVEL" || v.Key=="PHOTOPRISM_LOG_LEVEL"?"Log":
                      v.Key.StartsWith("PHOTOPRISM_")?"Workers":v.Key.StartsWith("WUD_REGISTRY_")?LabelFor(v.Key).Replace(" requests",""):v.Key)+" "+v.Value));
                 int saved=n.Map("fileValues").Count;
                 Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,

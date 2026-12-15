@@ -39,6 +39,7 @@ PREFERENCES = {
     "TZ": ("Asia/Amman", "UTC", "Etc/UTC"),
     "LANG": ("C", "C.UTF-8", "en_US.UTF-8"),
     "S6_VERBOSITY": ("0", "1", "2", "3"),
+    "LOG_LEVEL": ("info", "warn", "error"),
     "AIO_LOG_LEVEL": ("warn", "info", "error"),
     **PHOTO_OPTIONS,
     **WUD_LIMITS,
@@ -58,6 +59,10 @@ def preferences(keys, matches, choices=PREFERENCES):
 
 def container_preferences(row):
     values = preferences(row[12],row[18])
+    if "LOG_LEVEL" in values and (row[1],row[3],row[6],row[7]) not in (
+            ("/seerr","ghcr.io/seerr-team/seerr:latest","unowned-services","seerr"),
+            ("/flaresolverr","ghcr.io/flaresolverr/flaresolverr:latest","standalone-migration","flaresolverr")):
+        values.pop("LOG_LEVEL")
     if (row[1],row[2],row[6],row[7]) != ("/wud",WUD_IMAGE,"wud","wud"):
         for key in WUD_LIMITS:
             values.pop(key,None)

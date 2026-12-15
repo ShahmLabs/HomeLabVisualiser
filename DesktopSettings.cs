@@ -56,8 +56,12 @@ partial class Dashboard {
                 group.Count().ToString(),String.Join(", ",scopes),OwnerAccess(group),issues.Length>0?String.Join(", ",issues):"—");
         }
     }
+    static string SettingAccess(Obj n) {
+        if(!n.ContainsKey("fileValue")) return n.Str("access","Read only");
+        return n.Yes("canRecreate")?"File + deploy":"File + draft";
+    }
     static string OwnerAccess(IEnumerable<Obj> group) {
-        var controls=group.Select(n=>n.Str("access","Read only")).Where(a=>a!="Read only").ToArray();
+        var controls=group.Select(n=>n.ContainsKey("fileValue")?"Edit":n.Str("access","Read only")).Where(a=>a!="Read only").ToArray();
         if(controls.Length==0) return "Read only";
         int edits=controls.Count(a=>a=="Edit"), previews=controls.Count(a=>a=="Preview");
         if(edits==controls.Length) return edits+" editable";
@@ -1664,6 +1668,7 @@ partial class Dashboard {
             case "TZ":return "Time zone";
             case "LANG":return "Language and locale";
             case "S6_VERBOSITY":return "s6 log verbosity";
+            case "LOG_LEVEL":return "Log level";
             case "AIO_LOG_LEVEL":return "AIO log level";
             case "PHOTOPRISM_WORKERS":case "PHOTOPRISM_INDEX_WORKERS":return "Indexing workers";
             case "PHOTOPRISM_LOG_LEVEL":return "Log level";

@@ -788,10 +788,10 @@ partial class Dashboard {
             state=n.Map("result").Map("startup").Str("status")=="Failed"?"Startup failed":row.cells[3];
         }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
-        else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+n.Str("access","Read only"); state=row.cells.Last(); }
+        else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+SettingAccess(n); state=row.cells.Last(); }
         else if(page=="Settings") {
             context=(variableOwner!="" && nodes.ContainsKey(variableOwner)?ComponentName(nodes.Map(variableOwner))+"    ·    ":"")+
-                (n.Str("adapter")=="awac"?"AWAC    ·    "+n.Str("scope"):row.cells[1])+"    ·    "+n.Str("access");
+                (n.Str("adapter")=="awac"?"AWAC    ·    "+n.Str("scope"):row.cells[1])+"    ·    "+SettingAccess(n);
             state=n.Str("status");
         }
         else if(component) {
@@ -962,7 +962,8 @@ partial class Dashboard {
                         if(n.Str("imageComparison")=="Overrides image") show("Origin","The container overrides the image default.");
                         if(n.Map("gaps").Count>0) show("Missing evidence",Val(n.Get("gaps")));
                         if(n.Items("declarations").Length==0) show("Source","No declaration found in the inspected files.");
-                        if(n.Str("access")=="Draft") show("To apply","The stack owner must recreate the service.");
+                        if(n.Str("access")=="Draft") show("To apply",n.Yes("canRecreate")?
+                            "Choose Edit file, then Preview deployment to replace this service.":"The stack owner must recreate the service.");
                     } else if(n.ContainsKey("path")) {
                         show("Value source",n.Str("effectiveSource"));
                         show("Precedence",n.Str("precedence"));

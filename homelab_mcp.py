@@ -689,7 +689,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
             continue
         row = fields(r,"adapter target owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
         if "fileValue" in r:
-            row.update(fields(r,"fileValue fileDiffers"))
+            row.update(fields(r,"fileValue fileDiffers canRecreate"),fileTarget=r["target"])
         if r["adapter"]=="config" or r["adapter"]=="restart" and r.get("basePolicy"):
             row["fileTarget"] = "compose/"+r["target"].split("/",1)[1]
         if r["adapter"]=="awac":
@@ -767,7 +767,7 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed fileValue fileDiffers desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt"),**identity))
+            rows.append(dict(fields(r,"key owner source observedAt status access inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt"),**identity))
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 

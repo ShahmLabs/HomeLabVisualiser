@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor, wait
 import _winapi
+import base64
 from contextlib import closing
 from datetime import datetime
 from functools import lru_cache, partial
@@ -469,6 +470,28 @@ def collect():
             stopping.wait(15)
 
 
+def save_note(db,request):
+    uid,version,sealed = (request.get(k) for k in ("uid","version","sealed"))
+    if (set(request)!={"uid","version","sealed"} or not isinstance(uid,str) or ":" not in uid or not 1<=len(uid)<=1024
+            or not isinstance(version,str) or not isinstance(sealed,str) or len(sealed)>10240):
+        raise ValueError("Invalid component note")
+    if sealed and not base64.b64decode(sealed,validate=True).startswith(bytes.fromhex("01000000d08c9ddf0115d1118c7a00c04fc297eb")):
+        raise ValueError("Expected a Windows-protected note")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute("SELECT version FROM component_notes WHERE uid=?",(uid,)).fetchone()
+        if version!=(current[0] if current else ""):
+            raise ValueError("Note changed elsewhere. Copy your edits and reopen Notes.")
+        if not sealed:
+            db.execute("DELETE FROM component_notes WHERE uid=?",(uid,))
+            return {"version":""}
+        if not current and db.execute("SELECT count(*) FROM component_notes").fetchone()[0]>=1000:
+            raise ValueError("Remove an old note first. Limit 1,000.")
+        version = secrets.token_hex(16)
+        db.execute("INSERT OR REPLACE INTO component_notes VALUES(?,?,?)",(uid,version,sealed))
+    return {"version":version}
+
+
 def save_view(db, request):
     name = request.get("name")
     if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
@@ -644,7 +667,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/assistant/preview", "/api/assistant/apply",
-                             "/api/acknowledge", "/api/stop", "/api/views", "/api/profiles", "/api/verification",
+                             "/api/acknowledge", "/api/stop", "/api/notes", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/profiles", "/api/deploy/preview", "/api/deploy/apply",
                              "/api/power/preview", "/api/power/apply",
@@ -674,7 +697,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size = int(self.headers.get("Content-Length", "0"))
             limit = (65536 if self.path in ("/api/config/preview","/api/config/apply","/api/deploy/profiles","/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
-                     16384 if self.path in ("/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
+                     16384 if self.path in ("/api/notes","/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
             request = json.loads(self.rfile.read(size))
@@ -849,6 +872,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/windows/apply":
                     result = control.apply(db, request)
                     reload_settings.set()
+                elif self.path == "/api/notes":
+                    result = save_note(db,request)
                 elif self.path == "/api/views":
                     result = save_view(db, request)
                 elif self.path == "/api/profiles":
@@ -874,7 +899,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.send_error(403)
-        if self.path in ("/api/topology", "/api/alerts", "/api/settings", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
+        if self.path in ("/api/topology", "/api/alerts", "/api/settings", "/api/notes", "/api/views", "/api/activity", "/api/windows", "/api/windows/path", "/api/environment",
                          "/api/media", "/api/history", "/api/compose", "/api/profiles", "/api/verification", "/api/windows/path/tools",
                          "/api/backups", "/api/startup", "/api/schedules", "/api/maintenance", "/api/registry", "/api/deploy"):
             if not self.authorized():
@@ -930,6 +955,9 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(json.dumps(audit.history(db)).encode())
                     if self.path == "/api/profiles":
                         return self.respond(json.dumps(dict(profiles=profiles(db))).encode())
+                    if self.path == "/api/notes":
+                        notes = {uid:dict(version=v,sealed=s) for uid,v,s in db.execute("SELECT uid,version,sealed FROM component_notes")}
+                        return self.respond(json.dumps(dict(notes=notes)).encode())
                     if self.path == "/api/views":
                         rows = db.execute("SELECT name,body FROM views ORDER BY name COLLATE NOCASE")
                         return self.respond(json.dumps([dict(name=k, **json.loads(v)) for k,v in rows]).encode())

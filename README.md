@@ -138,6 +138,10 @@ The first interactive launch starts the full tour inside the dashboard. Use the 
 
 Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends and open incidents. Select Inspect for a summary. Ctrl+Tab switches between available detail tabs. Use Connections to inspect neighbors and Evidence for exact identifiers. In Settings, Source includes stored and desired values even when they match the effective value. Select a container for its CPU and memory or a monitor for latency. The default chart ranges are 15m, 1h, 6h and 24h. Hover over the plot to read exact values at the same local time on both resource charts. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
+Open a component’s **Notes** tab to record its owner, recovery steps or other local context. **Ctrl+S** saves up to 1,024 characters. Clear the text and choose **Delete note** to remove it. **Ctrl+P** searches component notes and saved view notes locally. Search for `notes` to find notes on components that disappeared. A new container ID gets its own note, even if its name matches an older container.
+
+Windows protects each note for the current user before it reaches the collector. Up to 1,000 notes are stored in the inventory and included in encrypted recovery copies. Notes stay separate from saved views, AI evidence, MCP results, topology exports and diagnostics. Keep credentials out of notes.
+
 Choose **Find** or press **Ctrl+P** from any dashboard page. Type a service, variable, setting or Operations view. Results match all search words, including exact names and keys. For example, `radarr rss` selects the correct schedule in Settings. Use Up and Down to choose, Enter to open or Esc to cancel. Results include up to 60 matches. The first search in each dialog reads setting names from the current Settings page or requests the local registry once.
 
 In **Containers**, select **Manage**, right-click a row or press **Shift+F10** on the grid. **All settings** shows the RAM alert, media preferences and Compose fields bound to that exact Docker ID. Open **AI brief** from the same menu or press **Ctrl+I**. Environment uses the same ID. A replacement container needs a new selection. Choose All owners or press Esc with the filter empty to leave this scope.
@@ -1166,7 +1170,8 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 | GET /api/activity | Docker stream state, checkpoint, recent events with delayMs, retained notices and AI counters. CLI -Activity |
 | POST /api/brief | Supply id. Returns scoped facts, checks, provenance and fingerprint |
 | POST /api/explain | Supply id, fingerprint, topic, endpoint, model, digest and optional refresh. Topics are health, resources, dependencies, operations, configuration, faster and lighter. Endpoint is loopback or https |
-| GET /api/views | Local bookmarks and operator notes |
+| GET /api/views | Local bookmarks and view notes |
+| GET, POST /api/notes | Windows-protected component notes with revision checks |
 | POST /api/views | Save name, uid, query, kind, health, provider and note as strings. To remove use name and remove set to true |
 | POST /api/acknowledge | Supply id and opened from the incident record |
 | POST /api/stop | Supply stop set to HomelabVisualizer to stop only this instance |

@@ -1555,6 +1555,7 @@ partial class Dashboard {
                     kind=="controller" || kind=="model" || kind=="certificate") OperationDetail(f,add,data);
                 if(evidence.RowCount==0) add("Source",Board);
             }
+            if(component && !training) NotePage(f,id,ComponentName(node));
             if(summary.RowCount==0) show("Details","No additional fields were reported.");
             if(openTab!=null) f.Shown+=delegate {
                 var tab=f.Controls.OfType<Button>().FirstOrDefault(b=>b.Tag is Table && b.Text==openTab);

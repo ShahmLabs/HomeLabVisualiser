@@ -118,6 +118,20 @@ class InventoryTests(unittest.TestCase):
     def collect(self, probe):
         return json.loads(scan(self.db, {"Docker": probe}))
 
+    def test_component_notes_reject_stale_writes_and_stay_out_of_topology(self):
+        import server,settings
+        note = dict(uid="service:sample",version="",sealed="private note")
+        with self.assertRaises(ValueError):
+            server.save_note(self.db,note)
+        note["sealed"] = "AQAAANCMnd8BFdERjHoAwE/Cl+sAAAAA"
+        saved = server.save_note(self.db,note)
+        self.assertNotIn(note["sealed"],cached_snapshot(self.db).decode())
+        self.assertTrue(settings.recovery_marks(self.db)["Component notes"])
+        with self.assertRaisesRegex(ValueError,"changed elsewhere"):
+            server.save_note(self.db,dict(note,sealed=""))
+        server.save_note(self.db,dict(note,sealed="",**saved))
+        self.assertIsNone(self.db.execute("SELECT uid FROM component_notes").fetchone())
+
     def test_verification_expires_and_never_transfers_to_a_new_container(self):
         from pathlib import Path
         from unittest.mock import patch

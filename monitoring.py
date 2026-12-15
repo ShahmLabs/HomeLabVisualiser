@@ -51,6 +51,7 @@ def initialize(db):
             name TEXT, change TEXT
         );
         CREATE TABLE IF NOT EXISTS views(name TEXT PRIMARY KEY, body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS component_notes(uid TEXT PRIMARY KEY, version TEXT NOT NULL, sealed TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS verification(
             id INTEGER PRIMARY KEY AUTOINCREMENT, checked REAL, version INTEGER, results TEXT
         );

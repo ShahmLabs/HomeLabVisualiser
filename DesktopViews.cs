@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows.Forms;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
@@ -11,10 +13,95 @@ partial class Dashboard {
         public int priority;
         public Action open;
     }
+    static Obj ReadNote(string id,Obj row) {
+        if(row.Count==0) return new Obj();
+        var data=ProtectedData.Unprotect(Convert.FromBase64String(row.Str("sealed")),Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser);
+        return Json.Parse(Encoding.UTF8.GetString(data));
+    }
+    void NotePage(Form f,string id,string name) {
+        var tab=DetailPage(f,"Notes");
+        tab.TabStop=false;
+        var panel=new Panel {Visible=false,BackColor=Surface};
+        var edit=new TextBox {AccessibleName="Operator note",Multiline=true,AcceptsReturn=true,MaxLength=1024,
+            ScrollBars=ScrollBars.Vertical,ReadOnly=true};
+        var info=Caption("Reading note…",Small,Hint);
+        var save=ActionButton("Save note"); save.Enabled=false; Accent(save);
+        panel.Controls.AddRange(new Control[]{edit,info,save});
+        f.Controls.Add(panel); panel.BringToFront();
+        string original="",version="";
+        bool loaded=false,saving=false;
+        Action state=delegate {
+            save.Enabled=loaded && !saving && edit.Text!=original;
+            save.Text=edit.Text.Trim()=="" && version!=""?"Delete note":"Save note";
+        };
+        tab.VisibleChanged+=async delegate {
+            panel.Visible=tab.Visible;
+            if(!tab.Visible) return;
+            panel.Bounds=tab.Bounds;
+            edit.SetBounds(0,0,panel.Width,panel.Height-D(54));
+            info.SetBounds(0,panel.Height-D(44),panel.Width-D(150),D(44));
+            save.SetBounds(panel.Width-D(132),panel.Height-D(40),D(132),D(36));
+            if(loaded) return;
+            try {
+                var row=(await Api("notes")).Map("notes").Map(id);
+                if(f.IsDisposed || loaded) return;
+                version=row.Str("version");
+                edit.Text=original=ReadNote(id,row).Str("text");
+                loaded=true; edit.ReadOnly=false; state();
+                info.ForeColor=Hint;
+                info.Text="Private to this Windows account. Keep credentials out of notes.";
+                if(tab.Visible) edit.Focus();
+            } catch(Exception) {
+                if(!f.IsDisposed) { info.ForeColor=Amber; info.Text="Note unavailable. Check your Windows account and collector."; }
+            }
+        };
+        edit.TextChanged+=delegate {
+            state();
+            if(loaded) { info.ForeColor=Hint; info.Text=edit.Text.Length+" / 1,024    ·    Ctrl+S to save"; }
+        };
+        edit.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(e.Control && e.KeyCode==Keys.S) { e.SuppressKeyPress=true; save.PerformClick(); }
+        };
+        save.Click+=async delegate {
+            string text=edit.Text.Trim()==""?"":edit.Text;
+            if(text=="" && version!="" && MessageBox.Show(f,"Delete this component note?","Operator note",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+            saving=true; edit.ReadOnly=true; state();
+            try {
+                string data=text==""?"":Convert.ToBase64String(ProtectedData.Protect(
+                    Encoding.UTF8.GetBytes(Json.Encode(new {name=name.Length>120?name.Substring(0,120):name,text})),
+                    Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser));
+                var result=await Api("notes",new {uid=id,version,@sealed=data});
+                if(f.IsDisposed) return;
+                version=result.Str("version"); edit.Text=original=text;
+                info.ForeColor=Sea; info.Text=text==""?"Note removed":"Saved to this Windows account";
+            } catch(Exception ex) {
+                if(!f.IsDisposed) { info.ForeColor=Amber; info.Text=ex is ApiError?ex.Message:"Save unconfirmed. Copy your edits and reopen Notes."; }
+            } finally {
+                saving=false;
+                if(!f.IsDisposed) { edit.ReadOnly=false; state(); }
+            }
+        };
+        f.FormClosing+=delegate(object sender,FormClosingEventArgs e) {
+            if(e.CloseReason!=CloseReason.UserClosing) return;
+            if(saving || (loaded && edit.Text!=original && MessageBox.Show(f,"Discard your unsaved note changes?","Operator note",
+                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)) e.Cancel=true;
+        };
+    }
+    void OpenNote(string id,string label) {
+        if(nodes.ContainsKey(id)) {
+            Navigate("Inventory",selectId:id);
+            if(Selected!=null && Selected.id==id) { Inspect(Selected,"Notes"); return; }
+        }
+        using(var sheet=Details("Operator note",label,"Saved component is no longer in inventory.","","Inventory")) {
+            NotePage(sheet,id,label);
+            sheet.ShowDialog(this);
+        }
+    }
     void QuickFind() {
         using(var f=Sheet("Find in Homelab",469,topic:"Inventory")) {
             f.ClientSize=new Size(D(690),D(469));
-            var query=new TextBox {AccessibleName="Find a component, variable, setting or view",MaxLength=128,Font=Section};
+            var query=new TextBox {AccessibleName="Find a component, note, variable, setting or view",MaxLength=128,Font=Section};
             query.SetBounds(D(20),D(18),D(650),D(32));
             var list=ReviewTable("Search results");
             list.SetBounds(D(20),D(61),D(650),D(334));
@@ -112,9 +199,31 @@ partial class Dashboard {
                 } else return;
                 e.SuppressKeyPress=true;
             };
-            f.Shown+=delegate {
-                SendMessage(query.Handle,0x1501,(IntPtr)1,"Find a component, variable, setting or view");
+            f.Shown+=async delegate {
+                SendMessage(query.Handle,0x1501,(IntPtr)1,"Find a component, note, variable, setting or view");
                 render(); query.Focus();
+                try {
+                    var notes=(await Api("notes")).Map("notes");
+                    if(!f.Visible) return;
+                    foreach(var p in notes) {
+                        string id=p.Key;
+                        Obj note;
+                        try { note=ReadNote(id,(Obj)p.Value); }
+                        catch(CryptographicException) { continue; }
+                        string label=nodes.ContainsKey(id)?ComponentName(nodes.Map(id)):note.Str("name");
+                        add(2,label,nodes.ContainsKey(id)?"Operator note":"Note · Missing component",
+                            "notes "+note.Str("text"),()=>OpenNote(id,label));
+                    }
+                    var saved=await Api("views");
+                    if(!f.Visible) return;
+                    foreach(var view in saved.Rows("views")) {
+                        string title=view.Str("name");
+                        add(2,title,"Saved view","notes "+view.Str("note"),()=>ViewPicker(title));
+                    }
+                    if(!list.Focused && query.Text!="" && (list.CurrentCell==null || list.CurrentCell.RowIndex==0)) render();
+                } catch(Exception) {
+                    if(f.Visible) info.Text="Notes unavailable. Other results are still searchable.";
+                }
             };
             f.ShowDialog(this);
         }
@@ -265,7 +374,8 @@ partial class Dashboard {
         if(row.searchable==null) row.searchable=String.Join(" ",row.cells)+" "+owners.Str(row.id)+" "+row.id+" "+Json.Encode(row.record)+" "+row.record.Str("name");
         return row.searchable.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
     }
-    void ViewPicker() {
+    void ViewPicker() { ViewPicker(""); }
+    void ViewPicker(string initial) {
         using(var f=Sheet("Inventory views",514,topic:"Saved views")) {
             var list=new ListBox {AccessibleName="Saved views",IntegralHeight=false,BorderStyle=BorderStyle.FixedSingle};
             list.SetBounds(D(21),D(20),D(547),D(113)); f.Controls.Add(list);
@@ -342,11 +452,11 @@ partial class Dashboard {
                     if(sender==remove) await Api("views",new {remove=true,name=selected().Str("name")});
                     var data=await Api("views");
                     if(!f.Visible) return;
-                    string added=sender==save?name.Text.Trim():"";
+                    string added=sender==save?name.Text.Trim():sender==f?initial:"";
                     list.Items.Clear(); list.Items.Add("Current selection");
                     saved=data.Rows("views").ToArray();
                     foreach(var item in saved) list.Items.Add(item.Str("name"));
-                    list.SelectedIndex=added==""?0:Math.Max(0,list.Items.IndexOf(added));
+                    list.SelectedIndex=added==""?0:1+Array.FindIndex(saved,v=>v.Str("name")==added);
                 } catch(Exception ex) {
                     if(!f.Visible) return;
                     info.ForeColor=Amber; info.Text=ex is ApiError?ex.Message:"Cannot verify saved views. Reopen to check.";

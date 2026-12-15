@@ -83,8 +83,13 @@ class InventoryTests(unittest.TestCase):
         report = verification.report(self.db,root,snapshot)
         self.assertEqual(report["checks"]["container:first"]["status"],"Unknown")
         refreshed = self.collect(probes["Docker"])
-        self.assertIn("restartWindow",refreshed["sources"]["Docker"]["nodes"]["container:first"])
+        node = refreshed["sources"]["Docker"]["nodes"]["container:first"]
+        self.assertIn("restartWindow",node)
+        node.update(restartTarget="api",mappedRuntime=True,powerActions=["restart"],powerBlocker="peer")
         self.assertNotIn("invalid",verification.report(self.db,root,refreshed)["checks"]["container:first"])
+        node["health"] = "unhealthy"
+        self.assertEqual(verification.report(self.db,root,refreshed)["checks"]["container:first"]["invalid"],
+                         "State or identity changed")
         row[13] += 1
         restarted = self.collect(probes["Docker"])
         self.assertEqual(verification.report(self.db,root,restarted)["checks"]["container:first"]["invalid"],"State or identity changed")

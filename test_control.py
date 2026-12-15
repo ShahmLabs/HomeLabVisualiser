@@ -814,6 +814,7 @@ class ComposeDeployment(unittest.TestCase):
 
     def test_postgres_init_binds_credential_revision_and_image_without_serializing_password(self):
         db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
         control.initialize(db)
         service = {"image":"postgres:19","user":"999:999","x-homelab-init":"postgres",
                    "volumes":["store:/var/lib/postgresql"],"healthcheck":{"test":["CMD","pg_isready","-h","127.0.0.1"]}}

@@ -10,7 +10,7 @@ from math import ceil
 
 import control
 from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
-from discovery import UX_TASK, UX_PROGRAM
+from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip
 from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
 
@@ -575,7 +575,7 @@ def record(db, source, current, settings, old, docker=None):
                     node["failureReason"] = reason[0]
                     symptom += " · "+reason[0]
             elif node["kind"] == "execution":
-                if node["state"] == "Action returned zero":
+                if node["state"] in ("Action returned zero","Skipped · recent scan"):
                     symptom = None
                 elif node["state"] in ("Action needs review", "Terminated", "Start failed"):
                     symptom = "Scheduler · " + node["state"]
@@ -652,6 +652,8 @@ def record_incidents(db,source,current,observations,now,docker=None,limit=None):
                               VALUES(?,?,?,?,?,?)""", (source, uid, name, symptom, now, now))
         elif incident:
             outcome = "Recovered"
+            if source=="Events" and current["nodes"].get(uid,{}).get("state")=="Skipped · recent scan":
+                outcome = "Skipped · recent scan"
             if source=="Windows" and uid.startswith("disk:"):
                 previous = db.execute("SELECT symptom FROM incidents WHERE id=?", (incident,)).fetchone()[0]
                 if previous != f"Under {limit}% free space":
@@ -1297,7 +1299,8 @@ def task_runs(current, old, windows=None):
     current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
     timeline = current["records"]
     known = {n["name"] for n in (windows or {}).get("nodes",{}).values() if n.get("kind")=="task"}
-    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx"),(WUD_GUARD,"guard"),(UX_TASK,"notification")):
+    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx"),(WUD_GUARD,"guard"),
+                        (UX_TASK,"notification"),(DEFENDER_TASK,"defender")):
         # The WUD guard can be hidden from the standard account while its events remain readable.
         if name==UX_TASK:
             if not old.get("notificationRecords") and not any(e["task"]==name for e in timeline):
@@ -1321,7 +1324,7 @@ def task_runs(current, old, windows=None):
             updates.update((e["record"],e) for e in old.get("upgradeRecords",[]) if e["at"]>=cutoff)
         updates.update((e["record"],e) for e in backfill)
         updates.update((e["record"],e) for e in timeline if e["task"]==name and
-                       not updates.get(e["record"],{}).get("notificationLaunch"))
+                       not (updates.get(e["record"],{}).get("notificationLaunch") or updates.get(e["record"],{}).get("defenderScan")))
         current[prefix+"Records"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
         current[prefix+"Refresh"] = retry
         timeline = [e for e in timeline if e["task"]!=name]+current[prefix+"Records"]
@@ -1345,6 +1348,8 @@ def task_runs(current, old, windows=None):
         code = event["event"]
         run["events"].append(dict(at=event["at"], record=event["record"], result=event["result"],
                                   label=TASK_EVENTS[code]))
+        if event.get("defenderScan"):
+            run["events"][-1]["defenderScan"] = True
         if event.get("notificationLaunch"):
             run["events"][-1]["notificationLaunch"] = True
         if code == 100:
@@ -1372,6 +1377,20 @@ def task_runs(current, old, windows=None):
             else:
                 run["outcome"] = "Clock discrepancy"
         current["runs"].setdefault(run["task"], []).append(run)
+    for run in current["runs"].get(DEFENDER_TASK,[]):
+        events = run["events"]
+        if (run["outcome"]!="Action needs review" or "durationMs" not in run
+                or [e["label"] for e in events if e["label"] not in TRIGGERS.values()] !=
+                   [TASK_EVENTS[i] for i in (100,200,201,102)]):
+            continue
+        start,finish = [e for e in events if e["label"] in (TASK_EVENTS[200],TASK_EVENTS[201])]
+        if not finish.get("defenderScan") or not run["start"]<=start["at"]<=finish["at"]<=run["end"]:
+            continue
+        prior = next((r for r in old.get("runs",{}).get(DEFENDER_TASK,[])
+                      if r["correlation"]==run["correlation"] and r["events"]==events),{})
+        evidence = prior.get("defenderSkip") or defender_skip(start["at"],finish["at"])
+        if evidence:
+            run.update(outcome="Skipped · recent scan",defenderSkip=evidence)
     records = current.pop("syncRecords")
     if records is not None:
         runs = current["runs"].get(SYNC_TASK,[])

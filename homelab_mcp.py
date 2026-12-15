@@ -796,7 +796,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
             continue
         identity = reference(uid+"\0"+run["correlation"])
         row = dict(runId=identity,review=review,selectedForCheck=run["correlation"]==check.get("correlation"),
-                   holds=dict(Counter(h["category"] for h in holds)),**fields(run,"outcome trigger durationMs upgradeFailures upgradeChecks compaction"))
+                   holds=dict(Counter(h["category"] for h in holds)),**fields(run,"outcome trigger durationMs upgradeFailures upgradeChecks compaction defenderSkip"))
         if log:=run.get("hevc"):
             row["hevcLog"] = dict(at=log["at"]/1000,**fields(log,"label mediaTime speed"))
         if run.get("syncPasses"):

@@ -1326,6 +1326,28 @@ class InventoryTests(unittest.TestCase):
         notification_evidence(runs,other)
         self.assertNotIn("program",other)
 
+    def test_defender_skip_requires_matching_scan_and_reason(self):
+        from unittest.mock import patch
+        from discovery import DEFENDER_TASK, defender_skip
+        records = [dict(task=DEFENDER_TASK,record=i,event=kind,at=1000+i,run="job",
+                        result="2147942402" if kind==201 else None,defenderScan=kind==201)
+                   for i,kind in enumerate((100,200,201,102))]
+        action = lambda: dict(events=records[::-1],syncRecords=None)
+        begin = dict(event="1000",at=1001,scan="a",trigger="55",record=1)
+        stop = dict(event="1002",at=1002,scan="b",record=2,index="4",
+                    reason="Scheduled scan was skipped because the last successful scan was within the last 7 days")
+        with patch("discovery.event_records",return_value=[stop,begin]):
+            first = json.loads(scan(self.db,{"Events":action}))
+            self.assertIsNone(first["incidents"][0]["ended"])
+            stop["scan"] = "a"
+            result = json.loads(scan(self.db,{"Events":action}))
+            run = result["sources"]["Events"]["runs"][DEFENDER_TASK][0]
+            self.assertEqual(run["defenderSkip"]["stopRecord"],2)
+            self.assertEqual(run["events"][2]["result"],"2147942402")
+            self.assertEqual(result["incidents"][0]["outcome"],"Skipped · recent scan")
+            stop["reason"] = "Other interruption"
+            self.assertIsNone(defender_skip(1001,1002))
+
     def test_scheduler_xml_and_partial_failure_refresh(self):
         from discovery import task_event, SYNC_TASK
         from time import time

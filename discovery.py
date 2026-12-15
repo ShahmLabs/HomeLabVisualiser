@@ -1711,6 +1711,7 @@ def admission():
 
 
 SCHEDULER_LOG = "Microsoft-Windows-TaskScheduler/Operational"
+DEFENDER_TASK = r"\Microsoft\Windows\Windows Defender\Windows Defender Scheduled Scan"
 UX_TASK = r"\Microsoft\Windows\UpdateOrchestrator\USO_UxBroker"
 UX_PROGRAM = Path(r"C:\Windows\System32\MusNotification.exe")
 
@@ -1791,6 +1792,10 @@ def task_event(xml):
             and (fields.get("ActionName") or "").casefold() in (
                 r"%systemroot%\system32\musnotification.exe",str(UX_PROGRAM).casefold())):
         row["notificationLaunch"] = True
+    if (row["event"]==201 and task==DEFENDER_TASK and row["result"] in ("2","2147942402")
+            and re.fullmatch(r"C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\[\d.-]+\\MpCmdRun\.exe",
+                             fields.get("ActionName") or "", re.I)):
+        row["defenderScan"] = True
     if row["event"]==100 and task.casefold()==SYNC_TASK.casefold():
         context = (fields.get("UserContext") or "").casefold()
         if context in (r"nt authority\system","s-1-5-18"):
@@ -1806,14 +1811,17 @@ def task_event(xml):
 
 
 def scheduler_records(anchor,*,task=None):
-    # Keep the query and enumeration on one thread. Only the selected event fields leave this function.
-    api = ctypes.WinDLL("wevtapi",use_last_error=True)
-    api.EvtQuery.restype = wintypes.HANDLE
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
-    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD,UX_TASK):
+    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD,UX_TASK,DEFENDER_TASK):
         query += f"[EventData[Data[@Name='TaskName']='{task}']]"
-    handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
+    return event_records(SCHEDULER_LOG,query,task_event,20 if task else 500,anchor,allow_empty=bool(task))
+
+
+def event_records(channel,query,parse,limit,anchor=None,*,allow_empty=True):
+    api = ctypes.WinDLL("wevtapi",use_last_error=True)
+    api.EvtQuery.restype = wintypes.HANDLE
+    handle = wintypes.HANDLE(api.EvtQuery(None,channel,query,0x201))  # Channel path, newest first
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -1822,18 +1830,18 @@ def scheduler_records(anchor,*,task=None):
         event = wintypes.HANDLE()
         count,used,properties = wintypes.DWORD(),wintypes.DWORD(),wintypes.DWORD()
         deadline = time.monotonic()+18
-        for _ in range(20 if task else 500):
+        for _ in range(limit):
             if time.monotonic()>deadline:
                 raise TimeoutError("Scheduler read timed out")
             if not api.EvtNext(handle,1,ctypes.byref(event),2000,0,ctypes.byref(count)):
                 error = ctypes.get_last_error()
-                if error==259 and (rows or task):  # ERROR_NO_MORE_ITEMS
+                if error==259 and (rows or allow_empty):  # ERROR_NO_MORE_ITEMS
                     break
                 raise ctypes.WinError(error)
             try:
                 if not api.EvtRender(None,event,1,ctypes.sizeof(buffer),buffer,ctypes.byref(used),ctypes.byref(properties)):
                     raise ctypes.WinError(ctypes.get_last_error())
-                row = task_event(buffer.value)
+                row = parse(buffer.value)
             finally:
                 api.EvtClose(event)
             if row:
@@ -1843,6 +1851,34 @@ def scheduler_records(anchor,*,task=None):
         return rows
     finally:
         api.EvtClose(handle)
+
+
+def defender_skip(start,end):
+    def parse(xml):
+        root = XML.fromstring(xml)
+        system = root.find("{*}System")
+        fields = {e.get("Name"):e.text for e in root.findall("{*}EventData/{*}Data")}
+        created = datetime.fromisoformat(system.find("{*}TimeCreated").attrib["SystemTime"])
+        if not created.tzinfo:
+            raise ValueError("Undated scan event")
+        return dict(record=int(system.findtext("{*}EventRecordID")),at=int(created.timestamp()*1000),
+                    event=system.findtext("{*}EventID"),scan=fields.get("Scan ID"),
+                    trigger=fields.get("Scan Trigger Index"),reason=fields.get("Stop Reason"),
+                    index=fields.get("Stop Reason Index"))
+
+    channel = "Microsoft-Windows-Windows Defender/Operational"
+    query = "*[System[EventID=1000 or EventID=1002]]"
+    try:
+        rows = [r for r in event_records(channel,query,parse,40) if start<=r["at"]<=end]
+    except (OSError,ValueError,KeyError,XML.ParseError):
+        return None
+    if len(rows)!=2:
+        return None
+    stop,begin = rows
+    if (begin["event"]=="1000" and begin["trigger"]=="55" and begin["scan"] and begin["scan"]==stop["scan"]
+            and begin["at"]<=stop["at"] and stop["event"]=="1002" and stop["index"]=="4"
+            and stop["reason"]=="Scheduled scan was skipped because the last successful scan was within the last 7 days"):
+        return dict(startRecord=begin["record"],stopRecord=stop["record"],reason=stop["reason"])
 
 
 def task_events(anchor=None):

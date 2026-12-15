@@ -531,6 +531,11 @@ partial class Dashboard {
         if(n.Get("workerResult")!=null) add("Launcher script",n.Str("workerResult"));
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
+        var skip=runs[0].Map("defenderSkip");
+        if(skip.Count>0) {
+            add("Defender",skip.Str("reason"));
+            add("Defender records",skip.Str("startRecord")+" → "+skip.Str("stopRecord"));
+        }
         var latestLog=runs[0].Map("hevc");
         if(latestLog.Count>0) add("HEVC log",WorkerReading(latestLog,latestLog.Num("at")/1000));
         var events=DetailPage(f,"Timeline","Time","Event","Record","Result");

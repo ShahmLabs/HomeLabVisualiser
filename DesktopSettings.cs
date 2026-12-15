@@ -3111,7 +3111,25 @@ partial class Dashboard {
                 impact=(plan.Rows("userTools").Any()?"Tool changes use original user entry numbers.":"First confirmed user matches for checked tools stay the same.")+
                     " Machine entries come first. Other commands may change in new sessions.";
             } else if(plan.ContainsKey("folderPosition")) {
-                if(folder!=null) Fact(exact,"Folder",folder);
+                if(folder!=null) {
+                    changes.Columns[0].FillWeight=30;
+                    changes.Columns[1].Visible=false;
+                    changes.Columns[2].HeaderText="Folder to add";
+                    Fact(exact,"Folder",folder);
+                    var lines=new List<string>();
+                    string line="";
+                    foreach(char c in folder) {
+                        if(TextRenderer.MeasureText(line+c,changes.Font).Width>D(490)) {
+                            int split=line.LastIndexOf('\\')+1;
+                            if(split==0) split=line.Length;
+                            lines.Add(line.Substring(0,split));
+                            line=line.Substring(split);
+                        }
+                        line+=c;
+                    }
+                    lines.Add(line);
+                    folder=String.Join(Environment.NewLine,lines);
+                }
                 bool restoring=plan.Yes("restoreEntries");
                 var entries=PathEntries(plan.Map("before"),EnvironmentVariableTarget.User);
                 int index=(int)plan.Num("folderPosition")-1;

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.232
+# Homelab Visualizer 0.233
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -394,6 +394,8 @@ For Prowlarr, Sonarr, Radarr and Lidarr, **Compose file → Edit environment** o
 The deployment requires the reviewed service and network model, matching local image, healthy application, no queued commands, a checked scheduled backup within seven days and clear maintenance interlocks. Sonarr, Radarr and Lidarr also require empty download and import queues. Additional Compose layers must leave this service unchanged. If the creation hash differs, the original memory limits must reproduce it and current Docker limits must match the file. The service keeps its existing configuration directory. No image pull, build or dependency restart is requested. History can reverse a verified deployment if the replacement and sources still match. A failed check triggers conditional restoration. Ambiguous timeouts require inspection. Rollback cannot restore interrupted requests or application data changes.
 
 **Compose file → Edit health check** changes the interval, timeout, startup grace and retry count of existing checks in supported canonical files. Settings compares these with Docker. The probe command stays untouched. MCP accepts individual settings under `probes/project/service` through `homelab_preview`. Durations use seconds such as `30s` and the retry count is a string. For Prowlarr, Sonarr, Radarr and Lidarr, choose **Preview deployment** while the file and Docker timings match. This replaces the selected service and briefly interrupts requests. MCP accepts all four timings together via `homelab_preview_compose_file` with `recreate=true`. Choose **Preview file** to save for the next recreation instead.
+
+WUD, its event watcher, Redis, PostgreSQL, both RustDesk services, CoreDNS and Uptime Kuma now support memory edits when the deployment map matches Docker and a single verified layer defines both limits. Kuma uses its security override. Only the two RustDesk services offer 64 MiB for compatibility with their current limits.
 
 For supported containers, choose **Compose file → Edit memory limits** or open **Settings** and select the container. The second limit includes RAM and swap together. **Preview file** saves limits for a future recreation. **Preview Docker** changes the running container only and can apply the saved values directly. Both require approval. Existing RAM alerts pause if the running cap changes. To restore, open History while the container and source still match.
 

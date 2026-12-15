@@ -1099,6 +1099,13 @@ class InventoryTests(unittest.TestCase):
             discovery.user_package_versions([dict(upgradeFailures=[item])])
             self.assertNotIn("userVersion",item)
             self.assertEqual(item["target"],"1.2")
+            item["code"] = "0x8A150057"
+            with patch.object(discovery,"portable_link_conflicts",side_effect=[{"tool.exe":"Other.Tool"},{}]):
+                discovery.user_package_versions([dict(upgradeFailures=[item])])
+                self.assertEqual(item["result"],"Shared aliases")
+                discovery.user_package_versions([dict(upgradeFailures=[item])])
+                self.assertNotIn("linkConflicts",item)
+                self.assertEqual(item["result"],"Removal failed")
 
     def test_hevc_pause_requires_unique_run_and_does_not_expose_log_text(self):
         from datetime import datetime

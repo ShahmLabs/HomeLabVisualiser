@@ -1444,6 +1444,8 @@ def execution_evidence(current, old, windows):
             issue = f"WinGet · {count} failed upgrade"+("s" if count!=1 else "")
             if all(f["code"]=="0x8A15007D" for f in failures):
                 issue = f"WinGet · {count} user package"+("s" if count!=1 else "")+" blocked by elevation"
+            if len(failures)==1 and failures[0].get("linkConflicts"):
+                issue = "WinGet · "+failures[0]["package"]+" removal failed · shared command aliases"
             current["nodes"][uid]["upgradeIssue"] = issue
         if task:
             current["edges"].append(dict(a=uid,b=task,relation="execution of"))

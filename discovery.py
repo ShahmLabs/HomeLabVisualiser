@@ -11,6 +11,7 @@ import stat
 import re
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import threading
 from subprocess import SubprocessError
@@ -460,6 +461,44 @@ def upgrade_versions(lines,failures):
             item["previous"],item["target"] = pairs[0]
 
 
+def portable_link_conflicts(package):
+    root = Path.home()/"AppData/Local/Microsoft/WinGet"
+    suffix = "_Microsoft.Winget.Source_8wekyb3d8bbwe"
+    folder = root/"Packages"/(package+suffix)
+    catalog = folder/(folder.name+".db")
+    links = root/"Links"
+    conflicts = {}
+    try:
+        if (not catalog.is_file() or catalog.stat().st_size>2**20 or
+                catalog.resolve(strict=True)!=catalog or links.resolve(strict=True)!=links):
+            return {}
+        db = sqlite3.connect(catalog.as_uri()+"?mode=ro&immutable=1",uri=True)
+        try:
+            db.execute("PRAGMA trusted_schema=OFF")
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='portable'").fetchone():
+                return {}
+            rows = db.execute("SELECT filepath,symlinktarget FROM portable WHERE filetype=3 LIMIT 32").fetchall()
+        finally:
+            db.close()
+        for path,target in rows:
+            link = Path(path)
+            if (link.parent!=links or not re.fullmatch(r"[\w.-]{1,80}\.exe",link.name,re.ASCII|re.I)
+                    or not Path(target).is_relative_to(folder) or ".." in Path(target).parts or not link.is_symlink()):
+                continue
+            actual = link.readlink()
+            actual = Path(str(actual).removeprefix("\\\\?\\"))
+            if not actual.is_relative_to(folder.parent) or ".." in actual.parts or actual.name!=link.name:
+                continue
+            other = actual.relative_to(folder.parent).parts[0]
+            if other.lower().endswith(suffix.lower()) and other.lower()!=folder.name.lower():
+                name = other[:-len(suffix)]
+                if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}",name):
+                    conflicts[link.name] = name
+    except (OSError,sqlite3.Error,TypeError,ValueError,RuntimeError):
+        return {}
+    return conflicts
+
+
 def user_package_versions(runs):
     # The WinGet portable-package registration is current evidence, separate from the run.
     registrations = {}
@@ -467,6 +506,11 @@ def user_package_versions(runs):
         for item in run.get("upgradeFailures",[])+run.get("upgradeChecks",[]):
             package = item["package"]
             item.pop("userVersion",None)
+            if item.get("code")=="0x8A150057":
+                item.pop("linkConflicts",None)
+                if conflicts:=portable_link_conflicts(package):
+                    item["linkConflicts"] = conflicts
+                item["result"] = "Shared aliases" if conflicts else "Removal failed"
             if package not in registrations:
                 registrations[package] = None
                 key = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"+"\\"+

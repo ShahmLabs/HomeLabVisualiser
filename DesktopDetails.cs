@@ -923,7 +923,7 @@ partial class Dashboard {
         };
     }
     Table UpgradeTable(Form f) {
-        var table=DetailPage(f,"Packages","Package","User install","Target at run","WinGet result");
+        var table=DetailPage(f,"Packages","Package","Installed","Target at run","WinGet result");
         table.DefaultCellStyle.Padding=new Padding(D(9),D(3),D(8),D(3));
         table.CellFormatting+=delegate(object sender,DataGridViewCellFormattingEventArgs e) {
             string version=e.Value as string;
@@ -937,17 +937,25 @@ partial class Dashboard {
 
     void UpgradeRows(Table table,Obj run) {
         table.Rows.Clear();
-        var packages=run.Rows("upgradeFailures").Concat(run.Rows("upgradeChecks")).ToArray();
+        var packages=run.Rows("upgradeFailures").Concat(run.Rows("upgradeChecks").OrderBy(p=>p.Str("result")=="Target matched")).ToArray();
         if(packages.Length==0) table.Rows.Add("No matched package report");
         foreach(var p in packages) {
-            string current=Fresh("Events")?p.Str("userVersion","—"):"Stale";
-            int i=table.Rows.Add(p.Str("package"),current,p.Str("target","—"),p.Str("result",p.Str("code")));
+            bool live=Fresh("Events") && p.ContainsKey("userVersion");
+            string current=live?p.Str("userVersion"):p.Str("installed",Fresh("Events")?"—":"Stale");
+            string package=p.Str("package");
+            string label=package=="Microsoft.VisualStudio.2022.BuildTools"?"VS 2022 Build Tools":
+                package=="Microsoft.VisualStudio.BuildTools"?"VS Build Tools":package;
+            int i=table.Rows.Add(label,current,p.Str("target","—"),p.Str("result",p.Str("code")));
+            table.Rows[i].Cells[0].ToolTipText=package;
             table.Rows[i].Cells[3].ToolTipText="Exit "+p.Str("code")+(p.Get("installed")==null?"":"    ·    Verified version at run   "+p.Str("installed"));
+            foreach(var link in p.Map("linkConflicts"))
+                table.Rows[i].Cells[3].ToolTipText+="\n"+link.Key+" → "+link.Value;
             var cell=table.Rows[i].Cells[1];
-            cell.ToolTipText="User install   "+current+"   ·   "+When(Sources.Map("Events").Get("observed"))+"\nBefore run   "+p.Str("previous","—");
+            cell.ToolTipText=(live?"User registration   "+current+"   ·   "+When(Sources.Map("Events").Get("observed")):
+                p.ContainsKey("installed")?"Verified at run   "+current:"No installed version confirmed")+"\nBefore run   "+p.Str("previous","—");
             table.Rows[i].Cells[2].ToolTipText=p.Str("target","—");
             if(current==p.Str("target")) cell.Style.ForeColor=Sea;
-            else if(current==p.Str("previous")) cell.Style.ForeColor=Amber;
+            else if(current==p.Str("previous") || p.Str("result")=="Target differs") cell.Style.ForeColor=Amber;
         }
     }
 
@@ -1231,6 +1239,11 @@ partial class Dashboard {
                 if(last!=null) {
                     if(last.Items("upgradeFailures").Length>0 || last.Items("upgradeChecks").Length>0) {
                         UpgradeRows(UpgradeTable(f),last);
+                        foreach(var p in last.Rows("upgradeFailures").Where(p=>p.Map("linkConflicts").Count>0)) {
+                            var links=p.Map("linkConflicts");
+                            show(p.Str("package"),String.Join(", ",links.Keys)+" → "+String.Join(", ",links.Values.Distinct()));
+                            show("Next step","Check which package should own these commands before retrying.");
+                        }
                         if(last.Items("upgradeFailures").Length>0 && last.Rows("upgradeFailures").All(p=>p.Str("code")=="0x8A15007D")) {
                             show("Next step","Run user portable upgrades without elevation. Keep machine updates elevated.");
                             action("Review repair",140,PreviewWinGetRepair);

@@ -111,13 +111,13 @@ partial class Dashboard : Form {
                         case "matches": case "matches file": case "matches image": case "matched": case "current":
                         case "action returned zero": case "target matched": case "restored": case "clear": case "resolved": color=Sea; break;
                         case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
-                        case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
+                        case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
                         case "no sample": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
-                        case "never run": case "stopped": case "paused": case "idle": case "stale": case "unlisted": case "none reported": case "absent": color=Hint; break;
-                        case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
+                        case "never run": case "stopped": case "paused": case "idle": case "stale": case "not in report": case "unlisted": case "none reported": case "absent": color=Hint; break;
+                        case "shared aliases": case "removal failed": case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
                         default: return;
                     }
                     break;

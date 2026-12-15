@@ -41,7 +41,7 @@ partial class Dashboard {
             .Select(g=>{
                 var link=g.First();
                 if(g.Count()==1) return link;
-                return new MapLink {ratio=g.All(l=>l.ratio==link.ratio)?link.ratio:"Mixed",group=g.Key,side=link.side,relation=link.relation,kind=link.kind,
+                return new MapLink {ratio=g.All(l=>l.ratio==link.ratio)?link.ratio:"Mixed",group=g.Key,side=link.side,relation=link.relation,source=link.source,kind=link.kind,
                     label=MapKind(link.kind,g.Count())+"   ("+g.Count()+")   ›",count=g.Count(),
                     state=g.Any(l=>l.state=="Stale")?"Stale":""};
             }).ToArray();
@@ -89,12 +89,18 @@ partial class Dashboard {
     Point dragStart,dragLast;
     bool OverviewMap { get { return page=="Topology map" && wholeMap; } }
 
-    static System.Drawing.Drawing2D.DashStyle EvidenceStyle(string relation) {
-        if(relation.StartsWith("possible ") || relation=="same binding" || relation=="same container name")
-            return System.Drawing.Drawing2D.DashStyle.Dash;
-        if(relation.StartsWith("configured ") || relation=="depends on" || relation=="requires service" || relation=="proxies to")
-            return System.Drawing.Drawing2D.DashStyle.Dot;
-        return System.Drawing.Drawing2D.DashStyle.Solid;
+    static System.Drawing.Drawing2D.DashStyle EvidenceStyle(Obj source,string relation) {
+        switch(source.Map("edgeEvidence").Str(relation)) {
+            case "observed": return System.Drawing.Drawing2D.DashStyle.Solid;
+            case "configured": return System.Drawing.Drawing2D.DashStyle.Dot;
+            default: return System.Drawing.Drawing2D.DashStyle.Dash;
+        }
+    }
+    bool CurrentLink(string source,Obj edge) {
+        return LinkCurrent(source) && LinkCurrent(owners.Str(edge.Str("a"))) && LinkCurrent(owners.Str(edge.Str("b")));
+    }
+    bool LinkCurrent(string source) {
+        return Fresh(source) && !Sources.Map(source).Yes("reused");
     }
     static string Ratio(IEnumerable<string> values) {
         return values.Distinct().Skip(1).Any()?"N":"1";
@@ -120,7 +126,7 @@ partial class Dashboard {
             if(!dots.TryGetValue(edge.Str("a"),out a) || !dots.TryGetValue(edge.Str("b"),out b)) continue;
             a.degree++; b.degree++;
             a.group.degree++; b.group.degree++;
-            links.Add(new MapArc {from=a,to=b,count=1,ratio=ratio(edge),style=EvidenceStyle(edge.Str("relation"))});
+            links.Add(new MapArc {from=a,to=b,count=1,ratio=ratio(edge),style=EvidenceStyle(source,edge.Str("relation"))});
         }
         arcs=links.ToArray();
         bundles=arcs.Where(e=>e.from.group!=e.to.group).GroupBy(e=>new {a=e.from.group,b=e.to.group,e.style})
@@ -635,8 +641,8 @@ partial class Dashboard {
             new Rectangle(width*i/4,top+D(21),width/4,D(20)),colors[i],flags);
     }
 
-    void DrawLink(Graphics g,Pen pen,Button from,Button to,string relation) {
-        pen.DashStyle=EvidenceStyle(relation);
+    void DrawLink(Graphics g,Pen pen,Button from,Button to,MapLink link) {
+        pen.DashStyle=EvidenceStyle(Sources.Map(link.source),link.relation);
         int x=(from.Right+to.Left)/2, y=from.Top+from.Height/2, end=to.Top+to.Height/2;
         pen.Color=from==mapCenter?Sea:Blue;
         g.DrawBezier(pen,from.Right,y,x,y,x,end,to.Left-D(6),end);
@@ -684,8 +690,7 @@ partial class Dashboard {
                 Legend(g,map.Width,D(219),false);
                 for(int i=0;i<2;i++) for(int j=0;j<3;j++) {
                     var b=links[i,j]; if(!b.Visible || b.Tag==null) continue;
-                    string relation=((MapLink)b.Tag).relation;
-                    DrawLink(g,pen,i==0?b:mapCenter,i==0?mapCenter:b,relation);
+                    DrawLink(g,pen,i==0?b:mapCenter,i==0?mapCenter:b,(MapLink)b.Tag);
                 }
             }
         };
@@ -750,7 +755,7 @@ partial class Dashboard {
                 string kind=node.Str("kind"),relation=edge.Str("relation");
                 neighbors.Add(new MapLink {id=id,ratio=ratio(edge),kind=kind,relation=relation,side=i,
                     group=i+"/"+kind+"/"+relation,source=s.Key,label=ComponentName(node),
-                    state=Fresh(s.Key)?Sentence(State(id)):"Stale"});
+                    state=CurrentLink(s.Key,edge)?Sentence(State(id)):"Stale"});
             }
         }
         var selected=neighbors.FirstOrDefault(l=>l.group==mapGroup);

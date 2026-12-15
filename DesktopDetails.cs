@@ -1509,13 +1509,18 @@ partial class Dashboard {
                            where nodes.ContainsKey(other)
                            orderby e.Str("relation"),nodes.Map(other).Str("name")
                            select new {other,relation=e.Str("relation")=="TCP peer"?"↔  TCP peer ("+e.Str("connections")+")":
-                               (e.Str("a")==id?"→  ":"←  ")+Sentence(e.Str("relation")),source=s.Key}).ToArray();
+                               (e.Str("a")==id?"→  ":"←  ")+Sentence(e.Str("relation")),source=s.Key,edge=e}).ToArray();
                 if(links.Length>0) {
-                    var connections=DetailPage(f,"Connections ("+links.Length+")","Component","Relationship","Source");
-                    connections.Columns[0].FillWeight=194; connections.Columns[2].FillWeight=68;
+                    var connections=DetailPage(f,"Connections ("+links.Length+")","Component","Relationship","Source","Evidence");
+                    connections.Columns[0].FillWeight=155; connections.Columns[2].FillWeight=72;
                     foreach(var link in links) {
                         string label=ComponentName(nodes.Map(link.other));
-                        int i=connections.Rows.Add(label,link.relation,link.source);
+                        var collector=Sources.Map(link.source);
+                        string level=collector.Map("edgeEvidence").Str(link.edge.Str("relation"),"unknown");
+                        string basis=level=="correlated"?"Inferred":Sentence(level);
+                        int i=connections.Rows.Add(label,link.relation,link.source,CurrentLink(link.source,link.edge)?basis:basis+" · Stale");
+                        connections.Rows[i].Cells[3].ToolTipText=collector.Str("method","Unknown")+" · "+When(collector.Get("observed"))+
+                            (level=="correlated"?"\nMatched across records. Runtime use is unverified.":"");
                         connections.Rows[i].Tag=link.other;
                     }
                     connections.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {

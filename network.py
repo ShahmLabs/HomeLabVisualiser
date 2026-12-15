@@ -351,6 +351,36 @@ def proxies():
     return dict(nodes=nodes, edges=edges, skipped=skipped + len(hosts.keys() - decoded.keys()), observed=now)
 
 
+# Store each method and relationship class once per collector snapshot.
+_METHODS = {
+    "Windows":"Windows inventory", "Network":"Interface and socket tables",
+    "Docker":"Docker inspect", "AWAC":"Controller status", "Kuma":"Kuma database",
+    "Ollama":"Local model APIs", "Backups":"Backup files and job logs",
+    "Tailscale":"Tailscale status", "WSL":"WSL list and registry",
+    "Proxy":"Proxy configuration", "DNS":"CoreDNS configuration",
+    "Events":"Task Scheduler events", "WUD":"Coordinator report",
+}
+_RELATIONS = {
+    "correlated": {"same container name","reported wait","coordinator task","execution of",
+                   "possible monitor target","path on","same binding","matching publication",
+                   "proxies to","matches A template","mentions script","possible backup of",
+                   "managed by","collector checks"},
+    "configured": {"depends on","requires service","configured on","configured certificate",
+                   "references script","configured to launch","uses image","configured data disk",
+                   "grouped under","registered on"},
+    "observed": {"runs on","attached to","located on","hosted by","started by","active on GPU engine",
+                 "TCP peer","active on","bound on","opened by","uses interface","instantiated by",
+                 "joins","mounts","publishes","placed on","active connection","known peer of","system disk"},
+}
+
+
+def edge_evidence(name, source):
+    if source.get("edges"):
+        source["method"] = _METHODS.get(name,"Unknown")
+        kinds = {e["relation"] for e in source["edges"]}
+        source["edgeEvidence"] = {r:level for level,relations in _RELATIONS.items() for r in kinds & relations}
+
+
 def fresh(snapshot, source):
     age = time.time() - source.get("observed", 0)
     values = snapshot.get("effective") or {}

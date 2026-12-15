@@ -580,7 +580,7 @@ def homelab_preview_dns(component_id: str, ttl: int) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600,21600,86400]=3600) -> dict[str,Any]:
-    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error in the metric's units. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Possible relationships remain inferred. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately."""
+    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error in the metric's units. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Correlated relationships are inferred. A TCP peer is socket evidence only. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
@@ -596,8 +596,12 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
             other = edge["b"] if uid==edge["a"] else edge["a"]
             peer = edge["relation"]=="TCP peer"
             if other in rows and (not peer or uid==edge["a"]):
+                states = (freshness(snap,source),item["freshness"],rows[other]["freshness"])
+                state = next(k for k in ("Unavailable","Stale","Cached","Current") if k in states)
                 neighbors.append(dict(direction="peer" if peer else "out" if uid==edge["a"] else "in",relation=edge["relation"],
-                    node=rows[other],source=source,freshness=freshness(snap,source),**fields(edge,"connections")))
+                    node=rows[other],source=source,freshness=state,method=data.get("method","Unknown"),
+                    evidence=data.get("edgeEvidence",{}).get(edge["relation"],"unknown"),observed=data.get("observed"),
+                    **fields(edge,"connections")))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
                   observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
     result["forecasts"] = {k:v for k,v in snap.get("summaries",{}).get(uid,{}).items()
@@ -688,7 +692,8 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
         raise ToolError("Choose a current component. Refresh stale or cached evidence first.")
     graph = {key:dict(fields(r,"kind state health serviceCoverage"),source=r["freshness"]!="Current") for key,r in nodes.items()}
     links = [dict(a=reference(e["a"]),b=reference(e["b"]),relation=e["relation"],collector=name,
-                  observed=source.get("observed"),source=not current[name])
+                  observed=source.get("observed"),source=not current[name],
+                  evidence=source.get("edgeEvidence",{}).get(e["relation"],"unknown"))
              for name,source in snap["sources"].items() for e in source.get("edges",[])]
     data = dict(nodes=graph,edges=links,root=component_id,scenario=scenario)
     try:

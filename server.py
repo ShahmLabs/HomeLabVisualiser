@@ -173,6 +173,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
                                (current["observed"], (after or before)["name"], change))
                     db.execute("INSERT INTO events(observed,source,uid,name,change) VALUES(?,?,?,?,?)",
                                (current["observed"], source, uid, (after or before)["name"], change))
+            network.edge_evidence(source,current)
             db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
         sources[source] = current
     with db:
@@ -298,6 +299,8 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         if samples:
             endpoint["samples"] = samples
     network.push_links(snapshot)
+    for name,source in sources.items():
+        network.edge_evidence(name,source)
     snapshot["taskAges"] = registry.task_age_editors(db,snapshot)
     scheduler = sources.get("Events",{})
     cleanup_history(sources.get("Windows",{}).get("nodes",{}),

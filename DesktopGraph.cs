@@ -18,7 +18,8 @@ partial class Dashboard {
         });
         var edges=Sources.SelectMany(p=>((Obj)p.Value).Rows("edges").Select(e=>new {
             a=e.Str("a"),b=e.Str("b"),relation=e.Str("relation"),condition=e.Str("condition"),
-            collector=p.Key,observed=((Obj)p.Value).Get("observed"),source=!Fresh(p.Key) || ((Obj)p.Value).Yes("reused")
+            collector=p.Key,observed=((Obj)p.Value).Get("observed"),source=!CurrentLink(p.Key,e),
+            evidence=((Obj)p.Value).Map("edgeEvidence").Str(e.Str("relation"),"unknown")
         })).ToArray();
         return RunLocalModule(new {root,scenario,format,anonymous,selected,nodes=graph,edges});
     }

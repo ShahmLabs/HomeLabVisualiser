@@ -144,6 +144,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
               'container:cache':{'name':'Cedar cache','kind':'container','state':'running','health':'healthy','restarts':1},
               'container:worker':{'name':'Cedar worker','kind':'container','state':'running','health':'healthy','restarts':2},
               'container:db':{'name':'Cedar database','kind':'container','state':'running','health':'healthy','restarts':0}},
+              'edgeEvidence':{'proxies to':'correlated','depends on':'configured'},'method':'Training data',
               'edges':[{'a':'container:proxy','b':'container:api','relation':'proxies to'},
                 {'a':'container:api','b':'container:db','relation':'depends on'},
                 {'a':'container:worker','b':'container:api','relation':'depends on'},

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.239
+# Homelab Visualizer 0.240
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,9 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.240 preview
+Managed Compose deployments can use a shared or project-specific environment profile. Select it in Inputs or Override. Only services with explicit matching references receive values. Plan details and MCP list the consumers. Opening a new base document clears the selection. Saved stacks retain resolved values.
 
 ## 0.239 preview
 For Prowlarr, Sonarr, Radarr and Lidarr, the Compose editor combines time zone and s6 log verbosity with health timings. **Preview file** keeps the service running. **Preview deployment** checks the application, jobs, queue, backup and service identity before offering one replacement. MCP accepts changed environment keys and all four timing values together through `homelab_preview_compose_file`. History restores the combined settings together.

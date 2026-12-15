@@ -268,6 +268,7 @@ partial class Dashboard : Form {
             menu.Items.Add("Exit dashboard",null,delegate { if(background!=null) ExitThread(); });
             icon.ContextMenuStrip=menu;
             icon.MouseClick+=delegate(object sender,MouseEventArgs e) { if(e.Button==MouseButtons.Left) Open(null); };
+            icon.BalloonTipShown+=delegate { if(background!=null) background.shown++; };
             icon.BalloonTipClicked+=delegate { if(background!=null) Open(background.notifiedIncident); };
             poll.Tick+=delegate { Check(); };
         }
@@ -483,6 +484,7 @@ partial class Dashboard : Form {
         nextPage.Click+=delegate { Filter(1); };
         toolbar.Controls.AddRange(new Control[]{subtitle,search,primary,secondary,environment,review,brief,views,inputs,alerts,ownerList,impact,searchPath,serviceAlerts,editFile,testProbe});
         if(!training) BindLiveToolbar();
+        alerts.Click+=delegate { AlertMenu().Show(alerts,0,alerts.Height); };
         Accent(primary);
         CreateCounters();
         CreateCharts();
@@ -514,13 +516,13 @@ partial class Dashboard : Form {
         serviceAlerts.Click+=delegate { using(var sheet=AlertGroupSheet(false,true)) sheet.ShowDialog(this); };
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
-        alerts.Click+=delegate { AlertMenu().Show(alerts,0,alerts.Height); };
         tray.Icon=Icon;
         Action<string> showLog=delegate(string selection) {
             if(!Enabled) return;
             if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
             Activate(); Navigate("Incidents",selectId:selection);
         };
+        tray.BalloonTipShown+=delegate { notifications.shown++; };
         tray.BalloonTipClicked+=delegate { showLog(notifications.notifiedIncident); };
         tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
@@ -1054,6 +1056,16 @@ partial class Dashboard : Form {
         public string notifiedIncident="";
         public bool keep;
         public int quietMinutes=5;
+        public int requested,shown,failed;
+        public void Send(NotifyIcon icon,string incident,string message,bool test=false) {
+            if(!icon.Visible) return;
+            requested++;
+            try {
+                icon.ShowBalloonTip(test?5000:8000,test?"Homelab Visualizer":"Homelab incidents",message,ToolTipIcon.Info);
+                notifiedIncident=incident;
+            } catch(System.ComponentModel.Win32Exception) { failed++; }
+            catch(InvalidOperationException) { failed++; }
+        }
         public readonly Dictionary<string,double> mutes=new Dictionary<string,double>();
         readonly Dictionary<string,double> cooldowns=new Dictionary<string,double>();
         readonly Dictionary<string,double> deferred=new Dictionary<string,double>();
@@ -1122,7 +1134,7 @@ partial class Dashboard : Form {
         foreach(string scope in new[]{"","All","Kuma","Latency","Docker","Restarts","Windows","Forecast","Stats","Events","WUD","Connections"}) {
             var option=new ToolStripMenuItem(scope==""?"Off":scope=="All"?"All incidents":scope+" only") {Checked=scope==notifications.scope};
             option.Click+=delegate {
-                if(scope==notifications.scope) return;
+                if(training || scope==notifications.scope) return;
                 notifications=new AlertSession {scope=scope,quietMinutes=notifications.quietMinutes,keep=scope!="" && notifications.keep};
                 tray.Visible=scope!=""; AlertLabel(); Notify(tray,notifications,snapshot);
             };
@@ -1167,20 +1179,31 @@ partial class Dashboard : Form {
             menu.Items.Add(resume);
         }
         var mute=menu.Items.Add(notifications.Until("")>Now?"End global mute":"Mute all for 1 hour");
-        mute.Enabled=tray.Visible;
-        mute.Click+=delegate { notifications.mutes[""]=notifications.Until("")>Now?Now:Now+3600; AlertLabel(); };
+        mute.Enabled=training || tray.Visible;
+        mute.Click+=delegate {
+            notifications.mutes[""]=notifications.Until("")>Now?Now:Now+3600;
+            AlertLabel();
+            if(training) TourAction();
+        };
+        if(training) {
+            foreach(ToolStripItem option in menu.Items) option.Enabled=option==mute;
+            return menu;
+        }
         var test=menu.Items.Add("Test notification");
         test.Enabled=tray.Visible && notifications.Until("")<=Now;
-        test.Click+=delegate { notifications.notifiedIncident=""; tray.ShowBalloonTip(5000,"Homelab Visualizer","Test notification. Click to open Incidents.",ToolTipIcon.Info); };
+        test.Click+=delegate { notifications.Send(tray,"","Test notification. Click to open Incidents.",true); };
+        if(notifications.requested>0) {
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripLabel("Requested "+notifications.requested+"    Shown "+notifications.shown+"    Errors "+notifications.failed));
+        }
         return menu;
     }
     static void Notify(NotifyIcon tray,AlertSession notifications,Obj data) {
         if(!tray.Visible) return;
         var changes=notifications.Changes(data,Now);
         if(changes.Count>0) {
-            notifications.notifiedIncident=changes.Count==1?changes[0].Str("id"):"";
             var lines=changes.GroupBy(i=>i.Str("source")+(i.Get("ended")!=null?" recovered":" open")).Select(g=>g.Key+" · "+g.Count());
-            tray.ShowBalloonTip(8000,"Homelab incidents",String.Join("   /   ",lines),ToolTipIcon.Info);
+            notifications.Send(tray,changes.Count==1?changes[0].Str("id"):"",String.Join("   /   ",lines));
         }
     }
     string freshness="";

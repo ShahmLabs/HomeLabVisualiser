@@ -37,7 +37,7 @@ Verification|Compare independent checks and their observation times. A listening
 Backups|Choose a recovery destination and rehearse startup. Rotation permanently deletes the listed old copy only after verification.|Cedar archive|At copy limit|Review rotation|The oldest sample copy is marked for removal after verification.|Verify recovery|Offline startup failed. Rotation stopped and the old copy was kept.
 History|Check the receipt, current values and rollback scope. Restoring configuration cannot reverse completed external jobs or recover deleted data.|Cedar scanner|Interval changed to 75 s|Preview restore|Check that the interval goes from 75 to 60 seconds. Choose Approve this plan to restore the sample value.|Approve this plan|The scanner returned to 60 seconds. Revision 2 records the restore and revision 1 keeps the original change.
 AI brief|Review the evidence behind a local AI explanation. Availability depends on the model and controller. Suggested causes require independent checks.|Cedar API|Elevated latency|AI brief|Choose All evidence (3) to check whether the slow HTTPS response came from the database.|All evidence (3)|E3 confirms a dependency. It gives no query times, so the cause of the delay is still unknown.
-Alerts|Choose which incidents generate notifications. Muting affects alerts only. Enable tray alerts explicitly to keep them active after closing.|Cedar warning|Repeated notifications|Mute for one hour|Notifications are suppressed. Incident tracking continues.|Resume alerts|Future alerts can appear again.
+Alerts|Select Mute all for 1 hour. Incident tracking continues while notifications are muted.|Cedar HTTPS|Repeated notifications|Alerts on|Select End global mute to resume notifications early.|Muted|Alerts are on again. Enable Keep alerts in tray on close to receive notifications after closing the window.
 Saved views|Filter by owner or component and save the selection. A saved view keeps the filter and uses the latest inventory when reopened.|Cedar services|Docker containers|Views|Name this filter Cedar services and choose Save as new.|Save as new|This view finds five Cedar containers. Reopening a saved view runs its filter against the latest inventory.
 Administrator session|Request elevation for one supported change or up to one hour. Every protected change still requires review. End the session early when finished.|Cedar workstation|Admin session offline|Review session|The example grants only supported actions for one hour.|End session|The simulated session ended. No Windows prompt was opened.
 Preferences|Choose how this app looks and behaves. Infrastructure values are under Configuration.|Cedar workstation|Charts collapsed|Expand Overview charts|This changes only the default view for this profile.|Save|Overview will start expanded in this example. No live preferences changed.".Split('\n').Select(l=>l.Trim().Split('|')).ToArray();
@@ -358,7 +358,9 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 int step=sample.lessonStep;
                 sample.StartLesson(sample.lessonIndex);
                 if(step==2) {
-                    if(sample.page=="Overview") sample.ranges[0].PerformClick();
+                    if(sample.Lesson[0]=="Alerts") {
+                        sample.notifications.mutes[""]=Now+3600; sample.AlertLabel(); sample.TourAction();
+                    } else if(sample.page=="Overview") sample.ranges[0].PerformClick();
                     else if(sample.page=="Topology map") sample.FocusMap("container:api");
                     else sample.TourAction();
                 }
@@ -381,6 +383,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         lessonIndex=index; lessonStep=0;
         tourSection.SelectedIndex=index;
         SeedTour();
+        notifications=new AlertSession {scope=Lesson[0]=="Alerts"?"All":""};
         string key=Lesson[0];
         if(board.Items.Contains(key)) { board.SelectedItem=key; key="Operations"; }
         else if(key=="Administrator session") key="Windows";
@@ -393,13 +396,15 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         rangeIndex=2; focusId="container:proxy"; trail.Clear();
         Navigate(key,ownerId:key=="Settings"?"settings":key=="Environment"?"container:api":"",
                  selectId:key=="Inventory" || Lesson[0]=="AI brief"?"container:api":Lesson[0]=="Windows"?"user/PYTHONUTF8":"",direct:key=="Topology map");
+        if(Lesson[0]=="Alerts") AlertLabel();
         TourPrompt();
     }
     void TourActions() {
         foreach(var b in new[]{secondary,environment,serviceAlerts,impact,review,searchPath,brief,views,inputs,alerts,editFile,testProbe,ownerList}) b.Visible=false;
         inputs.Visible=page=="Compose" && lessonStep==0;
         inputs.Text="Deploy…"; inputs.Enabled=true;
-        primary.Visible=page!="Overview" && page!="Topology map" && page!="Compose" && lessonStep<2 && Lesson[lessonStep==0?4:6]!="Refresh";
+        alerts.Visible=Lesson[0]=="Alerts";
+        primary.Visible=!alerts.Visible && page!="Overview" && page!="Topology map" && page!="Compose" && lessonStep<2 && Lesson[lessonStep==0?4:6]!="Refresh";
         primary.Text=Lesson[lessonStep==0?4:6]; primary.Enabled=true;
         refresh.Enabled=primary.Text=="Refresh" && lessonStep<2;
     }
@@ -418,7 +423,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         }
         tourHint.Text=prompt;
         Arrange();
-        Control target=lessonStep==2?tourNext:page=="Preferences"?preferences.Controls.Cast<Control>().First(c=>c.Text==Lesson[lessonStep==0?4:6]):page=="Compose"?inputs:page=="Overview"?ranges[lessonStep]:
+        Control target=lessonStep==2?tourNext:Lesson[0]=="Alerts"?alerts:page=="Preferences"?preferences.Controls.Cast<Control>().First(c=>c.Text==Lesson[lessonStep==0?4:6]):page=="Compose"?inputs:page=="Overview"?ranges[lessonStep]:
             page=="Topology map"?(lessonStep==0?links[1,0]:trace):refresh.Enabled?refresh:primary;
         foreach(var b in ranges.Concat(new[]{refresh,trace,links[1,0],primary,inputs})) {
             b.FlatAppearance.BorderSize=ranges.Contains(b) || b==primary?0:1;
@@ -435,6 +440,10 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
     }
     void TourAction() {
         if(lessonStep==2) return;
+        if(Lesson[0]=="Alerts") {
+            if((notifications.Until("")>Now)!=(lessonStep==0)) return;
+            lessonStep++; TourPrompt(); return;
+        }
         if(page=="Overview" && rangeIndex!=lessonStep) return;
         if(page=="Topology map" && focusId!="container:api") { tourHint.Text="Select Cedar API in the map first."; return; }
         if(lessonStep==1 && practiceEditor!=null && !practiceEditor.IsDisposed) return;

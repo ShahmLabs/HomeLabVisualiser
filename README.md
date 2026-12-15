@@ -234,6 +234,8 @@ The incident list groups repeated unhealthy checks, disk free space below the co
 
 Use **Incidents → Alerts off** to opt into Windows notifications for the current session. Choose **All incidents** or **One source**. Notifications group openings and recoveries by source and suppress repeats for 1, 5 or 15 minutes. Clicking an alert about one incident selects it in Incidents.
 
+Choose **Test notification** and reopen the alerts menu to check delivery. Requested counts attempts, Shown counts Windows display callbacks and Errors counts local notification exceptions. Windows can suppress a request without reporting an error. A display callback does not confirm anyone read the message. Counts reset on a source change or when the alert session ends.
+
 Closing the dashboard releases the window and leaves an icon in the Windows notification area. Click it to reopen Overview or right-click for Incidents and **Exit dashboard**. Exit the dashboard before updating. The collector keeps running independently.
 
 The tray icon stays idle by default. To keep notifications active, enable alerts and select **Keep alerts in tray on close**. This preserves the alert source, mutes and cooldowns until exit or sign-out. Right-click the icon to mute or resume alerts.

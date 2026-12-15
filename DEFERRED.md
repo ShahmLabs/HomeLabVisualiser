@@ -1,10 +1,12 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.258 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.259 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Remaining verification
+
+- Nginx Proxy Manager and PhotoPrism MariaDB passed live Docker and Compose memory previews. MariaDB also passed restart policy, locale and probe previews. In-memory reversal restored the exact file bytes for both memory edits and the locale edit. Production writes, live limit changes and reversal still need a maintenance window.
 
 - Encrypted managed volumes passed a Redis 8 trial with isolated History and the real private folder on physical disk 1. Two rotations were tested, including a verified startup after the original container and volume were removed. Corrupt content, a different project owner and a running service were rejected. Trial data was removed. Other formats have detached file verification only. A fresh private stack restored the encrypted trial backup after source volume removal and returned the saved Redis value. Remaining work includes production cutover, larger archives, more application startup checks and clean-stop verification in a production window.
 

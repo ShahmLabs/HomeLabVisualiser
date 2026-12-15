@@ -1703,15 +1703,22 @@ def proxy_probe(paths,stamps=None):
 def proxy_settings(text,values=None):
     service = "nginx-proxy-manager"
     policy = mapped_restart(text,service)
-    tz = compose_document(text)["services"][service]["environment"]["TZ"]
+    spec = compose_document(text)["services"][service]
+    limits = memory_limits(spec)
+    tz = spec["environment"]["TZ"]
     if tz not in PREFERENCES["TZ"]:
         raise ValueError
     normalized = text.replace("      TZ: "+tz,"      TZ: Asia/Amman").replace(
         "    restart: "+('"no"' if policy=="no" else policy),"    restart: unless-stopped")
+    original = dict(mem_limit="512m",memswap_limit="1024m")
+    if limits!=original:
+        normalized = mapped_values(normalized,service,original)[1].decode()
     if hashlib.sha256(normalized.encode()).hexdigest()!="c617f0b9e1a1ff61032b18079f9ce9ed4589f0b20673885a314c7db6e54f407a":
         raise ValueError
     if values is None:
-        return tz,policy
+        return tz,policy,limits
+    if values.keys()==set(MEMORY_KEYS):
+        return mapped_values(text,service,memory_limits(values))
     if values.keys()=={"restart"}:
         return mapped_restart(text,service,values["restart"])
     if values.keys()!={"TZ"} or values["TZ"] not in PREFERENCES["TZ"] or values["TZ"]==tz:
@@ -1736,6 +1743,14 @@ def file_services(db,rows):
     for row in rows:
         project,service = row[6:8]
         name = f"{project}/{service}"
+        if name==PHOTO_DB:
+            item = services.get("compose/"+name,{})
+            digest = item.get("owner",{}).get("digest")
+            if (digest and item.get("uid")=="container:"+row[0] and item.get("policy")=="ManualRegistry"
+                    and single_service(row,rows) and standard_policy(row) and row[4:6]==["running","healthy"]
+                    and not row[17] and runtime_owner(row,projects)==digest):
+                item["verifiedDatabase"] = True
+            continue
         if "compose/"+name==PROXY and PROXY in services:
             item = services[PROXY]
             if (item.get("uid")!="container:"+row[0] or row[1]!="/nginx-proxy-manager" or
@@ -1747,10 +1762,13 @@ def file_services(db,rows):
                 if paths[0].stat().st_nlink!=1:
                     continue
                 saved_probe = proxy_probe(paths)
-                tz,policy = proxy_settings(network.read_config(paths[0])[0])
+                tz,policy,limits = proxy_settings(network.read_config(paths[0])[0])
                 item.update(fileValues={"TZ":tz},fileRestartPolicy=policy,
                             portOverride="Included" if len(item["owner"]["files"])==4 else "Omitted",
                             fileDifferences=["TZ"] if tz!=item["observed"]["TZ"] else [])
+                if not row[23] and not row[28] and all(type(v)==int and v>0 and v%1048576==0 for v in row[20:22]):
+                    running = {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])}
+                    item.update(memoryLayer=0,fileMemory=limits,runningMemory=memory_limits(running),memoryChoices=MEMORY_CHOICES)
                 running = probe_schedule(row)
                 if running and paths[2].stat().st_nlink==1:
                     item.update(probeLayer=list(map(Path,item["owner"]["files"])).index(paths[2]),fileProbe=saved_probe,
@@ -1856,7 +1874,7 @@ def compose_settings(db,rows):
     files = {}
     runtime = {"container:"+r[0]:r for r in rows}
     for target,item in services.items():
-        if not canonical_service(target,item.get("policy"),item.get("owner",{}).get("state")):
+        if not item.get("verifiedDatabase") and not canonical_service(target,item.get("policy"),item.get("owner",{}).get("state")):
             continue
         _,project,service = target.split("/")
         path = mapping.ROOTS[0]/project/"compose.canonical.json"
@@ -2431,7 +2449,8 @@ def file_plan(db,draft,restore=None):
     limits = target=="compose/wud/wud" and not policy and item.get("fileLayer")==2 and values.keys()<=item["fileValues"].keys()
     mapped_edit = limits or mapped_policy or mapped_memory_edit or mapped_probe
     proxy = target==PROXY and "fileRestartPolicy" in item
-    if not proxy and not mapped_edit and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
+    if not (proxy or mapped_edit or yaml_policy or item.get("verifiedDatabase")
+            or canonical_service(target,item.get("policy"),item["owner"]["state"])):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if probe and not probe_schedule(row,allow_no_grace=mapped_probe):
@@ -2488,7 +2507,7 @@ def file_plan(db,draft,restore=None):
                     raise ValueError
                 set_probe(field,values)
             else:
-                field = service_spec if policy else service_spec["environment"]
+                field = service_spec if policy or memory else service_spec["environment"]
                 if any(field.get(k)!=v for k,v in before.items()):
                     raise ValueError
                 field.update(values)
@@ -2815,14 +2834,14 @@ def memory_state(db,uid):
     identity,policy,state,health = service_state(uid,rows=rows)
     row = next(r for r in rows if "container:"+r[0]==uid)
     target = "compose/"+identity["target"].split("/",1)[1]
-    if target[8:] in MAPPED_RUNTIME:
+    if target[8:] in MAPPED_RUNTIME and target[8:]!=PHOTO_DB:
         item = file_services(db,rows).get(target,{})
         if item.get("uid")!=uid or "memoryLayer" not in item or state!="running":
             raise ValueError("Check mapped service health, ownership and explicit memory limits.")
         identity.update(target="memory/"+target[8:],source=item["source"],policy=policy,saved=item["fileMemory"])
         return identity,item["runningMemory"],health=="healthy"
-    item = mapping.bindings(rows).get(target,{})
-    if (item.get("uid")!=uid or not canonical_service(target,item.get("policy"),item["owner"]["state"])
+    item = (file_services(db,rows) if target[8:]==PHOTO_DB else mapping.bindings(rows)).get(target,{})
+    if (item.get("uid")!=uid or not (item.get("verifiedDatabase") or canonical_service(target,item.get("policy"),item["owner"]["state"]))
             or row[23] or row[28] or state!="running" or not re.fullmatch("[0-9a-f]{64}",row[0])
             or any(type(v)!=int or v<=0 or v%1048576 for v in row[20:22])):
         raise ValueError("Select a running canonical service with explicit limits and no reservation or OOM event.")

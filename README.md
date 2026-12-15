@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.278
+# Homelab Visualizer 0.279
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -247,6 +247,8 @@ Use Operations for full-screen health, storage, workload and filtered dashboards
 Store no secrets in notes. Views remain in local SQLite and encrypted backups and are excluded from topology exports and AI.
 
 Open **Operations → Docker activity** or choose **Docker activity** from Collectors. Search by event or container. Select **Container** to open charts for a matching current Docker ID. If there is no current match, the table shows the first 12 characters of the ID. Inspect shows the full ID, Docker timestamp and receipt sequence. Delay measures the difference between source time and receipt, including replay and differences between clocks. The activity table refreshes once a second while visible.
+
+**Receipt delay** summarizes up to 500 retained events across all containers, even while the table is filtered. It includes replay and clock differences. Negative delays are counted separately as **Clock ahead**. The median, P95, peak and count at or above two seconds measure source timestamp to collector receipt. They exclude time waiting for the dashboard to refresh. MCP returns the same figures under `dockerStream.delivery` in status and `delivery` in activity.
 
 The watcher requests up to five minutes of replay, deduplicates by timestamp, container ID and action, retains 500 events and serves the latest 50. It also retains 50 notices covering interrupted streams, malformed or oversized lines, timestamps more than five seconds ahead and checkpoints outside the replay window. A checkpoint records a completed stream window or an orderly shutdown. Repeated notices within a minute count attempts, including replay. Rejected payloads are discarded. The number of missing events is unknown. Full scans continue after gaps.
 

@@ -172,7 +172,7 @@ Choose **Trace impact** here or on the topology map, or **Impact** in Containers
 
 **homelab_impact** lists the same dependency groups through MCP. Supply a `component_id` to simulate loss or degradation. Use `kind` to filter potential dependents, then pass a `dependent_id` without filters to read its evidence path. Counts by kind cover the whole trace.
 
-Export saves JSON, GraphML, Markdown or Mermaid locally. The default scope includes the center and direct neighbors. The anonymous option omits names and paths. The graph structure remains visible. Choose a new filename.
+Export saves JSON, GraphML, Markdown, Mermaid or HTML locally. The HTML report uses static tables with no scripts or external resources. Saving a report never opens a browser. The default scope includes the center and direct neighbors. The anonymous option omits names and paths. The graph structure remains visible. Choose a new filename.
 
 Compose → Edit draft → Import .env checks a UTF-8 file up to 256 KiB in memory. Only exact supported values for that service can be selected. Profiles reads local shared and project-specific overrides. Choose a base before saving a derived profile. Load into draft changes only the matching editor fields. Preview and approve separately to stage.
 

@@ -163,7 +163,7 @@ partial class Dashboard {
             var scope=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Export scope"};
             var format=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="File format"};
             scope.Items.AddRange(new[]{"Focus and direct links","Matching rows","All components"});
-            format.Items.AddRange(new[]{"JSON","GraphML","Mermaid","Markdown"});
+            format.Items.AddRange(new[]{"JSON","GraphML","Mermaid","Markdown","HTML"});
             scope.SelectedIndex=format.SelectedIndex=0;
             scope.SetBounds(D(20),D(23),D(300),D(30)); format.SetBounds(D(333),D(23),D(235),D(30));
             var hide=new CheckBox {Text="Omit component names and paths",Checked=true};
@@ -185,7 +185,7 @@ partial class Dashboard {
             scope.SelectedIndexChanged+=delegate { hide.Checked=true; update(); };
             hide.CheckedChanged+=delegate { update(); }; update();
             save.Click+=async delegate {
-                string ext=new[]{"json","graphml","mmd","md"}[format.SelectedIndex];
+                string ext=new[]{"json","graphml","mmd","md","html"}[format.SelectedIndex];
                 using(var dialog=new SaveFileDialog {FileName="Topology-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"."+ext,
                     DefaultExt=ext,Filter=format.Text+"|*."+ext,RestoreDirectory=true}) {
                     if(dialog.ShowDialog(f)!=DialogResult.OK) return;

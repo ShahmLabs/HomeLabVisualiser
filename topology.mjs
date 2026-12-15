@@ -257,10 +257,12 @@ export function exportGraph(nodes, ids, edges, format, anonymous) {
     return tables.map(([title,cols,rows]) => ['## '+title,'',cols.join(' | '),cols.map(() => '---').join(' | '),
       ...rows.map(row => cols.map(k => cell(row[k])).join(' | '))].join('\n')).join('\n\n')
   }
-  return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;"><title>Topology</title>' +
+  if (format !== 'html') throw Error('Unknown topology format')
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark light"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;"><title>Homelab topology</title><h1>Homelab topology</h1>' +
+    '<p>'+components.length+' components · '+links.length+' relationships'+(anonymous?' · Names omitted':'')+'</p>' +
     tables.map(([title,cols,rows]) => '<h2>'+title+'</h2><table border="1" cellpadding="6"><tr>'+
-      cols.map(k => '<th>'+k+'</th>').join('')+'</tr>'+
-      rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')
+      cols.map(k => '<th scope="col">'+k+'</th>').join('')+'</tr>'+
+      rows.map(row => '<tr>'+cols.map(k => '<td>'+escape(row[k])+'</td>').join('')+'</tr>').join('')+'</table>').join('')+'</html>'
 }
 
 // Never evaluate expressions or consult the process environment for a proposed project file.

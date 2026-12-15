@@ -1044,7 +1044,7 @@ def homelab_update_reports() -> dict[str,Any]:
         schedule["hevcRisk"] = risk
     if rows and freshness(snap,"Docker")=="Current" and freshness(snap,"WUD")=="Current":
         rows[0].update(fields(source.get("nodes",{}).get("coordinator:wud-v19",{}),"dockerCheck"))
-    return dict(rows=rows,schedule=schedule,registryModified=source.get("reported"),events=freshness(snap,"Events"),
+    return dict(rows=rows,schedule=schedule,wudApi=fields(source.get("api",{}),"status tracked available"),registryModified=source.get("reported"),events=freshness(snap,"Events"),
                 collector=freshness(snap,"WUD"),observed=source.get("observed"),
                 reportsUnavailable=bool(source.get("automaticUnavailable") or source.get("error") or not source))
 

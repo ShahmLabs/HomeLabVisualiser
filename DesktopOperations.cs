@@ -272,7 +272,7 @@ partial class Dashboard {
             grid.Columns[2].FillWeight=64; grid.Columns[4].FillWeight=60; grid.Columns[5].FillWeight=134;
         }
         else {
-            Columns("","Service","Last result","Policy","Docker now");
+            Columns("","Service","Last result","Policy","Docker now","WUD update");
             grid.Columns[0].FillWeight=160; grid.Columns[1].FillWeight=108; grid.Columns[2].FillWeight=119;
         }
         foreach(var p in items) {
@@ -298,7 +298,7 @@ partial class Dashboard {
                     docker=Sentence(nodes.Map(match.Str("b")).Str("health","running"));
                     if(match.Yes("startedAfterReport") && (docker=="Running" || docker=="Healthy")) docker="Started later";
                 }
-                Row(p.id,n,name,state,Words(n.Str("policy","—")),docker);
+                Row(p.id,n,name,state,Words(n.Str("policy","—")),docker,Fresh("WUD")?n.Str("apiUpdate","—"):"Stale");
             } else if(Board=="Scripts" && kind=="script") {
                 string analysis=n.Str("analysis","—").Replace("VBScript literal paths","VBScript paths").Replace("Outside allowed roots","Outside scope");
                 Row(p.id,n,name,Fresh(source)?analysis:"Stale",n.Str("directTasks","—"),n.Str("mentionedBy","—"),

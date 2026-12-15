@@ -1603,6 +1603,9 @@ partial class Dashboard : Form {
             var run=report.Map("nodes").Map("coordinator:wud-v19");
             footer.Text=(Fresh("WUD")?"Registry report   ":"Stale registry report   ")+When(report.Get("reported"))+
                 "    ·    Last result   "+(report.Yes("automaticUnavailable")?"Unavailable":When(run.Get("finished")));
+            var api=report.Map("api");
+            if(Fresh("WUD")) footer.Text+="    ·    WUD API   "+(api.Str("status")=="Connected"?
+                api.Str("available")+" of "+api.Str("tracked")+" flagged":api.Str("status","Unavailable"));
             if(UpdateSchedule(run)=="Task running") footer.Text+="    ·    Running now";
             if(report.Yes("automaticUnavailable") || !Fresh("WUD")) footer.ForeColor=Amber;
         }

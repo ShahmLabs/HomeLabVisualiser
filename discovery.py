@@ -19,7 +19,7 @@ import time
 import winreg
 import xml.etree.ElementTree as XML
 
-from environment import OLLAMA_READINGS, PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
+from environment import WUD_IMAGE, OLLAMA_READINGS, PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
 import local_ai
 import network
 from probe import run
@@ -831,6 +831,44 @@ def automatic_reports():
     return reports
 
 
+WUD_QUERY = r"""
+(async () => {
+  const {WUD_AUTH_ADMIN_USER:user, WUD_AUTH_ADMIN_PASSWORD:password} = process.env;
+  if (!user || !password) return console.log('null');
+  const response = await fetch('http://127.0.0.1:10432/api/containers', {
+    headers: {Authorization:'Basic ' + Buffer.from(user + ':' + password).toString('base64')},
+    redirect:'error', signal:AbortSignal.timeout(3000)
+  });
+  if (!response.ok) return console.log(response.status);
+  const rows = await response.json();
+  if (!Array.isArray(rows) || rows.length > 512) throw Error();
+  console.log(JSON.stringify(rows.map(r => [r.name, r.error ? null : r.updateAvailable])));
+})().catch(() => process.exitCode = 1);
+"""
+
+
+def wud_api():
+    args = (DOCKER,"--context","desktop-linux")
+    fmt = '{{.Id}} {{.Image}} {{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}}'
+    try:
+        uid, image, project, service = run(*args,"inspect","--type","container","--format",fmt,"wud",timeout=4).split()
+        if (image,project,service)!=(WUD_IMAGE,"wud","wud") or not re.fullmatch("[a-f0-9]{64}",uid):
+            return "Unverified", {}
+        rows = json.loads(run(*args,"exec",uid,"node","-e",WUD_QUERY,timeout=6))
+        if rows in (401,403):
+            return "Access denied", {}
+        if not isinstance(rows,list) or len(rows)>512:
+            return "Unavailable", {}
+        flags = {}
+        for name,available in rows:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",name) or name in flags:
+                return "Ambiguous", {}
+            flags[name] = "Available" if available is True else "None reported" if available is False else "Unknown"
+        return "Connected", flags
+    except (OSError,SubprocessError,ValueError,TypeError,RecursionError):
+        return "Unavailable", {}
+
+
 def wud():
     modified = WUD_REPORT.stat().st_mtime
     body, _ = network.read_config(WUD_REPORT)
@@ -840,10 +878,11 @@ def wud():
         reports = automatic_reports()
     except (ValueError,TypeError,OSError,KeyError,RecursionError):
         reports = None
-    return modified, json.loads(body), reports
+    return modified, json.loads(body), reports, wud_api()
 
 
-def update_report(modified, rows, reports=()):
+def update_report(modified, rows, reports=(), api=("Unavailable",{})):
+    status, flags = api
     if not isinstance(rows, list) or not 0 < len(rows) <= 512:
         raise ValueError("Unsupported coordinator report")
     nodes = {}
@@ -855,6 +894,7 @@ def update_report(modified, rows, reports=()):
         state = "Check failed" if row.get("Error") else WUD_STATES.get(row["Status"], "Unknown result")
         mode = row["Mode"] if row["Mode"] in WUD_MODES else "Unknown policy"
         nodes[uid] = dict(kind="update", name=name, state=state, policy=mode, modified=modified,
+                          apiUpdate=flags.get(name,"Unlisted" if status=="Connected" else "Unavailable"),
                           review=state != "Upstream unchanged" or mode == "Unknown policy")
     if reports:
         last = reports[0]
@@ -862,6 +902,7 @@ def update_report(modified, rows, reports=()):
             waitTimeouts=sum(r["timeout"] for r in reports),reportsChecked=len(reports),
             review=last["state"] not in ("Route trial passed","No deployment performed"))
     return dict(nodes=nodes, edges=[], observed=time.time(), reported=modified,
+                api=dict(status=status,tracked=len(flags),available=list(flags.values()).count("Available")) if status=="Connected" else dict(status=status),
                 automatic=reports or [], automaticUnavailable=reports is None)
 
 

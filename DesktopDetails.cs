@@ -477,7 +477,14 @@ partial class Dashboard {
                 show("Capacity",Capacity(node.Get("Size")));
                 if(node.Get("FileSystem")!=null) show("File system",node.Str("FileSystem"));
                 if(!Fresh("Windows")) break;
-                if(node.Str("kind")=="drive") show("Windows disk health",node.Str("health","Unavailable"));
+                if(node.Str("kind")=="drive") {
+                    show("Windows disk health",node.Str("health","Unavailable"));
+                    if(node.Items("letters").Length>0) show("Mounted volumes",String.Join(", ",node.Items("letters").Cast<string>().OrderBy(v=>v)));
+                    if(node.Get("averageQueue")!=null)
+                        show("Average disk queue",node.Str("averageQueue")+" outstanding requests over "+node.Str("intervalSeconds")+" s");
+                    if(node.Num("slowQueueSamples")>=2)
+                        show("Possible contention",node.Str("slowQueueSamples")+" consecutive intervals with a queue of at least 1 and mean latency of at least 20 ms across 10 or more reads or writes. Process I/O covers all devices.");
+                }
                 foreach(string op in new[]{"read","write"}) {
                     if(node.Get(op+"BytesPerSecond")!=null) show(Sentence(op),(node.Num(op+"BytesPerSecond")/1024).ToString("N1")+" KiB/s");
                     if(node.Get(op+"LatencyMs")!=null) show(Sentence(op)+" latency",node.Str(op+"LatencyMs")+" ms    ·    "+node.Str("intervalSeconds")+" s average");

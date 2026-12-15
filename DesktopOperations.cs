@@ -314,7 +314,11 @@ partial class Dashboard {
                 var modified=DateTimeOffset.FromUnixTimeSeconds((long)n.Num("modified")).LocalDateTime;
                 Row(p.id,n,"PhotoPrism · "+modified.ToString("dd MMM"),n.Str("location")+" copy","—","—",state,n.Str("restoreTest","—"));
             } else if(Board=="Storage and backups" && new[]{"drive","disk","backup"}.Contains(kind)) {
-                if(kind=="drive" && Fresh(source)) state=n.Str("health",state);
+                if(kind=="drive" && Fresh(source)) {
+                    state=n.Str("health",state);
+                    if(n.Num("slowQueueSamples")>=2) state+=" · Slow I/O";
+                    if(n.Items("letters").Length>0) name=String.Join(" ",n.Items("letters").Cast<string>().OrderBy(v=>v))+"   "+name;
+                }
                 Row(p.id,n,name,Sentence(kind),Capacity(n.Get("Size")),Capacity(n.Get("FreeSpace")),state,n.Str("restoreTest","—"));
             } else if(Board=="Service reliability" && kind=="container") {
                 var summary=snapshot.Map("summaries").Map(p.id);

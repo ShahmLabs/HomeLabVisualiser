@@ -177,10 +177,12 @@ def disk_latency(current,old,settings):
         if node["kind"]!="drive" or "io" not in node:
             continue
         io = node["io"]
-        before = old["nodes"].get(uid,{}).get("io",{})
+        prior = old["nodes"].get(uid,{})
+        before = prior.get("io",{})
         frequency = io.get("frequency")
         if not frequency or frequency!=before.get("frequency"):
             continue
+        slow = False
         for op in ("read","write"):
             if any(sample.get(k) is None for sample in (io,before) for k in (op,op+"s")):
                 continue
@@ -189,6 +191,17 @@ def disk_latency(current,old,settings):
             if ticks>=0 and count>0:
                 node[op+"LatencyMs"] = round(1000*ticks/frequency/count,3)
                 node["intervalSeconds"] = round(elapsed,1)
+                slow |= count>=10 and ticks*1000>=20*frequency*count
+        if any(sample.get(k) is None for sample in (io,before) for k in ("queueTicks","clock")):
+            continue
+        # Both raw counters use 100 ns units. Reject clock jumps and counter resets.
+        span = io["clock"]-before["clock"]
+        queued = io["queueTicks"]-before["queueTicks"]
+        if queued<0 or abs(span/1e7-elapsed)>elapsed*0.1:
+            continue
+        node["averageQueue"] = round(queued/span,3)
+        node["intervalSeconds"] = round(span/1e7,1)
+        node["slowQueueSamples"] = prior.get("slowQueueSamples",0)+1 if slow and queued>=span else 0
 
 
 def process_activity(current,old,settings):

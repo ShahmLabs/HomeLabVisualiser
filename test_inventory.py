@@ -941,6 +941,25 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual({e["relation"] for e in second["edges"]}, {"runs on", "hosted by", "started by"})
         self.assertEqual(len(first["nodes"].keys() - second["nodes"].keys()), 1)
 
+    def test_disk_queue_needs_slow_completions_and_continuous_counters(self):
+        from monitoring import disk_latency
+
+        def observe(step,prior,depth=2):
+            io = dict(frequency=1000,read=step*300,reads=step*10,
+                      clock=step*600000000,queueTicks=step*600000000*depth)
+            current = dict(processTick=step*60000,nodes={"drive:a":dict(kind="drive",io=io)})
+            disk_latency(current,prior,dict(pollSeconds=60))
+            return current
+
+        first = observe(1,{"nodes":{}})
+        second = observe(2,first)
+        third = observe(3,second)
+        disk = third["nodes"]["drive:a"]
+        self.assertEqual((disk["averageQueue"],disk["readLatencyMs"],disk["slowQueueSamples"]),(2,30,2))
+        self.assertNotIn("averageQueue",observe(4,third,0)["nodes"]["drive:a"])
+        self.assertNotIn("slowQueueSamples",observe(6,third)["nodes"]["drive:a"])
+        self.assertEqual(observe(2,observe(1,{"nodes":{}},0),0)["nodes"]["drive:a"]["slowQueueSamples"],0)
+
     def test_process_rates_follow_creation_time_and_gpu_engine(self):
         from discovery import graph
         from monitoring import process_activity

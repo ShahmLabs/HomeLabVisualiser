@@ -1307,10 +1307,14 @@ def graph(source, rows):
                 edge(part, "located on", drive)
         for item in storage.get("volumes", []):
             uid = "disk:" + item["disk"]
-            if uid in nodes and item["partition"] in partitions:
+            if item["partition"] in partitions:
                 part, drive = partitions[item["partition"]]
-                nodes[uid]["driveId"] = drive
-                edge(uid, "located on", part)
+                letters = nodes[drive].setdefault("letters",[])
+                if item["disk"] not in letters:
+                    letters.append(item["disk"])
+                if uid in nodes:
+                    nodes[uid]["driveId"] = drive
+                    edge(uid, "located on", part)
         for item in storage.get("counters", []):
             uid = "disk:" + item["Name"]
             if uid in nodes:

@@ -280,6 +280,12 @@ def brief(snapshot, uid):
         if node.get("state") == "up" and type(node.get("pingMs")) is int and node["pingMs"] >= 0:
             add(f"Latest successful response took {node['pingMs']} ms.",
                 "Compare with earlier heartbeats on the Monitors chart.", observed=node.get("heartbeat"))
+    if available and kind=="drive" and type(node.get("averageQueue")) in (float,int):
+        add(f"Physical disk averaged {node['averageQueue']:.3f} outstanding requests.",
+            "Compare read and write latency across volumes sharing this device.",area="resources")
+        if node.get("slowQueueSamples",0)>=2:
+            add(f"Possible disk contention over {node['slowQueueSamples']} consecutive intervals.",
+                "Check overlapping workloads. Process I/O totals span all devices.",area="resources")
     if kind == "backup":
         add("Backup directory observed. Contents and restore capability unverified.",
             "Review the backup receipt and the latest isolated restore test.")

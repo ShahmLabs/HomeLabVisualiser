@@ -312,7 +312,8 @@ $storage = try {
             $health = $diskHealth | Where-Object { $_.Number -eq $index -and $serial -and "$($_.SerialNumber)".Trim() -eq $serial }
             $timer = $timers | Where-Object { $_.Name -match "^$index( |$)" }
             $io = if ($timer) {
-                @{frequency=$timer.Frequency_PerfTime; read=$timer.AvgDisksecPerRead; reads=$timer.AvgDisksecPerRead_Base
+                @{queueTicks=$timer.AvgDiskQueueLength; clock=$timer.Timestamp_Sys100NS
+                  frequency=$timer.Frequency_PerfTime; read=$timer.AvgDisksecPerRead; reads=$timer.AvgDisksecPerRead_Base
                   write=$timer.AvgDisksecPerWrite; writes=$timer.AvgDisksecPerWrite_Base}
             }
             @{index=$index; model=$_.Model; size=$_.Size; status=$_.Status; health=$health.HealthStatus; io=$io

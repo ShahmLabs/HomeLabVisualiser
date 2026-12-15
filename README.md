@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.254
+# Homelab Visualizer 0.255
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -532,6 +532,8 @@ An individual review runs a fixed `photoprism config --tsv` command only for a h
 ### Edit a managed service
 
 In **Environment → By owner**, select **Service settings** in the Access column to change CPU, memory, restart policy or supported environment overrides. Choose **Use image default** to remove an override. Review the deployment before applying it. Recreating a service discards temporary data.
+
+For a multi-service managed stack, choose **This service ▾** beside Environment overrides to include other services. Only the environment edits you make, including resets to image defaults, go to the selected services. Each other setting applies to the service you opened. Check the per-service differences before confirming. MCP accepts `environment_peers=["worker","api"]` on `homelab_preview_stack_settings`. History restores the whole change together.
 
 Open the owner to compare saved overrides with Docker's creation values. The editor requires a current container matching the deployment receipt, service, image and Compose hash. MCP environment rows expose `stack`, `stackService` and `stackVersion` for `homelab_preview_stack_settings`.
 

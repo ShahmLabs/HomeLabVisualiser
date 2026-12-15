@@ -515,7 +515,7 @@ class ComposeDeployment(unittest.TestCase):
         base = environment.save_profile(db,dict(name="base",values={"TZ":"UTC"}))[0]
         child = environment.save_profile(db,dict(name="child",parent=base["id"],values={"LANG":"C"}))[-1]
         web = dict(image="local/web:1",env_file=".env",environment={"TZ":"${TZ}","LANG":"${LANG}","LOG_LEVEL":"${LOG_LEVEL:-info}"})
-        request = dict(text=json.dumps(deployment.document("hv-web",dict(web=web))),profileId=child["id"],inputs="LANG=C")
+        request = dict(text=json.dumps(deployment.document("hv-web",dict(web=web,worker=web,cache=web))),profileId=child["id"],inputs="LANG=C")
         with (patch.object(deployment,"image_id",return_value="sha256:"+"b"*64),
               patch.object(deployment,"hashes",return_value={}),patch.object(deployment,"ready"),
               patch.object(deployment,"verify",return_value=dict(containers={})),patch.object(deployment,"check_locks"),
@@ -530,6 +530,17 @@ class ComposeDeployment(unittest.TestCase):
             self.assertEqual(initial["TZ"],dict(source="Profile",profile="child",profileId=child["id"],inherited=True,layer="Compose"))
             self.assertEqual(initial["LANG"]["source"],"Inputs (.env)")
             self.assertEqual(initial["LOG_LEVEL"]["source"],"Default")
+            batch = dict(project="hv-web",service="web",version=uid,values=dict(TZ="Asia/Amman",LANG=None,mem_limit="512m"))
+            for invalid in (["web"],["worker","worker"],["unknown"],"worker"):
+                with self.assertRaisesRegex(ValueError,"other services"):
+                    deployment.preview(db,dict(batch,environmentPeers=invalid))
+            plan = deployment.preview(db,dict(batch,environmentPeers=["worker"]))["plan"]
+            self.assertEqual(plan["after"]["worker"]["environment"],plan["after"]["web"]["environment"])
+            self.assertEqual(plan["after"]["worker"]["mem_limit"],plan["before"]["worker"]["mem_limit"])
+            self.assertEqual(plan["after"]["cache"],plan["before"]["cache"])
+            self.assertEqual(plan["origins"]["cache"],initial)
+            self.assertEqual(plan["origins"]["worker"]["TZ"]["source"],"Service settings")
+            self.assertNotIn("LANG",plan["origins"]["worker"])
             environment.save_profile(db,dict(remove=child["id"]))
             uid = edit(uid,mem_limit="512m")["id"]
             self.assertEqual(deployment.projects(db)["projects"][0]["origins"]["web"],initial)

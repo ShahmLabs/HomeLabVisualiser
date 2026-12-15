@@ -1,10 +1,12 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.254 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.255 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Remaining verification
+
+- A three-service Redis trial verified shared environment updates and resets under live maintenance locks with isolated History. Docker confirmed the memory change affected only the original service. The unselected cache kept its ID through deployment and restoration. History restored the environment sources. All trial containers, volumes and the network were removed. Verify with a production stack during a maintenance window.
 
 - Jellyfin service start and restart require the new broker. Install WindowsBroker-AD29A650 via the packaged Install.ps1 -BrokerOnly when the operator returns. Verify an idle authenticated restart, Windows and HTTP readback, operator decline and protected journal in a maintenance window. Verify Start when stopped. The current broker has no service power controls. No service operation has been performed.
 

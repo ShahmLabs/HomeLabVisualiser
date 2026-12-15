@@ -766,7 +766,8 @@ def preview(db,request):
     edit = "project" in request
     if edit:
         name = request["project"]
-        if set(request)!={"project","service","version","values"} or not isinstance(name,str) or not re.fullmatch(NAME,name):
+        if (set(request)-{"environmentPeers"}!={"project","service","version","values"}
+                or not isinstance(name,str) or not re.fullmatch(NAME,name)):
             raise ValueError("Choose a saved project, service and version.")
     elif undo or remove:
         name = request.get("remove" if remove else "restore")
@@ -784,12 +785,20 @@ def preview(db,request):
     if edit:
         after = edit_service(before,request,version)
         origins = {service:fields.copy() for service,fields in previous_origins.items()}
-        service = request["service"]
-        for key in request["values"].keys() & PREFERENCES.keys():
-            if key not in after[service]["environment"]:
-                origins.get(service,{}).pop(key,None)
-            elif after[service]["environment"][key]!=before[service]["environment"].get(key):
-                origins.setdefault(service,{})[key] = dict(source="Service settings")
+        peers = request.get("environmentPeers",[])
+        values = {k:v for k,v in request["values"].items() if k in PREFERENCES}
+        if (not isinstance(peers,list) or len(peers)>=len(before) or
+                any(not isinstance(p,str) or p not in before or p==request["service"] for p in peers)
+                or len(set(peers))!=len(peers) or peers and not values):
+            raise ValueError("Choose other services in this stack and at least one environment change.")
+        for service in peers:
+            after = edit_service(after,dict(service=service,version=version,values=values),version)
+        for service in [request["service"],*peers]:
+            for key in values:
+                if key not in after[service]["environment"]:
+                    origins.get(service,{}).pop(key,None)
+                elif after[service]["environment"][key]!=before[service]["environment"].get(key):
+                    origins.setdefault(service,{})[key] = dict(source="Service settings")
         validate_saved(name,after)
     elif remove:
         if not before:

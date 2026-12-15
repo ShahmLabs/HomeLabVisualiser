@@ -1860,9 +1860,11 @@ def homelab_deployments() -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_stack_settings(project: str, service: str, version: int,
-                                   values: dict[str,str | int | float | list[str] | None]) -> dict[str,Any]:
-    """Preview selected settings of a deployed service without changing its image ID. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart, ports (up to four 127.0.0.1:host:container bindings, preserving stack isolation), depends_on (list of services to wait for), environment keys like TZ or interval, timeout, retries and start_period from healthChoices. Null resets an environment or timing override. Intervals above 15s use at least 15s of startup grace. Recreation loses temporary data."""
-    return remember("deploy",api("deploy/preview",dict(project=project,service=service,version=version,values=values)))
+                                   values: dict[str,str | int | float | list[str] | None],
+                                   environment_peers: list[str] | None=None) -> dict[str,Any]:
+    """Preview selected settings of a deployed service without changing its image ID. Optional environment_peers names other services in this stack to receive only the submitted environment changes, including resets. Use homelab_deployments for version, service names and preference choices. Set cpus (number), mem_limit (e.g. 256m), restart, ports (up to four 127.0.0.1:host:container bindings, preserving stack isolation), depends_on (list of services to wait for), environment keys like TZ or interval, timeout, retries and start_period from healthChoices. Null resets an environment or timing override. Intervals above 15s use at least 15s of startup grace. Recreation loses temporary data."""
+    return remember("deploy",api("deploy/preview",dict(project=project,service=service,version=version,values=values,
+                                                     environmentPeers=environment_peers or [])))
 
 
 @mcp.tool(annotations=READ)

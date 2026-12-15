@@ -2630,7 +2630,31 @@ partial class Dashboard {
             input.Enter+=delegate { status.Text="Local TCP only. Separate pairs with commas, for example 8080:80, 8443:443."; };
             input.Leave+=delegate { status.Text="Recreation uses the saved image ID and discards temporary data."; };
         }
-        label("Environment overrides",20,235+offset,295,Strong);
+        label("Environment overrides",20,235+offset,237,Strong);
+        var peers=new HashSet<string>();
+        if(services.Count>1) {
+            var scope=Command(form,"This service ▾",264,232+offset,221);
+            scope.AccessibleName="Apply environment changes to";
+            scope.Click+=delegate {
+                var menu=new ContextMenuStrip {Font=TextFont};
+                var others=services.Keys.Where(k=>k!=service).OrderBy(k=>k).ToArray();
+                Action update=delegate {
+                    scope.Text=peers.Count==0?"This service ▾":peers.Count==others.Length?"All services ▾":
+                        "This service + "+peers.Count+" ▾";
+                };
+                menu.Items.Add("This service only").Click+=delegate { peers.Clear(); update(); };
+                menu.Items.Add("All services").Click+=delegate { peers.UnionWith(others); update(); };
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(new ToolStripMenuItem(service) {Checked=true,Enabled=false});
+                foreach(string peer in others) {
+                    var item=new ToolStripMenuItem(peer) {Checked=peers.Contains(peer),CheckOnClick=true};
+                    item.Click+=delegate { if(item.Checked) peers.Add(peer); else peers.Remove(peer); update(); };
+                    menu.Items.Add(item);
+                }
+                menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
+                menu.Show(scope,new Point(0,scope.Height));
+            };
+        }
         var list=new Panel {AutoScroll=true};
         list.SetBounds(D(20),D(278+offset),D(634),D(183)); form.Controls.Add(list);
         var add=Command(form,"Add variable…",495,232+offset,159);
@@ -2664,10 +2688,11 @@ partial class Dashboard {
         review.Click+=async delegate {
             form.Enabled=false; status.Text="Verifying the saved image and live service…";
             try {
-                var approval=await Api("deploy/preview",new {project=name,service,version=project.Get("version"),values=changes});
+                var environmentPeers=changes.Keys.Any(choices.ContainsKey)?peers.OrderBy(k=>k).ToArray():new string[0];
+                var approval=await Api("deploy/preview",new {project=name,service,version=project.Get("version"),values=changes,environmentPeers});
                 if(form.IsDisposed) return;
                 form.Enabled=true;
-                if(await Confirm(form,"Update "+name+" · "+service,"deploy",approval,"")) form.DialogResult=DialogResult.OK;
+                if(await Confirm(form,"Update "+name+(environmentPeers.Length==0?" · "+service:""),"deploy",approval,"")) form.DialogResult=DialogResult.OK;
                 else status.Text="No changes submitted.";
             } catch(Exception ex) {
                 if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";

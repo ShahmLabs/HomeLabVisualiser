@@ -990,7 +990,7 @@ partial class Dashboard : Form {
             if(authorization.Length!=43) throw new InvalidDataException();
             port=nextPort;
         }
-        public async Task<Obj> Api(string route, object body=null, bool force=false) {
+        public async Task<Obj> Api(string route, object body=null, bool force=false,Action<string> remember=null) {
             if(authorization==null || force) Session();
             using(var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,
                 "http://127.0.0.1:"+port+"/api/"+route)) {
@@ -1011,6 +1011,7 @@ partial class Dashboard : Form {
                         return new Obj{{"views",new JavaScriptSerializer().DeserializeObject(payload)}};
                     var data=Json.Parse(payload);
                     if(!response.IsSuccessStatusCode) throw new ApiError(data.Str("error","Request refused"));
+                    if(remember!=null && data!=null && data.Count>0 && data.Items("missing").Length==0) remember(payload);
                     if(route=="topology" || route=="alerts") tag=Convert.ToString(response.Headers.ETag);
                     return data;
                 }
@@ -1019,8 +1020,11 @@ partial class Dashboard : Form {
         public void Reset() { authorization=tag=null; }
         public void Dispose() { client.Dispose(); }
     }
+    readonly Dictionary<string,Tuple<double,string>> sectionCache=new Dictionary<string,Tuple<double,string>>();
+    double cachedAt;
     Task<Obj> Api(string route,object body=null,bool force=false) {
         if(training) throw new ApiError("Sample data only. Exit the tour for live actions.");
+        if(route.EndsWith("/apply") || route=="profiles" && body!=null) sectionCache.Clear();
         return connection.Api(route,body,force);
     }
     static readonly Dictionary<string,string> endpoints=new Dictionary<string,string>{
@@ -1040,6 +1044,7 @@ partial class Dashboard : Form {
         if(key=="Topology map" && wholeMap && display.Yes("spread") && !spread) {
             individual=spread=true; shift=PointF.Empty; zoom=1; spreadMode.Text="Compact"; detailMode.Text="Group nodes";
         }
+        cachedAt=0;
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj(); mappedEditors.Clear();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";
@@ -1080,7 +1085,7 @@ partial class Dashboard : Form {
         if(Board=="Service reliability") ReadOperation("verification");
         else if(Board=="Maintenance review") ReadOperation("maintenance");
         else if(Board=="Docker activity") ReadOperation("activity");
-        else if(endpoints.ContainsKey(page)) LoadSection();
+        else if(endpoints.ContainsKey(page)) LoadSection(reuse:true);
         else if(snapshot.Count!=0) Populate();
         else Reload(true);
     }
@@ -1154,10 +1159,19 @@ partial class Dashboard : Form {
         }
         return await run;
     }
-    async void LoadSection(bool verify=false) {
+    async void LoadSection(bool verify=false,bool reuse=false) {
         if(verify && verificationRun!=null && !verificationRun.IsCompleted) return;
         int id=++generation;
         string route=endpoints[page];
+        bool cacheable=!disconnected && !training && (route=="registry" || route=="environment" || route=="compose");
+        Tuple<double,string> saved;
+        cachedAt=0;
+        if(reuse && cacheable && sectionCache.TryGetValue(route,out saved) && Now>=saved.Item1 && Now-saved.Item1<60) {
+            cachedAt=saved.Item1;
+            ShowSection(Json.Parse(saved.Item2));
+            return;
+        }
+        sectionCache.Remove(route);
         bool checking=verify || (page=="Verification" && verificationRun!=null && !verificationRun.IsCompleted);
         subtitle.Text=checking?"Verifying…":"Reading…";
         if(checking) primary.Enabled=false;
@@ -1171,16 +1185,14 @@ partial class Dashboard : Form {
                 lastVerificationAttempt=Now;
                 verificationRun=Api(route,new {run=true});
             }
-            var result=checking?await WatchChecks(verificationRun,progress):await Api(route,request,true);
+            string payload=null;
+            var scan=snapshot;
+            var result=checking?await WatchChecks(verificationRun,progress):
+                cacheable?await connection.Api(route,null,true,text=>payload=text):await Api(route,request,true);
             if(id!=generation || IsDisposed) return;
-            if(page=="Compose") {
-                mappedEditors.Clear();
-                foreach(var key in result.Keys.Where(k=>result.Map(k).Yes("policyOnly")).ToArray()) {
-                    if(result.Map(key).Yes("mappedPolicy")) mappedEditors[key]=result[key];
-                    result.Remove(key);
-                }
-            }
-            extra=result; Populate();
+            if(payload!=null && scan==snapshot && !disconnected && payload.Length<=2097152)
+                sectionCache[route]=Tuple.Create(Now,payload);
+            ShowSection(result);
             if(page=="Verification" && !checking && !training && WindowState!=FormWindowState.Minimized &&
                 Now-lastVerificationAttempt>=300 && result.Map("checks").Values.Cast<Obj>().Any(n=>
                     n.Str("invalid")=="Expired" || n.Str("invalid")=="Collector session changed" || n.Str("invalid")=="Check definition changed"))
@@ -1196,6 +1208,17 @@ partial class Dashboard : Form {
             if(checking && verificationRun!=null && verificationRun.IsCompleted) verificationRun=null;
             if(checking && !IsDisposed && id==generation) Actions();
         }
+    }
+    void ShowSection(Obj result) {
+        if(page=="Compose") {
+            mappedEditors.Clear();
+            foreach(var key in result.Keys.Where(k=>result.Map(k).Yes("policyOnly")).ToArray()) {
+                if(result.Map(key).Yes("mappedPolicy")) mappedEditors[key]=result[key];
+                result.Remove(key);
+            }
+        }
+        extra=result;
+        Populate();
     }
     sealed class AlertSession {
         public string scope="";
@@ -1381,6 +1404,7 @@ partial class Dashboard : Form {
                 return;
             }
             if(data!=null) {
+                sectionCache.Clear();
                 snapshot=data; nodes=new Obj(); owners=new Obj();
                 foreach(var source in Sources) foreach(var item in (source.Value as Obj).Map("nodes")) {
                     if(item.Key.StartsWith("host:") && source.Key!="Windows" && owners.Str(item.Key)=="Windows") continue;
@@ -1397,6 +1421,7 @@ partial class Dashboard : Form {
                     next.Length>26?Sources.Keys.Count(Fresh)+" of "+Sources.Count+" collectors current":"Check  "+next);
             status.ForeColor=next==""?Hint:Amber;
             if(data!=null || next!=freshness) {
+                if(next!=freshness) sectionCache.Clear();
                 if((page=="Environment" || page=="Verification" && primary.Enabled && extra.ContainsKey("checks"))
                     && subtitle.Text!="Reading…") LoadSection();
                 else if(Board=="Service reliability") ReadOperation("verification",automatic:true);
@@ -1405,6 +1430,7 @@ partial class Dashboard : Form {
             freshness=next;
         } catch(Exception) {
             if(IsDisposed) return;
+            sectionCache.Clear();
             disconnected=true; connection.Reset(); status.Text="Disconnected   ·   Data may be stale"; status.ForeColor=Amber;
         } finally { if(progress!=null) progress.Dispose(); reading=false; if(!IsDisposed) BackupWarning(); }
     }
@@ -1709,6 +1735,7 @@ partial class Dashboard : Form {
             if(UpdateSchedule(run)=="Task running") footer.Text+="    ·    Running now";
             if(report.Yes("automaticUnavailable") || !Fresh("WUD")) footer.ForeColor=Amber;
         }
+        if(cachedAt>0) footer.Text="Cached "+When(cachedAt)+"    ·    F5 to refresh    ·    "+footer.Text;
         if(absent) footer.Text="Selection unavailable. Choose a current result.";
         if(Board=="Maintenance review") {
             bool old=Now-extra.Num("checked")>90;

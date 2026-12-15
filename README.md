@@ -1,4 +1,6 @@
-# Homelab Visualizer 0.274
+# Homelab Visualizer 0.275
+
+In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
 Use **Tours → Choose a section** to practice with fictional data. In Overview, switch from 15m to 1h to find an earlier CPU spike. In Topology map, select Cedar API and choose **Trace impact**. Use **?** or F1 for help on the current page.
 

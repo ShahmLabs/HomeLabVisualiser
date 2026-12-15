@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.309 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.310 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 Ã— 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -92,7 +92,7 @@ Image IDs observed during the drill were `sha256:f4054da26e3a9dd6c8b5cc97363e544
 ## Outstanding acceptance and coverage
 
 - The native palette now uses charcoal surfaces and a deeper sidebar. The Windows Update row and details passed inspection at 960 × 675. Check display scaling on multiple monitors, keyboard focus and contrast in additional dialogs.
-- First-launch onboarding, Settings replay, native help and 32 isolated sample sections passed sequential and standalone exercises. Compose dialog help passed an offscreen tab switch, lesson and return to selected draft text. Verify true high DPI, real user restarts and broader production editor coverage. The tour now runs in the native dashboard with in-memory sample inventory and no collector API access. Chart ranges, topology navigation and editing a sample Compose port use native controls. Several other lessons simulate the action through the toolbar and guide. Continue replacing those simulations with the corresponding native editors where practical.
+- First-launch onboarding, Settings replay, native help and 33 isolated sample sections passed sequential and standalone exercises. Compose dialog help passed an offscreen tab switch, lesson and return to selected draft text. Verify true high DPI, real user restarts and broader production editor coverage. The tour now runs in the native dashboard with in-memory sample inventory and no collector API access. Chart ranges, topology navigation, Compose port editing, RAM and latency alerts, monitoring intervals and saving and reopening a filter use native controls. Several other lessons simulate the action through the toolbar and guide. Continue replacing those simulations with the corresponding native editors where practical.
 
 - Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.
 - Verify empty directory override removal and History restore on an authorized live change. Isolated checks covered changed machine and user values, effective session changes and restoration.

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.309
+# Homelab Visualizer 0.310
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 

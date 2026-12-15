@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.186
+# Homelab Visualizer 0.187
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -348,6 +348,8 @@ Use **homelab_components** with kind `dns` or `proxy`, then pass the ID to **hom
 Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 
 ## Windows automation and WSL
+
+When Docker disk cleanup fails while waiting only for Docker Desktop Autostart, open **Incidents → Autostart task** to review the launcher. The collector matches a complete coordination log block to a failed scheduler run. It reports recovery task counts and whether the engine answered during recovery. These describe that run only. MCP includes `compaction` in the matching task run and incident failure.
 
 In **Operations → Task verification**, open **HEVC Unattended Coordinator → Timeline**. The latest recognized HEVC log message has its own timestamp alongside scheduler events. A maintenance pause can end with a zero exit code. A staging check can refer to a previous commit. Neither proves a new encode. MCP returns the same message in `homelab_task_runs` as `hevcLog`.
 

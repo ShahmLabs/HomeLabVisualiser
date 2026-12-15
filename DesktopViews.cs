@@ -139,6 +139,7 @@ partial class Dashboard {
     }
     static string KindName(string kind) {
         switch(kind) {
+            case "gpuEngine": return "GPU engine";
             case "bind": return "Bind mount";
             case "compose": return "Compose service";
             case "execution": return "Task run";
@@ -167,7 +168,11 @@ partial class Dashboard {
         string status=health?"Health":"State",kind=ScopedInventory?viewFilter.Str("kind"):"";
         switch(kind) {
             case "": Columns(name,"Component","Kind","Source",status,"Observed"); break;
-            case "process": Columns(name,"Process","PID","Memory (MiB)"); break;
+            case "process":
+                Columns(Fresh("Windows")?"Windows processes    ·    Memory in MiB    ·    I/O in KiB/s":"Windows processes    ·    Stale",
+                    "Process","PID","CPU %","RAM","GPU %","VRAM","Read/s","Write/s");
+                if(sortField==null) { sortField="CPU %"; reverse=true; }
+                break;
             case "udp": Columns(name,"Local address","PID","Ports","Port numbers"); break;
             case "listener": Columns(name,"Local address","Port","PID","Scope"); break;
             case "firewall": Columns(name,"Profile","Active","Firewall","Default in","Default out","Allow rules","Block rules"); break;
@@ -214,7 +219,10 @@ partial class Dashboard {
                 case "process":
                     string suffix=" ("+n.Str("pid")+")";
                     if(label.EndsWith(suffix)) label=label.Substring(0,label.Length-suffix.Length);
-                    Row(id,n,label,n.Str("pid","—"),n.Get("workingSet")==null?"—":(n.Num("workingSet")/1048576).ToString("0.0"));
+                    var gpu=n.Map("gpu");
+                    Func<Obj,string,int,string> amount=(item,key,unit)=>item.Get(key)==null?"—":(item.Num(key)/unit).ToString("0.0");
+                    Row(id,n,label,n.Str("pid","—"),Percent(n,"cpuPercent"),amount(n,"workingSet",1048576),
+                        Percent(gpu,"enginePercent"),amount(gpu,"dedicatedBytes",1048576),amount(n,"readBps",1024),amount(n,"writeBps",1024));
                     break;
                 case "service":
                     Row(id,n,Watched(id)?label+" · Watched":label,state,StartupMode(n),n.Num("pid")>0?n.Str("pid"):"—",n.Str("requires","—"),n.Str("dependents","—"),

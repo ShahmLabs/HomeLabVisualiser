@@ -149,7 +149,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
             record(db, source, current, config["values"], old, sources.get("Docker"))
             if previous:
                 for uid in old["nodes"].keys() | current["nodes"].keys():
-                    if uid.startswith("process:"):
+                    if uid.startswith(("process:","gpuEngine:")):
                         continue
                     before, after = old["nodes"].get(uid), current["nodes"].get(uid)
                     if not before or not after:

@@ -202,6 +202,38 @@ try {
         $awake = $power.Length -ge 8 -and [BitConverter]::ToUInt32($power,4) -eq 1
     }
 } catch {}
+$gpuOwners = @{}
+$gpuObserved = [datetime]::UtcNow
+if ($awake) {
+    # WDDM exposes per-process allocations and individual engine counters. Engines overlap.
+    try {
+        foreach ($m in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -Property Name,DedicatedUsage) {
+            if ($m.Name -match '^pid_(\d+)_luid_' -and $null -ne $m.DedicatedUsage) {
+                $ownerId = [uint32]$Matches[1]
+                $gpuOwners[$ownerId] ??= @{}
+                $gpuOwners[$ownerId].dedicatedBytes += $m.DedicatedUsage
+            }
+        }
+    } catch {}
+    try {
+        foreach ($engine in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name,UtilizationPercentage) {
+            if ($engine.Name -match '^pid_(\d+)_luid_(0x\w+_0x\w+_phys_\d+)_eng_(\d+)_engtype_(\w+)$' -and
+                $null -ne $engine.UtilizationPercentage -and $engine.UtilizationPercentage -le 100) {
+                $ownerId = [uint32]$Matches[1]
+                $gpuOwners[$ownerId] ??= @{}
+                $gpu = $gpuOwners[$ownerId]
+                if ($null -eq $gpu.enginePercent -or $engine.UtilizationPercentage -gt $gpu.enginePercent) {
+                    $gpu.enginePercent = $engine.UtilizationPercentage
+                    if ($gpu.enginePercent) {
+                        $gpu.engine = $Matches[4]
+                        $gpu.engineId = "$($Matches[2])_eng_$($Matches[3])"
+                    }
+                }
+            }
+        }
+    } catch {}
+}
+$readyThreads = try { (Get-CimInstance Win32_PerfFormattedData_PerfOS_System -Property ProcessorQueueLength).ProcessorQueueLength } catch { $null }
 $storage = try {
     @{
         drives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {
@@ -240,17 +272,27 @@ try {
 @{
     updateWatch = $watch
     storage = $storage
-    resources = @{activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
+    resources = @{logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
     service = @(foreach ($service in Get-CimInstance Win32_Service -Property Name,DisplayName,State,StartMode,DelayedAutoStart,ProcessId,AcceptStop) {
         @{Name=$service.Name; display=$service.DisplayName; state=$service.State; start=$service.StartMode
           delayed=$service.DelayedAutoStart; pid=$service.ProcessId; acceptsStop=$service.AcceptStop}
     })
-    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize) {
+    processTick = [Environment]::TickCount64
+    process = @(foreach ($process in Get-CimInstance Win32_Process -Property Name,ProcessId,ParentProcessId,CreationDate,WorkingSetSize,HandleCount,UserModeTime,KernelModeTime,ReadTransferCount,WriteTransferCount) {
         if (!$process.CreationDate) { continue }
-        @{Name=$process.Name; pid=$process.ProcessId; parent=$process.ParentProcessId
-          created=$process.CreationDate.ToUniversalTime().ToString('o'); workingSet=$process.WorkingSetSize}
+        $created = $process.CreationDate.ToUniversalTime()
+        $item = @{Name=$process.Name; pid=$process.ProcessId; parent=$process.ParentProcessId
+          created=$created.ToString('o'); workingSet=$process.WorkingSetSize; handles=$process.HandleCount
+          readBytes=$process.ReadTransferCount; writtenBytes=$process.WriteTransferCount}
+        if ($null -ne $process.UserModeTime -and $null -ne $process.KernelModeTime) {
+            $item.cpuTicks = $process.UserModeTime + $process.KernelModeTime
+        }
+        if ($created -le $gpuObserved -and $gpuOwners.ContainsKey($process.ProcessId)) {
+            $item.gpu = $gpuOwners[$process.ProcessId]
+        }
+        $item
     })
     task = $tasks
     taskRead = if ($reuse) { 'Rechecked' } else { 'Full' }

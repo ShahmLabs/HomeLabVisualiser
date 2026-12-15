@@ -352,6 +352,13 @@ partial class Dashboard {
                 if(Fresh("Windows") && host.Count>0) {
                     show("CPU",Percent(host,"cpu"));
                     show("Memory",host.Str("usage")+"    ("+Percent(host,"memory")+")");
+                    var machine=Sources.Map("Windows").Map("nodes").Map(id);
+                    if(machine.Get("readyThreads")!=null) {
+                        show("CPU queue",machine.Str("readyThreads")+" ready threads    ·    "+machine.Str("logicalCpus")+" logical CPUs");
+                        if(machine.Num("queuedSamples")>=2)
+                            show("Possible contention",machine.Str("queuedSamples")+" consecutive high CPU samples with waiting threads and multiple busy processes");
+                    }
+                    if(machine.Get("gpuState")!=null) show("NVIDIA power state",machine.Str("gpuState"));
                 }
                 show("Storage mapping",node.Str("storageMapping"));
                 break;
@@ -389,9 +396,27 @@ partial class Dashboard {
                 for(int i=0;i<ports.Length;i+=12)
                     show(i==0?"UDP ports ("+ports.Length+")":"",String.Join(", ",ports.Skip(i).Take(12)));
                 break;
+            case "gpuEngine":
+                show("Windows adapter",node.Str("adapter"));
+                show("Engine",node.Str("engine"));
+                show("Coverage","Connections show processes for which this was the busiest observed engine.");
+                break;
             case "process":
                 show("Started",DateLabel(node.Str("created")));
                 show("Working set",Capacity(node.Get("workingSet")));
+                if(node.Get("handles")!=null) show("Open handles",node.Str("handles"));
+                if(!Fresh("Windows")) break;
+                if(node.Get("intervalSeconds")!=null) {
+                    show("Sample window",node.Str("intervalSeconds")+" s");
+                    if(node.Get("cpuPercent")!=null) show("CPU",Percent(node,"cpuPercent")+" of host capacity");
+                    foreach(string key in new[]{"readBps","writeBps"})
+                        if(node.Get(key)!=null) show(key=="readBps"?"I/O read":"I/O write",(node.Num(key)/1024).ToString("N1")+" KiB/s    ·    All devices");
+                }
+                var gpu=node.Map("gpu");
+                if(gpu.Get("enginePercent")!=null) show("Busiest GPU engine",Percent(gpu,"enginePercent")+"    "+gpu.Str("engine"));
+                if(gpu.Get("dedicatedBytes")!=null) show("Dedicated GPU memory",Capacity(gpu.Get("dedicatedBytes"))+" allocated");
+                if(gpu.Num("busyPeers")>0) show("Possible contention",gpu.Str("busyPeers")+" other processes sharing this busy engine");
+                if(gpu.Count>0) show("WDDM coverage","Shared allocations may overlap. VM activity can appear under the host process.");
                 break;
             case "service":
                 show("Service name",node.Str("name"));
@@ -1392,6 +1417,8 @@ partial class Dashboard {
                 if((!incident || n.Str("source")=="Forecast") && !disconnected && Fresh(source) && (kind=="disk" || kind=="host" || kind=="container" || kind=="vhdx"))
                     ForecastPage(f,id);
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
+                if(kind=="host" && Sources.Map("Windows").Map("nodes").ContainsKey(id))
+                    action("Processes",102,()=>Navigate("Inventory",view:new Obj{{"name","Processes"},{"kind","process"},{"provider","Windows"}}));
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
                 if(kind=="dns" && !incident && node.Num("ttl")<=Int32.MaxValue) action("Review TTL",118,()=>{
                     using(var sheet=DnsTtlSheet(id,node)) sheet.ShowDialog(this);

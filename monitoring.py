@@ -153,6 +153,49 @@ def pressure_state(value,threshold,required,prior,contiguous):
     return dict(threshold=threshold, required=required, count=count, clear=clear, alert=alert)
 
 
+def process_activity(current,old,settings):
+    host,sample = next(iter(current["samples"].items()))
+    machine = current["nodes"][host]
+    cores = machine.get("logicalCpus")
+    if not cores:
+        return
+    prior = old["nodes"].get(host,{})
+    elapsed = ((current.get("processTick") or 0)-(old.get("processTick") or 0))/1000
+    continuous = (prior.get("logicalCpus")==cores and old.get("processTick")
+                  and 1<=elapsed<=2*settings["pollSeconds"]+30)
+    engines = defaultdict(list)
+    busy = 0
+    for uid,node in current["nodes"].items():
+        if node["kind"]!="process" or not node["pid"]:
+            continue
+        gpu = node.get("gpu",{})
+        if gpu.get("enginePercent") and gpu.get("engineId"):
+            engines[gpu["engineId"]].append(node)
+        before = old["nodes"].get(uid) if continuous else None
+        if not before:
+            continue
+        for key,rate in (("cpuTicks","cpuPercent"),("readBytes","readBps"),("writtenBytes","writeBps")):
+            if key not in node or key not in before or node[key]<before[key]:
+                continue
+            value = (node[key]-before[key])/elapsed
+            if key=="cpuTicks":
+                value /= cores*100000
+                if value>100:
+                    continue
+                busy += value>=50/cores
+            node[rate] = round(value,2)
+            node["intervalSeconds"] = round(elapsed,2)
+    # A point-in-time queue alone does not establish sustained CPU pressure.
+    if "readyThreads" in machine:
+        pressure = machine["readyThreads"]>0 and sample["cpu"]>=90 and busy>=2
+        machine["busyProcesses"] = busy if continuous else None
+        machine["queuedSamples"] = (1+(prior.get("queuedSamples",0) if continuous else 0)) if pressure else 0
+    for owners in engines.values():
+        if len(owners)>1 and sum(n["gpu"]["enginePercent"] for n in owners)>=90:
+            for node in owners:
+                node["gpu"]["busyPeers"] = len(owners)-1
+
+
 def host_alerts(db, current, old, settings, observations):
     uid, sample = next(iter(current["samples"].items()))
     now = current["observed"]
@@ -283,6 +326,7 @@ def record(db, source, current, settings, old, docker=None):
         observations["collector:" + source] = (source, None)
         readings = []
         if source == "Windows":
+            process_activity(current,old,settings)
             host_alerts(db,current,old,settings,observations)
             host = next(iter(current["samples"]))
             capacity = db.execute("PRAGMA page_count").fetchone()[0]*db.execute("PRAGMA page_size").fetchone()[0]

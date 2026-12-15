@@ -503,7 +503,7 @@ partial class Dashboard : Form {
         grid.ColumnHeaderMouseClick+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(e.ColumnIndex<0) return;
             string field=grid.Columns[e.ColumnIndex].Name;
-            reverse=field==sortField?!reverse:field.Contains("%") || (page=="Inventory" && (field=="Count" || field=="Memory (MiB)")) ||
+            reverse=field==sortField?!reverse:field.Contains("%") || (page=="Inventory" && (field=="Count" || viewFilter.Str("kind")=="process" && e.ColumnIndex>1)) ||
                 Board=="Collectors" && (field=="CPU" || field=="Run time" || field=="Wait") ||
                 Board=="Container resources" && e.ColumnIndex>0;
             sortField=field;
@@ -1238,6 +1238,10 @@ partial class Dashboard : Form {
                     r.record.Str("kind")=="coordinator"?r.record.Num("finished"):
                     Sources.Map(owners.Str(r.id)).Num("observed");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
+            }
+            else if(ScopedInventory && viewFilter.Str("kind")=="process" && i>0) {
+                var ranked=query.OrderBy(r=>r.cells[i]=="—");
+                query=reverse?ranked.ThenByDescending(r=>r.cells[i],order):ranked.ThenBy(r=>r.cells[i],order);
             }
             else if(Board=="Container resources" && i>0) {
                 Func<Entry,double> key=r=>{

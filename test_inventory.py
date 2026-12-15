@@ -803,6 +803,28 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual({e["relation"] for e in second["edges"]}, {"runs on", "hosted by", "started by"})
         self.assertEqual(len(first["nodes"].keys() - second["nodes"].keys()), 1)
 
+    def test_process_rates_follow_creation_time_and_gpu_engine(self):
+        from discovery import graph
+        from monitoring import process_activity
+        def observe(tick,previous):
+            tasks = [dict(Name="job",pid=i,parent=0,workingSet=100,created=str(tick if i==3 else i),
+                          cpuTicks=tick*6000,readBytes=tick*2,writtenBytes=1000000-tick,
+                          gpu=dict(engine="3D",enginePercent=45,engineId=f"0x00_0xabcd_phys_0_eng_{int(i==3)}"))
+                     for i in (1,2,3)]
+            current = graph("Windows",dict(resources=dict(total=100,free=20,cpu=95,logicalCpus=2,readyThreads=1),
+                                           processTick=tick,process=tasks))
+            process_activity(current,previous,dict(pollSeconds=60))
+            return current
+        first = observe(10000,{"nodes":{}})
+        second = observe(70000,first)
+        a,b,c = [n for n in second["nodes"].values() if n["kind"]=="process"]
+        self.assertEqual((a["cpuPercent"],a["readBps"],a["gpu"]["busyPeers"]),(30,2000,1))
+        self.assertNotIn("writeBps",b)
+        self.assertNotIn("cpuPercent",c)
+        self.assertNotIn("busyPeers",c["gpu"])
+        self.assertEqual(len({e["b"] for e in second["edges"] if e["relation"]=="active on GPU engine"}),2)
+        self.assertFalse(any("cpuPercent" in n for n in observe(300000,second)["nodes"].values()))
+
     def test_update_backfill_survives_rotation_without_moving_scheduler_cursor(self):
         from unittest.mock import patch
         from monitoring import task_runs, UPDATE_TASK

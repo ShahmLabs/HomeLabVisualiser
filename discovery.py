@@ -72,10 +72,12 @@ def windows():
     resources = rows["resources"]
     if resources.pop("awake",False):
         try:
-            fields = "utilization.gpu,temperature.gpu,memory.used,power.draw,utilization.memory"
+            fields = "utilization.gpu,temperature.gpu,memory.used,power.draw,utilization.memory,pstate"
             values = run(r"C:\Windows\System32\nvidia-smi.exe","--query-gpu="+fields,
                          "--format=csv,noheader,nounits",timeout=2).strip().split(", ")
-            if len(values)==5:
+            if len(values)==6:
+                if re.fullmatch(r"P\d+",values[-1]):
+                    resources["gpuState"] = values[-1]
                 for label,value in zip(("gpu","gpuTemp","vram","gpuPower","memoryBusy"),values):
                     if re.fullmatch(r"\d+(?:\.\d+)?",value):
                         resources["activity"][label] = float(value)
@@ -1064,20 +1066,31 @@ def graph(source, rows):
         total, free = resources["total"], resources["free"]
         sample = dict(cpu=int(resources["cpu"]), memory=round(100 * (total-free) / total, 2),
                       usage=f"{(total-free)/2**20:.2f} / {total/2**20:.2f} GiB")
+        nodes[host].update({k:resources[k] for k in ("logicalCpus","readyThreads","gpuState") if resources.get(k) is not None})
         processes = {}
         for proc in rows.get("process", []):
             pid = proc["pid"]
             key = f"{HOST}:{pid}:{proc['created']}"
             uid = node("process", f"{proc['Name']} ({pid})", key, pid=pid,
                        created=proc["created"], workingSet=proc["workingSet"])
+            if pid:
+                nodes[uid].update({k:proc[k] for k in ("handles","readBytes","writtenBytes","cpuTicks","gpu")
+                                   if proc.get(k) is not None})
             processes[pid] = uid
             edge(uid, "runs on", host)
+            gpu = nodes[uid].get("gpu",{})
+            if gpu.get("engineId") and gpu.get("enginePercent"):
+                adapter,index = gpu["engineId"].rsplit("_eng_",1)
+                device = adapter.split("_")[1][-4:]
+                label = f"GPU {device} · {gpu['engine']} engine {index}"
+                engine = node("gpuEngine",label,HOST+":"+gpu["engineId"],engine=gpu["engine"],adapter=adapter)
+                edge(uid,"active on GPU engine",engine)
         for proc in rows.get("process", []):
             parent = processes.get(proc["parent"])
             if parent and proc["parent"] and nodes[parent]["created"] < proc["created"]:
                 edge(processes[proc["pid"]], "started by", parent)
         for kind, items in rows.items():
-            if kind in ("resources", "process", "serviceObserved", "serviceLinks", "scripts", "environment", "storage", "taskRead", "updateWatch"):
+            if kind in ("resources", "process", "processTick", "serviceObserved", "serviceLinks", "scripts", "environment", "storage", "taskRead", "updateWatch"):
                 continue
             for item in items:
                 name = item["Name"]
@@ -1165,7 +1178,7 @@ def graph(source, rows):
                 for uid in matches:
                     nodes[uid]["identicalScripts"] = [nodes[other]["name"] for other in matches if other != uid]
         return dict(nodes=nodes, edges=edges, samples={host: sample}, activity=resources.get("activity",{}), environment=environment, observed=time.time(),
-                    taskRead=rows.get("taskRead","Full"),updateWatch=rows.get("updateWatch",{}))
+                    processTick=rows.get("processTick"),taskRead=rows.get("taskRead","Full"),updateWatch=rows.get("updateWatch",{}))
     else:
         for row in rows:
             cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started = row[:15]

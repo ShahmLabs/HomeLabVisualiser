@@ -7,6 +7,7 @@ from statistics import linear_regression, stdev
 
 import control
 from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
+from discovery import UX_TASK, UX_PROGRAM
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -462,6 +463,25 @@ def task_failure(run):
         return failure
 
 
+def notification_evidence(runs, failure):
+    # Event 101 can omit the instance ID. Show adjacent evidence without merging runs.
+    record = failure["record"]
+    pair = {e["record"]:e for run in runs for e in run["events"] if e["record"] in (record,record-1)}
+    event = pair[record]
+    action = event if event.get("notificationLaunch") else pair.get(record-1)
+    if (not action or not action.get("notificationLaunch") or event["at"]!=action["at"]
+            or event["result"]!=action["result"] or event["label"] not in ("Start failed","Action launch failed")):
+        return
+    failure.update(program="MusNotification.exe",actionRecord=action["record"])
+    try:
+        UX_PROGRAM.stat()
+        failure.update(programState="Present",check="Check the next scheduled launch under the task account.")
+    except FileNotFoundError:
+        failure.update(programState="Missing",check="Review Windows servicing before repairing the notification task.")
+    except OSError:
+        failure.update(programState="Unknown",check="Verify access to the Windows notification executable.")
+
+
 def incident_context(snapshot):
     """Link open observations at scan time. Never project today's route onto closed incidents."""
     sources = snapshot["sources"]
@@ -532,6 +552,8 @@ def incident_context(snapshot):
                     for key in ("cleanupCheck","cleanupWindow"):
                         if key in task:
                             failure[key] = task[key]
+                if node.get("name")==UX_TASK:
+                    notification_evidence(source["runs"][UX_TASK],failure)
                 row["taskFailure"] = failure
         elif node.get("kind") == "coordinator":
             row.update(evidenceAt=node["finished"],evidenceKind="Report finished")
@@ -752,9 +774,12 @@ def task_runs(current, old, windows=None):
     current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
     timeline = current["records"]
     known = {n["name"] for n in (windows or {}).get("nodes",{}).values() if n.get("kind")=="task"}
-    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx"),(WUD_GUARD,"guard")):
+    for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx"),(WUD_GUARD,"guard"),(UX_TASK,"notification")):
         # The WUD guard can be hidden from the standard account while its events remain readable.
-        if name not in known and not (name==WUD_GUARD and WUD_TASK in known):
+        if name==UX_TASK:
+            if not old.get("notificationRecords") and not any(e["task"]==name for e in timeline):
+                continue
+        elif name not in known and not (name==WUD_GUARD and WUD_TASK in known):
             continue
         # Keep nightly evidence separate so frequent tasks cannot evict it or move the event cursor.
         backfill = old.get(prefix+"Records",[])
@@ -767,7 +792,8 @@ def task_runs(current, old, windows=None):
                 backfill = []
                 retry = current["observed"]+300
         updates = {e["record"]:e for e in backfill}
-        updates.update((e["record"],e) for e in timeline if e["task"]==name)
+        updates.update((e["record"],e) for e in timeline if e["task"]==name and
+                       not updates.get(e["record"],{}).get("notificationLaunch"))
         current[prefix+"Records"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
         current[prefix+"Refresh"] = retry
         timeline = [e for e in timeline if e["task"]!=name]+current[prefix+"Records"]
@@ -791,6 +817,8 @@ def task_runs(current, old, windows=None):
         code = event["event"]
         run["events"].append(dict(at=event["at"], record=event["record"], result=event["result"],
                                   label=TASK_EVENTS[code]))
+        if event.get("notificationLaunch"):
+            run["events"][-1]["notificationLaunch"] = True
         if code == 100:
             run["start"] = event["at"]
             if task==SYNC_TASK.casefold() and event.get("syncSystem") is True:

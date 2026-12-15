@@ -941,6 +941,7 @@ partial class Dashboard {
                             Navigate("Operations",selectId:host);
                         });
                     }
+                    if(failure.ContainsKey("program")) show("System32 · Event "+failure.Str("actionRecord"),failure.Str("program")+"    ·    "+failure.Str("programState"));
                     if(failure.ContainsKey("check")) show("Check next",failure.Str("check"));
                 }
             } else if(page=="Verification") {

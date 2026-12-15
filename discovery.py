@@ -1272,6 +1272,8 @@ def admission():
 
 
 SCHEDULER_LOG = "Microsoft-Windows-TaskScheduler/Operational"
+UX_TASK = r"\Microsoft\Windows\UpdateOrchestrator\USO_UxBroker"
+UX_PROGRAM = Path(r"C:\Windows\System32\MusNotification.exe")
 
 
 class TaskSignal:
@@ -1346,6 +1348,10 @@ def task_event(xml):
     row = dict(task=task,event=int(system.findtext("{*}EventID")),record=int(system.findtext("{*}EventRecordID")),
                run=fields.get("InstanceId") or fields.get("TaskInstanceId") or (activity.strip("{}").lower() if activity else None),
                result=fields.get("ResultCode"),at=int(created.timestamp())*1000+created.microsecond//1000)
+    if (row["event"]==203 and task.casefold()==UX_TASK.casefold() and row["result"]=="2147942402"
+            and (fields.get("ActionName") or "").casefold() in (
+                r"%systemroot%\system32\musnotification.exe",str(UX_PROGRAM).casefold())):
+        row["notificationLaunch"] = True
     if row["event"]==100 and task.casefold()==SYNC_TASK.casefold():
         context = (fields.get("UserContext") or "").casefold()
         if context in (r"nt authority\system","s-1-5-18"):
@@ -1366,7 +1372,7 @@ def scheduler_records(anchor,*,task=None):
     api.EvtQuery.restype = wintypes.HANDLE
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
-    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD):
+    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD,UX_TASK):
         query += f"[EventData[Data[@Name='TaskName']='{task}']]"
     handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
     if not handle:

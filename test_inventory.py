@@ -967,6 +967,32 @@ class InventoryTests(unittest.TestCase):
         gap = collect([event(i, str(i), 100) for i in range(10, 510)])
         self.assertIn("gap", gap)
 
+    def test_notification_task_uses_only_matching_adjacent_failure(self):
+        from unittest.mock import patch
+        from discovery import task_event, UX_TASK
+        from monitoring import task_runs, task_failure, notification_evidence
+        xml = fr"""<Event><System><EventID>203</EventID><EventRecordID>10</EventRecordID>
+          <TimeCreated SystemTime="2026-12-15T11:22:37.118Z"/></System>
+          <EventData><Data Name="TaskName">{UX_TASK}</Data><Data Name="ResultCode">2147942402</Data>
+          <Data Name="ActionName">%systemroot%\system32\MusNotification.exe</Data></EventData></Event>"""
+        action = task_event(xml)
+        self.assertNotIn("notificationLaunch",task_event(xml.replace("MusNotification","Other")))
+        start = dict(action,event=101,record=11)
+        del start["notificationLaunch"]
+        current = dict(events=[start,action],nodes={},edges=[],observed=start["at"]/1000,syncRecords=None)
+        with patch("monitoring.scheduler_records",return_value=[]):
+            task_runs(current,{})
+        runs = current["runs"][UX_TASK]
+        failure = task_failure(runs[0])
+        with patch("monitoring.UX_PROGRAM") as program:
+            program.stat.side_effect = FileNotFoundError()
+            notification_evidence(runs,failure)
+        self.assertEqual((failure["actionRecord"],failure["programState"]),(10,"Missing"))
+        runs[1]["events"][0]["at"]-=1
+        other = task_failure(runs[0])
+        notification_evidence(runs,other)
+        self.assertNotIn("program",other)
+
     def test_scheduler_xml_and_partial_failure_refresh(self):
         from discovery import task_event, SYNC_TASK
         from time import time

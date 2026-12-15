@@ -103,7 +103,7 @@ partial class Dashboard {
             table.Columns[2].FillWeight=84; table.Columns[3].FillWeight=123;
             table.Columns[1].FillWeight=119;
             foreach(var item in links) {
-                string evidence=item.Str("candidate");
+                string evidence=item.Str("dependency",item.Str("candidate"));
                 int i=table.Rows.Add(item.Str("input"),item.Str("rule"),evidence,EnvironmentOwner(item),item.Str("key"));
                 if(item.Str("rank")=="Overridden") table.Rows[i].DefaultCellStyle.ForeColor=Hint;
                 if(item.Yes("review")) table.Rows[i].Cells[0].Style.ForeColor=Amber;
@@ -118,9 +118,10 @@ partial class Dashboard {
             Action update=delegate {
                 if(table.CurrentRow==null) return;
                 var item=links[table.CurrentRow.Index];
-                status.Text="New Windows session    "+item.Str("windowsSession","Unknown")+"      ·      Container value    "+
+                status.Text="New session estimate    "+item.Str("preview","Unknown")+"      ·      Container value    "+
                     item.Str("containerValue","Unknown")+"      ·      "+(item.Str("scope")=="environment"?"Compose":"Env file")+"    ·    "+item.Str("rank")+
-                    (item.Str("coverage")=="Observed"?"":"    ·    "+item.Str("coverage"));
+                    (item.ContainsKey("inputChain")?"    ·    "+String.Join(" → ",item.Items("inputChain")):"");
+                status.AutoEllipsis=true;
                 candidate.Visible=item.Str("input")!=item.Str("key") && item.Str("candidate")!="No entry" && item.Str("candidate")!="Unknown";
                 checkFile.Enabled=save.Enabled=item.Str("rank")=="Highest observed" && item.Str("coverage")=="Observed" && Fresh("Docker");
             };

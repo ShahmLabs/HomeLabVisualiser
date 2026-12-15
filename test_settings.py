@@ -617,6 +617,14 @@ class EnvironmentTests(unittest.TestCase):
         links = registry.environment(snapshot,index)["inputs"]
         self.assertEqual((links[0]["windowsSession"],links[0]["containerValue"]),("Present","Empty"))
         self.assertEqual((links[1]["windowsSession"],links[1]["containerValue"],links[1]["review"]),("Absent","Absent",True))
+        self.assertEqual([r["preview"] for r in links[:4]],["Windows session","Required input missing","Unset","Use default"])
+        entries[-1]["references"]={"ZONE":"BASE","BASE":"ZONE"}
+        index["session"]={"ZONE":"Empty"}
+        self.assertEqual(registry.environment(snapshot,index)["inputs"][0]["preview"],"Use default")
+        index["session"]={}
+        cycle = registry.environment(snapshot,index)["inputs"][0]
+        self.assertEqual((cycle["preview"],cycle["inputChain"]),("Possible cycle",["ZONE","BASE","ZONE"]))
+        self.assertTrue(cycle["review"])
         docker["gaps"]={"container:id":{"Missing env_file":1}}
         partial = registry.environment(snapshot,index)["inputs"]
         self.assertEqual((partial[1]["coverage"],partial[1]["candidate"]),("Partial","Unknown"))

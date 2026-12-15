@@ -90,6 +90,49 @@ def managed_environment(db, containers):
     return managed
 
 
+def candidate_chain(name, references):
+    """Follow project input names only. A shell override can break a file cycle."""
+    path,seen = [],set()
+    while name in references:
+        if name in seen:
+            return "Possible cycle",path+[name]
+        if len(path)>=16:
+            return "Depth limit",path
+        path.append(name)
+        seen.add(name)
+        nested = references[name]
+        if isinstance(nested,list):
+            return "Multiple inputs",path+nested[:16]
+        name = nested
+    return ("Indirect",[*path,name]) if path else ("",[])
+
+
+def input_preview(link,operator):
+    session = link["windowsSession"]
+    if link["coverage"]!="Observed" or link["rank"]!="Highest observed":
+        return link["coverage"] if link["coverage"]!="Observed" else "Overridden"
+    if session in ("Present","Empty"):
+        source,empty = "Windows session",session=="Empty"
+    elif session!="Absent":
+        return "Session unknown"
+    elif link.get("dependency"):
+        return link["dependency"]
+    elif link["candidate"] in ("Listed","Empty"):
+        source,empty = "Project .env",link["candidate"]=="Empty"
+    elif link["candidate"]=="No entry":
+        source,empty = "Unset",False
+    else:
+        return "Unresolved"
+    missing = source=="Unset" or empty and operator.startswith(":")
+    if operator in ("-",":-") and missing:
+        return "Use default"
+    if operator in ("+",":+"):
+        return "Empty" if missing else "Use alternate"
+    if operator in ("?",":?") and missing:
+        return "Required input missing"
+    return "Empty in "+source if empty else source
+
+
 def environment(snapshot, index, managed=None):
     """Compare like-for-like observations only. Never resolve interpolations from the host."""
     now = time.time()
@@ -129,6 +172,8 @@ def environment(snapshot, index, managed=None):
         gaps = docker.get("gaps",{}).get(uid,{})
         candidates = {k:v for item in files.get(uid,[]) if item["scope"]=="interpolation candidate"
                       for k,v in item["keys"].items()}
+        dependencies = {k:v for item in files.get(uid,[]) if item["scope"]=="interpolation candidate"
+                        for k,v in item.get("references",{}).items()}
         stack = (managed or {}).get(uid) if "Docker" not in missing else None
         saved = stack["saved"] if stack else {}
         if stack:
@@ -160,9 +205,12 @@ def environment(snapshot, index, managed=None):
                             candidate = ("Empty" if candidates.get(name)=="empty" else
                                          "Unresolved" if candidates.get(name)=="unresolved" else
                                          "Listed" if name in candidates else "Unknown" if gaps else "No entry")
-                            inputs.append(dict(uid=uid,owner=node["name"],key=key,input=name,rule=INPUT_RULES[operator],
+                            inputs.append(dict(uid=uid,owner=node["name"],key=key,input=name,rule=INPUT_RULES[operator],operator=operator,
                                                candidate=candidate,scope=item["scope"],rank=rank,
                                                coverage="Stale" if "Docker" in missing else "Partial" if gaps else "Observed"))
+                            dependency,path = candidate_chain(name,dependencies)
+                            if path:
+                                inputs[-1].update(dependency=dependency,inputChain=path)
                 chain.setdefault(key,[]).append(declaration)
         for key in sorted(runtime | chain.keys() | (image or {}).keys() | saved.keys()):
             entries = chain.get(key,[])
@@ -274,7 +322,9 @@ def environment(snapshot, index, managed=None):
         link["containerValue"] = ("Unknown" if "Docker" in missing or "environment" not in node else
                                   "Absent" if key not in node["environment"] else
                                   "Empty" if key in node.get("emptyKeys",[]) else "Present")
-        link["review"] = (link["coverage"]!="Observed" or link["rank"]=="Highest observed" and
+        link["preview"] = input_preview(link,link.pop("operator"))
+        link["review"] = (link["preview"] in ("Possible cycle","Depth limit","Required input missing") or
+                          link["coverage"]!="Observed" or link["rank"]=="Highest observed" and
                           (link["containerValue"] in ("Absent","Unknown") or
                            link["rule"]=="Must be nonempty" and link["candidate"]!="Listed" or
                            link["rule"]=="Must be set" and link["candidate"] not in ("Listed","Empty")))

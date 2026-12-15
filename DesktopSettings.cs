@@ -3260,6 +3260,7 @@ partial class Dashboard {
         bool reconcile=route=="config" && plan.Str("action")=="reconcile";
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
         if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
+        if(route=="deploy") target="Compose    ·    "+plan.Str("name");
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
@@ -3464,16 +3465,20 @@ partial class Dashboard {
             if(plan.Map("volumeActions").Count>0) {
                 impact="Temporary data is lost on removal or recreation. Named volumes stay on disk. Rollback restores configuration only.";
                 var migration=plan.Map("migration");
-                if(migration.Count>0)
-                    impact="Stop "+migration.Str("service")+" and verify a copy of "+migration.Str("source")+" before upgrading. History can switch back to the original data. New writes stay on the copy.";
+                var copies=migration.Map("copies");
+                if(copies.Count>0)
+                    impact="Stop "+migration.Str("service")+" and verify "+(copies.Count==1?"one volume copy":copies.Count+" volume copies")+" before upgrading. History restores the original volumes. New writes stay on the copies.";
                 else if(plan.Str("action")=="Restore" && plan.Map("volumeActions").Values.Any(v=>v.ToString()=="Retain"))
                     impact="Switch back to the previous storage. Writes on detached volumes stay there and will be unavailable to the restored service.";
-                var storage=DetailPage(review,"Storage","Volume","Service","Directory","Action");
+                var storage=DetailPage(review,"Storage","Project volume","Service","Directory","Action");
+                storage.Columns[0].FillWeight=180;
+                storage.Columns[3].FillWeight=138;
                 foreach(var pair in plan.Map("volumeActions")) {
                     var record=plan.Map("storage").Map(pair.Key);
                     string volume=plan.Str("name")+"_"+pair.Key;
-                    string operation=pair.Value.ToString()=="Copy"?"Copy from "+migration.Str("source"):pair.Value.ToString();
-                    storage.Rows.Add(volume,record.Str("service"),record.Str("path"),operation);
+                    string operation=pair.Value.ToString()=="Copy"?"Copy from "+copies.Str(pair.Key):pair.Value.ToString();
+                    int index=storage.Rows.Add(pair.Key,record.Str("service"),record.Str("path"),operation);
+                    storage.Rows[index].Cells[0].ToolTipText=volume;
                     changes.Rows.Add("Volume · "+pair.Key,record.ContainsKey("created")?"Existing":"—",operation);
                 }
             }
@@ -3502,6 +3507,7 @@ partial class Dashboard {
                     }
                     string label=service+" · "+(key=="id"?"Image ID":key=="cpus"?"CPUs":key=="mem_limit"?"Memory":Sentence(key.Replace('_',' ')));
                     Func<Obj,string> display=row=>!row.ContainsKey(key)?"—":key=="id"?row.Str(key).Substring(7,12):
+                        key=="image" && row.Str(key)==row.Str("id")?"Pinned image":
                         key=="mem_limit"?row.Str(key).TrimEnd('m')+" MiB":key=="restart" && row.Str(key)=="no"?"Never":
                         row.Get(key) is object[]?String.Join(", ",row.Items(key)):row.Str(key);
                     changes.Rows.Add(label,display(a),display(b));

@@ -518,16 +518,26 @@ def migration(before,after,storage):
             continue
         spec = after[service]
         original = dict(spec,image=before[service]["image"],id=before[service]["id"])
-        if len(spec["volumes"])!=1 or before!={**after,service:original}:
-            raise ValueError("Upgrade one single-volume service at a time. Change only its image.")
-        record = storage.get(key,{})
-        if not record.get("created") or record.get("image")!=original["id"] or record.get("service")!=service or record.get("path")!=path:
-            raise IdentityConflict("The original volume does not match its receipt.")
-        dest = key[:22]+"-"+secrets.token_hex(4)
-        if dest in storage or dest in desired:
-            raise ValueError("Volume name collision. Preview again.")
-        spec["volumes"] = [dest+":"+path]
-        return dict(service=service,source=key,dest=dest,checker=CHECK_IMAGE)
+        if before!={**after,service:original}:
+            raise ValueError("Change only one service image. Keep all its mounts unchanged.")
+        copies = {}
+        volumes = []
+        for entry in spec["volumes"]:
+            source,directory = entry.split(":")
+            record = storage.get(source,{})
+            if (not record.get("created") or record.get("image")!=original["id"]
+                    or record.get("service")!=service or record.get("path")!=directory):
+                raise IdentityConflict("The original volume does not match its receipt.")
+            dest = source[:22]+"-"+secrets.token_hex(4)
+            if dest in storage or dest in desired or dest in copies:
+                raise ValueError("Volume name collision. Preview again.")
+            copies[dest] = source
+            volumes.append(dest+":"+directory)
+        spec["volumes"] = volumes
+        result = dict(service=service,copies=copies,checker=CHECK_IMAGE)
+        if len(copies)==1:
+            result.update(source=source,dest=dest)
+        return result
     return {}
 
 
@@ -592,9 +602,9 @@ def preview(db,request):
                 raise ValueError("Project storage history is full. Review retained volumes before allocating more.")
             storage[key] = dict(binding,binding=secrets.token_hex(16))
         actions[key] = "Reuse" if storage[key].get("created") else "Create"
-    if copy:
-        actions[copy["dest"]] = "Copy"
-        storage[copy["dest"]]["incomplete"] = True
+    for dest in copy.get("copies",{}):
+        actions[dest] = "Copy"
+        storage[dest]["incomplete"] = True
     old = hashes(name,model(name,owner,before)) if before else {}
     new = hashes(name,model(name,owner,after)) if after else {}
     live = verify(name,owner,before,old)
@@ -650,12 +660,9 @@ def check_locks(locks=None,*,preview=False):
 
 
 COPY_SCRIPT = """
-import hashlib, os, shutil, signal, stat
+import hashlib, os, shutil, signal, stat, sys
 from pathlib import Path
 signal.alarm(25)
-source, dest = Path('/source'), Path('/dest')
-if not os.statvfs(source).f_flag & os.ST_RDONLY or any(dest.iterdir()):
-    raise ValueError()
 count = total = 0
 def copy(src, dst, depth):
     global count, total
@@ -686,7 +693,11 @@ def copy(src, dst, depth):
     check = dst.lstat()
     if (check.st_mode,check.st_uid,check.st_gid,check.st_mtime_ns)!=(mode,info.st_uid,info.st_gid,info.st_mtime_ns):
         raise ValueError()
-copy(source,dest,0)
+for i in range(int(sys.argv[1])):
+    source, dest = Path('/source'+str(i)), Path('/dest'+str(i))
+    if not os.statvfs(source).f_flag & os.ST_RDONLY or any(dest.iterdir()):
+        raise ValueError()
+    copy(source,dest,0)
 print('verified')
 """
 
@@ -695,6 +706,11 @@ def copy_volume(plan):
     copy = plan["migration"]
     ids = plan["live"]["containers"]
     uid = ids[copy["service"]]
+    pairs = copy["copies"]
+    mount = "type=volume,volume-nocopy,src="+plan["name"]+"_"
+    args = []
+    for i,(dest,source) in enumerate(pairs.items()):
+        args.extend(["--mount",mount+source+f",dst=/source{i},readonly","--mount",mount+dest+f",dst=/dest{i}"])
     cli("container","stop","--timeout","8",uid,timeout=14)
     check_storage(plan,ids)
     def stopped():
@@ -702,15 +718,14 @@ def copy_volume(plan):
     state = stopped()
     if not state.startswith("false 0 "):
         raise ValueError("The service did not stop cleanly.")
-    mount = "type=volume,volume-nocopy,src="+plan["name"]+"_"
     result = cli("run","--rm","-i","--pull=never","--network=none","--read-only","--cap-drop=ALL",
         "--cap-add=CHOWN","--cap-add=DAC_OVERRIDE","--cap-add=FOWNER","--security-opt=no-new-privileges",
         "--pids-limit=12","--memory=128m","--memory-swap=128m","--cpus=0.5","--log-driver=none",
-        "--mount",mount+copy["source"]+",dst=/source,readonly","--mount",mount+copy["dest"]+",dst=/dest",
-        CHECK_IMAGE,"python","-IB","-",body=COPY_SCRIPT,timeout=34)
+        *args,CHECK_IMAGE,"python","-IB","-",str(len(pairs)),body=COPY_SCRIPT,timeout=34)
     if result!="verified" or stopped()!=state:
         raise ValueError("Cannot verify a consistent copy.")
-    del plan["storage"][copy["dest"]]["incomplete"]
+    for dest in pairs:
+        del plan["storage"][dest]["incomplete"]
 
 
 def transition(plan,reverse=False):

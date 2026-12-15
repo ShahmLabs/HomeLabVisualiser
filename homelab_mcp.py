@@ -1141,7 +1141,7 @@ def remember(adapter, approval):
             view["impact"] += " Named volumes are retained. Rollback does not undo application data changes."
             if plan.get("migration"):
                 view["migration"] = plan["migration"]
-                view["impact"] += " Stop the service and verify a copy before upgrading. Switching back leaves new writes on the copy."
+                view["impact"] += " Stop the service once and verify all volume copies before upgrading. Switching back leaves new writes on the copies."
     if adapter=="compose" and any(c.get("target")=="compose/wud/wud" for c in plan.get("changes",[plan])):
         view["impact"] += " WUD registry concurrency affects request rates. Update schedules and triggers stay unchanged."
     if adapter=="media" and plan.get("section")=="resume" and plan.get("action")=="set":
@@ -1828,7 +1828,7 @@ def homelab_preview_remove_stack(project: str) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_deployment(text: str, override: str="", inputs: str="") -> dict[str,Any]:
-    """Preview a managed hv- Compose project from YAML or JSON text. Keep built-in health checks. For images without one, base healthcheck.test accepts ["CMD","redis-cli","-e","-h","127.0.0.1","ping"], ["CMD","pg_isready","-h","127.0.0.1"] or ["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"] with the service port. Optional base user must be a quoted non-root UID:GID. Map each image volume to a project volume, e.g. store:/data. Supports environment mappings or KEY=value lists, same-key inputs like ${TZ:-UTC}, and env_file: .env using only supplied non-secret inputs. Explicit environment entries take precedence. Supports loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
+    """Preview a managed hv- Compose project from YAML or JSON text. Keep built-in health checks. For images without one, base healthcheck.test accepts ["CMD","redis-cli","-e","-h","127.0.0.1","ping"], ["CMD","pg_isready","-h","127.0.0.1"] or ["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"] with the service port. Optional base user must be a quoted non-root UID:GID. Map each image volume to a project volume, e.g. store:/data. For an image-only upgrade, migration.copies maps each new volume to its original. Supports environment mappings or KEY=value lists, same-key inputs like ${TZ:-UTC}, and env_file: .env using only supplied non-secret inputs. Explicit environment entries take precedence. Supports loopback ports, depends_on, restart, mem_limit and cpus. Never include credentials. History restores configuration only."""
     return remember("deploy",api("deploy/preview",dict(text=text,override=override,inputs=inputs)))
 
 

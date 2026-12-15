@@ -462,6 +462,20 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(new["volumes"],[copy["dest"]+":/data"])
         self.assertFalse(deployment.migration({"web":new},{"web":old},storage))
 
+    def test_upgrade_checks_every_receipt_before_rebinding_volumes(self):
+        old = dict(image="local/web:1",id="old",volumes=["store:/data","prefs:/config"])
+        new = dict(old,image="local/web:2",id="new")
+        storage = {"store":dict(created="first",service="web",path="/data",image="old")}
+        with self.assertRaises(deployment.IdentityConflict):
+            deployment.migration({"web":old},{"web":new},storage)
+        self.assertEqual(new["volumes"],old["volumes"])
+        storage["prefs"] = dict(storage["store"],path="/config")
+        copies = deployment.migration({"web":old},{"web":new},storage)["copies"]
+        self.assertEqual({copies[k]:v for k,v in deployment.mounts({"web":new}).items()},
+                         deployment.mounts({"web":old}))
+        self.assertTrue(storage.keys().isdisjoint(copies))
+        self.assertFalse(deployment.migration({"web":new},{"web":old},storage))
+
     def test_storage_rejects_preexisting_replaced_and_shared_volumes(self):
         item = dict(binding="pin",service="web")
         plan = dict(name="hv-test",owner="owner",storage={"store":item},volumeActions={"store":"Create"})

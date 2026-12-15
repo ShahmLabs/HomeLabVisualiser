@@ -1102,10 +1102,10 @@ def remember(adapter, approval):
             view["mappedModel"] = plan["mappedModel"]
         elif plan["fileChain"]=="Reviewed migration":
             view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Check aliases before recreation."
-        elif plan["serviceTarget"]=="compose/wud/wud" and "restart" not in plan["after"]:
+        elif plan["serviceTarget"]=="compose/wud/wud" and any(k.startswith("WUD_REGISTRY_") for k in plan["after"]):
             view["impact"] = "Save request limits in the WUD override. Higher limits may cause throttling after recreation. Schedules, triggers and the running service stay unchanged."
         elif plan.get("creationMatches") is None:
-            view["impact"] = "Only the saved restart policy changes. Unresolved references prevent a creation hash comparison. Docker keeps its current policy until recreation."
+            view["impact"] = "Only the saved file changes. Unresolved references prevent a creation hash comparison. Docker keeps its current settings until recreation."
         elif plan["fileChain"]=="Runtime file only":
             view["impact"] = "Only the restart line changes. Docker references this YAML directly. No deployment map or resolved credential comparison."
         if "interval" in plan["after"]:
@@ -1763,7 +1763,7 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
+    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
     if target=="compose/pocketrisu/pocketrisu":
         editor = api("compose/review",dict(target=target,inspect=True))
         if not editor.get("probeEditable") or recreate or saved_receipt is not None or values!={"httpProbe":"Enabled"}:

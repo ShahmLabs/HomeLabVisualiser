@@ -3444,7 +3444,7 @@ partial class Dashboard {
             Fact(exact,saved?"Saved SHA-256":"After SHA-256",plan.Str("proposed"));
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             if(plan.Map("historical").Count>0) Fact(exact,"Earlier hash match",EarlierFields(plan.Map("historical")));
-            impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
+            impact=plan.Str("serviceTarget")=="compose/wud/wud" && plan.Map("after").Keys.Any(k=>k.StartsWith("WUD_REGISTRY_"))?
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
                 plan.Map("after").Str("httpProbe")=="Enabled"?"Save the tested home page check. Docker runs it every 60 seconds after recreation. No restart or data changes.":
                 plan.Map("after").Str("httpProbe")=="Absent"?"Restore the file without the HTTP check. The running container stays unchanged.":

@@ -172,7 +172,7 @@ Open **Topology map** in the sidebar for a square overview of the latest invento
 
 **Settings → Topology → Color nodes by health** uses fresh Docker probes, Kuma heartbeats, drive health and open incidents. Red indicates an issue. Green requires a positive check for every member. Blue means only some members have passed checks and the rest are unchecked. Gray includes missing or stale evidence. Focus a node to see its health summary and switch the legend to connection directions.
 
-In grouped view, **Ctrl-drag** one circle onto another or press **Shift + arrow** to swap positions. The latest layout for each grouping is saved in this Windows profile. It applies when the same groups are present. Use the grouping menu to reset it. Expanded nodes still use connection-based placement.
+In grouped view, **Ctrl-drag** one circle onto another or press **Shift + arrow** to swap positions. The latest layout for each grouping is saved in this Windows profile. Existing groups keep their saved order. New groups occupy automatically chosen positions. Use the grouping menu to reset it. Expanded nodes still use connection-based placement.
 
 Press **F6** to switch between map and list. Use arrows to move, **Space** to select, **Enter** to open, **+ / −** to zoom, **Ctrl + arrows** to pan and **Home** to fit. Select a row and choose **Direct links** to follow a connection.
 

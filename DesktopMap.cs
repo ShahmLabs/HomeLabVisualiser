@@ -285,14 +285,14 @@ partial class Dashboard {
             hub.color=hub.degree==0?Hint:hub.count>=20?Sea:Blue;
         }
         var saved=display.Map("mapLayouts").Items(groupBy).OfType<string>().ToArray();
-        if(!training && saved.Length>0 && saved.Length==hubs.Length) {
+        if(!training && saved.Length>0) {
             var byKey=hubs.ToDictionary(GroupLayoutKey);
-            if(saved.Distinct().Count()==hubs.Length && saved.All(byKey.ContainsKey)) {
-                var positions=OrderedGroups().Select(d=>new PointF(d.x,d.y)).ToArray();
-                for(int i=0;i<saved.Length;i++) {
-                    var hub=byKey[saved[i]];
-                    hub.x=positions[i].X; hub.y=positions[i].Y;
-                }
+            var known=saved.Distinct().Where(byKey.ContainsKey).Select(key=>byKey[key]).ToArray();
+            // Leave newly discovered groups in their automatic slots.
+            var members=new HashSet<MapDot>(known);
+            var positions=OrderedGroups().Where(members.Contains).Select(d=>new PointF(d.x,d.y)).ToArray();
+            for(int i=0;i<known.Length;i++) {
+                known[i].x=positions[i].X; known[i].y=positions[i].Y;
             }
         }
         foreach(var hub in hubs) {

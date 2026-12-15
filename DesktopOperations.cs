@@ -224,6 +224,7 @@ partial class Dashboard {
         bool updates=Board=="WUD updates";
         var items=nodes.Select(p=>new {id=p.Key,n=(Obj)p.Value})
             .OrderByDescending(p=>updates && p.n.Str("kind")=="coordinator")
+            .ThenBy(p=>Board=="Storage and backups" && p.n.Str("kind")=="volume")
             .ThenByDescending(p=>p.n.Yes("review")).ThenBy(p=>p.n.Str("name"));
         if(Board=="Scheduled tasks") {
             Columns("","Task","State","Last result","Last run","Next run","Source");
@@ -244,7 +245,13 @@ partial class Dashboard {
             grid.Columns[5].FillWeight=92;
             grid.Columns[6].Visible=Fresh("Docker") && nodes.Values.OfType<Obj>().Any(n=>n.Str("kind")=="container" && n.Map("limits").Num("reservation")>0);
         }
-        else if(Board=="Storage and backups") Columns("","Storage","Kind","Size","Free","State","Restore test");
+        else if(Board=="Storage and backups") {
+            Columns("","Storage","Kind","Size","Free","State","Restore test");
+            grid.Columns[0].FillWeight=174;
+            grid.Columns[1].FillWeight=112;
+            grid.Columns[2].FillWeight=116; grid.Columns[3].FillWeight=116;
+            grid.Columns[4].FillWeight=114; grid.Columns[5].FillWeight=112;
+        }
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
         else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
         else {

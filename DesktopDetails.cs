@@ -462,6 +462,7 @@ partial class Dashboard {
                 show("Guest free space","Not measured");
                 break;
             case "volume":
+                if(node.Str("name").Length>32) show("Volume",node.Str("name"));
                 show("Driver",node.Str("driver","—"));
                 show("Scope",node.Str("scope","—"));
                 if(!Fresh("Docker")) { show("References","Stale"); break; }
@@ -982,7 +983,7 @@ partial class Dashboard {
         }
         else if(component) {
             context=Sentence(kind)+"    ·    "+source+"    ·    "+When(Sources.Map(source).Get("observed"));
-            state=Sentence(State(id));
+            state=kind=="drive" && Fresh(source)?node.Str("health",Sentence(State(id))):Sentence(State(id));
         }
         using(var f=Details(incident?"Incident":component?"Component details":page,name,context,state=="—"?"":state,incident?"Incidents":null)) {
             var summary=DetailPage(f,"Summary");
@@ -1327,7 +1328,7 @@ partial class Dashboard {
                     }
                 }
             } else {
-                if(component && (Board=="" || kind=="coordinator")) ComponentSummary(summary,id,node);
+                if(component && (Board=="" || Board=="Storage and backups" || kind=="coordinator")) ComponentSummary(summary,id,node);
                 else {
                     for(int i=1;i<row.cells.Length;i++) {
                         string key=grid.Columns[i].Name;

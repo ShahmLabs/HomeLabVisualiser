@@ -1941,6 +1941,7 @@ partial class Dashboard {
             caption=r.id=="compose/wud/wud"?"WUD · Saved registry limits":ComposeName(r.id)+" · Base file";
             impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
             if(MediaDeployment(r.id)) impact="Preview file saves settings for later. Preview deployment also replaces the service and briefly interrupts requests.";
+            if(r.id=="compose/local-proxy/nginx-proxy-manager") impact="Edits the shared base file. Docker and the deployment map use different port settings. Recreation stays disabled.";
             if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
@@ -3149,6 +3150,7 @@ partial class Dashboard {
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
+                plan.ContainsKey("mappedModel")?"Shared base file only. The deployment map omits Docker's port override. No proxy restart or port changes.":
                 plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+

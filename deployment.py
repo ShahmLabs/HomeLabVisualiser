@@ -1087,12 +1087,66 @@ def wud_limits(text,values):
     return before,text.encode()
 
 
+PROXY = "compose/local-proxy/nginx-proxy-manager"
+PROXY_LAYERS = (
+    "ee07007dcfee15ee542220368fedce255052ae3701eade3864b3304bd09b37da",
+    "826f45227ba7f361f0afe247bcf07a667e467f13c6d1842e35c95dad01bbb34f",
+    "6fb5ea747913d54fc25bb068cb72c6424ece844344f40490bff81b3ad2d2a85e",
+)
+
+
+def proxy_settings(text,values=None):
+    service = "nginx-proxy-manager"
+    policy = mapped_restart(text,service)
+    tz = compose_document(text)["services"][service]["environment"]["TZ"]
+    if tz not in PREFERENCES["TZ"]:
+        raise ValueError
+    normalized = text.replace("      TZ: "+tz,"      TZ: Asia/Amman").replace(
+        "    restart: "+('"no"' if policy=="no" else policy),"    restart: unless-stopped")
+    if hashlib.sha256(normalized.encode()).hexdigest()!="c617f0b9e1a1ff61032b18079f9ce9ed4589f0b20673885a314c7db6e54f407a":
+        raise ValueError
+    if values is None:
+        return tz,policy
+    if values.keys()=={"restart"}:
+        return mapped_restart(text,service,values["restart"])
+    if values.keys()!={"TZ"} or values["TZ"] not in PREFERENCES["TZ"] or values["TZ"]==tz:
+        raise ValueError
+    return {"TZ":tz},text.replace("      TZ: "+tz,"      TZ: "+values["TZ"]).encode()
+
+
+def proxy_files(item):
+    # The runtime adds a restricted port override. The deployment map adds a rename instead.
+    folder = mapping.ROOTS[0]/"nginx-proxy-manager"
+    base,security,health = (folder/name for name in ("compose.yaml","compose.security.yaml","compose.health.yaml"))
+    rename = mapping.OVERRIDES[1]/"local-proxy.rename.json"
+    if ([Path(p) for p in item["files"]]!=[base,security,health] or
+            [Path(p) for p in item["owner"]["files"]]!=[base,health,rename]):
+        raise ValueError
+    return [base,security,health,rename]
+
+
 def file_services(db,rows):
     services = mapping.registry(db,rows)
     projects = mapping.deployment_map()
     for row in rows:
         project,service = row[6:8]
         name = f"{project}/{service}"
+        if "compose/"+name==PROXY and PROXY in services:
+            item = services[PROXY]
+            if (item.get("uid")!="container:"+row[0] or row[1]!="/nginx-proxy-manager" or
+                    row[3:6]!=["jc21/nginx-proxy-manager:2.17.1","running","healthy"] or row[17] or
+                    not single_service(row,rows) or not standard_policy(row) or "TZ" not in item["observed"]):
+                continue
+            try:
+                paths = proxy_files(item)
+                if paths[0].stat().st_nlink!=1 or tuple(network.read_config(p)[1] for p in paths[1:])!=PROXY_LAYERS:
+                    continue
+                tz,policy = proxy_settings(network.read_config(paths[0])[0])
+                item.update(fileValues={"TZ":tz},fileRestartPolicy=policy,
+                            fileDifferences=["TZ"] if tz!=item["observed"]["TZ"] else [])
+            except maintenance.READ_ERRORS:
+                pass
+            continue
         if (name not in MAPPED_RUNTIME or project not in mapping.REVIEW_PROJECTS or
                 not single_service(row,rows) or not standard_policy(row) or row[4:6]!=["running","healthy"]):
             continue
@@ -1361,7 +1415,8 @@ def file_plan(db,draft,restore=None):
     yaml_policy = target==DASHBOARR and item.get("policyOnly") and policy
     mapped_policy = policy and item.get("mappedPolicy")
     limits = target=="compose/wud/wud" and not policy and item.get("fileLayer")==2 and values.keys()<=item["fileValues"].keys()
-    if not limits and not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
+    proxy = target==PROXY and "fileRestartPolicy" in item
+    if not proxy and not limits and not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if probe and not probe_schedule(row):
@@ -1377,10 +1432,12 @@ def file_plan(db,draft,restore=None):
     key = "config/"+project
     last = control.latest(db,key)
     control.check_recovery(last,"set")
-    paths = [Path(p) for p in item["owner"]["files"]]
+    paths = proxy_files(item) if proxy else [Path(p) for p in item["owner"]["files"]]
     index = item["fileLayer"] if limits else 0
     path = paths[index]
-    if limits:
+    if proxy:
+        expected = mapping.ROOTS[0]/"nginx-proxy-manager"/"compose.yaml"
+    elif limits:
         expected = mapping.REVIEW_PROJECTS["wud"].with_name("compose.bi-daily-only.yaml")
     else:
         expected = mapping.REVIEW_PROJECTS[project] if yaml_policy or mapped_policy else mapping.ROOTS[0]/project/"compose.canonical.json"
@@ -1391,7 +1448,22 @@ def file_plan(db,draft,restore=None):
         original = network.read_config(path)[0].encode()
         if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[index]:
             raise ValueError
-        if limits or mapped_policy:
+        if proxy:
+            if tuple(stamps[1:])!=PROXY_LAYERS:
+                raise ValueError
+            before,candidate = proxy_settings(original.decode(),values)
+            mapped = [paths[0],*paths[2:]]
+            resolved,_,unresolved = mapping.read_project(project,mapped)
+            service_spec = resolved["services"][service]
+            field = service_spec if policy else service_spec["environment"]
+            if any(field.get(k)!=v for k,v in before.items()):
+                raise ValueError
+            field.update(values)
+            if mapping.project_config(project,mapped,replacement=candidate.decode())!=resolved:
+                raise ValueError
+            model = mapping.project_config(project,paths[:3])
+            hashes = mapping.project_config(project,paths[:3],hashes=True)
+        elif limits or mapped_policy:
             if limits:
                 before,candidate = wud_limits(original.decode(),values)
             else:
@@ -1427,13 +1499,15 @@ def file_plan(db,draft,restore=None):
         if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
             raise ValueError
         settings.update(normalized(values))
-        if mapping.project_config(project,paths,replacement=candidate.decode(),replacement_index=index)!=model:
+        runtime = paths[:3] if proxy else paths
+        if mapping.project_config(project,runtime,replacement=candidate.decode(),replacement_index=index)!=model:
             raise ValueError
         if stamps!=[network.read_config(p)[1] for p in paths]:
             raise ValueError
     except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
         raise ValueError("Cannot verify the exact file edit across all Compose layers. Check format, values and overrides.") from None
-    layers = hashlib.sha256(json.dumps([item["owner"]["files"],stamps[:index]+stamps[index+1:]],sort_keys=True).encode()).hexdigest()
+    layer_names = [str(p) for p in paths] if proxy else item["owner"]["files"]
+    layers = hashlib.sha256(json.dumps([layer_names,stamps[:index]+stamps[index+1:]],sort_keys=True).encode()).hexdigest()
     proposed = hashlib.sha256(candidate).hexdigest()
     recreate = bool(restore.get("recreate")) if restore else draft.get("recreate") is True
     if restore and (restore["proposed"]!=stamps[index] or restore["path"]!=str(path) or restore["sha256"]!=proposed or
@@ -1446,6 +1520,10 @@ def file_plan(db,draft,restore=None):
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
+    if proxy:
+        if recreate:
+            raise ValueError("Reconcile the proxy port override with the deployment map before recreation.")
+        plan["mappedModel"] = hashlib.sha256(json.dumps(resolved,sort_keys=True).encode()).hexdigest()
     if recreate:
         if restore and restore["recreate"]["proposed"]!=row[19]:
             raise ValueError("The deployed service configuration changed.")
@@ -1496,7 +1574,12 @@ def file_apply(db,approval):
             applied_uid = None
             try:
                 network.commit_config(path,plan["sha256"],candidate)
-                if (mapping.project_config(model["name"],paths)==model and
+                runtime = paths[:3] if plan["serviceTarget"]==PROXY else paths
+                if "mappedModel" in plan:
+                    saved = mapping.project_config(model["name"],[paths[0],*paths[2:]])
+                    if hashlib.sha256(json.dumps(saved,sort_keys=True).encode()).hexdigest()!=plan["mappedModel"]:
+                        raise ValueError("Proxy deployment map changed.")
+                if (mapping.project_config(model["name"],runtime)==model and
                         [network.read_config(p)[1] for p in paths]==stamps):
                     if "recreate" in plan:
                         applied_uid = recreate_media(plan,paths,stamps,operation)

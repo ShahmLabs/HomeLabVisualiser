@@ -1006,6 +1006,9 @@ def remember(adapter, approval):
             view["recreate"] = fields(plan["recreate"],"previous creation historical proposed image started backup backupId")
             view["impact"] = f"Save the file and replace {plan['name']} now. Requests may fail during restart. No image pull or dependency changes."
             view["rollback"] = "Restore the original file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
+        elif "mappedModel" in plan:
+            view["impact"] = "Only the shared proxy base file changes. The deployment map omits Docker's port override. No proxy restart or port changes."
+            view["mappedModel"] = plan["mappedModel"]
         elif plan["fileChain"]=="Reviewed migration":
             view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
         elif plan["serviceTarget"]=="compose/wud/wud" and "restart" not in plan["after"]:

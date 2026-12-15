@@ -355,6 +355,7 @@ partial class Dashboard : Form {
             if(page=="Operations" && Board=="WUD updates") { EditRegistryLimits(true); return; }
             if(Selected==null) return;
             if(page=="Compose") Edit(Selected,"config");
+            else if(Selected.record.ContainsKey("savedReceipt")) DeploySaved(Selected.record.Str("target"),Selected.record);
             else EditSavedVariable(Selected.record);
         };
         serviceAlerts.Visible=false;
@@ -1550,10 +1551,11 @@ partial class Dashboard : Form {
         inputs.Text=page=="Compose"?"Deploy…":page=="Media apps"?"Retries":"Inputs";
         inputs.Visible=page=="Compose" || page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         searchPath.Visible=page=="Windows";
-        editFile.Text=page=="Operations"?"Edit limits":"Edit file";
-        editFile.Visible=page=="Compose" || ((page=="Environment" || page=="Settings") && !showOwners &&
+        bool savedChange=(page=="Environment" || page=="Settings") && !showOwners && r!=null && r.record.ContainsKey("savedReceipt");
+        editFile.Text=savedChange?"Deploy saved…":page=="Operations"?"Edit limits":"Edit file";
+        editFile.Visible=savedChange || page=="Compose" || ((page=="Environment" || page=="Settings") && !showOwners &&
             rows.Any(item=>item.record.ContainsKey("fileValue")));
-        editFile.Enabled=r!=null && (page=="Compose"?r.record.Map("fileValues").Count>0:r.record.ContainsKey("fileValue"));
+        editFile.Enabled=savedChange?Fresh("Docker") && !disconnected:r!=null && (page=="Compose"?r.record.Map("fileValues").Count>0:r.record.ContainsKey("fileValue"));
         testProbe.Visible=(page=="Containers" || page=="Verification") && r!=null &&
             snapshot.Map("endpoints").Map(r.record.Str("container",r.id)).ContainsKey("probeTarget");
         testProbe.Enabled=Fresh("Docker");

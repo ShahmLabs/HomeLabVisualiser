@@ -1232,7 +1232,7 @@ def file_services(db,rows):
 
 def compose_settings(db,rows):
     services = file_services(db,rows)
-    receipt,saved_plan = saved_media(db) if db is not None else (None,None)
+    pending = saved_media(db) if db is not None else {}
     files = {}
     runtime = {"container:"+r[0]:r for r in rows}
     for target,item in services.items():
@@ -1259,9 +1259,12 @@ def compose_settings(db,rows):
             row = runtime.get(item.get("uid"))
             if not row or row[5]!="healthy" or row[17]:
                 continue
-            if (saved_plan and saved_plan["serviceTarget"]==target and saved_plan["uid"]==item["uid"]
-                    and saved_plan["proposed"]==network.read_config(path)[1]):
-                item.update(savedReceipt=receipt,savedValues=saved_plan["after"])
+            if target in pending:
+                receipt,plan,current = pending[target]
+                running = probe_schedule(row) if "interval" in plan["after"] else item["observed"]
+                if (plan["uid"]==item["uid"] and current==network.read_config(path)[1]
+                        and all(running.get(k)==v for k,v in plan["before"].items())):
+                    item.update(savedReceipt=receipt,savedValues=plan["after"])
             if schedule:=probe_schedule(row):
                 try:
                     item.update(fileProbe=probe_values(spec["healthcheck"]),probeChoices=PROBE_CHOICES,runningProbe=schedule)
@@ -1520,24 +1523,47 @@ def proxy_map_plan(db,draft,item,row,restore):
 
 
 def saved_media(db):
-    last = db.execute("""SELECT id,plan,outcome FROM control_changes WHERE target='config/unowned-services'
-        AND outcome!='Unchanged' ORDER BY id DESC LIMIT 1""").fetchone()
-    if last and last[2]=="Verified":
-        plan = json.loads(last[1])
-        keys = plan["after"].keys()
-        if ("recreate" not in plan and plan["name"] in MEDIA_MODELS and plan["before"]==plan["running"]
-                and (keys==PROBE_CHOICES.keys() or keys<={"TZ","S6_VERBOSITY"})):
-            return last[0],plan
-    return None,None
+    # Walk verified edits backwards in memory. Stop at any gap in the shared file's history.
+    pending,seen = {},set()
+    path = mapping.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+    data = None
+    for rid,body,outcome in db.execute("""SELECT id,plan,outcome FROM control_changes
+            WHERE target='config/unowned-services' AND outcome!='Unchanged' ORDER BY id DESC LIMIT 50"""):
+        if outcome!="Verified":
+            break
+        plan = json.loads(body)
+        try:
+            if data is None:
+                text,current = network.read_config(path)
+                data = text.encode()
+            if plan["path"]!=str(path) or hashlib.sha256(data).hexdigest()!=plan["proposed"]:
+                break
+            name = plan["name"]
+            if "savedReceipt" not in plan:
+                actual,data = patch_preferences(data,name,plan["before"])
+                if actual!=plan["after"] or hashlib.sha256(data).hexdigest()!=plan["sha256"]:
+                    break
+            keys = plan["after"].keys()
+            if (name not in seen and "recreate" not in plan and name in MEDIA_MODELS and plan["before"]==plan["running"]
+                    and (keys==PROBE_CHOICES.keys() or keys<={"TZ","S6_VERBOSITY"})):
+                pending[plan["serviceTarget"]] = rid,plan,current
+            seen.add(name)
+            if seen.issuperset(MEDIA_MODELS):
+                break
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            break
+    return pending
 
 
 def file_plan(db,draft,restore=None):
     saved = draft.get("savedReceipt") if draft else None
     if saved is not None:
-        rid,prior = saved_media(db)
+        if not isinstance(draft.get("target"),str):
+            raise ValueError("Choose a saved Compose service.")
+        rid,prior,current_hash = saved_media(db).get(draft["target"],(None,None,None))
         if (type(saved) is not int or rid!=saved or draft.get("recreate") is not True or restore
                 or draft.get("target")!=prior["serviceTarget"] or draft.get("values")!=prior["after"]):
-            raise ValueError("Select the latest verified media file save and its exact settings.")
+            raise ValueError("Select the latest verified save for this service and its exact settings.")
         restore = prior
     rows = docker()
     services = file_services(db,rows)
@@ -1651,7 +1677,9 @@ def file_plan(db,draft,restore=None):
     layers = hashlib.sha256(json.dumps([layer_names,stamps[:index]+stamps[index+1:]],sort_keys=True).encode()).hexdigest()
     proposed = hashlib.sha256(candidate).hexdigest()
     recreate = bool(restore.get("recreate")) if restore else draft.get("recreate") is True
-    if restore and (restore["proposed"]!=stamps[index] or restore["path"]!=str(path) or restore["sha256"]!=proposed or
+    if saved is not None and (current_hash!=stamps[index] or patch_preferences(candidate,service,prior["after"])[1]!=original):
+        raise ValueError("Cannot isolate the saved change from later edits.")
+    if restore and ((saved is None and (restore["proposed"]!=stamps[index] or restore["sha256"]!=proposed)) or restore["path"]!=str(path) or
                     restore["layers"]!=layers or restore.get("appliedUid",restore["uid"])!=item["uid"]):
         raise ValueError("The service or its Compose files changed. Review the current configuration.")
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
@@ -1669,7 +1697,7 @@ def file_plan(db,draft,restore=None):
     prior_file = None
     if saved is not None:
         # The inverse patch above proved the exact pre-save bytes and all unchanged layers.
-        if saved_media(db)[0]!=saved or plan["running"]!=values or before!=prior["after"]:
+        if plan["running"]!=values or before!=prior["after"]:
             raise ValueError("Saved settings or running values changed.")
         original,candidate = candidate,original
         prior_file = original.decode()

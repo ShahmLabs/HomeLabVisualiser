@@ -58,6 +58,7 @@ partial class Dashboard {
         }
     }
     static string SettingAccess(Obj n) {
+        if(n.ContainsKey("savedReceipt")) return "Deploy saved";
         if(n.Str("adapter")=="config" && n.Yes("canRecreate")) return "File + deploy";
         if(!n.ContainsKey("fileValue")) return n.Str("access","Read only");
         return n.Yes("canRecreate")?"File + deploy":"File + draft";
@@ -162,6 +163,7 @@ partial class Dashboard {
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";
     }
     static string EnvironmentStatus(Obj row) {
+        if(row.ContainsKey("savedReceipt")) return "Saved change";
         string tracking=row.Str("trackingStatus");
         if(row.Str("status")=="Masked" && row.ContainsKey("mapStatus") && (tracking=="" || tracking=="Matches"))
             return row.Str("mapStatus")=="Matches"?"Map matches":row.Str("mapStatus")=="Mismatch"?"Map differs":"Map unverified";
@@ -906,6 +908,16 @@ partial class Dashboard {
         string target=field.Str("target");
         Edit(new Entry{id=target,record=extra.Map("editors").Map(target),cells=new[]{ComposeName(target)}},"config",field.Str("key"));
     }
+    async void DeploySaved(string target,Obj editor) {
+        try {
+            if(target.StartsWith("probes/")) target="compose/"+target.Substring(7);
+            var draft=new {target,savedReceipt=editor.Get("savedReceipt"),values=editor.Map("savedValues"),recreate=true};
+            var approval=await Api("config/preview",draft);
+            if(!IsDisposed && await Confirm(this,"Deploy saved change","config",approval,"")) Navigate("History");
+        } catch(Exception ex) {
+            if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Refresh the service and check the saved change in History.";
+        }
+    }
     async void LoadFilePolicy(Form details,ToolStripMenuItem file,string uid,string target) {
         try {
             var editor=(await Api("compose")).Map(target);
@@ -923,15 +935,9 @@ partial class Dashboard {
                     Edit(new Entry{id=target,record=editor,cells=new[]{ComposeName(target)}},"config");
                 }));
             if(editor.ContainsKey("savedReceipt"))
-                file.DropDownItems.Insert(1,new ToolStripMenuItem("Deploy saved change…",null,async delegate {
+                file.DropDownItems.Insert(1,new ToolStripMenuItem("Deploy saved change…",null,delegate {
                     if(details!=this) details.Close();
-                    try {
-                        var draft=new {target,savedReceipt=editor.Get("savedReceipt"),values=editor.Map("savedValues"),recreate=true};
-                        var approval=await Api("config/preview",draft);
-                        if(!IsDisposed && await Confirm(this,"Deploy saved change","config",approval,"")) Navigate("History");
-                    } catch(Exception ex) {
-                        if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Refresh the service and check the saved change in History.";
-                    }
+                    DeploySaved(target,editor);
                 }));
             if(editor.Str("portOverride")=="Omitted")
                 file.DropDownItems.Insert(1,new ToolStripMenuItem("Review port mismatch…",null,async delegate {

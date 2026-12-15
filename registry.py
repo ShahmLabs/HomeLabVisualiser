@@ -182,7 +182,7 @@ def environment(snapshot, index):
                 if "fileValue" in draft:
                     row.update(fileValue=draft["fileValue"],fileDiffers=draft["fileDiffers"],canRecreate=draft.get("canRecreate",False))
                     row["review"] |= draft["fileDiffers"]
-                for field in ("tracked","trackingStatus","replaced"):
+                for field in ("tracked","trackingStatus","replaced","savedReceipt","savedValues"):
                     if field in draft:
                         row[field] = draft[field]
                 if draft.get("trackingStatus") in ("Drift","Replaced"):
@@ -407,6 +407,10 @@ def read(db, docker, snapshot, variables_only=False):
     def field(adapter, target, key, owner, scope, source, impact, editor, **values):
         row = dict(adapter=adapter, target=target, key=key, owner=owner, scope=scope,
                    source=source, impact=impact, observedAt=time.time(), **values)
+        if editor and adapter in ("config","compose") and key in editor.get("savedValues",{}):
+            current = row.get("effective") if adapter=="config" else editor["observed"].get(key)
+            if current!=editor["savedValues"][key]:
+                row.update(savedReceipt=editor["savedReceipt"],savedValues=editor["savedValues"])
         if editor is None:
             row["access"] = "Read only"
         elif target not in editors:

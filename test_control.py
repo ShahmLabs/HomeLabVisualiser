@@ -29,6 +29,29 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_saved_media_keeps_sibling_saves_only_across_verified_edits(self):
+        import hashlib
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        path = compose.ROOTS[0]/"unowned-services"/"compose.canonical.json"
+        services = {app:dict(environment=dict(TZ="UTC")) for app in ("sonarr","radarr")}
+        data = json.dumps(dict(services=services),indent=2).replace("\n","\r\n").encode()
+        def digest(content):
+            return hashlib.sha256(content).hexdigest()
+        for app in services:
+            after = dict(TZ="Asia/Amman")
+            before,changed = deployment.patch_preferences(data,app,after)
+            plan = dict(name=app,path=str(path),serviceTarget="compose/unowned-services/"+app,
+                        sha256=digest(data),proposed=digest(changed),after=after,before=before,running=before)
+            db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES('config/unowned-services',1,?,?,'test','Verified')""",(digest(data),json.dumps(plan)))
+            data = changed
+        with patch("network.read_config",return_value=(data.decode(),digest(data))) as read:
+            self.assertEqual(set(deployment.saved_media(db)),{"compose/unowned-services/"+app for app in services})
+            read.return_value = (data.decode()+" ",digest(data+b" "))
+            self.assertFalse(deployment.saved_media(db))
+
     def test_recreation_requires_reviewed_service_matching_runtime_and_no_holds(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

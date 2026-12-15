@@ -2234,10 +2234,14 @@ class InventoryTests(unittest.TestCase):
             estimates[uid]["memory"]["estimate"] = 75
             forecast_results(self.db,snap,estimates,now+1)
         self.db.execute("INSERT INTO hourly VALUES(29,?,'memory',550,10)",(uid,))
+        self.db.execute("INSERT INTO forecasts VALUES(29,'disk:O:','used',?,0.45,0.45,0.45,'percent')",(now,))
+        self.db.execute("INSERT INTO hourly VALUES(29,'disk:O:','used',4.5362,10)")
         results = {}
         forecast_results(self.db,snap,results,30*3600-1)
         self.assertFalse(results)
         forecast_results(self.db,snap,results,30*3600)
+        disk = results["disk:O:"]["forecastResults"]["used"]
+        self.assertEqual((disk["actual"],disk["error"],disk["withinInterval"]),(0.45,0,True))
         check = results[uid]["forecastResults"]["memory"]
         self.assertEqual((check["estimate"],check["actual"],check["error"],check["withinInterval"]),(49,55,6,False))
         import local_ai

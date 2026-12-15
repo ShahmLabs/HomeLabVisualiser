@@ -1205,8 +1205,10 @@ def forecast_results(db, snapshot, estimates, now):
     for uid,key,target,issued,estimate,low,high,unit,actual,count in rows:
         results = estimates.setdefault(uid,{}).setdefault("forecastResults",{})
         if key not in results:
+            # Score at the precision of the published bounds, including flat intervals.
+            actual = round(actual,2)
             results[key] = dict(issued=issued,target=target*3600,estimate=estimate,lower=low,upper=high,unit=unit,
-                                actual=round(actual,2),samples=count,error=round(abs(estimate-actual),2),
+                                actual=actual,samples=count,error=round(abs(estimate-actual),2),
                                 withinInterval=low<=actual<=high)
 
 

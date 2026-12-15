@@ -430,6 +430,9 @@ def inventory(snap):
                 rows[uid].update(fields(n,"pid created handles workingSet cpuPercent readBps writeBps intervalSeconds gpu"))
             if n["kind"]=="host" and status=="Current":
                 rows[uid].update(fields(n,"logicalCpus readyThreads busyProcesses queuedSamples gpuState"))
+            if n["kind"]=="script":
+                rows[uid].update(fields(n,"analysis sha256 commandCount tryBlocks operations directTasks mentionedBy"))
+                rows[uid]["matchingFiles"] = len(n.get("identicalScripts",[]))
             if n["kind"]=="firewall":
                 rows[uid].update(fields(n,"active blockAll inbound outbound allowRules blockRules"))
             if n["kind"]=="listener" and n.get("portRules"):

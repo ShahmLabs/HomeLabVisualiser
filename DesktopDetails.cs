@@ -533,7 +533,11 @@ partial class Dashboard {
                 break;
             case "script":
                 show("Analysis",node.Str("analysis"));
-                show("Commands",node.Str("commandCount"));
+                show("Direct tasks",node.Str("directTasks"));
+                show("Mentioned by scripts",node.Str("mentionedBy"));
+                show(node.Str("analysis")=="Python AST"?"Calls":"Commands",node.Str("commandCount"));
+                show("Try blocks",node.Str("tryBlocks"));
+                if(node.Items("identicalScripts").Length>0) show("Identical contents",Val(node.Get("identicalScripts")));
                 if(node.Items("operations").Length>0) show("Operations",Val(node.Get("operations")));
                 break;
             case "model":
@@ -1382,7 +1386,7 @@ partial class Dashboard {
                 }
             } else {
                 if(component && Board=="Service reliability") ReliabilityDetails(f,id,show);
-                else if(component && (Board=="" || Board=="Storage and backups" || kind=="coordinator")) ComponentSummary(summary,id,node);
+                else if(component && (Board=="" || Board=="Storage and backups" || Board=="Scripts" || kind=="coordinator")) ComponentSummary(summary,id,node);
                 else {
                     for(int i=1;i<row.cells.Length;i++) {
                         string key=grid.Columns[i].Name;

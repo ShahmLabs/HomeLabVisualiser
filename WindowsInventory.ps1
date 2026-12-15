@@ -21,15 +21,56 @@ function Get-ScriptEvidence([string]$Path) {
         $stream.ReadExactly($bytes)
     } finally { $stream.Dispose() }
     $result = @{sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)); analysis='Fingerprint only'}
-    if ($file.Extension -eq '.ps1' -and $scriptCache.Contains($result.sha256)) {
-        return $scriptCache[$result.sha256]
-    }
-    $text = [Text.UTF8Encoding]::new($false,$true).GetString($bytes).TrimStart([char]0xfeff)
-    if ($file.Extension -eq '.vbs') {
-        $result.analysis = 'VBScript literal paths'
-        $result.references = @([regex]::Matches($text, '(?i)(?:D:\\(?:Docker\\(?:Maintenance|Automation|Compose)|Scripts)|C:\\Program Files\\AWAC)\\[\w .()\\-]{1,220}\.ps1(?=["\s]|$)') |
-            ForEach-Object Value | Where-Object { !$_.Contains('..') } | Sort-Object -Unique | Select-Object -First 4)
+    $key = $file.Extension.ToLowerInvariant() + ':' + $result.sha256
+    if ($scriptCache.Contains($key)) { return $scriptCache[$key] }
+    if ($file.Extension -in '.py','.pyw' -and $cache.python -and $script:pythonBudget -gt 0) {
+        $script:pythonBudget--
+        # Parse the exact fingerprinted bytes in isolation. Never import the target or emit its literals.
+        $info = [Diagnostics.ProcessStartInfo]::new($cache.python)
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+        foreach ($arg in '-I','-S','-c') { $info.ArgumentList.Add($arg) }
+        $info.ArgumentList.Add(@'
+import ast, json, sys
+try:
+    tree = ast.parse(sys.stdin.buffer.read().decode("utf-8-sig"))
+except (ValueError, SyntaxError, RecursionError):
+    print('{"analysis":"Python parse error"}')
+    sys.exit()
+calls = [n.func for n in ast.walk(tree) if isinstance(n, ast.Call)]
+categories = {"unlink":"Potential deletion", "remove":"Potential deletion", "rmtree":"Potential deletion",
+              "write_text":"File write", "write_bytes":"File write", "urlopen":"HTTP request",
+              "Popen":"Launch or dispatch", "system":"Launch or dispatch"}
+names = {getattr(n,"attr",getattr(n,"id","")) for n in calls}
+print(json.dumps(dict(analysis="Python AST",commandCount=len(calls),
+    tryBlocks=sum(isinstance(n,(ast.Try,ast.TryStar)) for n in ast.walk(tree)),
+    operations=sorted({categories[k] for k in names & categories.keys()}))))
+'@)
+        $child = [Diagnostics.Process]::Start($info)
+        try {
+            $child.StandardInput.BaseStream.Write($bytes)
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(1500)) { $child.Kill(); return $result }
+            if ($child.ExitCode -eq 0) {
+                $facts = $child.StandardOutput.ReadToEnd() | ConvertFrom-Json -AsHashtable
+                $facts.sha256 = $result.sha256
+                return $facts
+            }
+        } finally { $child.Dispose() }
         return $result
+    }
+    $encoding = [Text.UTF8Encoding]::new($false,$true)
+    if ($bytes.Length -ge 2) {
+        if ($bytes[0] -eq 255 -and $bytes[1] -eq 254) { $encoding = [Text.UnicodeEncoding]::new($false,$true,$true) }
+        if ($bytes[0] -eq 254 -and $bytes[1] -eq 255) { $encoding = [Text.UnicodeEncoding]::new($true,$true,$true) }
+    }
+    try { $text = $encoding.GetString($bytes).TrimStart([char]0xfeff) }
+    catch { return $result }
+    if ($file.Extension -in '.vbs','.ps1') {
+        $result.references = @([regex]::Matches($text, '(?i)(?:D:\\(?:Docker\\(?:Maintenance|Automation|Compose)|Scripts)|C:\\Program Files\\AWAC)\\[\w .()\\-]{1,220}\.(?:ps1|pyw?|cmd|bat|vbs)(?=["''\s]|$)') |
+            ForEach-Object Value | Where-Object { !$_.Contains('..') -and $_ -ne $full } | Sort-Object -Unique | Select-Object -First 4)
+        if ($file.Extension -eq '.vbs') { $result.analysis = 'VBScript literal paths'; return $result }
     }
     if ($file.Extension -ne '.ps1') { return $result }
     if ($text -match '(?im)^\s*using\s+(module|assembly)\b') { return $result }
@@ -156,15 +197,22 @@ foreach ($item in $tasks) {
         $item.runDetails = 'Unavailable'
     }
 }
+$pythonBudget = 4
 $scripts = @{}
 foreach ($action in $tasks.actions) {
     if (!$action.script -or $scripts.Contains($action.script) -or $scripts.Count -ge 64) { continue }
     try { $scripts[$action.script] = Get-ScriptEvidence $action.script }
     catch { $scripts[$action.script] = @{analysis='Analysis unavailable'} }
 }
-foreach ($path in @($scripts.Values.references)) {
+$paths = [Collections.Generic.Queue[string]]::new()
+foreach ($ref in @($scripts.Values.references | Sort-Object -Unique)) { $paths.Enqueue($ref) }
+while ($paths.Count) {
+    $path = $paths.Dequeue()
     if (!$path -or $scripts.Contains($path) -or $scripts.Count -ge 80) { continue }
-    try { $scripts[$path] = Get-ScriptEvidence $path }
+    try {
+        $scripts[$path] = Get-ScriptEvidence $path
+        foreach ($ref in $scripts[$path].references) { $paths.Enqueue($ref) }
+    }
     catch { $scripts[$path] = @{analysis='Analysis unavailable'} }
 }
 $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"

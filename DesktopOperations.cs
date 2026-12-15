@@ -263,7 +263,7 @@ partial class Dashboard {
             grid.Columns[4].FillWeight=114; grid.Columns[5].FillWeight=112;
         }
         else if(Board=="Workloads") Columns("","Workload","Kind","Status","Source","Last evidence");
-        else if(Board=="Scripts") Columns("","Script","Analysis","Commands","Try blocks","Operations");
+        else if(Board=="Scripts") Columns("","Script","Analysis","Tasks","Mentions","Calls","Try blocks","Operations");
         else {
             Columns("","Service","Last result","Policy","Docker now");
             grid.Columns[0].FillWeight=160; grid.Columns[1].FillWeight=108; grid.Columns[2].FillWeight=119;
@@ -293,7 +293,7 @@ partial class Dashboard {
                 }
                 Row(p.id,n,name,state,Words(n.Str("policy","—")),docker);
             } else if(Board=="Scripts" && kind=="script") {
-                Row(p.id,n,name,Fresh(source)?n.Str("analysis","—"):"Stale",n.Str("commandCount","—"),n.Str("tryBlocks","—"),Val(n.Get("operations")));
+                Row(p.id,n,name,Fresh(source)?n.Str("analysis","—"):"Stale",n.Str("directTasks","—"),n.Str("mentionedBy","—"),n.Str("commandCount","—"),n.Str("tryBlocks","—"),Val(n.Get("operations")));
             } else if(Board=="Storage and backups" && kind=="vhdx") {
                 Row(p.id,n,name,"VHDX · "+n.Str("hostVolume"),Capacity(n.Get("allocatedBytes")),"—",state,"—");
             } else if(Board=="Storage and backups" && kind=="volume" && n.Str("state")!="Referenced") {

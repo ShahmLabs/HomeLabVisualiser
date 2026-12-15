@@ -68,7 +68,7 @@ _task_definitions = []
 def windows():
     global _script_analysis, _task_definitions
     rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
-                          input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions))))
+                          input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions,python=sys.executable))))
     resources = rows["resources"]
     if resources.pop("awake",False):
         try:
@@ -86,8 +86,8 @@ def windows():
     live = {"state","lastResult","missed","lastRun","nextRun","runDetails"}
     _task_definitions = [{k:v for k,v in task.items() if k not in live} for task in rows["task"]]
     # Keep only derived facts from the last inventory. The collector rechecks paths and hashes every read.
-    _script_analysis = {s["sha256"]: {k:s[k] for k in ("sha256","analysis","commandCount","tryBlocks","operations")}
-                        for s in rows["scripts"].values() if s["analysis"] == "PowerShell AST"}
+    _script_analysis = {ntpath.splitext(path)[1].lower()+":"+s["sha256"]: dict(s)
+                        for path,s in rows["scripts"].items() if s["analysis"] in ("PowerShell AST","Python AST","VBScript literal paths")}
     return rows
 
 
@@ -1317,12 +1317,25 @@ def graph(source, rows):
         for item in nodes.values():
             item.pop("dailyFixed",None)
         nodes[host]["storageMapping"] = "Windows CIM" if storage else "Unavailable"
-        for uid, script in list(nodes.items()):
-            for path in script.pop("references", []):
-                target = "script:" + ntpath.normcase(ntpath.normpath(path))
+        indexed = {ntpath.normcase(ntpath.normpath(path)): data for path,data in rows.get("scripts",{}).items()}
+        scripts = [uid for uid,n in nodes.items() if n["kind"]=="script"]
+        for uid in scripts:
+            for path in nodes[uid].pop("references", []):
+                key = ntpath.normcase(ntpath.normpath(path))
+                target = "script:" + key
                 if target not in nodes:
-                    nodes[target] = dict(kind="script", name=path, **rows["scripts"].get(path, {"analysis": "Not indexed"}))
-                edge(uid, "mentions script", target)
+                    nodes[target] = dict(kind="script", name=path, **indexed.get(key, {"analysis": "Not indexed"}))
+                    scripts.append(target)
+                if target != uid:
+                    edge(uid, "mentions script", target)
+        callers = {}
+        for link in edges:
+            if link["relation"] in ("references script","mentions script"):
+                callers.setdefault(link["b"],set()).add(link["a"])
+        for uid in scripts:
+            sources = callers.get(uid,set())
+            nodes[uid]["directTasks"] = sum(nodes[key]["kind"]=="task" for key in sources)
+            nodes[uid]["mentionedBy"] = len(sources)-nodes[uid]["directTasks"]
         environment = {scope: sorted(k for k in keys if re.fullmatch(r"[\w().-]{1,128}", k))
                        for scope, keys in rows.get("environment", {}).items()}
         duplicates = {}

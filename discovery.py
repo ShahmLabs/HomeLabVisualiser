@@ -63,12 +63,15 @@ def probe_schedule(row,*,allow_no_grace=False):
 
 _script_analysis = {}
 _task_definitions = []
+_update_history = {}
 
 
 def windows():
-    global _script_analysis, _task_definitions
+    global _script_analysis, _task_definitions, _update_history
     rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
-                          input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions,python=sys.executable))))
+                          input_text=json.dumps(dict(scripts=_script_analysis,tasks=_task_definitions,
+                                                     history=_update_history,python=sys.executable))))
+    _update_history = rows.get('updateWatch',{}).get('packageHistory',{})
     resources = rows["resources"]
     if resources.pop("awake",False):
         try:

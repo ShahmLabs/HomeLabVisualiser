@@ -1016,6 +1016,19 @@ partial class Dashboard {
         if(ServiceCheck(checks,"backup").Count==0 && ServiceCheck(checks,"sqlPair").Count==0)
             show("Backup check","No current result. Run Verification for supported services.");
     }
+    void UpdateEvidence(Obj watch,Action<string,string> show) {
+        if(!Fresh("Windows")) { show("Windows Update","Current state unavailable"); return; }
+        var package=watch.Map("lastPackage");
+        var history=watch.Map("packageHistory");
+        if(package.Count>0) show("Latest KB event",package.Str("kb")+"    ·    "+package.Str("event")+"    ·    "+When(package.Get("at")));
+        else if(watch.Yes("eventUnavailable")) show("Latest KB event","Event history unavailable");
+        if(history.Count>0) {
+            show("Update history",history.Str("result")+(history.ContainsKey("code")?"    ·    "+history.Str("code"):""));
+            show("History checked",When(history.Get("checked")));
+        } else if(watch.Yes("historyUnavailable")) show("Update history","Unavailable");
+        show("Restart",!watch.ContainsKey("restartPending")?"Unknown":watch.Yes("restartPending")?"Windows Update requests a restart":"No Windows Update restart request detected");
+    }
+
     void Inspect(Entry row,string openTab=null) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
@@ -1058,10 +1071,7 @@ partial class Dashboard {
                 show("Watcher",mode+(n.Num("checked")>0?"    ·    Last check "+When(n.Get("checked")):""));
                 if(mode!="Unavailable") {
                     show("Local policy",n.Items("drift").Contains("NoAutoUpdate") || n.Items("drift").Contains("AUOptions")?"Review policy values":"Download automatically and notify before installation");
-                    var package=n.Map("lastPackage");
-                    if(package.Count>0) show("Latest KB event",package.Str("kb")+"    ·    "+package.Str("event")+"    ·    "+When(package.Get("at")));
-                    else if(n.Yes("eventUnavailable")) show("Latest KB event","Event history unavailable");
-                    show("Restart",n.Yes("restartPending")?"Windows Update requests a restart":"No Windows Update restart request detected");
+                    UpdateEvidence(n,show);
                     show("Limits","Policy values cannot confirm who initiated an update or prevent every restart.");
                     if(n.Str("reason")!="" || n.Str("conflict")!="") show("Review",n.Str("conflict")!=""?n.Str("conflict"):n.Str("reason"));
                     if(!WatchInstalled()) show("Setup","Enable UpdateWatch.ps1 once from the reviewed package with administrator access.");
@@ -1077,7 +1087,8 @@ partial class Dashboard {
                 action("History",100,()=>Navigate("History",ownerId:"policy/updates"));
             } else if(incident) {
                 show("Issue",n.Str("symptom"));
-                if(id=="policy:updates") action("Windows Update",148,()=>Navigate("Windows",selectId:"policy/updates"));
+                bool notification=n.Map("taskFailure").Str("program")=="MusNotification.exe" && n.Get("ended")==null;
+                if(id=="policy:updates" || notification) action("Windows Update",148,()=>Navigate("Windows",selectId:"policy/updates"));
                 show("Opened",When(n.Get("opened")));
                 double until=notifications.Until(AlertSession.Check(n));
                 if(until>Now) show("Notifications","Check muted until "+When(until));
@@ -1124,6 +1135,12 @@ partial class Dashboard {
                     }
                     if(failure.ContainsKey("program")) show("System32 · Event "+failure.Str("actionRecord"),failure.Str("program")+"    ·    "+failure.Str("programState"));
                     if(failure.ContainsKey("check")) show("Check next",failure.Str("check"));
+                }
+                if(notification) {
+                    var watch=Sources.Map("Windows").Map("updateWatch");
+                    UpdateEvidence(watch,show);
+                    if(Fresh("Windows") && watch.Str("mode")=="Enabled")
+                        show("Restart policy",watch.Str("conflict")!=""?"Conflict":watch.Items("drift").Length>0?"Changed":"Watcher enabled    ·    All three values match");
                 }
             } else if(page=="Verification") {
                 if(n.ContainsKey("invalid")) show("Recheck",n.Str("invalid"));

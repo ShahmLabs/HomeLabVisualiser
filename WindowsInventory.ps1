@@ -318,7 +318,8 @@ $watch = try { & (Join-Path $PSScriptRoot 'UpdateWatch.ps1') } catch { @{ mode='
 try {
     $filter = @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=43,19,20}
     foreach ($record in Get-WinEvent -FilterHashtable $filter -MaxEvents 50) {
-        $title = ([xml]$record.ToXml()).Event.EventData.Data.Where({$_.Name -eq 'updateTitle'}).'#text'
+        $fields = ([xml]$record.ToXml()).Event.EventData.Data
+        $title = $fields.Where({$_.Name -eq 'updateTitle'}).'#text'
         if ([string]$title -match '\bKB[0-9]{6,9}\b') {
             $watch.lastPackage = @{kb=$Matches[0]; record=$record.RecordId
                 at=([DateTimeOffset]$record.TimeCreated).ToUnixTimeSeconds()
@@ -327,6 +328,46 @@ try {
         }
     }
 } catch { $watch.eventUnavailable = $true }
+# A start event may be the last entry until reboot. Read local history only while the agent is running.
+if ($watch.lastPackage.event -eq 'Installation started') {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $prior = $cache.history
+    $package = $watch.lastPackage
+    if ($prior.record -eq $package.record -and $prior.started -eq $package.at -and
+        $prior.restartPending -eq $watch.restartPending -and $now -ge $prior.checked -and $now -lt $prior.checked+900) {
+        $watch.packageHistory = $prior
+    } else {
+        try {
+            if ((Get-Service wuauserv).Status -eq 'Running') {
+                $id = [guid]$fields.Where({$_.Name -eq 'updateGuid'}).'#text'
+                $revision = [int]$fields.Where({$_.Name -eq 'updateRevisionNumber'}).'#text'
+                $searcher = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+                $searcher.Online = $false
+                $history = @{record=$package.record; started=$package.at; checked=$now
+                    restartPending=$watch.restartPending; result='No matching installation in recent history'}
+                foreach ($entry in $searcher.QueryHistory(0,32)) {
+                    if ($entry.Operation -ne 1 -or $id -ne $entry.UpdateIdentity.UpdateID -or
+                        $revision -ne $entry.UpdateIdentity.RevisionNumber) { continue }
+                    $at = [DateTimeOffset]::new([datetime]::SpecifyKind($entry.Date,'Utc')).ToUnixTimeSeconds()
+                    if ($at -lt $package.at) { break }
+                    $history.at = $at
+                    $history.code = '0x{0:X8}' -f $entry.HResult
+                    $history.result = switch ([int]$entry.ResultCode) {
+                        0 { 'Not started' }
+                        1 { if ($history.code -eq '0x80242014') { 'Awaiting post-restart completion' } else { 'In progress' } }
+                        2 { 'Succeeded' }
+                        3 { 'Completed with errors' }
+                        4 { 'Failed' }
+                        5 { 'Aborted' }
+                        default { 'Unknown' }
+                    }
+                    break
+                }
+                $watch.packageHistory = $history
+            }
+        } catch { $watch.historyUnavailable = $true }
+    }
+}
 @{
     updateWatch = $watch
     storage = $storage

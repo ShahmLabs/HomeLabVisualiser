@@ -2837,11 +2837,29 @@ partial class Dashboard {
             selectedProfile=row;
             form.Text="Deploy Compose project"+(row==null?"":"   ·   Profile   "+row.Str("name"));
         };
+        const string newHint="Imports create a separate hv- stack. Use local images, named volumes and loopback ports. Keep secrets out.";
+        const string existingHint="Use name and one service under services. Include only the settings to change. Review file leaves Docker running. Recreation interrupts requests.";
+        var status=Caption(newHint,TextFont,Hint);
+        var managed=Command(form,"Saved stacks",420,16,136);
+        var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
+        var replace=Command(form,"Review recreation",233,458,184);
+        var fromService=Command(form,"From service ▾",420,16,136);
+        var services=new ContextMenuStrip {Font=TextFont};
+        fromService.ContextMenuStrip=services;
+        form.Disposed+=delegate { services.Dispose(); };
+        fromService.Click+=delegate { services.Show(fromService,new Point(0,fromService.Height)); };
         int selected=0;
         Action<int> select=delegate(int index) {
+            if(index==3 || selected==3) status.Text=index==3?existingHint:newHint;
             selected=index;
             insert.Visible=index==0;
-            profile.Visible=index!=0;
+            profile.Visible=index==1 || index==2;
+            managed.Visible=index!=3;
+            fromService.Visible=index==3;
+            replace.Visible=index==3;
+            remove.Visible=index!=3 && remove.Tag!=null;
+            preview.Text=index==3?"Review file":"Review deployment";
+            form.Text=index==3?"Update existing Compose service":"Deploy Compose project"+(selectedProfile==null?"":"   ·   Profile   "+selectedProfile.Str("name"));
             useInputs.Visible=index==0 && remove.Tag==null;
             for(int i=0;i<tabs.Count;i++) {
                 editors[i].Visible=i==index;
@@ -2849,9 +2867,9 @@ partial class Dashboard {
             }
             editors[index].Focus();
         };
-        foreach(string label in new[]{"Compose","Override","Inputs (.env)"}) {
+        foreach(string label in new[]{"Compose","Override","Inputs (.env)","Existing"}) {
             int index=tabs.Count;
-            var tab=Command(form,label,20+index*132,16,124);
+            var tab=Command(form,label,20+index*96+(index==3?12:0),16,index==2?103:91);
             tab.Click+=delegate { select(index); };
             tabs.Add(tab);
             var box=new TextBox {AccessibleName=label,Multiline=true,AcceptsReturn=true,WordWrap=false,
@@ -2860,10 +2878,26 @@ partial class Dashboard {
             box.SetBounds(D(20),D(63),D(680),D(315));
             editors.Add(box); form.Controls.Add(box);
         }
-        var status=Caption("Use local images and named volumes. Imports create a separate hv- stack. Ports bind to this PC only. Keep secrets out.",TextFont,Hint);
+        foreach(var pair in extra.OrderBy(p=>p.Key)) {
+            var service=pair.Value as Obj;
+            if(!pair.Key.StartsWith("compose/") || service==null) continue;
+            var fields=service.Map("fileValues");
+            if(fields.Count==0 && !service.ContainsKey("fileRestartPolicy")) continue;
+            string[] id=pair.Key.Split('/');
+            string template="name: "+Json.Encode(id[1])+"\r\nservices:\r\n  "+Json.Encode(id[2])+":\r\n";
+            if(fields.Count>0) template+="    environment:\r\n"+String.Join("",fields.OrderBy(p=>p.Key).Select(
+                p=>"      "+p.Key+": "+Json.Encode(p.Value)+"\r\n"));
+            else template+="    restart: "+Json.Encode(service.Str("fileRestartPolicy"))+"\r\n";
+            services.Items.Add(ComposeName(pair.Key)).Click+=delegate {
+                if(editors[3].TextLength>0 && MessageBox.Show(form,"Replace the existing service draft?",id[2],
+                    MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+                editors[3].Text=template;
+                status.Text="Saved file values. Keep only the settings you want to change. Review file checks the current service and all deployment layers.";
+            };
+        }
+        fromService.Enabled=services.Items.Count>0;
         status.Name="Context"; status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
-        var managed=Command(form,"Saved stacks",420,16,136);
         profile.Click+=async delegate {
             profile.Enabled=false;
             try {
@@ -2956,7 +2990,7 @@ partial class Dashboard {
         option("HTTP · Node.js (Seerr)",new[]{"CMD","node","-e","require('http').get(process.argv[1],r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))","http://127.0.0.1:5055/api/v1/status/appdata"});
         option("Redis · ping",new[]{"CMD","redis-cli","-e","-h","127.0.0.1","ping"});
         option("PostgreSQL · readiness",new[]{"CMD","pg_isready","-h","127.0.0.1"});
-        foreach(var editor in editors) editor.TextChanged+=delegate {
+        foreach(var editor in editors.Take(3)) editor.TextChanged+=delegate {
             remove.Visible=false; remove.Tag=null; useInputs.Visible=selected==0;
         };
         EventHandler review=null;
@@ -2980,10 +3014,10 @@ partial class Dashboard {
                     }
                     item.Enabled=project.ContainsKey("text");
                     item.Click+=delegate {
-                        if(editors.Any(e=>e.TextLength>0) && MessageBox.Show(form,"Replace all three editor contents?",project.Str("name"),
+                        if(editors.Take(3).Any(e=>e.TextLength>0) && MessageBox.Show(form,"Replace all three editor contents?",project.Str("name"),
                             MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                         chooseProfile(null);
-                        foreach(var box in editors) box.Clear();
+                        foreach(var box in editors.Take(3)) box.Clear();
                         editors[0].Text=project.Str("text").Replace("\n","\r\n"); select(0);
                         remove.Tag=retained?null:project.Str("name"); remove.Visible=!retained; useInputs.Visible=retained;
                         status.Text=project.Items("retained").Length>0?
@@ -3036,15 +3070,23 @@ partial class Dashboard {
                         MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
                     if(selected==0) chooseProfile(null);
                     box.Text=value.Replace("\r\n","\n").Replace("\n","\r\n");
-                    status.Text="Loaded "+picker.SafeFileName+". Changes here leave the original file untouched.";
+                    status.Text=selected==3?existingHint:"Loaded "+picker.SafeFileName+". Changes here leave the original file untouched.";
                 } catch(Exception) { status.Text="Choose a readable UTF-8 file with at most 16,384 characters."; }
             }
         };
-        var preview=Command(form,"Review deployment",20,458,196); Accent(preview);
         var cancel=Command(form,"Cancel",584,458,116); form.CancelButton=cancel; cancel.DialogResult=DialogResult.Cancel;
         review=async delegate(object sender,EventArgs args) {
             form.Enabled=false; status.Text="Checking local images, ownership and Compose configuration…";
             try {
+                if(selected==3) {
+                    var change=await Api("config/preview",new {@override=editors[3].Text,recreate=sender==replace});
+                    if(form.IsDisposed) return;
+                    form.Enabled=true;
+                    if(await Confirm(form,"Existing service · "+change.Map("plan").Str("name"),"config",change,"")) {
+                        form.Close(); Navigate("History");
+                    } else status.Text="No changes submitted.";
+                    return;
+                }
                 var recovery=sender as Obj;
                 bool fromBackup=recovery!=null && recovery.ContainsKey("receipt");
                 object request=fromBackup?(object)new {backupReceipt=recovery.Get("receipt")}:recovery!=null?(object)new {recover=recovery.Str("name"),version=recovery.Get("version")}:sender==remove?(object)new {remove=remove.Tag}:
@@ -3060,7 +3102,7 @@ partial class Dashboard {
                 if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Unable to verify the result. Check History before retrying.";
             } finally { if(!form.IsDisposed) form.Enabled=true; }
         };
-        preview.Click+=review; remove.Click+=review;
+        preview.Click+=review; remove.Click+=review; replace.Click+=review;
         select(0);
         return form;
     }

@@ -304,6 +304,25 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.patch_preferences(raw,"web",values)
 
+    def test_existing_override_binds_one_registered_service_without_ignoring_fields(self):
+        target = "compose/unowned-services/sonarr"
+        services = {target:dict(uid="container:sample",source="digest",version=7)}
+        def parse(body,**args):
+            return deployment.existing_override(dict(override="name: unowned-services\nservices:\n  sonarr: "+body,**args),services)
+        self.assertEqual(parse("{environment: [TZ=UTC]}",recreate=True),
+                         dict(target=target,source="digest",version=7,values={"TZ":"UTC"},recreate=True))
+        self.assertEqual(parse("{healthcheck: {interval: 30s, timeout: 5s, retries: 3}}")["values"]["retries"],"3")
+        for body in ("{image: redis, environment: {TZ: UTC}}","{environment: [TZ=UTC, TZ=UTC]}",
+                     "{environment: {TZ: UTC, TZ: UTC}}","{environment: {TOKEN: private}}",
+                     "{environment: {TZ: '${TZ}'}}","{healthcheck: {test: [CMD, true], interval: 30s, retries: 3}}",
+                     "{restart: always}\n  other: {restart: always}","{restart: always, mem_limit: 512m}"):
+            with self.assertRaises(ValueError):
+                parse(body)
+        with self.assertRaises(ValueError):
+            parse("{restart: always}",target=target)
+        with self.assertRaises(ValueError):
+            deployment.existing_override(dict(override="name: other\nservices: {sonarr: {restart: always}}"),services)
+
     def test_canonical_file_changes_only_selected_existing_values(self):
         for env in ({"TZ":"UTC"},["TZ=UTC"]):
             doc = dict(services=dict(web=dict(environment=env),worker=dict(environment={"TZ":"UTC"})))

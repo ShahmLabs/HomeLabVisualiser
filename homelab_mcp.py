@@ -1852,6 +1852,12 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_existing_service(override: str, recreate: bool=False) -> dict[str,Any]:
+    """Preview one existing Compose service without creating an hv- stack. Supply YAML or JSON with name and one services entry. Use only non-secret literal environment preferences, healthcheck timings with integer retries, restart alone, or mem_limit and memswap_limit together. Omit image, commands, mounts and credentials. Defaults to file only. Recreation requires a supported media service and interrupts requests."""
+    return remember("config",api("config/preview",dict(override=override,recreate=recreate)))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
     """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. For compose/ollama-dynamic-router/ollama-cpu use {"cpuAlias":"Included"} when aliasEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment and/or timings, a restart policy alone, or a memory pair alone in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
     if target=="compose/ollama-dynamic-router/ollama-cpu":

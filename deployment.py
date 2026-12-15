@@ -395,6 +395,22 @@ def import_port(entry):
     return "127.0.0.1:"+entry if entry.count(":")==1 else entry
 
 
+def environment_entries(fields):
+    if isinstance(fields,list):
+        pairs = {}
+        for line in fields:
+            if not isinstance(line,str) or "=" not in line:
+                raise ValueError("Use explicit KEY=value entries. Host environment inheritance is disabled.")
+            key,value = line.split("=",1)
+            if key in pairs:
+                raise ValueError("Duplicate environment key in the same layer.")
+            pairs[key] = value
+        fields = pairs
+    if not isinstance(fields,dict):
+        raise ValueError("Use an environment mapping or a list of KEY=value entries.")
+    return fields
+
+
 def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,imported=None):
     if consumers is None:
         consumers = {}
@@ -464,19 +480,7 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,
                 sources.update({k:dict(source="Inputs (.env)",layer="env_file") for k in values})
                 used.update(values)
         for layer in (spec,patch):
-            fields = layer.get("environment",{})
-            if isinstance(fields,list):
-                pairs = {}
-                for line in fields:
-                    if not isinstance(line,str) or "=" not in line:
-                        raise ValueError("Use explicit KEY=value entries. Host environment inheritance is disabled.")
-                    key,value = line.split("=",1)
-                    if key in pairs:
-                        raise ValueError("Duplicate environment key in the same layer.")
-                    pairs[key] = value
-                fields = pairs
-            if not isinstance(fields,dict):
-                raise ValueError("Use an environment mapping or a list of KEY=value entries.")
+            fields = environment_entries(layer.get("environment",{}))
             for key,value in fields.items():
                 inherited.discard(key)
                 origin = dict(source="Literal",layer="Compose" if layer is spec else "Override")
@@ -2528,6 +2532,46 @@ def cpu_alias_plan(db,rows,draft,restore):
     return plan,text.encode(),candidate.encode(),paths,revised,[stamp,health]
 
 
+def existing_override(request,services):
+    text = request.get("override")
+    recreate = request.get("recreate",False)
+    if (request.keys()-{"override","recreate"} or type(recreate) is not bool
+            or not isinstance(text,str) or len(text)>16384):
+        raise ValueError("Supply one Compose override up to 16 KiB.")
+    try:
+        doc = mapping.yaml_document(text)
+    except (ValueError,TypeError,RecursionError,OverflowError):
+        raise ValueError("Check the override syntax and duplicate keys.") from None
+    if (not isinstance(doc,dict) or doc.keys()!={"name","services"} or not isinstance(doc["name"],str)
+            or not isinstance(doc["services"],dict) or len(doc["services"])!=1):
+        raise ValueError("Specify the exact project name and one existing service.")
+    service,spec = next(iter(doc["services"].items()))
+    target = f"compose/{doc['name']}/{service}"
+    item = services.get(target)
+    if "/" in doc["name"] or "/" in service or not item or not item.get("uid"):
+        raise ValueError("Select a registered project and service with a verified file editor.")
+    if not isinstance(spec,dict) or not spec:
+        raise ValueError("The service must specify settings to change.")
+    if spec.keys()=={"restart"} or spec.keys()==set(MEMORY_KEYS):
+        values = spec
+    elif spec.keys()<={"environment","healthcheck"}:
+        values = environment_entries(spec.get("environment",{}))
+        if ("environment" in spec and not values or
+                any(v not in PREFERENCES.get(k,()) for k,v in values.items())):
+            raise ValueError("Use supported literal environment preferences only. Quote numbers and booleans.")
+        if "healthcheck" in spec:
+            check = spec["healthcheck"]
+            if (not isinstance(check,dict) or "interval" not in check or not check.keys()<=PROBE_CHOICES.keys()
+                    or type(check.get("retries")) is not int):
+                raise ValueError("Specify health timings and an integer retry count. Leave the test command unchanged.")
+            values.update(check,retries=str(check["retries"]))
+    else:
+        raise ValueError("Use environment or health timings, a restart policy alone, or both memory limits. Omit unrelated fields.")
+    if not all(isinstance(v,str) for v in values.values()):
+        raise ValueError("Use literal strings for settings. Quote restart policy 'no'.")
+    return dict(target=target,source=item["source"],version=item.get("version",0),values=values,recreate=recreate)
+
+
 def file_plan(db,draft,restore=None):
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.CPU_TARGET:
         return cpu_alias_plan(db,docker(),draft,restore)
@@ -2544,6 +2588,8 @@ def file_plan(db,draft,restore=None):
         restore = prior
     rows = docker()
     services = file_services(db,rows)
+    if draft and "override" in draft:
+        draft = existing_override(draft,services)
     if (restore and restore["target"]==PHOTO_TARGET or not restore and draft.get("target")==PHOTO_SERVICE
             and isinstance(draft.get("values"),dict) and draft["values"].keys() & PHOTO_FIELDS.keys()):
         if PHOTO_SERVICE not in services:
@@ -2852,6 +2898,8 @@ def reconcile_file(db,plan,fp):
 
 
 def file_preview(db,draft,restore=None):
+    if draft and "override" in draft and (restore or draft.keys()-{"override","recreate"}):
+        raise ValueError("Review existing service overrides separately.")
     check_locks(preview=True)
     plan = file_recovery(db,draft)[0] if draft and "recoveryReceipt" in draft else file_plan(db,draft,restore)[0]
     plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))

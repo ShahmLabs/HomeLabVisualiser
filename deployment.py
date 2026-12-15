@@ -295,13 +295,26 @@ def document(name,services):
     return result
 
 
+def managed_name(base):
+    if not isinstance(base,dict):
+        raise ValueError("Choose a Compose document.")
+    services = base.get("services")
+    name = base.get("name",next(iter(services),None) if isinstance(services,dict) else None)
+    if not isinstance(name,str):
+        raise ValueError("Set a project name or define a service.")
+    name = name if name.startswith("hv-") else "hv-"+name
+    if not re.fullmatch(NAME,name):
+        raise ValueError("Use a project name starting with a lowercase letter and containing only letters, digits and hyphens.")
+    return name
+
+
 def project_profiles(db,request):
     text,inputs = request.get("text"),request.get("inputs","")
     if not all(isinstance(v,str) and len(v)<=16384 for v in (text,inputs)):
         raise ValueError("Use documents up to 16 KiB each.")
     try:
         base = compose_document(text)
-        name = base.get("name") if isinstance(base,dict) else None
+        name = managed_name(base)
     except (ValueError,TypeError,RecursionError,OverflowError):
         name = None
     if not isinstance(name,str) or not re.fullmatch(NAME,name):
@@ -342,7 +355,19 @@ def stack_memory(spec):
         memory_limits(spec)
 
 
-def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None):
+def import_port(entry):
+    if isinstance(entry,dict):
+        if (set(entry)-{"host_ip","target","published","protocol"} or entry.get("protocol","tcp")!="tcp"
+                or entry.get("host_ip","127.0.0.1")!="127.0.0.1"):
+            raise ValueError("Use TCP ports bound to 127.0.0.1.")
+        entry = f"{entry.get('published')}:{entry.get('target')}"
+    if not isinstance(entry,str):
+        raise ValueError("Specify host and container TCP ports.")
+    entry = entry.removesuffix("/tcp")
+    return "127.0.0.1:"+entry if entry.count(":")==1 else entry
+
+
+def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,imported=None):
     if consumers is None:
         consumers = {}
     if not all(isinstance(v,str) and len(v)<=16384 for v in (text,override,inputs)):
@@ -353,9 +378,14 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None)
         values = declarations(inputs.splitlines())
     except (ValueError,TypeError,RecursionError,OverflowError):
         raise ValueError("Check the YAML, duplicate keys and input file syntax.") from None
-    if (not isinstance(base,dict) or set(base)-{"name","services","volumes"} or not {"name","services"}<=base.keys() or
-            not isinstance(base["name"],str) or not re.fullmatch(NAME,base["name"]) or
-            not isinstance(base["services"],dict) or not 1<=len(base["services"])<=6):
+    name = managed_name(base)
+    if imported is not None and base.get("name")!=name:
+        imported["project"] = name
+    base["name"] = name
+    if "version" in base and re.fullmatch(r"[23](?:\.[0-9]+)?",str(base["version"])):
+        del base["version"]
+    if (set(base)-{"name","services","volumes"} or
+            not isinstance(base.get("services"),dict) or not 1<=len(base["services"])<=6):
         raise ValueError("Use name: hv-<stack> and one to six services.")
     if profile and profile["project"] not in ("",base["name"]):
         raise ValueError("Select a shared profile or one belonging to this project.")
@@ -380,7 +410,9 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None)
         paths = set()
         if not isinstance(spec.get("volumes",[]),list):
             raise ValueError("List mounts as volume:/data.")
-        for entry in spec.get("volumes",[]):
+        for index,entry in enumerate(spec.get("volumes",[])):
+            if isinstance(entry,dict) and set(entry)=={"type","source","target"} and entry["type"]=="volume":
+                entry = spec["volumes"][index] = f"{entry['source']}:{entry['target']}"
             key,_,path = entry.partition(":") if isinstance(entry,str) else ("","","")
             if (key not in volumes or key in attached or path in paths or
                     not re.fullmatch(r"/(?:data|config|storage|var/lib/[a-z0-9_-]+|app/(?:data|save|config|storage))",path)):
@@ -452,6 +484,11 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None)
         spec.update(patch)
         spec["environment"] = env
         deps,ports = spec.get("depends_on",[]),spec.get("ports",[])
+        if isinstance(ports,list) and ports:
+            mapped = [import_port(p) for p in ports]
+            if imported is not None and mapped!=ports:
+                imported.setdefault("loopback",[]).append(name)
+            spec["ports"] = ports = mapped
         if isinstance(deps,dict):
             if any(rule!={"condition":"service_healthy"} for rule in deps.values()):
                 raise ValueError("Managed dependencies must wait for service_healthy.")
@@ -791,6 +828,7 @@ def preview(db,request,*,root=None):
     profile = None
     consumers = {}
     origins = {}
+    imported = {}
     undo = "restore" in request
     remove = "remove" in request
     edit = "project" in request
@@ -821,8 +859,10 @@ def preview(db,request,*,root=None):
         if request.get("profileId") is not None:
             profile = deployment_profile(db,request["profileId"])
         name,after = parse(request["text"],request.get("override",""),request.get("inputs",""),
-                           profile=profile,consumers=consumers,origins=origins)
+                           profile=profile,consumers=consumers,origins=origins,imported=imported)
     version,before,last = state(db,name)
+    if version and "project" in imported:
+        raise ValueError(f"An imported file cannot replace a saved project. Use name: {name} explicitly to update it.")
     if backup and version:
         raise ValueError("The destination stack changed. Review again.")
     previous_origins = stack_origins(last,prior=last and before==last["before"])
@@ -902,6 +942,8 @@ def preview(db,request,*,root=None):
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
                 startupSeconds=wait,stopOrder=[group for wave in reversed(waves) if (group:=[k for k in wave if k not in after])],
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    if imported:
+        plan["imported"] = imported
     if backup:
         plan.update(action="Restore copy",volumeBackup=backup)
     for key,(service,_) in desired.items():

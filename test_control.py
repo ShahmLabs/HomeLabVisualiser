@@ -795,6 +795,23 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(db.execute("SELECT outcome FROM control_changes ORDER BY id").fetchall(),
                          [("Recovery required",),("Verified",)])
 
+    def test_compose_import_preserves_isolation_and_cannot_replace_a_saved_project(self):
+        source = dict(version="3.8",services={"cache":dict(image="redis:8",
+            ports=[{"published":"16381","target":6379},"16382:6379/tcp"],
+            volumes=[dict(type="volume",source="data",target="/data")])},volumes={"data":{}})
+        text = json.dumps(source)
+        with patch.object(deployment,"image_id",return_value="local"):
+            name,specs = deployment.parse(text)
+            self.assertEqual(name,"hv-cache")
+            self.assertEqual(specs["cache"]["ports"],["127.0.0.1:16381:6379","127.0.0.1:16382:6379"])
+            self.assertEqual(specs["cache"]["volumes"],["data:/data"])
+            with patch.object(deployment,"state",return_value=(2,specs,{})):
+                with self.assertRaisesRegex(ValueError,"cannot replace"):
+                    deployment.preview(None,dict(text=text))
+            source["services"]["cache"]["ports"][0]["host_ip"]="0.0.0.0"
+            with self.assertRaises(ValueError):
+                deployment.parse(json.dumps(source))
+
     def test_deployment_requires_project_confirmation_and_rejects_altered_plans(self):
         plan = dict(name="hv-test",after={})
         approval = dict(plan=plan,fingerprint=settings.sign({"deploy":plan}))

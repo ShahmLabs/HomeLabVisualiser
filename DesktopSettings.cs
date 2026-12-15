@@ -2783,7 +2783,7 @@ partial class Dashboard {
             box.SetBounds(D(20),D(63),D(680),D(315));
             editors.Add(box); form.Controls.Add(box);
         }
-        var status=Caption("Use an hv- name and local images. For images without a check, add a loopback HTTP, Redis or PostgreSQL probe. Use named volumes for data. Keep secrets out.",TextFont,Hint);
+        var status=Caption("Use local images and named volumes. Imports create a separate hv- stack. Ports bind to this PC only. Keep secrets out.",TextFont,Hint);
         status.Name="Context"; status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
         var managed=Command(form,"Saved stacks",420,16,136);
@@ -3780,6 +3780,10 @@ partial class Dashboard {
                 "Live Docker deployment. Recreated services lose temporary data. No builds, pulls or host mounts.";
             if(next.Count>0 && plan.Items("removed").Length>0)
                 impact="Removed or recreated services lose temporary data. Removal waits for the remaining services to pass health checks.";
+            if(plan.Map("imported").ContainsKey("project"))
+                Fact(exact,"New project",plan.Str("name")+"   ·   Separate from the original stack");
+            if(plan.Map("imported").ContainsKey("loopback"))
+                Fact(exact,"Local ports only",String.Join(", ",plan.Map("imported").Items("loopback")));
             if(plan.Num("startupSeconds")>0) Fact(exact,"Startup budget",plan.Str("startupSeconds")+" seconds");
             if(plan.Items("stopOrder").Length>0)
                 Fact(exact,"Stop order",String.Join(" → ",plan.Items("stopOrder").Select(Val)));

@@ -2785,7 +2785,15 @@ partial class Dashboard {
                     }
                 }
             }
-            string addition="\r\n"+indent+(args==null?"env_file: .env":"healthcheck:\r\n"+indent+"  test: "+Json.Encode(args));
+            string lineBreak="\r\n"+indent;
+            string addition=lineBreak+"env_file: .env";
+            if(args!=null) {
+                addition=lineBreak+"healthcheck:"+lineBreak+"  test:";
+                if(args[1]=="node") {
+                    foreach(string arg in args) addition+=lineBreak+"    - \""+arg+"\"";
+                    addition+=lineBreak+"  start_period: 45s";
+                } else addition+=" "+Json.Encode(args);
+            }
             if(box.TextLength+addition.Length>box.MaxLength) { status.Text="The file would exceed 16,384 characters."; return; }
             box.Select(line.Index+line.Length,0);
             box.SelectedText=addition;
@@ -2796,11 +2804,12 @@ partial class Dashboard {
             }
             box.Focus(); box.ScrollToCaret();
             status.Text="Check that the image includes "+args[1]+" and has no built-in check."+
-                (args[1]=="curl"?" Match the port and path to the service inside the container.":"");
+                (args[1]=="curl" || args[1]=="node"?" Match the port and path to the service inside the container.":"");
         };
         useInputs.Click+=delegate { insertSetting(null); };
         Action<string,string[]> option=(label,args)=>probes.Items.Add(label).Click+=delegate { insertSetting(args); };
         option("HTTP · curl",new[]{"CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"});
+        option("HTTP · Node.js (Seerr)",new[]{"CMD","node","-e","require('http').get(process.argv[1],r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))","http://127.0.0.1:5055/api/v1/status/appdata"});
         option("Redis · ping",new[]{"CMD","redis-cli","-e","-h","127.0.0.1","ping"});
         option("PostgreSQL · readiness",new[]{"CMD","pg_isready","-h","127.0.0.1"});
         foreach(var editor in editors) editor.TextChanged+=delegate {

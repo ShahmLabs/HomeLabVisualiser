@@ -210,9 +210,11 @@ def service_probe(check):
     if test in (["CMD","redis-cli","-e","-h","127.0.0.1","ping"],
                 ["CMD","pg_isready","-h","127.0.0.1"]):
         return tuple(test)
-    if (isinstance(test,list) and len(test)==9 and test[:8]==["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*"]
+    if (isinstance(test,list) and test and test[:-1] in (
+            ["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*"],
+            ["CMD","node","-e","require('http').get(process.argv[1],r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"])
             and isinstance(test[-1],str) and (match:=re.fullmatch(
-                r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/(?:health|healthz|ready|readyz|status|api/health)?",test[-1]))
+                r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/(?:health|healthz|ready|readyz|status|api/health|api/v1/status/appdata)?",test[-1]))
             and int(match[1])<=65535):
         return tuple(test)
     raise ValueError("Use an approved loopback healthcheck.test for HTTP, Redis or PostgreSQL.")

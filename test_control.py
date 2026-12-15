@@ -554,6 +554,11 @@ class ComposeDeployment(unittest.TestCase):
             self.assertEqual(model["healthcheck"],dict(test=test,interval="5s",timeout="3s",retries=3))
             self.assertEqual(model["user"],"999:999")
             deployment.validate_saved(name,specs)
+            node = ["CMD","node","-e","require('http').get(process.argv[1],r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+                    "http://127.0.0.1:5055/api/v1/status/appdata"]
+            deployment.validate_saved(*parse(healthcheck=dict(test=node)))
+            with self.assertRaises(ValueError):
+                parse(healthcheck=dict(test=node[:3]+["process.exit(0)",node[-1]]))
             for invalid in (dict(user="0:0"),dict(healthcheck=None),dict(healthcheck=dict(test=test,disable=True)),
                             dict(healthcheck=dict(test=["CMD-SHELL","anything"])),
                             dict(healthcheck=dict(test=test[:-1]+["http://example.com:8080/health"]))):

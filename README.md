@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.162
+# Homelab Visualizer 0.163
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -479,6 +479,14 @@ Review **Storage** for the Docker name and action. Creation requires a free name
 In **Compose > Edit draft**, select supported values, then **Check impact > Save file**. Compare the current file, proposal and Docker values. Saving changes existing literal preferences in the canonical JSON for supported services in unowned-services and standalone-migration. Docker keeps the old values until a separate recreation. Check the creation hash warning before deciding to proceed. The writer verifies the full merged model, protects the original with Windows DPAPI and uses an NTFS transaction. History can restore the matching file. A local draft is independent and may need refreshing.
 
 MCP offers `homelab_preview_compose_file(target="compose/unowned-services/kavita", values={"TZ":"UTC"})`. Review the exact plan and service name before saving. The authenticated endpoints are `POST /api/config/preview` and `POST /api/config/apply`.
+
+### FlareSolverr idle cleanup
+
+Choose **Containers → FlareSolverr → Manage → Enable idle cleanup**. Use the same menu to disable it. The listener stays up. Chromium starts on demand. A browser session, unexpected process or active workload prevents cleanup. The collector checks on regular scans and waits at least 90 quiet seconds. When estimated reclaimable file cache exceeds 64 MiB it requests a trim, leaving about 32 MiB of that cache. The kernel decides how much to free. The next request may need to read browser files from disk.
+
+This optional rule uses the Docker Desktop WSL distribution's Linux root context for a fixed cgroup v2 operation on the approved container only. No Windows elevation, container restart, global cache flush or change to Docker memory limits. Reapprove after container replacement or a cleanup script change. **Deferred** means the operation was unavailable or maintenance was busy. **Last cleanup** compares the container's total cgroup memory immediately before and after the request. Docker's usage figure can differ because it excludes inactive file cache.
+
+Use `homelab_preview(target="idle/flaresolverr", values={"enabled":true})` and approve the fingerprint through `homelab_apply`. Set `enabled` to false to stop cleanup. See `homelab_status().flareIdle` for the last measurement. History records policy changes.
 
 ### Start, stop and restart
 

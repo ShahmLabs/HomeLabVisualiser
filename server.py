@@ -641,7 +641,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/restart/preview", "/api/restart/apply",
                              "/api/memory/preview", "/api/memory/apply",
                              "/api/config/preview", "/api/config/apply",
-                             "/api/compose/check-save", "/api/compose/save-backup",
+                             "/api/compose/check-save", "/api/compose/save-backup", "/api/deploy/backup",
                              "/api/vhdx/preview", "/api/vhdx/apply",
                              "/api/winget/preview", "/api/winget/apply",
                              "/api/wsl/preview", "/api/wsl/apply",
@@ -802,8 +802,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/compose/check-save":
                     result = compose.check_save_volume(request,PROBES["Docker"],
                         lambda live,image: verification.pocket_coverage(db,ROOT,live,image))
-                elif self.path == "/api/compose/save-backup":
-                    result = verification.pocket_backup(db,ROOT,request,PROBES["Docker"])
+                elif self.path in ("/api/compose/save-backup","/api/deploy/backup"):
+                    result = verification.workload_backup(db,ROOT,request,PROBES["Docker"],stack=self.path=="/api/deploy/backup")
                 elif self.path == "/api/compose/preview":
                     result = compose.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/compose/apply":

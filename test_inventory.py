@@ -1134,6 +1134,39 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([(e["uid"],e["change"]) for e in changed["events"] if e["change"]=="task definition changed"],
                          [("task:Example","task definition changed")])
 
+    def test_volume_restore_needs_no_live_stack_and_rotation_rejects_reused_name(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import verification
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        disk = dict(folder=str(folder),disk=1,dockerDisk=0,id="test",free=1024**3)
+        self.enterContext(patch("verification.recovery_disk",return_value=disk))
+        self.enterContext(patch("deployment.check_locks"))
+        data = b"private volume"
+        info = dict(files=1,bytes=len(data),manifest=hashlib.sha256(data).hexdigest(),volumes={"store":"/data"},
+                    service="api",project="hv-test",stackOwner="original")
+        snapshot = self.enterContext(patch("verification.stack_snapshot",return_value=(info,data)))
+        detached = self.enterContext(patch("verification.volume_archive"))
+        def backup(action,**kw):
+            request = dict(project="hv-test",service="api",action=action,disk="test",**kw)
+            return verification.workload_backup(self.db,folder,request,None,stack=True)
+        plan = backup("plan")
+        self.assertFalse(list(folder.iterdir()))
+        receipt = backup("store",**plan)
+        self.assertEqual(receipt["outcome"],"Verified")
+        saved = folder/receipt["name"]
+        self.assertNotIn(data,saved.read_bytes())
+        snapshot.reset_mock()
+        self.assertEqual(backup("check")["fileRestore"],"Passed")
+        snapshot.assert_not_called()
+        detached.assert_called_with(info["volumes"],archive=data)
+        info["stackOwner"] = "another"
+        with self.assertRaisesRegex(ValueError,"different project owner"):
+            backup("plan")
+        self.assertTrue(saved.exists())
+
     def test_pocketrisu_rotation_needs_unchanged_source_and_detached_startup(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
@@ -1148,7 +1181,7 @@ class InventoryTests(unittest.TestCase):
         self.enterContext(patch("compose.save_archive",return_value=(info,b"private archive")))
         startup = self.enterContext(patch("compose.rehearse_save"))
         def backup(action,**args):
-            return verification.pocket_backup(self.db,folder,dict(action=action,disk="test",**args),None)
+            return verification.workload_backup(self.db,folder,dict(action=action,disk="test",**args),None)
         def preview(name):
             with patch("time.strftime",return_value=name):
                 return backup("plan",uid="container:id")

@@ -612,7 +612,14 @@ def projects(db):
                     spec["image"] = specs[key]["id"]
             item["text"] = json.dumps(document(item["name"],services),indent=2)
         rows.append(item)
-    return dict(projects=rows,preferences=PREFERENCES,healthChoices=STACK_TIMING)
+    backups = []
+    for rid,finished,body in db.execute("""SELECT id,finished,plan FROM control_changes WHERE id IN
+            (SELECT MAX(id) FROM control_changes WHERE target LIKE 'recovery/hv-%' AND outcome='Verified'
+             GROUP BY target) ORDER BY finished DESC"""):
+        saved = json.loads(body)
+        backups.append(dict(receipt=rid,saved=finished,**{k:saved[k] for k in
+                            ("project","service","volumes","disk","destinationDisk","files","bytes","name")}))
+    return dict(projects=rows,preferences=PREFERENCES,healthChoices=STACK_TIMING,volumeBackups=backups)
 
 
 def edit_service(before,request,version):

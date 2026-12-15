@@ -756,7 +756,7 @@ partial class Dashboard : Form {
                     req.Content.Headers.ContentType.CharSet=null;
                 }
                 if((route=="topology" || route=="alerts") && !force && tag!=null) req.Headers.TryAddWithoutValidation("If-None-Match",tag);
-                int seconds=route=="service/apply"?155:route=="deploy/apply"?1800:route=="config/apply"?240:route=="power/apply"?180:115;
+                int seconds=route=="deploy/backup"?220:route=="service/apply"?155:route=="deploy/apply"?1800:route=="config/apply"?240:route=="power/apply"?180:115;
                 using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(seconds)))
                 using(var response=await client.SendAsync(req,timeout.Token).ConfigureAwait(false)) {
                     if(response.StatusCode==HttpStatusCode.NotModified) return null;

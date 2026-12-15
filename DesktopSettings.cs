@@ -723,7 +723,8 @@ partial class Dashboard {
         var plan=approval.Map("plan");
         var old=plan.Rows("replace").ToArray();
         bool pocket=plan.Str("target").StartsWith("recovery/pocketrisu/");
-        var form=Details("Review backup",pocket?"PocketRisu · Encrypted backup":"Encrypted backup",old.Length>0?
+        bool stack=plan.ContainsKey("volumes");
+        var form=Details("Review backup",stack?plan.Str("project")+" · "+plan.Str("service"):pocket?"PocketRisu · Encrypted backup":"Encrypted backup",old.Length>0?
             "After verification, permanently remove "+old.Length+" older "+(old.Length==1?"copy.":"copies."):
             "Recovery requires this Windows profile. Existing files stay in place.",
             plan.Str("disk")==""?"Data folder":"Disk "+plan.Str("sourceDisk")+" → Disk "+plan.Str("destinationDisk"));
@@ -731,10 +732,12 @@ partial class Dashboard {
         Fact(details,"Private folder",plan.Str("folder"));
         Fact(details,"New file",plan.Str("name"));
         foreach(var row in old) Fact(details,"Replace after check",row.Str("name")+"    ·    "+Capacity(row.Get("size")));
-        Fact(details,"Source",pocket?plan.Str("files")+" save files · "+plan.Str("databases")+" databases · Requires this Windows profile":
+        int count=plan.Map("volumes").Count;
+        Fact(details,"Source",stack?count+(count==1?" volume":" volumes")+" · "+plan.Str("files")+
+            (plan.Num("files")==1?" file":" files")+" · "+(plan.Num("bytes")<1048576?plan.Num("bytes").ToString("N0")+" bytes":Capacity(plan.Get("bytes"))):pocket?plan.Str("files")+" save files · "+plan.Str("databases")+" databases · Requires this Windows profile":
             "Live inventory and settings at creation · revision "+plan.Str("revision"));
         Fact(details,"Estimated size",Capacity(plan.Get("estimatedBytes")));
-        Fact(details,"Check after creation",pocket?"Decrypt and start offline without the live volume. Sign-in remains untested.":
+        Fact(details,"Check after creation",stack?"Restore files offline. Test startup for supported Redis snapshots.":pocket?"Decrypt and start offline without the live volume. Sign-in remains untested.":
             "SHA-256, decryption and database startup in memory");
         Fact(details,"Approval expires",When(plan.Get("expires")));
         var evidence=DetailPage(form,"Plan details");
@@ -743,8 +746,9 @@ partial class Dashboard {
         Fact(evidence,"Fingerprint",approval.Str("fingerprint"));
         if(plan.Str("disk")!="") Fact(evidence,"Destination ID",plan.Str("disk"));
         foreach(var row in old) Fact(evidence,row.Str("name"),row.Str("sha256"));
-        Fact(evidence,pocket?"Manifest":"Settings digest",plan.Str(pocket?"manifest":"settings"));
-        Fact(evidence,pocket?"Image":"Version",plan.Str(pocket?"image":"release"));
+        Fact(evidence,pocket || stack?"Manifest":"Settings digest",plan.Str(pocket || stack?"manifest":"settings"));
+        Fact(evidence,pocket || stack?"Image":"Version",plan.Str(pocket || stack?"image":"release"));
+        foreach(var volume in plan.Map("volumes")) Fact(evidence,volume.Key,Convert.ToString(volume.Value));
         var save=Command(form,old.Length>0?"Create and replace":"Create and check",22,463,175);
         save.DialogResult=DialogResult.OK; Accent(save); save.BringToFront();
         return form;
@@ -2566,6 +2570,18 @@ partial class Dashboard {
         var cancel=Command(form,"Cancel",542,451,112); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
         var status=Caption("Recreation uses the saved image ID and discards temporary data.",TextFont,Hint);
         status.SetBounds(D(20),D(392),D(634),D(54)); form.Controls.Add(status);
+        Button backups=null;
+        if(spec.Items("volumes").Length>0) {
+            status.Name="Context";
+            backups=Command(form,"Volume backup ▾",216,451,180);
+            backups.Click+=delegate {
+                var menu=new ContextMenuStrip {Font=TextFont};
+                menu.Items.Add("Back up stopped service…").Click+=delegate { WorkloadBackup(form,"",false,project:name,service:service); };
+                menu.Items.Add("Verify saved copy…").Click+=delegate { WorkloadBackup(form,"",true,project:name,service:service); };
+                menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
+                menu.Show(backups,new Point(0,backups.Height));
+            };
+        }
         Action<Control,string,int,int,int,object[],object> field=delegate(Control parent,string key,int x,int y,int w,object[] options,object current) {
             var combo=new ComboBox {AccessibleName=key,DropDownStyle=ComboBoxStyle.DropDownList};
             foreach(var v in options) combo.Items.Add(v==null?
@@ -2666,6 +2682,7 @@ partial class Dashboard {
             list.Height=D(height);
             status.Top=D(283+height+offset);
             review.Top=cancel.Top=D(342+height+offset);
+            if(backups!=null) backups.Top=review.Top;
             form.ClientSize=new Size(D(674),D(397+height+offset));
         };
         Action<string> variable=delegate(string key) {
@@ -2754,7 +2771,7 @@ partial class Dashboard {
             editors.Add(box); form.Controls.Add(box);
         }
         var status=Caption("Use an hv- name and local images. For images without a check, add a loopback HTTP, Redis or PostgreSQL probe. Use named volumes for data. Keep secrets out.",TextFont,Hint);
-        status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
+        status.Name="Context"; status.SetBounds(D(20),D(382),D(680),D(62)); form.Controls.Add(status);
         var open=Command(form,"Open file…",564,16,136);
         var managed=Command(form,"Saved stacks",420,16,136);
         profile.Click+=async delegate {
@@ -2859,7 +2876,8 @@ partial class Dashboard {
                 var list=await Api("deploy");
                 if(form.IsDisposed) return;
                 var projects=list.Rows("projects").ToArray();
-                if(projects.Length==0) { status.Text="No saved stacks yet. Open a Compose file or paste one above."; return; }
+                var copies=list.Rows("volumeBackups").ToArray();
+                if(projects.Length==0 && copies.Length==0) { status.Text="No saved stacks yet. Open a Compose file or paste one above."; return; }
                 var menu=new ContextMenuStrip {Font=TextFont};
                 menu.Closed+=delegate { form.BeginInvoke(new Action(menu.Dispose)); };
                 foreach(var project in projects) {
@@ -2882,6 +2900,17 @@ partial class Dashboard {
                             "Retained storage on record    ·    "+String.Join(", ",project.Items("retained")):
                             "Last saved settings. Review checks current Docker resources and resolves local image tags again.";
                     };
+                }
+                if(copies.Length>0) {
+                    if(projects.Length>0) menu.Items.Add(new ToolStripSeparator());
+                    var verify=new ToolStripMenuItem("Verify volume backup");
+                    foreach(var copy in copies) {
+                        string label=copy.Str("project")+" · "+copy.Str("service")+" · Disk "+copy.Str("destinationDisk")+" · "+When(copy.Get("saved"));
+                        verify.DropDownItems.Add(label).Click+=delegate {
+                            WorkloadBackup(form,"",true,copy.Str("disk"),project:copy.Str("project"),service:copy.Str("service"));
+                        };
+                    }
+                    menu.Items.Add(verify);
                 }
                 menu.Show(managed,new Point(0,managed.Height));
             } catch(Exception) {
@@ -3113,7 +3142,8 @@ partial class Dashboard {
             if(!sheet.IsDisposed) volume.Enabled=recheck.Enabled=copy.Enabled=write.Enabled=true;
         }
     }
-    async void PocketBackup(Form sheet,string uid,bool check,string disk="",Action saved=null) {
+    async void WorkloadBackup(Form sheet,string uid,bool check,string disk="",Action saved=null,string project="",string service="") {
+        bool stack=project!="";
         var context=sheet.Controls["Context"];
         string original=context.Text;
         sheet.Enabled=false;
@@ -3129,16 +3159,16 @@ partial class Dashboard {
                     context.Text=original;
                     var menu=new ContextMenuStrip {Font=TextFont};
                     foreach(var d in disks) menu.Items.Add(d.Str("drive")+"   Disk "+d.Str("disk"),null,
-                        delegate { PocketBackup(sheet,uid,check,d.Str("id"),saved); });
+                        delegate { WorkloadBackup(sheet,uid,check,d.Str("id"),saved,project,service); });
                     menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
                     menu.Show(Cursor.Position);
                     return;
                 }
                 disk=disks[0].Str("id");
             }
-            const string route="compose/save-backup";
-            context.Text=check?"Checking offline startup and Docker health…":"Checking the live save and estimating backup size…";
-            var result=await Api(route,new {action=check?"check":"plan",disk,uid});
+            string route=stack?"deploy/backup":"compose/save-backup";
+            context.Text=stack?(check?"Restoring the saved files offline…":"Checking the stopped service and its volumes…"):check?"Checking offline startup and Docker health…":"Checking the live save and estimating backup size…";
+            var result=await Api(route,stack?(object)new {action=check?"check":"plan",disk,project,service}:new {action=check?"check":"plan",disk,uid});
             if(sheet.IsDisposed) return;
             if(!check) {
                 sheet.Enabled=true;
@@ -3146,13 +3176,13 @@ partial class Dashboard {
                     if(review.ShowDialog(sheet)!=DialogResult.OK) { context.Text=original; return; }
                 }
                 sheet.Enabled=false;
-                context.Text="Encrypting and verifying offline startup…";
+                context.Text=stack?"Encrypting and checking restored files…":"Encrypting and verifying offline startup…";
                 result=await Api(route,new {action="store",disk,plan=result.Map("plan"),fingerprint=result.Str("fingerprint")});
                 if(sheet.IsDisposed) return;
                 if(result.Str("outcome")!="Verified") { context.Text="Recovery required. Check History and the recovery folder."; return; }
             }
             if(!check && saved!=null) saved();
-            context.Text=check?"Offline startup: "+result.Str("startup")+"   ·   Docker probe: "+result.Str("dockerProbe"):
+            context.Text=stack?"Files restored · "+(result.Str("startup")=="Redis passed"?"Redis started offline":"Startup untested")+" · "+result.Str("name"):check?"Offline startup: "+result.Str("startup")+"   ·   Docker probe: "+result.Str("dockerProbe"):
                 "Offline restore passed   ·   "+result.Str("name");
         } catch(Exception ex) {
             if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Check History and the recovery disk before retrying.";
@@ -3403,13 +3433,13 @@ partial class Dashboard {
                 cell.Value="Copy verified. Check live copy to compare again."; cell.Style.ForeColor=Ink;
             };
             if(volume.Tag is string) menu.Items.Add("Update copy…").Click+=delegate {
-                PocketBackup(sheet,report.Str("uid"),false,(string)volume.Tag,saved);
+                WorkloadBackup(sheet,report.Str("uid"),false,(string)volume.Tag,saved);
             };
             menu.Items.Add("Check live copy").Click+=async delegate {
                 await CheckPocketSave(sheet,summary,report,volume,recheck,copy,write);
             };
-            menu.Items.Add("Back up to disk…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),false,"",saved); };
-            menu.Items.Add("Verify saved backup…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),true); };
+            menu.Items.Add("Back up to disk…").Click+=delegate { WorkloadBackup(sheet,report.Str("uid"),false,"",saved); };
+            menu.Items.Add("Verify saved backup…").Click+=delegate { WorkloadBackup(sheet,report.Str("uid"),true); };
             menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
             menu.Show(volume,0,volume.Height);
         };

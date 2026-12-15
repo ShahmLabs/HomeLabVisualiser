@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.256
+# Homelab Visualizer 0.257
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -636,6 +636,16 @@ Nginx Proxy Manager was renamed after creation. Its runtime controls require the
 The other supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
 
 Use the ID of a current `homelab_components(kind="container")` row with `restartTarget` in `homelab_preview_restart_policy(component_id=..., policy="unless-stopped")`. Other choices are `no`, `on-failure` and `always`. The authenticated API accepts `uid` and `policy` at `POST /api/restart/preview`. Send the signed plan, fingerprint and exact name as `confirm` to `POST /api/restart/apply` only after approval.
+
+### Managed volume recovery
+
+In **Containers → Manage → Service settings → Volume backup**, choose **Back up stopped service**. Stop the service cleanly through Manage first. Restart it yourself after the check. Use an initialized recovery disk separate from Docker. The app never stops a service to take this backup. It reads all of that service’s named volumes together, up to 96 MiB including tar metadata, 10,000 entries and 20 directory levels. Empty sets, links, special files, extended attributes and set-ID bits are rejected.
+
+The Windows account encrypts the tar archive with DPAPI and the application entropy `Homelab/Stack/1`. Keep the original Windows profile, inventory backup, pinned checker and service image. Each top-level directory in the tar is the logical volume name. **Verify saved copy** decrypts the latest verified `.hvvol` into an isolated Docker memory filesystem with networking disabled. The checker compares file bytes, names, timestamps, modes and ownership by rebuilding the archive. A supported Redis 8 image with a single `/data` volume containing only `dump.rdb` also starts offline and answers PING. Other services report startup untested. No live data is replaced. A new verified copy rotates only the previously verified copy for this project, service and disk.
+
+After removal, use **Compose → Deploy → Saved stacks → Verify volume backup** to recheck the last verified copy on each disk. The menu is based on saved receipts. Rechecking requires the original Windows account and a running Docker engine with the checker image present.
+
+MCP supports `homelab_stack_backup(project, service, disk, action="preview")` followed by `homelab_apply`. Use `action="check"` to verify without a running stack. The authenticated endpoint is `POST /api/deploy/backup` with actions `plan`, `store` and `check`. Store requires the exact plan, fingerprint and disk. The deployment receipt and a detached check do not restore data to production.
 
 ### Managed service settings
 

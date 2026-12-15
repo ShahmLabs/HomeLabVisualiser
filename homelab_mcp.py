@@ -44,7 +44,7 @@ def api(route, body=None):
         finally:
             process.Close()
         token = win32crypt.CryptUnprotectData(bytes.fromhex(info["protected"]),None,None,None,0)[1].decode("utf-16-le")
-        timeout = {"service/apply":155,"deploy/apply":1800,"config/apply":240,"power/apply":180}.get(route,105)
+        timeout = {"deploy/backup":220,"service/apply":155,"deploy/apply":1800,"config/apply":240,"power/apply":180}.get(route,105)
         conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=timeout)
     except Exception:
         raise ToolError("Collector session unavailable. Check the installation or call homelab_start.") from None
@@ -53,7 +53,7 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
-        if route in ("service/preview","deploy/preview","restart/preview","memory/preview","power/preview","config/preview") and response.status==400:
+        if route in ("deploy/backup","service/preview","deploy/preview","restart/preview","memory/preview","power/preview","config/preview") and response.status==400:
             raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
@@ -1070,6 +1070,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 IMPACT = {
     "idle":"FlareSolverr only. Reclaim idle file cache via Docker Desktop WSL after at least 90 quiet seconds. No restart or memory cap change. Disable to stop future checks.",
+    "volume":"Encrypt all named volumes of a stopped service. Verify a detached file restore before removing the listed previous copy. Only supported standalone Redis snapshots also test startup.",
     "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
     "config":"Save selected preferences to the mapped Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
     "power":"Changes the live container. Sessions and jobs can be interrupted or resumed. No Compose file or restart policy change.",
@@ -1252,8 +1253,8 @@ def remember(adapter, approval):
     if adapter=="dns":
         view.update(fields(plan,"sha256 line binding" if "tracking" in plan else "sha256 proposedSha256 line routeCount routesDigest binding"))
         view["rollback"] = "Failed checks trigger rollback if the file still matches. Conflicts require manual recovery."
-    if adapter=="pocket":
-        view.update(fields(plan,"disk sourceDisk destinationDisk folder replace files bytes databases manifest image estimatedBytes"))
+    if adapter in ("pocket","volume"):
+        view.update(fields(plan,"disk sourceDisk destinationDisk folder replace files bytes databases manifest image estimatedBytes project service stackVersion volumes"))
         view["rollback"] = "No live application changes. Failed checks retain the old copy. Removed copies cannot be recovered."
     if adapter=="recovery":
         view.update(plan,rollback="No live settings change. The new file stays on disk for manual management.")
@@ -1381,6 +1382,13 @@ def compose_checks(model):
     if model.get("historical"):
         result["earlierHashFields"] = model["historical"]["fields"]
     return result
+
+
+@mcp.tool(annotations=LOCAL)
+def homelab_stack_backup(project: str, service: str, disk: str, action: Literal["preview","check"]="check") -> dict[str,Any]:
+    """Check the latest encrypted volume backup on a separate disk without the live stack. Preview requires a cleanly stopped managed service. Use homelab_recovery_disks and homelab_deployments. Review replace before homelab_apply. No automatic stop or restart."""
+    result = api("deploy/backup",dict(action="plan" if action=="preview" else "check",project=project,service=service,disk=disk))
+    return remember("volume",result) if action=="preview" else result
 
 
 @mcp.tool(annotations=LOCAL)
@@ -1864,7 +1872,7 @@ def homelab_preview_restart_policy(component_id: str, policy: Literal["no","on-f
 
 @mcp.tool(annotations=READ)
 def homelab_deployments() -> dict[str,Any]:
-    """List the visualizer's managed Compose projects. Text is the resolved model for editing. Origins record how the deployed values were supplied. Preview again to confirm live identity and resolve local image tags."""
+    """List the visualizer's managed Compose projects. volumeBackups lists the latest verified receipts for homelab_stack_backup, including removed stacks. Text is the resolved model for editing. Origins record how the deployed values were supplied. Preview again to confirm live identity and resolve local image tags."""
     return api("deploy")
 
 
@@ -1928,8 +1936,8 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
         approval["confirm"] = view["name"]
     if view["expires"]<=time.time():
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")
-    if route=="pocket":
-        return api("compose/save-backup",dict(action="store",disk=view["disk"],**approval))
+    if route in ("volume","pocket"):
+        return api("deploy/backup" if route=="volume" else "compose/save-backup",dict(action="store",disk=view["disk"],**approval))
     if route=="recovery":
         result = run_backup(dict(action="store",disk=view["disk"],**approval))
         return dict(result,created=True,applied=not result["failed"] and result.get("startup",{}).get("status")=="Passed" and

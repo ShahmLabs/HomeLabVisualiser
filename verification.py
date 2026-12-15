@@ -341,7 +341,160 @@ def check_archive_digest(path, expected):
     raise ValueError("Archive changed or unavailable. Check it again.")
 
 
-def pocket_crypt(data,*,decrypt=False):
+# Run only in the pinned, networkless checker. Rebuild the archive from detached
+# tmpfs and compare its digest, including file contents and Linux metadata.
+VOLUME_ARCHIVE = r"""
+import hashlib,io,json,os,shutil,signal,stat,sys,tarfile
+from pathlib import Path
+signal.alarm(35)
+roots=json.loads(sys.argv[1])
+restore=sys.argv[2]=="check"
+base=Path("/work") if restore else Path("/")
+limit=96*1024**2
+files=total=count=0
+if restore:
+    raw=sys.stdin.buffer.read(limit+1)
+    if len(raw)>limit: raise ValueError()
+    metadata=[]
+    with tarfile.open(fileobj=io.BytesIO(raw),mode="r:") as archive:
+        for item in archive:
+            parts=item.name.split("/")
+            if (parts[0] not in roots or any(p in ("",".","..") for p in parts)
+                    or len(parts)>21 or len(metadata)>=10000 or item.mode & 0o6000):
+                raise ValueError()
+            path=base/item.name
+            if item.isdir():
+                path.mkdir()
+            elif item.isfile():
+                with archive.extractfile(item) as src,path.open("xb") as dst:
+                    shutil.copyfileobj(src,dst)
+            else:
+                raise ValueError()
+            metadata.append((path,item))
+    for path,item in reversed(metadata):
+        os.chown(path,item.uid,item.gid)
+        os.chmod(path,item.mode)
+        ns=int(item.pax_headers["homelab.mtime_ns"])
+        os.utime(path,ns=(ns,ns))
+    expected=hashlib.sha256(raw).digest()
+    del raw,archive,metadata
+
+buf=io.BytesIO()
+def add(path,name,depth):
+    global files,total,count
+    st=path.lstat()
+    count+=1
+    if (depth>20 or count>10000 or st.st_mode & 0o6000 or os.listxattr(path,follow_symlinks=False)
+            or not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode) and st.st_nlink==1)):
+        raise ValueError()
+    item=out.gettarinfo(str(path),name)
+    item.uname=item.gname=""
+    item.mtime=st.st_mtime_ns//10**9
+    item.pax_headers={"homelab.mtime_ns":str(st.st_mtime_ns)}
+    if item.isdir():
+        out.addfile(item)
+        for child in sorted(path.iterdir()):
+            add(child,name+"/"+child.name,depth+1)
+    elif item.isfile():
+        files+=1
+        total+=item.size
+        if buf.tell()+item.size>limit: raise ValueError()
+        with path.open("rb") as data: out.addfile(item,data)
+    else: raise ValueError()
+with tarfile.open(fileobj=buf,mode="w:") as out:
+    for key,path in sorted(roots.items()):
+        source=base/key if restore else Path(path)
+        if not restore and not os.statvfs(source).f_flag & os.ST_RDONLY: raise ValueError()
+        add(source,key,0)
+if buf.tell()>limit: raise ValueError()
+if restore:
+    if hashlib.sha256(buf.getbuffer()).digest()!=expected: raise ValueError()
+    print("Verified")
+else:
+    print(files,total,flush=True)
+    sys.stdout.buffer.write(buf.getbuffer())
+"""
+
+
+def volume_archive(roots,*,uid=None,archive=None):
+    args = compose.isolated_checker()+["--cap-add=DAC_OVERRIDE"]
+    if uid:
+        args += ["--volumes-from",uid+":ro"]
+    else:
+        args += ["--cap-add=CHOWN","--cap-add=FOWNER"]
+    args += [compose.CHECK_IMAGE,"python","-IB","-c",VOLUME_ARCHIVE,json.dumps(roots),"save" if uid else "check"]
+    run = subprocess.run(args,input=archive or b"",capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode:
+        raise ValueError("Volume check failed. Check size, file types and Docker availability.")
+    if not uid:
+        if run.stdout.strip()!=b"Verified":
+            raise ValueError("The detached restore did not match the archive.")
+        return
+    header,_,data = run.stdout.partition(b"\n")
+    files,size = map(int,header.split())
+    if not files or not data or len(data)>96*1024**2:
+        raise ValueError("The volumes are empty or exceed the 96 MiB archive limit.")
+    return dict(files=files,bytes=size,manifest=hashlib.sha256(data).hexdigest()),data
+
+
+REDIS_IMAGE = "sha256:4764ce37931aac77c0d033680b339b19b4a4a81772204d268947cb851212d0ac"
+
+
+def redis_startup(archive,roots):
+    import io
+    import tarfile
+    with tarfile.open(fileobj=io.BytesIO(archive),mode="r:") as tar:
+        files = [entry for entry in tar if entry.isfile()]
+        if len(files)!=1 or files[0].name!=next(iter(roots))+"/dump.rdb":
+            return False
+        rdb = tar.extractfile(files[0]).read()
+    script = """
+set -eu
+cd /data
+cat > dump.rdb
+redis-server --dir /data --dbfilename dump.rdb --save '' --appendonly no --bind 127.0.0.1 --logfile /data/check.log &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for i in $(seq 1 60); do
+    kill -0 "$pid"
+    if [ "$(redis-cli -h 127.0.0.1 ping 2>/dev/null)" = PONG ]; then
+        redis-cli -h 127.0.0.1 shutdown nosave
+        wait "$pid"
+        echo Verified
+        exit 0
+    fi
+    sleep 0.2
+done
+exit 1
+"""
+    args = compose.isolated_checker()+["--user","999:999","--tmpfs","/data:rw,noexec,nosuid,nodev,size=128m,uid=999,gid=999",
+                                      "--entrypoint","sh",REDIS_IMAGE,"-c",script]
+    run = subprocess.run(args,input=rdb,capture_output=True,timeout=22,creationflags=subprocess.CREATE_NO_WINDOW)
+    if run.returncode or run.stdout.strip()!=b"Verified":
+        raise ValueError("Redis could not load the saved database in isolation.")
+    return True
+
+
+def stack_snapshot(db,project,service):
+    version,specs,plan = deployment.state(db,project)
+    spec = specs.get(service,{})
+    if not spec.get("volumes"):
+        raise ValueError("Choose an active managed service with named volumes.")
+    cid = plan["verified"]["containers"][service]
+    row,_ = deployment.managed_service(db,project,service,"container:"+cid,"backup")
+    if row[4]!="exited" or deployment.cli("inspect","--type","container","--format",
+            "{{.State.ExitCode}} {{.State.OOMKilled}}",cid)!="0 false":
+        raise ValueError("Stop the service cleanly before backing up its volumes.")
+    roots = dict(entry.split(":") for entry in spec["volumes"])
+    info,data = volume_archive(roots,uid=cid)
+    if deployment.managed_service(db,project,service,"container:"+cid,"backup")[0]!=row:
+        raise ValueError("The service changed during backup.")
+    return dict(info,volumes=roots,project=project,service=service,stackVersion=version,
+                stackOwner=hashlib.sha256(plan["owner"].encode()).hexdigest(),
+                uid="container:"+cid,image=row[2],started=row[14]),data
+
+
+def workload_crypt(data,*,decrypt=False,stack=False):
     # Binary pipes keep the unsealed save out of command arguments and host files.
     method = "Unprotect" if decrypt else "Protect"
     script = """$ErrorActionPreference='Stop'
@@ -349,11 +502,11 @@ $buffer=[IO.MemoryStream]::new()
 [Console]::OpenStandardInput().CopyTo($buffer)
 $bytes=[Security.Cryptography.ProtectedData]::METHOD($buffer.ToArray(),[Text.Encoding]::ASCII.GetBytes('Homelab/PocketRisu/1'),'CurrentUser')
 [Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length)
-""".replace("METHOD",method)
+""".replace("METHOD",method).replace("PocketRisu","Stack" if stack else "PocketRisu")
     run = subprocess.run([PS,"-NoProfile","-NonInteractive","-Command",script],input=data,
                          capture_output=True,timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode or not run.stdout:
-        raise ValueError("PocketRisu encryption check failed. Use the original Windows profile.")
+        raise ValueError("Backup encryption check failed. Use the original Windows profile.")
     return run.stdout
 
 
@@ -366,9 +519,9 @@ def pocket_disk(root,disk_id):
     return disk
 
 
-def pocket_read(path):
+def pocket_read(path,prefix="pocketrisu",suffix="risu"):
     if (path.resolve(strict=True)!=path or path.stat().st_nlink!=1 or
-            not re.fullmatch(r"pocketrisu-\d{8}T\d{6}Z\.risu",path.name) or path.stat().st_size>201*1024**2):
+            not re.fullmatch(re.escape(prefix)+r"-\d{8}T\d{6}Z\."+suffix,path.name) or path.stat().st_size>201*1024**2):
         raise ValueError("Recovery copy changed or unavailable.")
     return path.read_bytes()
 
@@ -401,14 +554,39 @@ def pocket_coverage(db,root,live,image):
     return result
 
 
-def pocket_backup(db,root,request,docker):
+def workload_backup(db,root,request,docker,*,stack=False):
     action = request.get("action")
+    plan = request.get("plan")
+    prefix,suffix,scope = "pocketrisu","risu","pocket"
+    if stack:
+        source = plan if action=="store" and isinstance(plan,dict) else request
+        project,service = source.get("project"),source.get("service")
+        if (not isinstance(project,str) or not re.fullmatch(deployment.NAME,project)
+                or not isinstance(service,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",service)):
+            raise ValueError("Choose a managed project and service.")
+        prefix,suffix,scope = project+"."+service,"hvvol","volume"
+
+    def rehearse(record,sealed,probe=False):
+        archive = workload_crypt(sealed,decrypt=True,stack=stack)
+        if stack:
+            if hashlib.sha256(archive).hexdigest()!=record["manifest"]:
+                raise ValueError("The volume manifest changed.")
+            volume_archive(record["volumes"],archive=archive)
+            if (record.get("image")==REDIS_IMAGE and list(record["volumes"].values())==["/data"]
+                    and redis_startup(archive,record["volumes"])):
+                return "Redis passed"
+            return "Untested"
+        elif probe:
+            compose.rehearse_save(record["image"],record["manifest"],archive,probe=True,scripts=record.get("scripts"))
+        else:
+            compose.rehearse_save(record["image"],record["manifest"],archive,scripts=record["scripts"])
+
     if action not in ("plan","store","check") or not control.LOCK.acquire(blocking=False):
         raise ValueError("Choose a recovery action while no other change is running.")
     try:
         disk = pocket_disk(root,request.get("disk"))
         folder = Path(disk["folder"])
-        target = "recovery/pocketrisu/"+disk["id"]
+        target = "recovery/"+prefix+"/"+disk["id"]
         last = control.latest(db,target)
         if action!="check":
             control.check_recovery(last,"set")
@@ -417,47 +595,55 @@ def pocket_backup(db,root,request,docker):
         old = json.loads(verified[0]) if verified else None
         previous = None
         if old:
-            if not re.fullmatch(r"pocketrisu-\d{8}T\d{6}Z\.risu",old["after"]):
+            if not isinstance(old.get("after"),str) or Path(old["after"]).name!=old["after"]:
                 raise ValueError("Invalid recovery receipt.")
             previous = folder/old["after"]
-            sealed = pocket_read(previous)
+            sealed = pocket_read(previous,prefix,suffix)
             if hashlib.sha256(sealed).hexdigest()!=old["sha256"]:
                 raise ValueError("The last verified recovery copy changed.")
         if action=="check":
             if not old:
-                raise ValueError("No verified PocketRisu copy on this disk.")
-            compose.rehearse_save(old["image"],old["manifest"],pocket_crypt(sealed,decrypt=True),probe=True,scripts=old.get("scripts"))
+                raise ValueError("No verified copy for this workload on this disk.")
+            startup = rehearse(old,sealed,probe=True)
+            if stack:
+                return dict(name=previous.name,sha256=old["sha256"],files=old["files"],bytes=old["bytes"],
+                            volumes=old["volumes"],fileRestore="Passed",startup=startup,checked=time.time())
             return dict(name=previous.name,sha256=old["sha256"],startup="Passed",dockerProbe="Passed",checked=time.time())
         if disk["free"]<300*1024**2:
             raise ValueError("Keep at least 300 MiB free for the new copy.")
-        plan = request.get("plan")
         fp = request.get("fingerprint")
-        if action=="store" and (not isinstance(plan,dict) or fp!=settings.sign({"pocket":plan}) or
+        if action=="store" and (not isinstance(plan,dict) or fp!=settings.sign({scope:plan}) or
                 plan["expires"]<=time.time() or plan["disk"]!=disk["id"]):
             raise ValueError("Recovery approval changed or expired.")
-        uid = request.get("uid") if action=="plan" else plan["uid"]
         deployment.check_locks()
-        row = compose.pocketrisu_source(uid,docker)
         if not compose.VOLUME_CHECK.acquire(blocking=False):
             raise ValueError("A save check is already running.")
         try:
-            info,archive = compose.save_archive(row)
+            if stack:
+                info,archive = stack_snapshot(db,project,service)
+                if old and old.get("stackOwner")!=info["stackOwner"]:
+                    raise ValueError("The previous backup belongs to a different project owner. Keep it on disk.")
+            else:
+                uid = request.get("uid") if action=="plan" else plan["uid"]
+                row = compose.pocketrisu_source(uid,docker)
+                info,archive = compose.save_archive(row)
+                if compose.pocketrisu_source(uid,docker)[13:15]!=row[13:15]:
+                    raise ValueError("PocketRisu restarted. Review again.")
+                info = dict(info,uid=uid,image=row[2],started=row[14])
         finally:
             compose.VOLUME_CHECK.release()
-        if compose.pocketrisu_source(uid,docker)[13:15]!=row[13:15]:
-            raise ValueError("PocketRisu restarted. Review again.")
         state = dict(target=target,disk=disk["id"],folder=str(folder),sourceDisk=disk["dockerDisk"],
-                     destinationDisk=disk["disk"],uid=uid,image=row[2],started=row[14],version=last[0] if last else 0,
+                     destinationDisk=disk["disk"],version=last[0] if last else 0,
                      before=previous.name if previous else None,replace=[dict(name=previous.name,sha256=old["sha256"],
                      size=len(sealed))] if old else [],**info)
         if action=="plan":
-            name = time.strftime("pocketrisu-%Y%m%dT%H%M%SZ.risu",time.gmtime())
+            name = time.strftime(prefix+"-%Y%m%dT%H%M%SZ."+suffix,time.gmtime())
             plan = dict(state,after=name,name=name,estimatedBytes=len(archive)+1024,expires=int(time.time())+300)
-            return dict(plan=plan,fingerprint=settings.sign({"pocket":plan}))
+            return dict(plan=plan,fingerprint=settings.sign({scope:plan}))
         if any(plan[k]!=v for k,v in state.items()):
             raise ValueError("Save data, disk or container changed. Review the new copy.")
         path = folder/plan["after"]
-        encrypted = pocket_crypt(archive)
+        encrypted = workload_crypt(archive,stack=stack)
         sha = hashlib.sha256(encrypted).hexdigest()
         deployment.check_locks()
         destination = pocket_disk(root,plan["disk"])
@@ -473,21 +659,24 @@ def pocket_backup(db,root,request,docker):
                 stream.write(encrypted)
                 stream.flush()
                 os.fsync(stream.fileno())
-            saved = pocket_read(path)
+            saved = pocket_read(path,prefix,suffix)
             if saved!=encrypted:
                 raise ValueError
-            compose.rehearse_save(row[2],info["manifest"],pocket_crypt(saved,decrypt=True),scripts=info["scripts"])
+            startup = rehearse(plan,saved)
             if previous:
                 pocket_disk(root,plan["disk"])
-                if (hashlib.sha256(pocket_read(previous)).hexdigest()!=plan["replace"][0]["sha256"]
-                        or pocket_read(path)!=encrypted):
+                if (hashlib.sha256(pocket_read(previous,prefix,suffix)).hexdigest()!=plan["replace"][0]["sha256"]
+                        or pocket_read(path,prefix,suffix)!=encrypted):
                     raise ValueError
                 previous.unlink()
             outcome = "Verified"
         except (OSError,ValueError,subprocess.SubprocessError):
             pass
         control.finish(db,rid,outcome)
-        return dict(id=rid,outcome=outcome,name=path.name,sha256=sha,fingerprint=fp)
+        result = dict(id=rid,outcome=outcome,name=path.name,sha256=sha,fingerprint=fp)
+        if stack and outcome=="Verified":
+            result.update(fileRestore="Passed",startup=startup)
+        return result
     finally:
         control.LOCK.release()
 

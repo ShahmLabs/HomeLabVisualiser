@@ -857,7 +857,18 @@ partial class Dashboard {
             } else if(page=="Verification") {
                 if(n.ContainsKey("invalid")) show("Recheck",n.Str("invalid"));
                 show("Recorded result",n.Str("status"));
-                if(n.Map("answers").Count>0) {
+                if(row.id.StartsWith("wsl:")) action("WSL settings",136,()=>Navigate("Settings",ownerId:"wsl"));
+                if(n.Map("guest").Count>0) {
+                    var guest=n.Map("guest");
+                    var saved=guest.Map("configured");
+                    show("Evidence",n.Str("detail"));
+                    show("Guest boot",When(guest.Get("boot")));
+                    show("Usable memory",Capacity(guest.Get("memoryBytes"))+"    ·    "+Capacity(guest.Get("availableBytes"))+" available");
+                    show("Docker memory",Capacity(guest.Get("engineBytes")));
+                    show("Guest swap",Capacity(guest.Get("swapBytes"))+"    ·    "+Capacity(guest.Get("freeSwapBytes"))+" free");
+                    foreach(string key in saved.Keys) show("Saved "+LabelFor(key).ToLowerInvariant(),LimitValue(key,saved[key]));
+                    show("Scope","Usable memory excludes reservations. The configured cap and reclaim policy are unverified.");
+                } else if(n.Map("answers").Count>0) {
                     show("Configured TTL",n.Str("ttl")+" s");
                     foreach(string protocol in new[]{"UDP","TCP"}) {
                         var answer=n.Map("answers").Map(protocol);

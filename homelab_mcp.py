@@ -859,7 +859,7 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_onl
 
 @mcp.tool(annotations=LOCAL)
 def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, component_id: str="", local_only: bool=False) -> dict[str,Any]:
-    """Get verification exceptions and counts. local_only includes all local installation, shortcut, database and settings results. Shortcut source cannot prove automatic logon. Pass a container, monitor, DNS or proxy component_id to include its passes. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering. Invalid results retain recordedStatus."""
+    """Get verification exceptions and counts. local_only includes all local installation, shortcut, database and settings results. Shortcut source cannot prove automatic logon. Pass a container, monitor, WSL, DNS or proxy component_id to include its passes. Docker Desktop guest memory is usable capacity, not proof of the configured cap or reclamation policy. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering. Invalid results retain recordedStatus."""
     if local_only and component_id:
         raise ToolError("Choose local checks or one component.")
     report = api("verification",{"run":True} if run else None)
@@ -868,13 +868,13 @@ def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, c
         if local_only and check["source"]!="Local":
             continue
         target = check.get("container") or uid
-        identity = reference(target) if target.startswith(("container:","monitor:","dns:","proxy:")) else None
+        identity = reference(target) if target.startswith(("container:","monitor:","dns:","proxy:","wsl:")) else None
         if component_id and identity!=component_id:
             continue
         status = "Invalid" if check.get("invalid") else check["status"]
         counts[status] += 1
         if local_only or component_id or include_passed or status!="Passed":
-            row = fields(check,"name status invalid detail source observed ttl answers hostnameMatches validFrom expires endpoint launchMode shortcutSource")
+            row = fields(check,"name status invalid detail source observed ttl answers hostnameMatches validFrom expires endpoint launchMode shortcutSource guest")
             if status=="Invalid":
                 row.update(status=status,recordedStatus=check["status"])
             if identity:

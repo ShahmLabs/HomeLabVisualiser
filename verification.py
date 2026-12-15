@@ -30,7 +30,7 @@ import network
 import probe
 import settings
 
-VERSION = 10
+VERSION = 11
 LOCK = threading.Lock()
 
 
@@ -1306,6 +1306,59 @@ def media_checks(rows):
     return checks
 
 
+def wsl_fingerprint(node):
+    try:
+        stamp = network.read_config(WSL_CONFIG)[1]
+    except (OSError,ValueError):
+        stamp = None
+    return digest([node.get("name"),node.get("version"),node.get("state"),stamp])
+
+
+def wsl_resources(snapshot):
+    source = snapshot["sources"].get("WSL",{})
+    if not network.fresh(snapshot,source):
+        return {}
+    for uid,node in source.get("nodes",{}).items():
+        if (node.get("kind"),node.get("name"),node.get("version"),node.get("state"))!=("wsl","docker-desktop",2,"Running"):
+            continue
+        row = dict(name="Docker Desktop · WSL 2 memory",source="WSL",observed=time.time(),status="Unknown",
+                   fingerprint=wsl_fingerprint(node),detail="Guest memory check unavailable")
+        try:
+            text,stamp = network.read_config(WSL_CONFIG)
+            saved = wsl_layout(text)[0]
+            modified = WSL_CONFIG.stat().st_mtime
+            engine = probe.run(discovery.DOCKER,"--context","desktop-linux","info",
+                               "--format","{{.OperatingSystem}}|{{.MemTotal}}|{{.KernelVersion}}",timeout=5).strip()
+            os_name,total,kernel = engine.split("|")
+            if os_name!="Docker Desktop" or "WSL2" not in kernel.upper():
+                raise ValueError
+            if not any(r["name"]=="docker-desktop" and r["state"]=="Running" and r["key"]==uid[4:]
+                       for r in discovery.wsl()):
+                raise ValueError
+            reading = probe.run(r"C:\Windows\System32\wsl.exe","-d","docker-desktop","--user","nobody","--exec",
+                                "/bin/cat","/proc/meminfo","/proc/stat",timeout=5)
+            memory = {k:int(v)*1024 for k,v in re.findall(r"(?m)^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+) kB$",reading)}
+            boot, = re.findall(r"(?m)^btime (\d+)$",reading)
+            if (not 0<=memory["MemAvailable"]<=memory["MemTotal"] or not 0<=memory["SwapFree"]<=memory["SwapTotal"]
+                    or not 0<int(boot)<=time.time() or network.read_config(WSL_CONFIG)[1]!=stamp):
+                raise ValueError
+            row.update(guest=dict(memoryBytes=memory["MemTotal"],availableBytes=memory["MemAvailable"],
+                                  swapBytes=memory["SwapTotal"],freeSwapBytes=memory["SwapFree"],boot=int(boot),
+                                  engineBytes=int(total),configured=saved))
+            if int(total)!=memory["MemTotal"]:
+                row.update(status="Review",detail="Docker and guest memory totals differ")
+            elif modified>=int(boot):
+                row.update(status="Review",detail="Settings file changed since guest startup")
+            elif "swap" in saved and int(saved["swap"][:-2])*2**30!=memory["SwapTotal"]:
+                row.update(status="Review",detail="Guest swap differs from the saved limit")
+            else:
+                row.update(status="Passed",detail="Docker and guest memory totals agree")
+        except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+            pass
+        return {uid:row}
+    return {}
+
+
 def collector_elevated():
     # GetCurrentProcessToken pseudo-handle and TokenElevation information class.
     value, size = ctypes.c_uint(), ctypes.c_uint()
@@ -1332,6 +1385,8 @@ def run(db, root, snapshot, probes):
             except (OSError,http.client.HTTPException,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError,RuntimeError):
                 pass
         checks.update(workload_checks(sources))
+        if "WSL" in probes:
+            checks.update(wsl_resources(snapshot))
         if "DNS" in probes:
             checks.update(dns_checks(sources,probe=True))
         now = time.time()
@@ -1394,6 +1449,8 @@ def report(db, root, snapshot):
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
                 source.get("error") or not -5<=now-source.get("observed",0)<=freshness):
             row["invalid"] = "Collector unavailable"
+        elif uid.startswith("wsl:") and row["fingerprint"]!=wsl_fingerprint(source.get("nodes",{}).get(uid,{})):
+            row["invalid"] = "WSL registration, state or settings changed"
         elif row.get("container") and row["container"] not in current:
             row["invalid"] = "Application container changed"
         elif uid.startswith(("endpoint:","dns:")) and not -5<=now-snapshot["sources"].get("Docker",{}).get("observed",0)<=freshness:

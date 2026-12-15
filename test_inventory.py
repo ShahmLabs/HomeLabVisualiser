@@ -2208,6 +2208,11 @@ class InventoryTests(unittest.TestCase):
         self.assertIsNone(forecast(rows+[(60,80)]))
         self.assertIsNone(forecast([(h, h%2*80) for h in range(24)]))
         self.assertEqual(forecast(rows)["estimate"], 79)
+        self.assertEqual(forecast(rows)["direction"],"Rising")
+        peak = [(h,60 if h==10 else 50) for h in range(30)]
+        self.assertEqual(forecast(peak)["direction"],"No clear trend")
+        self.assertEqual(forecast(peak)["isolatedPeaks"],1)
+        self.assertEqual(forecast(peak[:9]+peak[10:])["isolatedPeaks"],0)
         from monitoring import summaries
         self.db.executemany("INSERT INTO hourly VALUES(?,?,?,?,?)",
             [(h,"host:pc","download",10*(100+h),10) for h in range(29)]+[(29,"host:pc","download",1350,10)])

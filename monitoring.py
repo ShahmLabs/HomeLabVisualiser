@@ -1087,12 +1087,21 @@ def forecast(rows, unit="percent"):
     mean = sum(x)/n
     residual = sum((v-intercept-slope*t)**2 for t,v in zip(x,values))/(n-2)
     # Conservative t multiplier for >=22 residual degrees of freedom.
-    margin = 2.074*(residual*(1+1/n+(horizon-mean)**2/sum((t-mean)**2 for t in x)))**0.5
+    spread = sum((t-mean)**2 for t in x)
+    margin = 2.074*(residual*(1+1/n+(horizon-mean)**2/spread))**0.5
     percent = unit=="percent"
     if estimate<0 or (percent and estimate>100) or margin>(10 if percent else estimate*0.25):
         return None
     upper = min(100,estimate+margin) if percent else estimate+margin
+    direction = "No clear trend"
+    if abs(slope)>2.074*(residual/spread)**0.5 and round(slope*x[-1],2):
+        direction = "Rising" if slope>0 else "Falling"
+    # Only count a high hour bracketed by observed hours back inside the band.
+    deviations = [v-intercept-slope*t for t,v in zip(x,values)]
+    peaks = [i for i in range(1,n-1) if x[i+1]-x[i-1]==2 and deviations[i]>max(margin,0.005)
+             and max(abs(deviations[i-1]),abs(deviations[i+1]))<=margin]
     return dict(start=rows[0][0]*3600,end=(rows[-1][0]+1)*3600,hours=n,unit=unit,
+                direction=direction,isolatedPeaks=len(peaks),
                 target=(rows[-1][0]+6)*3600,method="Hourly linear regression",
                 estimate=round(estimate,2),lower=round(max(0,estimate-margin),2),upper=round(upper,2))
 

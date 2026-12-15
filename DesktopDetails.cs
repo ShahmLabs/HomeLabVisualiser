@@ -653,6 +653,10 @@ partial class Dashboard {
             Func<double,string> value=n=>ForecastValue(p,n);
             string detail=value(p.Num("estimate"))+"    ·    "+value(p.Num("lower"))+" – "+value(p.Num("upper"));
             if(label.Key=="backupBytes") detail+="    ·    Inventory size plus 4 KiB";
+            else if(p.ContainsKey("direction")) {
+                detail+="\n"+p.Str("direction");
+                if(p.Num("isolatedPeaks")>0) detail+="    ·    "+p.Str("isolatedPeaks")+(p.Num("isolatedPeaks")==1?" isolated peak hour":" isolated peak hours");
+            }
             Fact(table,label.Value,detail);
             if(label.Key=="backupBytes") continue;
             Fact(table,"History",When(p.Get("start"))+" – "+When(p.Get("end"))+"\n"+

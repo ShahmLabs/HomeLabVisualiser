@@ -524,9 +524,9 @@ partial class Dashboard {
         if(schedule!="") {
             show("Schedule",schedule);
             var risk=node.Map("hevcRisk");
-            if(schedule.StartsWith("Next ") && Fresh("Events") && risk.Num("start")>DateTimeOffset.Now.ToUnixTimeSeconds()) {
+            if(schedule.StartsWith("Next ") && Fresh("Events") && (risk.Yes("active") || risk.Num("start")>DateTimeOffset.Now.ToUnixTimeSeconds())) {
                 string start=DateTimeOffset.FromUnixTimeSeconds((long)risk.Num("start")).LocalDateTime.ToString("HH:mm");
-                show("Possible overlap","HEVC starts at "+start+". "+risk.Str("overlaps")+" of "+risk.Str("completed")+
+                show("Possible overlap",(risk.Yes("active")?"HEVC started at ":"HEVC starts at ")+start+". "+risk.Str("overlaps")+" of "+risk.Str("completed")+
                     " recent runs lasted long enough to overlap this update.");
             }
             action("Open task",100,()=>{
@@ -601,7 +601,12 @@ partial class Dashboard {
                 foreach(var hold in data.Rows("holds"))
                     Fact(table,hold.Str("name"),hold.Str("state")+(hold.ContainsKey("label")?"    ·    "+hold.Str("label"):"")+
                         (hold.ContainsKey("modified")?"    ·    "+When(hold.Get("modified")):""));
-                if(data.Yes("mobileGuard")) Fact(table,"Mobile host","WUD checks the running host and controller before allowing updates.");
+                var access=data.Map("mobileAccess");
+                if(access.Count>0) Fact(table,"Collector access","Mobile host path · "+access.Str("host")+"    ·    Controller · "+access.Str("controller")+
+                    "\nThe elevated WUD task checks these separately.");
+                var timing=data.Map("syncTiming");
+                if(timing.Count>0) Fact(table,"WhisperSubs timing",timing.Str("beforeHalf")+" of "+timing.Str("completed")+
+                    " recent runs ended by second 30 of their start minute.");
                 foreach(var wait in data.Rows("reportedWaits").OrderByDescending(w=>w.Str("rule")=="Would wait")) {
                     bool mobile=wait.Str("name")=="AWAC-Mobile-Web";
                     string state=wait.Str("state");

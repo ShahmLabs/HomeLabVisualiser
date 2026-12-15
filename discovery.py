@@ -853,25 +853,32 @@ def cleanup_window(nodes):
 
 
 def wud_hevc_overlap(nodes,events):
-    """Compare the next scheduled starts with recent completed HEVC durations."""
+    """Compare the current or next HEVC start with recent completed durations."""
     worker = nodes.get("task:"+HEVC_TASK,{})
     update = nodes.get("task:"+WUD_TASK,{})
     if update.get("state")!="Ready" or worker.get("state") not in ("Ready","Running"):
         return
     try:
-        start = datetime.fromisoformat(worker["nextRun"]).timestamp()
         check = datetime.fromisoformat(update["nextRun"]).timestamp()
+        now = time.time()
+        if check<=now:
+            return
+        active = False
+        if worker["state"]=="Running" and worker.get("lastRun"):
+            start = datetime.fromisoformat(worker["lastRun"]).timestamp()
+            active = now-7*86400<=start<=now
+        if not active:
+            start = datetime.fromisoformat(worker["nextRun"]).timestamp()
+            if not now<start<=check:
+                return
     except (KeyError,TypeError,ValueError,OverflowError,OSError):
-        return
-    now = time.time()
-    if not now<start<=check:
         return
     runs = [r for r in events.get("runs",{}).get(HEVC_TASK,[]) if r.get("durationMs",0)>0
             and now-7*86400<=r["start"]/1000<r["end"]/1000<=now]
     overlaps = [r for r in runs if start+r["durationMs"]/1000>check]
     if overlaps:
         longest = max(overlaps,key=lambda r:r["durationMs"])
-        return dict(start=start,update=check,completed=len(runs),overlaps=len(overlaps),
+        return dict(start=start,active=active,update=check,completed=len(runs),overlaps=len(overlaps),
                     longestMs=longest["durationMs"],sampleStart=longest["start"]/1000)
 
 

@@ -1,6 +1,18 @@
-param([long]$LastRecord = 0, [long]$LastAt = 0, [switch]$Mobile)
+param([long]$LastRecord = 0, [long]$LastAt = 0, [switch]$Mobile, [switch]$MobileAccess)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+if ($MobileAccess) {
+    $hosts = @(Get-Process -Name awac-mobile-host -ErrorAction SilentlyContinue)
+    $pathState = 'Unavailable'
+    if ($hosts.Count -gt 1) { $pathState = 'Multiple' }
+    elseif ($hosts.Count -eq 1 -and $hosts[0].Path) {
+        $pathState = $hosts[0].Path -ieq 'C:\Program Files\AWAC\Mobile\awac-mobile-host.exe' ? 'Matches' : 'Mismatch'
+    }
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName 'Custom - AWAC - Controller' -ErrorAction SilentlyContinue
+    $state = !$task ? 'Unavailable' : ($task.State -eq 'Running' ? 'Running' : 'Not running')
+    @{host=$pathState; controller=$state} | ConvertTo-Json -Compress
+    return
+}
 if ($Mobile) {
     $filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=322; TaskName='\AWAC-Mobile-Web'}
     $count = 0

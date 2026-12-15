@@ -482,8 +482,14 @@ def sync_operator_check(runs):
         sid = "S-1-5-18" if flag=="syncSystem" else discovery.collector_identity()[1]
         result["listedOnDisk"] = sid in operators
         # Only interpret operator membership for reviewed versions of both ends of the sync.
+        launcher = read_config(root/"Start-AWACController.ps1")[1]
+        if launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
+            if (read_config(root/"monitoring_production.py")[1]!="094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f" or
+                    read_config(root/"state/monitoring_ollama.py")[1]!="a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34"):
+                return result
+        elif launcher!="f09c2f1b8c142fd5720099cccd96d3f1fff266cb4dcb5002ede943f1f95bcf72":
+            return result
         for path,expected in (
-            (root/"Start-AWACController.ps1","f09c2f1b8c142fd5720099cccd96d3f1fff266cb4dcb5002ede943f1f95bcf72"),
             (root/"state/production_host_acceptance.py","e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),
             (root/"production_host.py","b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036"),
             (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7"),
@@ -549,6 +555,29 @@ def runner_matches():
     return None
 
 
+def sync_timing(events):
+    # Compare observed execution with the half-minute offset in the reviewed WUD schedule.
+    end = events["observed"]*1000
+    runs = [r for r in events.get("runs",{}).get(discovery.SYNC_TASK,[]) if r.get("durationMs",0)>0
+            and end-3600000<=r["start"]<r["end"]<=end]
+    if runs:
+        offsets = [r["end"]-r["start"]//60000*60000 for r in runs]
+        return dict(completed=len(runs),beforeHalf=sum(n<=30000 for n in offsets),
+                    latestFinishMs=max(offsets),observed=events["observed"])
+
+
+def mobile_access():
+    try:
+        data = json.loads(discovery.run(discovery.PS,"-NoProfile","-File",discovery.ROOT/"TaskEvents.ps1",
+                                        "-MobileAccess",timeout=6))
+        if (data["host"] in ("Matches","Mismatch","Unavailable","Multiple") and
+                data["controller"] in ("Running","Not running","Unavailable")):
+            return dict(host=data["host"],controller=data["controller"])
+    except (*READ_ERRORS,subprocess.SubprocessError):
+        pass
+    return dict(host="Unavailable",controller="Unavailable")
+
+
 def wait_check(snapshot):
     if not REVIEW.acquire(blocking=False):
         raise ValueError("A maintenance check is already in progress.")
@@ -586,7 +615,12 @@ def wait_check(snapshot):
                 if mode=="Mobile identity check" and task["name"]==r"\AWAC-Mobile-Web" and task["state"]=="Running":
                     rule = mode
                 others.append(dict(task,name=leaf[:120],rule=rule))
-        return dict(checked=time.time(),reportedAt=reports[0]["finished"],runnerMatches=matched,
+        extra = {}
+        if mode=="Mobile identity check" and any(t["rule"]==mode for t in waits+others):
+            extra["mobileAccess"] = mobile_access()
+        if fresh(snapshot,events) and (timing:=sync_timing(events)):
+            extra["syncTiming"] = timing
+        return dict(checked=time.time(),reportedAt=reports[0]["finished"],runnerMatches=matched,**extra,
                     mobileGuard=mode=="Mobile identity check",locks={k:lock_status(p) for k,p in LOCKS.items()},
                     holds=[dict(name=k,**v) for k,v in markers().items() if v["state"]!="Absent"],
                     reportedWaits=waits,otherBusy=others,omitted=tasks["busyCount"]-len(tasks["busy"]),

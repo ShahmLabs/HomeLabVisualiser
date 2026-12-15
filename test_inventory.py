@@ -1516,6 +1516,14 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
+    def test_sync_timing_counts_only_recent_completed_runs_and_handles_minute_crossings(self):
+        import maintenance
+        runs = [dict(start=at,end=at+duration,durationMs=duration) for at,duration in
+                [(1000,1000),(3603000,27000),(3650000,12000),(3710000,12000)]]
+        runs.append(dict(start=3700000))
+        timing = maintenance.sync_timing(dict(observed=3720,runs={maintenance.discovery.SYNC_TASK:runs}))
+        self.assertEqual((timing["completed"],timing["beforeHalf"],timing["latestFinishMs"]),(2,1,62000))
+
     def test_reported_waits_keep_task_observations_separate_from_report_time(self):
         import maintenance
         from unittest.mock import patch
@@ -1550,6 +1558,7 @@ class InventoryTests(unittest.TestCase):
                 result = maintenance.wait_check(snapshot)
                 self.assertEqual(result["holds"],[dict(name="HEVC drain request",state="Present")])
                 self.assertEqual(result["reportedWaits"][0]["rule"],"Mobile identity check")
+                self.assertEqual(result["mobileAccess"],dict(host="Unavailable",controller="Unavailable"))
                 task["state"] = "Queued"
                 self.assertEqual(maintenance.wait_check(snapshot)["reportedWaits"][0]["rule"],"Would wait")
             with patch("maintenance.runner_matches",return_value=False):
@@ -1610,6 +1619,13 @@ class InventoryTests(unittest.TestCase):
         risk = discovery.wud_hevc_overlap(nodes,events)
         self.assertEqual((risk["overlaps"],risk["completed"]),(1,2))
         worker["nextRun"] = datetime.fromtimestamp(now-300).isoformat()
+        self.assertIsNone(discovery.wud_hevc_overlap(nodes,events))
+        worker.update(nextRun=datetime.fromtimestamp(now+21600).isoformat(),lastRun=datetime.fromtimestamp(now-30).isoformat())
+        update["nextRun"] = datetime.fromtimestamp(now+300).isoformat()
+        risk = discovery.wud_hevc_overlap(nodes,events)
+        self.assertTrue(risk["active"])
+        self.assertEqual(risk["overlaps"],1)
+        worker["state"] = "Ready"
         self.assertIsNone(discovery.wud_hevc_overlap(nodes,events))
 
     def test_wait_evidence_is_bound_to_report_window_and_survives_event_rotation(self):

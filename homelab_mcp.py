@@ -893,7 +893,7 @@ def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr
 
 @mcp.tool(annotations=READ)
 def homelab_update_reports() -> dict[str,Any]:
-    """Last eight automatic WUD reports. Times are Unix seconds. schedule identifies the current Windows coordinator task separately from historical runs. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. coveredMs measures completed task time inside the report without double counting. hevcRisk counts recent HEVC durations that would reach the next update if repeated at the next scheduled start. Neither proves a cause."""
+    """Last eight automatic WUD reports. Times are Unix seconds. schedule identifies the current Windows coordinator task separately from historical runs. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. coveredMs measures completed task time inside the report without double counting. hevcRisk counts recent HEVC durations that would reach the next update if repeated from the current HEVC start (active=true) or its next scheduled start. Neither proves a cause."""
     snap = api("topology")
     source = snap["sources"].get("WUD",{})
     events = snap["sources"].get("Events",{})
@@ -927,7 +927,7 @@ def homelab_update_reports() -> dict[str,Any]:
                 if key=="lastRun" or task["state"]=="Ready" and at>time.time():
                     schedule[key] = at
     risk = source.get("nodes",{}).get("coordinator:wud-v19",{}).get("hevcRisk")
-    if (risk and risk["update"]==schedule.get("nextRun") and risk["start"]>time.time()
+    if (risk and risk["update"]==schedule.get("nextRun") and (risk.get("active") or risk["start"]>time.time())
             and freshness(snap,"Events")=="Current" and freshness(snap,"WUD")=="Current"):
         schedule["hevcRisk"] = risk
     return dict(rows=rows,schedule=schedule,registryModified=source.get("reported"),events=freshness(snap,"Events"),
@@ -943,7 +943,7 @@ def homelab_sync_check() -> dict[str,Any]:
 
 @mcp.tool(annotations=LOCAL)
 def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_only: bool=False) -> dict[str,Any]:
-    """Read the last maintenance review or request a fresh one. Use waits_only=true alone for current lock access, reportedWaits and otherBusy tasks matching the scheduled WUD rule. observed is the sample time. syncLog and hevcLog are separate timestamped observations, not task state. Other busy tasks are not attributed to the earlier report. Missing coverage and zero busyCount cannot establish readiness. Lock access cannot identify a holder. Recovery evidence never authorizes deployments."""
+    """Read the last maintenance review or request a fresh one. Use waits_only=true alone for current lock access, reportedWaits and otherBusy tasks matching the scheduled WUD rule. observed is the sample time. syncLog and hevcLog are separate timestamped observations, not task state. Other busy tasks are not attributed to the earlier report. mobileAccess reports what the collector can see, not the elevated runner. syncTiming counts completed runs ending by second 30 of their start minute over the last hour. Missing coverage and zero busyCount cannot establish readiness. Lock access cannot identify a holder. Recovery evidence never authorizes deployments."""
     if waits_only:
         if run or query or offset:
             raise ToolError("Use waits_only alone to check the latest reported tasks.")

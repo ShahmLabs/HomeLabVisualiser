@@ -523,7 +523,7 @@ partial class Dashboard : Form {
         grid.CurrentCellChanged+=delegate { if(!updatingRows) Actions(); };
         environment.Click+=delegate {
             var row=Selected;
-            if(page=="Overview") {
+            if(page=="Overview" || page=="Incidents") {
                 if(row!=null && CurrentIncident(row.record)) Inspect(row,environment.Text);
                 return;
             }
@@ -1496,8 +1496,10 @@ partial class Dashboard : Form {
                 var node=nodes.Map(i.Str("uid"));
                 var run=IncidentRun(i,node);
                 string detail=i.Str("symptom");
-                if(node.Str("kind")=="coordinator" && CurrentIncident(i) && node.Items("waitingFor").Length>0)
-                    detail="Timed out waiting for "+node.Items("waitingFor").Length+(node.Items("waitingFor").Length==1?" task":" tasks");
+                if(node.Str("kind")=="coordinator" && CurrentIncident(i) && node.Yes("timeout")) {
+                    string next=UpdateSchedule(node);
+                    detail=next!=""?"Timeout · "+next:"Last attempt timed out";
+                }
                 if(i.ContainsKey("pushTarget") && nodes.ContainsKey(i.Str("pushTarget")) && CurrentIncident(i))
                     detail="Checks "+ComponentName(nodes.Map(i.Str("pushTarget")));
                 if(run!=null) {
@@ -1633,7 +1635,7 @@ partial class Dashboard : Form {
         environment.Text=page=="Compose"?"Check impact":page=="Windows"?"Compare scopes":"Environment";
         environment.Visible=page=="Containers" || page=="Environment" || page=="Compose" || page=="Windows";
         environment.Enabled=page=="Windows" || r!=null && (page!="Compose" || r.record.ContainsKey("uid"));
-        if(page=="Overview" && r!=null && CurrentIncident(r.record)) {
+        if((page=="Overview" || page=="Incidents") && r!=null && CurrentIncident(r.record)) {
             var check=nodes.Map(r.record.Str("uid"));
             if(check.Str("kind")=="coordinator" && check.Yes("timeout")) {
                 environment.Visible=true; environment.Text="Check waits";

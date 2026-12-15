@@ -488,10 +488,29 @@ partial class Dashboard {
     static string WaitNames(Obj report) {
         return String.Join(", ",report.Items("waitingFor").OfType<string>().Select(WaitName));
     }
+    string UpdateSchedule(Obj node) {
+        if(disconnected || !Fresh("Windows") || !Fresh("WUD") || Sources.Map("WUD").Yes("automaticUnavailable")) return "";
+        var task=nodes.Map(node.Str("taskUid"));
+        string state=task.Str("state");
+        if(state=="Disabled") return "Schedule disabled";
+        DateTimeOffset time;
+        if(state=="Running" || state=="Queued") return "Task "+state.ToLowerInvariant();
+        if(state!="Ready" || !DateTimeOffset.TryParse(task.Str("nextRun"),Inv,System.Globalization.DateTimeStyles.AssumeLocal,out time) ||
+           time<=DateTimeOffset.Now) return "";
+        return "Next "+time.LocalDateTime.ToString(time.LocalDateTime.Date==DateTime.Today?"HH:mm":"dd MMM HH:mm");
+    }
     void CoordinatorDetails(Form f,Obj node,Action<string,string> show,Action<string,int,Action> action) {
         var reports=Sources.Map("WUD").Rows("automatic").ToArray();
         if(reports.Length==0) return;
         show("Last attempt",When(node.Get("started"))+"   –   "+When(node.Get("finished")));
+        string schedule=UpdateSchedule(node);
+        if(schedule!="") {
+            show("Schedule",schedule);
+            action("Open task",100,()=>{
+                board.SelectedItem="Scheduled tasks";
+                Navigate("Operations",selectId:node.Str("taskUid"));
+            });
+        }
         var scheduler=reports[0].Map("scheduler");
         if(scheduler.Count>0) {
             string result=scheduler.Get("result")==null?scheduler.Str("outcome"):TaskResult(scheduler.Str("result"));
@@ -544,6 +563,8 @@ partial class Dashboard {
                 }
                 Fact(table,"WUD attempt",When(data.Get("reportedAt"))+"    ·    "+
                     (data.Yes("runnerMatches")?"5 min wait limit":"Runner unverified"));
+                string schedule=UpdateSchedule(node);
+                if(schedule!="") Fact(table,"Schedule",schedule);
                 var locks=data.Map("locks");
                 var blocked=locks.Where(p=>Val(p.Value)!="Readable").Select(p=>p.Key+" · "+Val(p.Value)).ToArray();
                 if(locks.Count>0) Fact(table,"WUD locks",blocked.Length>0?String.Join(Environment.NewLine,blocked):

@@ -1,5 +1,6 @@
 """Local stdio MCP server for the installed visualizer's authenticated loopback API."""
 from collections import Counter
+from datetime import datetime
 import hashlib
 import http.client
 import json
@@ -885,7 +886,7 @@ def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr
 
 @mcp.tool(annotations=READ)
 def homelab_update_reports() -> dict[str,Any]:
-    """Last eight automatic WUD reports. Times are Unix seconds. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. Wait overlap cannot prove a cause."""
+    """Last eight automatic WUD reports. Times are Unix seconds. schedule identifies the current Windows coordinator task separately from historical runs. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. Wait overlap cannot prove a cause."""
     snap = api("topology")
     source = snap["sources"].get("WUD",{})
     events = snap["sources"].get("Events",{})
@@ -904,7 +905,21 @@ def homelab_update_reports() -> dict[str,Any]:
                 wait["overlap"] = fields(report["overlaps"][name],"observed runs holds categories")
             row["waits"].append(wait)
         rows.append(row)
-    return dict(rows=rows,registryModified=source.get("reported"),events=freshness(snap,"Events"),
+    windows = snap["sources"].get("Windows",{})
+    schedule = dict(freshness=freshness(snap,"Windows"),observed=windows.get("observed"))
+    uid = source.get("nodes",{}).get("coordinator:wud-v19",{}).get("taskUid")
+    if schedule["freshness"]=="Current" and uid in windows.get("nodes",{}):
+        task = windows["nodes"][uid]
+        schedule.update(fields(task,"state lastResult"),componentId=reference(uid))
+        for key in ("lastRun","nextRun"):
+            if task.get(key):
+                try:
+                    at = datetime.fromisoformat(task[key]).timestamp()
+                except (TypeError,ValueError,OverflowError,OSError):
+                    continue
+                if key=="lastRun" or task["state"]=="Ready" and at>time.time():
+                    schedule[key] = at
+    return dict(rows=rows,schedule=schedule,registryModified=source.get("reported"),events=freshness(snap,"Events"),
                 collector=freshness(snap,"WUD"),observed=source.get("observed"),
                 reportsUnavailable=bool(source.get("automaticUnavailable") or source.get("error") or not source))
 

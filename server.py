@@ -240,6 +240,8 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
                 task = "execution:" + name.casefold()
                 if task not in sources.get("Events",{}).get("nodes",{}):
                     continue
+            if name==WUD_TASK and task.startswith("task:"):
+                coordinator["taskUid"] = task
             report["edges"].append(dict(a="coordinator:wud-v19",b=task,
                                         relation="coordinator task" if name == WUD_TASK else "reported wait"))
     for uid, node in sources.get("Docker", {}).get("nodes", {}).items():

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.230
+# Homelab Visualizer 0.231
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -594,6 +594,8 @@ The other supported services are Dashboarr backend, qBittorrent, PhotoPrism, Fla
 Use the ID of a current `homelab_components(kind="container")` row with `restartTarget` in `homelab_preview_restart_policy(component_id=..., policy="unless-stopped")`. Other choices are `no`, `on-failure` and `always`. The authenticated API accepts `uid` and `policy` at `POST /api/restart/preview`. Send the signed plan, fingerprint and exact name as `confirm` to `POST /api/restart/apply` only after approval.
 
 ### Managed service settings
+
+For mapped services, Compose review compares each explicit health check interval, timeout, start period and retry count with Docker. Missing timing evidence appears as unverified. These checks exclude the command and cannot establish the origin of an override.
 
 For a deployed stack, open its container and choose **Manage**. You can also choose **Edit** on a supported variable in Environment. Adjust CPU, memory, restart policy, health check timings or environment overrides. In a multi-service stack, **Wait for** selects the services that must be healthy before startup. **Use image default** removes an override. Review checks live ownership and preserves deployed image IDs even if a local tag has moved. Service recreation loses temporary data.
 

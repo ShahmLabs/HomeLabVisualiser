@@ -961,8 +961,7 @@ def runtime_owner(row,projects):
             return None
         try:
             chain = proxy_files(dict(files=paths,owner=owner))
-            if tuple(network.read_config(p)[1] for p in chain[1:])!=PROXY_LAYERS:
-                return None
+            proxy_probe(chain)
             proxy_settings(network.read_config(chain[0])[0])
             return owner.get("digest")
         except maintenance.READ_ERRORS:
@@ -1388,6 +1387,23 @@ PROXY_LAYERS = (
 )
 
 
+def proxy_probe(paths,stamps=None):
+    # Pin the command, ports and rename even after a timing change.
+    text,digest = network.read_config(paths[2])
+    layers = stamps[1:] if stamps else [network.read_config(paths[1])[1],digest,network.read_config(paths[3])[1]]
+    if tuple(layers)!=(PROXY_LAYERS[0],digest,PROXY_LAYERS[2]) or hashlib.sha256(text.encode()).hexdigest()!=digest:
+        raise ValueError("Proxy overrides changed.")
+    service = "nginx-proxy-manager"
+    saved = probe_values(compose_document(text)["services"][service]["healthcheck"])
+    original = dict(interval="30s",timeout="10s",start_period="60s",retries="3")
+    if saved!=original:
+        _,normalized = mapped_values(text,service,original,PROBE_CHOICES)
+        digest = hashlib.sha256(normalized).hexdigest()
+    if digest!=PROXY_LAYERS[1]:
+        raise ValueError("Unexpected proxy health check.")
+    return saved
+
+
 def proxy_settings(text,values=None):
     service = "nginx-proxy-manager"
     policy = mapped_restart(text,service)
@@ -1432,12 +1448,17 @@ def file_services(db,rows):
                 continue
             try:
                 paths = proxy_files(item)
-                if paths[0].stat().st_nlink!=1 or tuple(network.read_config(p)[1] for p in paths[1:])!=PROXY_LAYERS:
+                if paths[0].stat().st_nlink!=1:
                     continue
+                saved_probe = proxy_probe(paths)
                 tz,policy = proxy_settings(network.read_config(paths[0])[0])
                 item.update(fileValues={"TZ":tz},fileRestartPolicy=policy,
                             portOverride="Included" if len(item["owner"]["files"])==4 else "Omitted",
                             fileDifferences=["TZ"] if tz!=item["observed"]["TZ"] else [])
+                running = probe_schedule(row)
+                if running and paths[2].stat().st_nlink==1:
+                    item.update(probeLayer=list(map(Path,item["owner"]["files"])).index(paths[2]),fileProbe=saved_probe,
+                                runningProbe=running,probeChoices=PROBE_CHOICES,deployProbe=False)
             except maintenance.READ_ERRORS:
                 pass
             continue
@@ -1767,8 +1788,7 @@ def proxy_map_plan(db,draft,item,row,restore):
     if draft.get("recreate") or draft["values"]!=after:
         raise ValueError("Choose the available proxy map correction without recreation.")
     stamps = [network.read_config(p)[1] for p in paths]
-    if tuple(stamps[1:])!=PROXY_LAYERS:
-        raise ValueError("Proxy overrides changed.")
+    proxy_probe(paths,stamps)
     proxy_settings(network.read_config(paths[0])[0])
     text,stamp = network.read_config(mapping.MAP)
     original = text.encode()
@@ -2083,7 +2103,10 @@ def file_plan(db,draft,restore=None):
              item["fileLayer"] if limits else 0)
     path = paths[index]
     if proxy:
-        expected = mapping.ROOTS[0]/"nginx-proxy-manager"/"compose.yaml"
+        if mapped_probe:
+            path = Path(item["owner"]["files"][index])
+            index = paths.index(path)
+        expected = mapping.ROOTS[0]/"nginx-proxy-manager"/("compose.health.yaml" if mapped_probe else "compose.yaml")
     elif mapped_probe:
         expected = mapping.REVIEW_PROJECTS[project].with_name(MAPPED_PROBES[project])
     elif mapped_memory_edit:
@@ -2102,17 +2125,25 @@ def file_plan(db,draft,restore=None):
         if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[index]:
             raise ValueError
         if proxy:
-            if tuple(stamps[1:])!=PROXY_LAYERS:
-                raise ValueError
-            before,candidate = proxy_settings(original.decode(),values)
+            proxy_probe(paths,stamps)
+            if mapped_probe:
+                before,candidate = mapped_values(original.decode(),service,values,PROBE_CHOICES)
+            else:
+                before,candidate = proxy_settings(original.decode(),values)
             mapped = [Path(p) for p in item["owner"]["files"]]
             resolved,unresolved = mapping.project_config(project,mapped),0
             service_spec = resolved["services"][service]
-            field = service_spec if policy else service_spec["environment"]
-            if any(field.get(k)!=v for k,v in before.items()):
-                raise ValueError
-            field.update(values)
-            if mapping.project_config(project,mapped,replacement=candidate.decode())!=resolved:
+            if mapped_probe:
+                field = service_spec["healthcheck"]
+                if probe_values(field)!=before:
+                    raise ValueError
+                set_probe(field,values)
+            else:
+                field = service_spec if policy else service_spec["environment"]
+                if any(field.get(k)!=v for k,v in before.items()):
+                    raise ValueError
+                field.update(values)
+            if mapping.project_config(project,mapped,replacement=candidate.decode(),replacement_index=mapped.index(path))!=resolved:
                 raise ValueError
             model = mapping.project_config(project,paths[:3])
             hashes = mapping.project_config(project,paths[:3],hashes=True)

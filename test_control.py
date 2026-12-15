@@ -229,6 +229,23 @@ class ComposeDeployment(unittest.TestCase):
         with self.assertRaises(ValueError):
             deployment.mapped_values(body,"redis",dict(values,test="other"),options)
 
+    def test_proxy_probe_only_normalizes_timings(self):
+        import hashlib
+        body = ("services:\n  nginx-proxy-manager:\n    healthcheck:\n      test: [CMD, node, check]\n"
+                "      interval: 30s\n      timeout: 10s\n      retries: 3\n      start_period: 60s\n")
+        def digest(text):
+            return hashlib.sha256(text.encode()).hexdigest()
+        with patch.object(deployment,"PROXY_LAYERS",("ports",digest(body),"rename")), \
+             patch.object(deployment.network,"read_config") as read:
+            for text in (body.replace("30s","45s"),body.replace("30s","45s").replace("node","other")):
+                read.return_value = text,digest(text)
+                stamps = ["base","ports",digest(text),"rename"]
+                if "other" in text:
+                    with self.assertRaises(ValueError):
+                        deployment.proxy_probe(range(4),stamps)
+                else:
+                    self.assertEqual(deployment.proxy_probe(range(4),stamps)["interval"],"45s")
+
     def test_mapped_limits_preserve_sibling_and_literal_format(self):
         text = ('services:\r\n  web:\r\n    mem_limit: 256m\r\n  redis:\r\n'
                 '    memswap_limit: "512m"  # keep\r\n    mem_limit: 256m\r\n')

@@ -124,9 +124,6 @@ if ($Rollback) {
 }
 $target = Join-Path $root $release
 if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
-if ($state.active -and (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root $state.active 'HomelabVisualizer.exe') })) {
-    throw 'Close the Homelab Visualizer window before updating.'
-}
 if (!(Test-Path -LiteralPath $root)) {
     New-Item -ItemType Directory -Path $root | Out-Null
     $acl = Get-Acl -LiteralPath $root
@@ -142,6 +139,17 @@ if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
     $lock = [IO.File]::Open((Join-Path $root 'instance.lock'),'Open','ReadWrite','ReadWrite')
     try { $lock.Lock(0,1) } catch { throw 'Stop the visualizer with Configure.ps1 -Stop before updating.' }
     finally { $lock.Dispose() }
+}
+if ($state.active) {
+    $dashboard = Join-Path $root $state.active 'HomelabVisualizer.exe'
+    foreach ($app in Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dashboard }) {
+        $signal = $null
+        if ($app.MainWindowHandle -eq 0 -and [Threading.EventWaitHandle]::TryOpenExisting("Local\HomelabIdleExit-$($app.Id)",[ref]$signal)) {
+            try { [void]$signal.Set() } finally { $signal.Dispose() }
+            if ($app.WaitForExit(3000)) { continue }
+        }
+        if (!$app.HasExited) { throw 'Right-click the Homelab Visualizer tray icon and choose Exit dashboard before updating.' }
+    }
 }
 $existing = Test-Path -LiteralPath $target
 if ($existing -and ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected linked release.' }

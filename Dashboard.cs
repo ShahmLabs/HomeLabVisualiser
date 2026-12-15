@@ -365,6 +365,7 @@ partial class Dashboard : Form {
             if (!first) { wake.Set(); return; }
             string dataId=BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(DataFolder.ToUpperInvariant()))).Replace("-","").Substring(0,24).ToLowerInvariant();
             using (var updated=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabData-"+dataId))
+            using (var idleExit=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabIdleExit-"+System.Diagnostics.Process.GetCurrentProcess().Id))
             using (var session = new DesktopSession())
             using (var sync = new WindowsFormsSynchronizationContext()) {
                 var listener=ThreadPool.RegisterWaitForSingleObject(wake,delegate {
@@ -373,8 +374,11 @@ partial class Dashboard : Form {
                 var changes=ThreadPool.RegisterWaitForSingleObject(updated,delegate {
                     sync.Post(delegate { session.DataChanged(); },null);
                 },null,-1,false);
+                var updates=ThreadPool.RegisterWaitForSingleObject(idleExit,delegate {
+                    sync.Post(delegate { session.ExitIfIdle(); },null);
+                },null,-1,false);
                 try { Application.Run(session); }
-                finally { changes.Unregister(null); listener.Unregister(null); }
+                finally { updates.Unregister(null); changes.Unregister(null); listener.Unregister(null); }
             }
         }
     }
@@ -413,6 +417,9 @@ partial class Dashboard : Form {
                 feed=new CollectorClient();
                 Check();
             }
+        }
+        public void ExitIfIdle() {
+            if(MainForm==null && background!=null && feed==null) ExitThread();
         }
         public void DataChanged() {
             var window=MainForm as Dashboard;

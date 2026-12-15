@@ -12,7 +12,7 @@ if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or
 }
 if (!$PSCmdlet.ShouldProcess($root, 'Remove owned application files and shortcut, keeping data')) { return }
 if (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root $state.active 'HomelabVisualizer.exe') }) {
-    throw 'Close the Homelab Visualizer window before uninstalling.'
+    throw 'Right-click the Homelab Visualizer tray icon and choose Exit dashboard before uninstalling.'
 }
 if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked installation root.' }
 if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {

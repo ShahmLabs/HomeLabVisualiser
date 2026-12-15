@@ -708,6 +708,22 @@ class ComposeDeployment(unittest.TestCase):
                 with self.assertRaises(deployment.IdentityConflict):
                     deployment.check_storage(plan,{"web":"original"})
 
+    def test_stack_waits_for_the_longest_chain_and_stops_dependents_first(self):
+        services = dict(db={},cache=dict(healthcheck=dict(start_period="45s")),
+                        api=dict(depends_on=["db","cache"]),worker=dict(depends_on=["api"]))
+        self.assertEqual(deployment.stack_schedule(services),([["cache","db"],["api"],["worker"]],103))
+        with self.assertRaisesRegex(ValueError,"cycle"):
+            deployment.stack_schedule(dict(services,db=dict(depends_on=["worker"])))
+        ids = {key:key+"-id" for key in services}
+        plan = dict(name="hv-test",owner="owner",live=dict(containers=ids,network="net"),volumeActions={},
+                    before=services,after={},oldHashes={},newHashes={})
+        with (patch.object(deployment,"current",return_value=([],ids,"net")),
+              patch.object(deployment,"cli") as cli,patch.object(deployment,"verify",return_value=dict(containers={}))):
+            deployment.transition(plan)
+            stops = [c.args[2:] for c in cli.call_args_list if c.args[:2]==("container","stop")]
+            self.assertEqual(stops,[("--timeout","-1","worker-id"),("--timeout","-1","api-id"),
+                                    ("--timeout","-1","cache-id","db-id")])
+
     def test_replaced_container_blocks_service_removal_after_compose_up(self):
         live = dict(containers={"web":"a","worker":"b"},network="net")
         plan = dict(name="hv-test",owner="owner",live=live,volumeActions={},before={"web":{},"worker":{}},

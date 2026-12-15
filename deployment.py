@@ -793,6 +793,8 @@ def preview(db,request):
     for dest in copy.get("copies",{}):
         actions[dest] = "Copy"
         storage[dest]["incomplete"] = True
+    waves,_ = stack_schedule(before)
+    _,wait = stack_schedule(after)
     old = hashes(name,model(name,owner,before)) if before else {}
     new = hashes(name,model(name,owner,after)) if after else {}
     live = verify(name,owner,before,old)
@@ -802,6 +804,7 @@ def preview(db,request):
                 storage=storage,volumeActions=actions,migration=copy,beforeOrigins=previous_origins,origins=origins,
                 action="Remove" if remove else "Restore" if undo else "Update" if before else "Create",
                 added=sorted(after.keys()-before.keys()),removed=sorted(before.keys()-after.keys()),before=before,after=after,
+                startupSeconds=wait,stopOrder=[group for wave in reversed(waves) if (group:=[k for k in wave if k not in after])],
                 oldHashes=old,newHashes=new,live=live,expires=int(time.time())+300,nonce=secrets.token_hex(12))
     for key,(service,_) in desired.items():
         if actions[key]=="Create" and after[service]["id"]==POSTGRES19:
@@ -922,7 +925,7 @@ def copy_volume(plan):
     args = []
     for i,(dest,source) in enumerate(pairs.items()):
         args.extend(["--mount",mount+source+f",dst=/source{i},readonly","--mount",mount+dest+f",dst=/dest{i}"])
-    cli("container","stop","--timeout","8",uid,timeout=14)
+    cli("container","stop","--timeout","-1",uid,timeout=35)
     check_storage(plan,ids)
     def stopped():
         return cli("container","inspect","--format","{{.State.Running}} {{.State.ExitCode}} {{.RestartCount}}",uid)
@@ -939,6 +942,25 @@ def copy_volume(plan):
         del plan["storage"][dest]["incomplete"]
 
 
+def stack_schedule(services):
+    # Independent services start together. Each dependent waits for its slowest prerequisite.
+    finish = {}
+    waves = []
+    while len(finish)<len(services):
+        wave = sorted(key for key,spec in services.items() if key not in finish
+                      and all(dep in finish for dep in spec.get("depends_on",[])))
+        if not wave:
+            raise ValueError("Check for a missing service or a dependency cycle.")
+        waves.append(wave)
+        for key in wave:
+            spec = services[key]
+            timing = stack_health(spec.get("healthcheck",{}))
+            startup = timing.get("start_period",timing["interval"])
+            budget = max(25,int(startup[:-1])+int(timing["timeout"][:-1])+5)
+            finish[key] = budget+max((finish[d] for d in spec.get("depends_on",[])),default=0)
+    return waves,max(finish.values(),default=0)
+
+
 def transition(plan,reverse=False):
     name,owner = plan["name"],plan["owner"]
     specs,expected = (plan["before"],plan["oldHashes"]) if reverse else (plan["after"],plan["newHashes"])
@@ -952,19 +974,19 @@ def transition(plan,reverse=False):
         body = model(name,owner,specs)
         if hashes(name,body)!=expected:
             raise ValueError("Compose model changed.")
-        wait = 25
-        for spec in specs.values():
-            timing = stack_health(spec.get("healthcheck",{}))
-            startup = timing.get("start_period",timing["interval"])
-            wait = max(wait,int(startup[:-1])+int(timing["timeout"][:-1])+5)
-        compose(name,body,"up","-d","--wait","--wait-timeout",str(wait),"--timeout","4","--no-build","--pull","never",timeout=wait+11)
+        _,wait = stack_schedule(specs)
+        compose(name,body,"up","-d","--wait","--wait-timeout",str(wait),"--timeout","-1","--no-build","--pull","never",timeout=wait+11)
         if retiring:
             rows,updated,network = current(name,owner,allowed)
             if network!=net or {k:i for k,i in updated.items() if k not in specs}!=retiring:
                 raise IdentityConflict("Resources changed before service removal.")
             verify_services(name,[r for r in rows if r[7] in specs],specs,expected)
     if retiring:
-        cli("container","stop","--timeout","4",*retiring.values(),timeout=12)
+        waves,_ = stack_schedule(plan["after" if reverse else "before"])
+        for wave in reversed(waves):
+            group = [retiring[key] for key in wave if key in retiring]
+            if group:
+                cli("container","stop","--timeout","-1",*group,timeout=35)
         cli("container","rm",*retiring.values())
     if not specs and net:
         cli("network","rm",net)

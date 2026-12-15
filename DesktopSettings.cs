@@ -3643,6 +3643,9 @@ partial class Dashboard {
                 "Live Docker deployment. Recreated services lose temporary data. No builds, pulls or host mounts.";
             if(next.Count>0 && plan.Items("removed").Length>0)
                 impact="Removed or recreated services lose temporary data. Removal waits for the remaining services to pass health checks.";
+            if(plan.Num("startupSeconds")>0) Fact(exact,"Startup budget",plan.Str("startupSeconds")+" seconds");
+            if(plan.Items("stopOrder").Length>0)
+                Fact(exact,"Stop order",String.Join(" → ",plan.Items("stopOrder").Select(Val)));
             foreach(var service in plan.Items("removed")) changes.Rows.Add(service,"Running","Remove service");
             foreach(var service in plan.Items("added")) changes.Rows.Add(service,"—","Add service");
             var profile=plan.Map("profile");

@@ -732,7 +732,7 @@ partial class Dashboard : Form {
     sealed class CollectorClient : IDisposable {
         readonly HttpClient client = new HttpClient(new HttpClientHandler {
             AllowAutoRedirect=false, UseProxy=false, AutomaticDecompression=DecompressionMethods.GZip
-        }) { Timeout=TimeSpan.FromSeconds(240) };
+        }) { Timeout=TimeSpan.FromSeconds(1800) };
         string authorization, tag;
         int port;
         void Session() {
@@ -756,7 +756,8 @@ partial class Dashboard : Form {
                     req.Content.Headers.ContentType.CharSet=null;
                 }
                 if((route=="topology" || route=="alerts") && !force && tag!=null) req.Headers.TryAddWithoutValidation("If-None-Match",tag);
-                using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(route=="config/apply"?240:115)))
+                int seconds=route=="deploy/apply"?1800:route=="config/apply"?240:route=="power/apply"?180:115;
+                using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(seconds)))
                 using(var response=await client.SendAsync(req,timeout.Token).ConfigureAwait(false)) {
                     if(response.StatusCode==HttpStatusCode.NotModified) return null;
                     if(response.StatusCode==HttpStatusCode.Unauthorized) authorization=null;

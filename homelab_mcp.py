@@ -44,7 +44,8 @@ def api(route, body=None):
         finally:
             process.Close()
         token = win32crypt.CryptUnprotectData(bytes.fromhex(info["protected"]),None,None,None,0)[1].decode("utf-16-le")
-        conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=240 if route in ("config/apply","deploy/apply") else 105)
+        timeout = {"deploy/apply":1800,"config/apply":240,"power/apply":180}.get(route,105)
+        conn = http.client.HTTPConnection("127.0.0.1",int(info["port"]),timeout=timeout)
     except Exception:
         raise ToolError("Collector session unavailable. Check the installation or call homelab_start.") from None
     try:
@@ -1156,7 +1157,7 @@ def remember(adapter, approval):
         if plan["action"]=="adopt":
             view.update(impact="Accept the observed state after an interrupted operation. No Docker changes.",rollback="Review History for prior evidence.")
     if adapter=="deploy":
-        view.update(fields(plan,"live oldHashes newHashes added removed healthTimings profile postgresInit origins"))
+        view.update(fields(plan,"live oldHashes newHashes added removed stopOrder startupSeconds healthTimings profile postgresInit origins"))
         if plan["removed"]:
             view["impact"] += " Removed services lose all transient data."
         if not plan["after"]:

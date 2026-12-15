@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.288
+# Homelab Visualizer 0.289
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -1049,6 +1049,10 @@ Select PocketRisu in Containers, choose **Test probe**, then **Save data**. Use 
 The archive contains private application data and two reviewed UI scripts. The collector compresses the checked files in memory and uses Windows DPAPI for the current user with the ASCII entropy string `Homelab/PocketRisu/1`. Only encrypted bytes are written to the recovery disk. Keep the Windows profile, original Docker image and visualizer receipts for verification. The decrypted format is gzip-compressed tar. The app does not overwrite the live volume or test sign-in.
 
 Each approval covers one exact save manifest and destination. A changed save requires a fresh preview. After decryption, a disposable container with networking disabled checks file hashes, opens a copied database and serves the patched page without mounting the live volume. Only then can the single previous copy listed for that disk be permanently removed. Failed startup keeps the previous copy available for verification. Inspect History before attempting recovery. File consistency checks do not prove a coordinated transaction across databases.
+
+**Deploy probe** appears after a verified file save and a fresh review. Close PocketRisu clients first. The preview checks the pinned service, HTTP response, empty container backup folder and encrypted copy. Coverage ignores only rebuildable SQLite shared-memory index differences. Database files and write-ahead logs must still match. The UI marks index differences separately. The named volume is preserved during replacement. Local container changes outside the reviewed generated files block deployment.
+
+For MCP, retrieve `savedReceipt` from `homelab_compose_review(target="compose/pocketrisu/pocketrisu")`. Pass that receipt to `homelab_preview_compose_file` with the same target, `values={"httpProbe":"Enabled"}`, `saved_receipt` and `recreate=true`. Check the exact deployment plan before approving. A successful replacement verifies Docker health, the command, timing, bindings, HTTP and save databases. Test login separately. Use History to reverse a verified deployment. A timeout requires recovery review.
 
 For MCP use `homelab_pocketrisu_backup(disk=..., action="preview")` with an ID from `homelab_recovery_disks`. Review the replacement list before approving. Use `action="check"` to repeat offline startup and require a successful Docker HTTP health check against the restored copy. The result applies only to that archive.
 

@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.166 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
+Handoff for 0.167 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. All monitors were up at handoff.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -24,7 +24,7 @@ The installed release passed package integrity, shortcut and MCP checks. The [re
 
 ## Administration priorities
 
-- Extend **Compose → Deploy** beyond visualizer-owned stacks. Creation, updates, overrides, non-secret inputs, direct service settings, service additions, removals, named volume retention, single-volume image upgrades and reversal passed isolated checks. Verified visualizer stacks and eleven existing services support start, stop and restart. Existing services have a separate runtime restart policy editor. Verify lifecycle actions in a production maintenance window. Verify an approved production change and restoration. FlareSolverr JSON and Dashboarr restart-only YAML passed isolated save and restore. Preserve the Docker-only local-flaresolverr alias before recreation. Dashboarr still lacks a deployment map entry. Still open are live file acceptance, broader owner-managed Compose edits, multi-volume and large data migrations, independent volume backups, secret references and production acceptance under the live maintenance locks.
+- Extend **Compose → Deploy** beyond visualizer-owned stacks. Creation, updates, overrides, non-secret inputs, direct service settings, service additions, removals, named volume retention, single-volume image upgrades and reversal passed isolated checks. Verified visualizer stacks and nineteen existing services support start, stop and restart. Existing services have a separate runtime restart policy editor. Verify lifecycle actions in a production maintenance window. Verify an approved production change and restoration. FlareSolverr JSON and Dashboarr restart-only YAML passed isolated save and restore. Preserve the Docker-only local-flaresolverr alias before recreation. Dashboarr still lacks a deployment map entry. Still open are live file acceptance, broader owner-managed Compose edits, multi-volume and large data migrations, independent volume backups, secret references and production acceptance under the live maintenance locks.
 - Give administrators a way to change every configurable setting and manage every discovered resource. Treat read-only access as a temporary gap. Show what blocks editing and how to enable it. Preserve existing write access through upgrades and provide a direct action through the owning system when it controls the configuration.
 
 ## Outstanding acceptance and coverage

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.166
+# Homelab Visualizer 0.167
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -490,7 +490,7 @@ Use `homelab_preview(target="idle/flaresolverr", values={"enabled":true})` and a
 
 ### Start, stop and restart
 
-Open **Containers → Manage** on a visualizer-deployed service or one of the eleven existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
+Open **Containers → Manage** on a visualizer-deployed service or one of the nineteen existing services listed below. Choose **Restart container**, **Stop container** or **Start container**. Check the exact name, service state and impact. Starting a service can resume jobs immediately. Stopping or restarting it interrupts current work. No other service is started or stopped by the command.
 
 On a saved stack, **Service settings** keeps the original CPU, memory, restart policy and environment editor. For a service with dependencies, start its dependencies first and wait for Docker health. Stop dependent services before stopping or restarting their dependency. The detail view names the next service. Use **Manage → Open** to select it. MCP supplies the reason and component ID in `powerBlocker`. This covers declared Compose dependencies only.
 
@@ -502,7 +502,11 @@ MCP lists `powerActions` on eligible containers. Use `homelab_preview_container_
 
 Open **Containers**, inspect a healthy service, then choose **Manage → Restart policy**. The menu marks the current setting. Review the change and confirm the exact container name. Docker updates the running container in place. The original Compose files stay unchanged, so recreation can replace this setting. Use History to restore it while the same instance, start time and policy still match.
 
-The supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
+Eight services have runtime controls tied to the deployment map. These are Uptime Kuma, CoreDNS, PostgreSQL and Redis in local-databases, both RustDesk servers, WUD and its event watcher. Check the interruption warning before stopping or restarting them. Keep independent access when working on DNS or remote access. Other clients and jobs are not stopped automatically.
+
+The dashboard checks the container name, project, service, single instance, policy and ordered file list. It requires no declared upstream Compose dependencies on these eight containers. A changed file or map entry invalidates the signed preview. Docker labels supply comparison data only. These controls leave the saved files unchanged.
+
+The other supported services are Dashboarr backend, qBittorrent, PhotoPrism, FlareSolverr, Prowlarr, Sonarr, Radarr, Lidarr, Audiobookshelf, Seerr and Kavita in their observed projects. The collector rejects duplicate instances, privileged containers, custom retry counts and auto-removal. Uncertain outcomes block further changes pending recovery review.
 
 Use the ID of a current `homelab_components(kind="container")` row with `restartTarget` in `homelab_preview_restart_policy(component_id=..., policy="unless-stopped")`. Other choices are `no`, `on-failure` and `always`. The authenticated API accepts `uid` and `policy` at `POST /api/restart/preview`. Send the signed plan, fingerprint and exact name as `confirm` to `POST /api/restart/apply` only after approval.
 

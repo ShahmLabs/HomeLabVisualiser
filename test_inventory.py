@@ -1847,6 +1847,43 @@ class InventoryTests(unittest.TestCase):
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
+    def test_wud_terminal_receipt_and_live_docker_identity_are_separate(self):
+        from unittest.mock import patch
+        import discovery
+        import time
+        cid,image = "a"*64,"sha256:"+"b"*64
+        healthy = dict(Id=cid,ImageId=image,State="running",Health="healthy")
+        doc = dict(Schema=1,Apply=True,TrialOnly=False,Status="NoDeploymentPerformed",StageRemoved=True,
+                   StartedUtc="2026-01-01T00:00:00Z",FinishedUtc="2026-01-01T00:01:00Z",
+                   BeforeOpenWebUI=healthy,AfterOpenWebUI=healthy,Attempts=[],CoordinatorExit=0,
+                   UnrelatedContainerChanges=[],BreakerPresent=False,BridgeEnabledMarkerPresentAfter=False,
+                   ProductionApprovalPresentAfter=False)
+        row = [cid,"/open-webui",image,"tag","running","healthy",None,None,None,{},{},[],[],0,"start"]
+        path = discovery.WUD_AUTOMATIC/"WUD-V19-Automatic-20260101-000000-000.json"
+        def latest():
+            with patch.object(discovery,"WUD_AUTOMATIC") as root, patch.object(discovery.network,"read_config",
+                    return_value=(json.dumps(doc),"hash")):
+                root.resolve.return_value = root
+                root.glob.return_value = [path]
+                reports = discovery.automatic_reports()
+            probes = {"Docker":lambda:[row],"WUD":lambda:(time.time(),
+                      [dict(Container="open-webui",Mode="LocalSource",Status="Unknown")],reports)}
+            return json.loads(scan(self.db,probes))["sources"]["WUD"]["nodes"]["coordinator:wud-v19"]
+        self.assertEqual(latest()["trial"]["attempts"],0)
+        doc.update(Status="AutomaticRouteTrialPassed",Attempts=[dict(Container="open-webui",IdentityMatches=True,
+                   Status="Healthy",CandidateId=image,ReceiptPath="private")])
+        passed = latest()
+        self.assertEqual(passed["dockerCheck"],"Healthy match")
+        self.assertNotIn("private",json.dumps(passed))
+        self.assertNotIn("dockerCheck",json.loads(cached_snapshot(self.db))["sources"]["WUD"]["nodes"]["coordinator:wud-v19"])
+        row[2] = "sha256:"+"c"*64
+        self.assertEqual(latest()["dockerCheck"],"Image unconfirmed")
+        del doc["StageRemoved"]
+        self.assertEqual(latest()["state"],"Report needs review")
+        doc["StageRemoved"] = True
+        doc["Attempts"][0]["CandidateId"] = row[2]
+        self.assertNotIn("trial",latest())
+
     def test_sync_timing_counts_only_recent_completed_runs_and_handles_minute_crossings(self):
         import maintenance
         runs = [dict(start=at,end=at+duration,durationMs=duration) for at,duration in

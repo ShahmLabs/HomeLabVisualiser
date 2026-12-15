@@ -308,6 +308,22 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     windows = sources.get("Windows",{})
     if coordinator:
         coordinator.pop("hevcRisk",None)
+        coordinator.pop("dockerCheck",None)
+        trial = coordinator.get("trial")
+        engine = sources.get("Docker",{})
+        if (trial and network.fresh(snapshot,report) and network.fresh(snapshot,engine)
+                and engine["observed"]>=coordinator["finished"]):
+            target = containers.get(trial["container"])
+            if not target or target.get("name")!="open-webui":
+                check = "Reported container absent"
+            elif not any(edge["a"]==trial["container"] and edge["relation"]=="uses image"
+                         and edge["b"]==trial["image"] for edge in engine["edges"]):
+                check = "Image unconfirmed"
+            elif target.get("state")!="running" or target.get("health")!="healthy":
+                check = "Health unconfirmed"
+            else:
+                check = "Healthy match"
+            coordinator["dockerCheck"] = check
     if coordinator and network.fresh(snapshot,windows) and network.fresh(snapshot,scheduler):
         overlap = wud_hevc_overlap(windows["nodes"],scheduler)
         if overlap:

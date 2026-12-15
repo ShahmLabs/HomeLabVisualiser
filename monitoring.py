@@ -508,7 +508,7 @@ def record(db, source, current, settings, old, docker=None):
                 else:
                     continue
             elif node["kind"] == "coordinator":
-                if node["state"] in ("Preflight blocked","Trial failed or withheld"):
+                if node["state"] in ("Preflight blocked","Trial failed or withheld","Report needs review"):
                     symptom = "WUD · " + node["state"]
                 elif node["state"] in ("No deployment performed","Route trial passed"):
                     symptom = None

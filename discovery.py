@@ -720,6 +720,36 @@ WUD_MODES = {"CustomSourcePending", "ManualRegistry", "NativeAIO", "LocalSource"
              "AutomaticRequestedNotEnabled", "CustomUpstream"}
 
 
+def trial_result(doc):
+    """Check V19 terminal evidence without retaining authorization material or paths."""
+    after = doc.get("AfterOpenWebUI")
+    attempts = doc.get("Attempts")
+    if not isinstance(after,dict) or not isinstance(attempts,list):
+        return None
+    cid,image = after.get("Id"),after.get("ImageId")
+    if not (isinstance(cid,str) and re.fullmatch("[0-9a-f]{64}",cid)
+            and isinstance(image,str) and re.fullmatch("sha256:[0-9a-f]{64}",image)
+            and after.get("State")=="running" and after.get("Health")=="healthy"
+            and type(doc.get("CoordinatorExit")) is int and doc["CoordinatorExit"]==0
+            and doc.get("BreakerPresent") is False and doc.get("UnrelatedContainerChanges")==[]
+            and doc.get("ProductionApprovalPresentAfter") is False and doc.get("BridgeEnabledMarkerPresentAfter") is False):
+        return None
+    if doc["Status"]=="NoDeploymentPerformed":
+        before = doc.get("BeforeOpenWebUI")
+        if attempts or not isinstance(before,dict) or before.get("Id")!=cid or before.get("ImageId")!=image:
+            return None
+    elif doc["Status"]=="AutomaticRouteTrialPassed":
+        if len(attempts)!=1 or not isinstance(attempts[0],dict):
+            return None
+        receipt = attempts[0]
+        if (receipt.get("Container")!="open-webui" or receipt.get("IdentityMatches") is not True
+                or receipt.get("Status")!="Healthy" or receipt.get("CandidateId")!=image):
+            return None
+    else:
+        return None
+    return dict(container="container:"+cid,image="image:"+image,attempts=len(attempts))
+
+
 def automatic_reports():
     if WUD_AUTOMATIC.resolve(strict=True) != WUD_AUTOMATIC:
         raise ValueError("Linked report root")
@@ -740,11 +770,20 @@ def automatic_reports():
         states = {"PreflightBlocked":"Preflight blocked","TrialFailedOrWithheld":"Trial failed or withheld",
                   "AutomaticRouteTrialPassed":"Route trial passed","NoDeploymentPerformed":"No deployment performed"}
         state = states.get(doc["Status"], "Unrecognized result")
+        evidence = {}
+        if type(doc.get("StageRemoved")) is bool:
+            evidence["stageRemoved"] = doc["StageRemoved"]
+        if state in ("Route trial passed","No deployment performed"):
+            trial = trial_result(doc)
+            if trial:
+                evidence["trial"] = trial
+            if not trial or not evidence.get("stageRemoved"):
+                state = "Report needs review"
         error = doc.get("Error")
         timeout = isinstance(error,str) and error.startswith("Maintenance wait expired:")
         waits = error.partition(":")[2].strip().split(", ") if timeout else []
         reports.append(dict(state=state,started=start.timestamp(),finished=end.timestamp(),file=path.name,
-                            sha256=digest,timeout=timeout,waitingFor=[name for name in WUD_WAITS if name in waits]))
+                            sha256=digest,timeout=timeout,waitingFor=[name for name in WUD_WAITS if name in waits],**evidence))
     return reports
 
 

@@ -686,7 +686,7 @@ partial class Dashboard {
         if(state=="Running" || state=="Queued") return "Task "+state.ToLowerInvariant();
         if(state!="Ready" || !DateTimeOffset.TryParse(task.Str("nextRun"),Inv,System.Globalization.DateTimeStyles.AssumeLocal,out time) ||
            time<=DateTimeOffset.Now) return "";
-        return "Next "+time.LocalDateTime.ToString(time.LocalDateTime.Date==DateTime.Today?"HH:mm":"dd MMM HH:mm");
+        return "Next "+time.LocalDateTime.ToString(time.LocalDateTime.Date==DateTime.Today?"HH:mm:ss":"dd MMM HH:mm:ss");
     }
     void CoordinatorDetails(Form f,Obj node,Action<string,string> show,Action<string,int,Action> action) {
         var reports=Sources.Map("WUD").Rows("automatic").ToArray();
@@ -711,6 +711,11 @@ partial class Dashboard {
             string result=scheduler.Get("result")==null?scheduler.Str("outcome"):TaskResult(scheduler.Str("result"));
             show("Scheduler",result+"    ·    "+(scheduler.Get("uid")==null || !Fresh("Events") || !Fresh("WUD")?"Earlier timing match":"Matched by time"));
         }
+        if(node.ContainsKey("stageRemoved")) show("Trial cleanup",node.Yes("stageRemoved")?"Stage removed":"Review temporary approval files");
+        if(node.ContainsKey("trial")) {
+            show("Open WebUI",node.Map("trial").Num("attempts")==0?"No deployment · same container and image":"Healthy receipt matched the candidate image");
+            show("Current Docker check",!disconnected && Fresh("Docker") && Fresh("WUD")?node.Str("dockerCheck","Awaiting a later Docker scan"):"Unavailable");
+        } else if(node.Str("state")=="Report needs review") show("Open WebUI","Report evidence is incomplete or inconsistent.");
         show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
         show("Reported wait",WaitNames(node));
         if(node.Yes("timeout")) WaitCheckPage(f,node);

@@ -994,7 +994,9 @@ def homelab_update_reports() -> dict[str,Any]:
     events = snap["sources"].get("Events",{})
     rows = []
     for report in source.get("automatic",[]):
-        row = fields(report,"started finished state timeout")
+        row = fields(report,"started finished state timeout stageRemoved")
+        if report.get("trial"):
+            row["deploymentAttempts"] = report["trial"]["attempts"]
         if "scheduler" in report:
             row["scheduler"] = scheduler_window(snap,report)
         row["waits"] = []
@@ -1025,6 +1027,8 @@ def homelab_update_reports() -> dict[str,Any]:
     if (risk and risk["update"]==schedule.get("nextRun") and (risk.get("active") or risk["start"]>time.time())
             and freshness(snap,"Events")=="Current" and freshness(snap,"WUD")=="Current"):
         schedule["hevcRisk"] = risk
+    if rows and freshness(snap,"Docker")=="Current" and freshness(snap,"WUD")=="Current":
+        rows[0].update(fields(source.get("nodes",{}).get("coordinator:wud-v19",{}),"dockerCheck"))
     return dict(rows=rows,schedule=schedule,registryModified=source.get("reported"),events=freshness(snap,"Events"),
                 collector=freshness(snap,"WUD"),observed=source.get("observed"),
                 reportsUnavailable=bool(source.get("automaticUnavailable") or source.get("error") or not source))

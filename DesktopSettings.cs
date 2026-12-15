@@ -1758,6 +1758,9 @@ partial class Dashboard {
     void Edit(Entry r,string route,string focus="",string access="",int? suggested=null,Obj imported=null) {
         using(var form=EditorSheet(r,route,focus,access,suggested,imported)) if(form!=null) form.ShowDialog(this);
     }
+    static bool MediaDeployment(string target) {
+        return new[]{"prowlarr","sonarr","radarr","lidarr"}.Any(app=>target=="compose/unowned-services/"+app);
+    }
     const string WslImpact="Applies to all WSL 2 distributions, including Docker, at the next cold start. Lower limits can interrupt workloads. No restart is requested.";
     Form EditorSheet(Entry r,string route,string focus,string access,int? suggested,Obj imported) {
         var n=r.record;
@@ -1900,7 +1903,7 @@ partial class Dashboard {
             if(n.Map("fileValues").Count==0) return null;
             caption=r.id=="compose/wud/wud"?"WUD · Saved registry limits":ComposeName(r.id)+" · Base file";
             impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
-            if(r.id=="compose/unowned-services/prowlarr") impact="Preview file saves settings for later. Preview deployment also replaces Prowlarr immediately and briefly interrupts searches.";
+            if(MediaDeployment(r.id)) impact="Preview file saves settings for later. Preview deployment also replaces the service and briefly interrupts requests.";
             if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
@@ -2154,7 +2157,7 @@ partial class Dashboard {
         };
         var cancel=Command(form,"Cancel",320,y+33,90); cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
         bool memoryEditor=route=="config" && values.ContainsKey("mem_limit");
-        bool deployEditor=route=="config" && r.id=="compose/unowned-services/prowlarr" && values.ContainsKey("TZ");
+        bool deployEditor=route=="config" && MediaDeployment(r.id) && values.ContainsKey("TZ");
         var live=memoryEditor || deployEditor?Command(form,deployEditor?"Preview deployment":"Preview Docker",22,y+33,193):null;
         var preview=Command(form,memoryEditor || deployEditor?"Preview file":"Preview change",420,y+33,147); Accent(preview);
         Button trial=route=="windows" && !userGroup && n.Str("scope")=="user" && canSet?
@@ -3105,11 +3108,13 @@ partial class Dashboard {
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
             if(plan.ContainsKey("recreate")) {
                 var proof=plan.Map("recreate");
-                Fact(exact,"Pinned image",proof.Str("image"));
+                Fact(exact,"Local image ID",proof.Str("image"));
+                Fact(exact,"Creation hash",proof.Str("creation"));
+                if(proof.Map("historical").Count>0) Fact(exact,"Hash difference","Earlier memory limits reproduced the creation hash. Current limits match Docker.");
                 Fact(exact,"Backup checked",When(proof.Get("backup")));
                 Fact(exact,"Previous service hash",proof.Str("previous"));
                 Fact(exact,"Proposed service hash",proof.Str("proposed"));
-                impact="Saves the file and replaces Prowlarr now. Searches can fail during restart. The image and config folder stay in place. Recovery cannot undo interrupted requests.";
+                impact="Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash. Current limits stay in place.":"The image and config folder stay in place.");
             }
             if(plan.Map("after").ContainsKey("interval")) impact+=" Longer intervals can delay detection.";
             if(plan.Map("after").ContainsKey("mem_limit")) impact+=" Lower limits can stop the service on recreation.";

@@ -995,8 +995,8 @@ def remember(adapter, approval):
     if adapter=="config":
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
         if "recreate" in plan:
-            view["recreate"] = fields(plan["recreate"],"previous proposed image started backup backupId")
-            view["impact"] = "Save the file and replace Prowlarr now. Searches may fail during restart. No image pull or dependency changes."
+            view["recreate"] = fields(plan["recreate"],"previous creation historical proposed image started backup backupId")
+            view["impact"] = f"Save the file and replace {plan['name']} now. Requests may fail during restart. No image pull or dependency changes."
             view["rollback"] = "Restore the original file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
         elif plan["fileChain"]=="Reviewed migration":
             view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
@@ -1592,7 +1592,7 @@ def homelab_preview_restore(id: int, fingerprint: str, target: str="") -> dict[s
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy Prowlarr TZ or S6_VERBOSITY. Otherwise Docker stays unchanged."""
+    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. Otherwise Docker stays unchanged."""
     editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")

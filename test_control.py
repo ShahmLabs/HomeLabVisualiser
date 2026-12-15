@@ -33,19 +33,26 @@ class ComposeDeployment(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         control.initialize(db)
-        plan = dict(serviceTarget=deployment.PROWLARR,fileChain="Same files",creationMatches=True,
+        plan = dict(name="prowlarr",serviceTarget="compose/unowned-services/prowlarr",fileChain="Same files",
                     before={"TZ":"Asia/Amman"},running={"TZ":"Asia/Amman"},after={"TZ":"UTC"})
         with patch.object(deployment.maintenance,"markers",return_value={"hold":{"state":"Present"}}):
-            for changed in (dict(serviceTarget="compose/unowned-services/sonarr"),dict(creationMatches=False),
+            for changed in (dict(serviceTarget="compose/unowned-services/sonarr"),dict(fileChain="Different file chain"),
                             dict(running={"TZ":"UTC"}),dict(after={"restart":"always"})):
-                with self.assertRaisesRegex(ValueError,"matching Prowlarr"):
-                    deployment.prowlarr_plan(db,dict(plan,**changed),[],[],{},b"")
+                with self.assertRaisesRegex(ValueError,"matching media service"):
+                    deployment.media_plan(db,dict(plan,**changed),[],[],{},b"","hash")
             with self.assertRaisesRegex(ValueError,"maintenance"):
-                deployment.prowlarr_plan(db,plan,[],[],{},b"")
+                deployment.media_plan(db,plan,[],[],{},b"","hash")
         with patch.object(deployment.maintenance,"markers",return_value={}):
             model = dict(services=dict(prowlarr=dict(environment={},image="other")),networks={})
-            with self.assertRaisesRegex(ValueError,"reviewed Prowlarr model"):
-                deployment.prowlarr_plan(db,plan,[],[],model,b"")
+            with self.assertRaisesRegex(ValueError,"reviewed application model"):
+                deployment.media_plan(db,plan,[],[],model,b"","hash")
+
+    def test_media_recreation_requires_an_empty_transfer_queue(self):
+        for queue in ({"totalRecords":1,"records":[{}]},{"totalRecords":0,"records":[{}]},{}):
+            with patch.object(media,"request",side_effect=[[],queue]), self.assertRaisesRegex(ValueError,"queue"):
+                deployment.media_idle("sonarr",{})
+        with patch.object(media,"request",side_effect=[[],dict(totalRecords=0,records=[])]):
+            deployment.media_idle("radarr",{})
 
     def test_probe_edit_preserves_command_and_duration_units(self):
         check = dict(test=["CMD","private"],interval="60000000000ns",timeout="10s",start_period="90s",retries=3)

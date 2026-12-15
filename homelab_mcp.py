@@ -1045,6 +1045,7 @@ IMPACT = {
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
+    "vhdx":"Change only Maintain-Docker.ps1. Future cleanup checks the signed Desktop instance and refuses overlapping jobs. Check HEVC and WUD schedules before maintenance. No task start or schedule change.",
     "winget":"Replaces MaintenanceWorker.ps1 for future Updates runs. Machine updates stay elevated. No schedule change or package installation.",
     "taskage":"Changes the maximum task age in minutes on the next Kuma collector run. Higher limits delay overdue alerts. Task results stay unchanged.",
     "wsl":"Updates .wslconfig for all WSL 2 distributions at next cold start. No restart.",
@@ -1184,6 +1185,11 @@ def remember(adapter, approval):
         if plan["action"]=="relink":
             view.update(previousDeadline=plan["previousDeadline"],
                         impact="Replace the stored Seerr reference only after verifying the current container key. No server key or preference changes.")
+    if adapter=="vhdx":
+        view.update(fields(plan,"sha256 proposedSha256 nextRun"))
+        view["rollback"] = "History restores the original coordinator file. It cannot undo a maintenance run."
+        if plan["action"]=="restore":
+            view["impact"] = "Remove the new overlap checks and restore the previous wait for Desktop exit. No task start or schedule change."
     if adapter=="winget":
         view.update(fields(plan,"sha256 proposedSha256 workerFingerprint"))
         view["rollback"] = "Restoring the file cannot undo later package installations."
@@ -1715,6 +1721,12 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=READ)
+def homelab_preview_cleanup_repair() -> dict[str,Any]:
+    """Review the fixed Docker disk cleanup coordinator repair. Does not start compaction, stop Docker or reschedule tasks."""
+    return remember("vhdx",api("vhdx/preview",{}))
+
+
+@mcp.tool(annotations=READ)
 def homelab_preview_winget_repair() -> dict[str,Any]:
     """Preview running user-only portable WinGet upgrades at standard integrity in the SHAHM Updates worker."""
     return remember("winget",api("winget/preview",{}))
@@ -1827,8 +1839,8 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     route,approval,view = entry
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
-    if route in ("deploy","restart","power","config","memory","winget"):
-        subject = "Compose recovery record" if view.get("action")=="reconcile" else "Updates worker change" if route=="winget" else "live Docker change"
+    if route in ("deploy","restart","power","config","memory","winget","vhdx"):
+        subject = "Compose recovery record" if view.get("action")=="reconcile" else "Updates worker change" if route=="winget" else "cleanup coordinator change" if route=="vhdx" else "live Docker change"
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the "+subject+".",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}

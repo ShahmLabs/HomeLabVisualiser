@@ -1,18 +1,33 @@
 #requires -Version 7.5
-# Produce an offline candidate only. Do not invoke the coordinator or change task states.
+# Generate and verify the candidate only. Never invoke the coordinator or change task states.
 [CmdletBinding()]
-param([switch]$Candidate)
+param([switch]$Candidate,[switch]$Review,[switch]$Restore)
 $ErrorActionPreference='Stop'
 $root='D:\Docker\Maintenance\VHDX'
 $path=Join-Path $root 'Maintain-Docker.ps1'
 $core=Join-Path $root 'Maintain-Docker.Core.ps1'
 $bytes=[IO.File]::ReadAllBytes($path)
 $before=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
-if($before -cne 'AC7879C2B76EF9BE2F33728E73C374EA958393525084523E574B0FBD6A2F8254' -or
+$expected=if($Restore){'DC49A1898824763D677995CB4FBF8C7221B0DC58FD657EE51E984BC0E707A03C'}else{'AC7879C2B76EF9BE2F33728E73C374EA958393525084523E574B0FBD6A2F8254'}
+if($before -cne $expected -or
     (Get-FileHash -LiteralPath $core).Hash -cne '16998EA83753825D3E2807DC6A3505F71C7F3FD1373B1B6976232647F6C4A674'){
     throw 'Docker maintenance scripts differ from the reviewed pair.'
 }
 $body=[Text.Encoding]::UTF8.GetString($bytes)
+if($Review){
+    $task=Get-ScheduledTask -TaskPath '\' -TaskName 'Custom - Docker VHDX - Monthly Cleanup & Compaction'
+    $next=($task|Get-ScheduledTaskInfo).NextRunTime
+    if($task.State -ne 'Ready' -or !$task.Settings.Enabled -or !$next -or $next -le (Get-Date).AddMinutes(15) -or
+        $task.Actions.Count -ne 1 -or $task.Principal.UserId -ne $env:USERNAME -or
+        $task.Principal.RunLevel -ne 'Highest' -or $task.Principal.LogonType -ne 'Interactive' -or
+        $task.Settings.ExecutionTimeLimit -ne 'PT2H' -or
+        $task.Actions[0].Execute -ne 'C:\Program Files\PowerShell\7\pwsh.exe' -or
+        $task.Actions[0].Arguments -cne '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\Docker\Maintenance\VHDX\Maintain-Docker.ps1"'){
+        throw 'Unexpected, busy or imminent maintenance task.'
+    }
+    if($Restore){return (@{Next=$next.ToString('o')}|ConvertTo-Json -Compress)}
+}
+if($Restore){throw 'Use Review for restore checks.'}
 $checks=@'
 function Get-DockerDesktopInstance($Task) {
     $exe='C:\Program Files\Docker\Docker\Docker Desktop.exe'
@@ -85,6 +100,9 @@ $null=[scriptblock]::Create($body)
 if($Candidate){return $body}
 . ([scriptblock]::Create($checks))
 $hostId=Get-DockerDesktopInstance (Get-ScheduledTask -TaskName 'Docker Desktop Autostart' -TaskPath '\')
+if($Review){
+    return (@{Next=$next.ToString('o');Candidate=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body))}|ConvertTo-Json -Compress)
+}
 [pscustomobject]@{
     Before=$before
     After=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($body)))

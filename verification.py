@@ -1,4 +1,5 @@
 """On-demand local checks with versioned, expiring evidence."""
+import base64
 import ctypes
 import hashlib
 import http.client
@@ -45,12 +46,12 @@ def installed(root):
         manifest = json.loads((root.parent/"installation.json").read_text(encoding="utf-8-sig"))
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
-                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","Review-WinGetScope.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
+                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","Review-WinGetScope.ps1","Review-VhdxDrain.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
             raise ValueError
         actual = {}
         for name in files:
             path = root/name
-            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Review-WinGetScope\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
+            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
                     or path.resolve(strict=True) != path or path.stat().st_size > 2**20):
                 raise ValueError
             actual[name] = hashlib.sha256(path.read_bytes()).hexdigest().upper()
@@ -695,6 +696,48 @@ def review_dns(request, *, tracking=False):
         LOCK.release()
 
 
+VHDX_SCRIPT = discovery.VHDX_LOG.with_name("Maintain-Docker.ps1")
+VHDX_ORIGINAL = "ac7879c2b76ef9be2f33728e73c374ea958393525084523e574b0fbd6a2f8254"
+VHDX_REPAIRED = "dc49a1898824763d677995cb4fbf8c7221b0dc58fd657ee51e984bc0e707a03c"
+
+
+def vhdx_plan(db,restore=False):
+    target = "maintenance/vhdx"
+    last = control.latest(db,target)
+    control.check_recovery(last,"set")
+    before,after = (VHDX_REPAIRED,VHDX_ORIGINAL) if restore else (VHDX_ORIGINAL,VHDX_REPAIRED)
+    args = [PS,"-NoProfile","-NonInteractive","-File",str(Path(__file__).with_name("Review-VhdxDrain.ps1")),"-Review"]
+    try:
+        text,stamp = network.read_config(VHDX_SCRIPT)
+        if stamp!=before:
+            raise ValueError
+        report = json.loads(subprocess.run(args+(["-Restore"] if restore else []),check=True,timeout=20,
+                            capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW).stdout)
+        if restore:
+            if not last or last[2]!="Verified":
+                raise ValueError
+            candidate = bytes.fromhex(control.protect_token(json.loads(last[1])["recovery"],decrypt=True))
+        else:
+            candidate = base64.b64decode(report["Candidate"],validate=True)
+        if hashlib.sha256(candidate).hexdigest()!=after:
+            raise ValueError
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+        raise ValueError("Check the Docker cleanup scripts and task. Repair needs the reviewed versions, a verified Desktop host and an idle cleanup task at least 15 minutes from launch.") from None
+    modes = ("Wait for Desktop exit","Verify Desktop and block overlaps")
+    plan = dict(scope="vhdx",target=target,name="Docker cleanup",action="restore" if restore else "set",
+                key="Maintenance checks",before=modes[int(restore)],after=modes[int(not restore)],nextRun=report["Next"],
+                sha256=before,proposedSha256=after,version=last[0] if last else 0)
+    return plan,text.encode("utf8"),candidate
+
+
+def vhdx_preview(db,request,restore=False):
+    if request!={}:
+        raise ValueError("The Docker cleanup repair has no editable inputs.")
+    plan = vhdx_plan(db,restore)[0]
+    plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=settings.sign({"vhdx":plan}))
+
+
 WINGET_TARGET = "maintenance/winget"
 
 
@@ -952,17 +995,21 @@ def apply_config(db,request,scope,path):
         raise ValueError("Another change is being verified")
     try:
         draft = dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"],action=plan["action"])
-        if scope=="wsl":
+        if scope=="vhdx":
+            if request.get("confirm")!="Docker cleanup":
+                raise ValueError("Confirm the Docker cleanup coordinator change.")
+            checked,original,candidate = vhdx_plan(db,plan["action"]=="restore")
+        elif scope=="wsl":
             checked,original,candidate = wsl_plan(db,draft)
         else:
             checked,original,candidate = taskage_plan(db,dict(draft,uid=plan["uid"]))
         if dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan:
             raise ValueError("Configuration changed. Preview again.")
         receipt = plan
-        if scope=="wsl" and plan["action"]=="set":
+        if scope in ("wsl","vhdx") and plan["action"]=="set":
             sealed = control.protect_token(original.hex())
             if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
-                raise ValueError("WSL backup verification failed.")
+                raise ValueError("Configuration backup verification failed.")
             receipt = dict(plan,recovery=sealed)
         # Collector receipts retain only the reversible scalar and hashes, never push tokens.
         if time.time()>=plan["expires"]:
@@ -978,7 +1025,9 @@ def apply_config(db,request,scope,path):
             network.commit_config(path,plan["sha256"],candidate)
             text,stamp = network.read_config(path)
             if stamp==plan["proposedSha256"]:
-                if scope=="wsl":
+                if scope=="vhdx":
+                    outcome = "Verified"
+                elif scope=="wsl":
                     if wsl_layout(text)[0]==plan["after"]:
                         outcome = "Verified"
                 else:

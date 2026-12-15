@@ -869,6 +869,7 @@ partial class Dashboard {
                         show("Cleanup log","Stopped before compaction while waiting for "+recovery.Str("blocker"));
                         show("Recovery log",recovery.Str("restored")+" of "+recovery.Str("paused")+" tasks restored    ·    "+
                             (recovery.Yes("engineResponded")?"Engine responded":"Engine recovery unconfirmed"));
+                        action("Review repair",140,PreviewCleanupRepair);
                         const string host=@"task:\Docker Desktop Autostart";
                         if(nodes.ContainsKey(host)) action("Autostart task",138,()=>{
                             board.SelectedItem="Scheduled tasks";

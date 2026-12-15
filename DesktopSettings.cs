@@ -220,6 +220,7 @@ partial class Dashboard {
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
         if(target=="config/local-proxy/map") return "NGINX Proxy Manager · Deployment map";
+        if(target=="maintenance/vhdx") return "Docker cleanup coordinator";
         if(target=="maintenance/winget") return "WinGet user upgrades";
         if(target.StartsWith("taskage/monitor:")) return "Task age · Monitor "+target.Substring(16);
         if(target=="wsl/resources") return "WSL 2 resources";
@@ -1012,6 +1013,14 @@ partial class Dashboard {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History before retrying.";
         }
     }
+    async void PreviewCleanupRepair() {
+        try {
+            var approval=await Api("vhdx/preview",new Obj());
+            if(!IsDisposed && await Confirm(this,"Docker cleanup coordinator","vhdx",approval,"")) Navigate("History");
+        } catch(Exception ex) {
+            if(!IsDisposed) MessageBox.Show(this,ex is ApiError?ex.Message:"Check History before retrying.","Docker cleanup");
+        }
+    }
     async void PreviewWinGetRepair() {
         try {
             var approval=await Api("winget/preview",new Obj());
@@ -1050,7 +1059,7 @@ partial class Dashboard {
             string name=route=="memory"?ReceiptName(plan.Str("target")):route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="taskage"?DisplayName(plan.Str("name")):route=="winget"?"WinGet worker":route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
+                route=="taskage"?DisplayName(plan.Str("name")):route=="vhdx"?"Docker cleanup":route=="winget"?"WinGet worker":route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
                 route=="taskage"?TaskAgeImpact:route=="wsl"?WslImpact:
@@ -3214,6 +3223,7 @@ partial class Dashboard {
             heading=ServiceName(plan.Str("name"))+" · Live memory limits";
             target="Currently using "+Capacity(plan.Map("usage").Get("ramBytes"))+" RAM    ·    "+Capacity(plan.Map("usage").Get("swapBytes"))+" swap";
         }
+        if(route=="vhdx") target="Docker disk cleanup";
         if(route=="winget") target="SHAHM Maintenance    ·    Updates";
         if(route=="taskage") target=DisplayName(plan.Str("name"))+"    ·    monitors.json";
         if(route=="wsl") target="WSL 2    ·    .wslconfig";
@@ -3304,14 +3314,20 @@ partial class Dashboard {
                 (plan.Str("originAfter")=="User"?"Your user override stays in effect. ":"")+"Affects new sessions for all users without an override.":
                 "New sessions use the resulting value. Already running processes keep their environment.";
         }
-        if(route=="winget") {
-            changes.Rows.Add("User portable upgrades",plan.Str("before"),plan.Str("after"));
-            Fact(exact,"File","MaintenanceWorker.ps1");
+        if(route=="winget" || route=="vhdx") {
+            changes.Rows.Add(plan.Str("key"),plan.Str("before"),plan.Str("after"));
+            Fact(exact,"File",route=="vhdx"?"Maintain-Docker.ps1":"MaintenanceWorker.ps1");
             Fact(exact,"Before SHA-256",plan.Str("sha256"));
             Fact(exact,"After SHA-256",plan.Str("proposedSha256"));
-            Fact(exact,"Backup ID",plan.Str("workerFingerprint"));
-            impact=plan.Str("action")=="restore"?"Restores the original worker. Installed packages stay unchanged.":
-                "Future runs use gsudo to drop elevation for user-only portable upgrades. Machine updates stay elevated. No task run or schedule change.";
+            if(route=="vhdx") {
+                Fact(exact,"Next scheduled run",DateLabel(plan.Str("nextRun"),true));
+                impact=plan.Str("action")=="restore"?"Restores the previous wait for Desktop exit and removes the overlap checks.":
+                    "Future runs verify Docker Desktop and refuse overlapping jobs. Check the schedule before maintenance. No task starts or schedule changes.";
+            } else {
+                Fact(exact,"Backup ID",plan.Str("workerFingerprint"));
+                impact=plan.Str("action")=="restore"?"Restores the original worker. Installed packages stay unchanged.":
+                    "Future runs use gsudo to drop elevation for user-only portable upgrades. Machine updates stay elevated. No task run or schedule change.";
+            }
         } else if(route=="config") {
             changes.Columns[0].FillWeight=180;
             foreach(string key in plan.Map("after").Keys)
@@ -3666,11 +3682,11 @@ partial class Dashboard {
         }
         var approve=Command(review,trial?"Test and restore":tracking?(stop?"Stop tracking":"Adopt observed"):"Approve this plan",278,463,177); approve.BringToFront(); Accent(approve);
         approve.Enabled=changes.RowCount>0;
-        if(route=="deploy" || route=="restart" || route=="power" || route=="config" || route=="memory" || route=="winget") {
+        if(route=="deploy" || route=="restart" || route=="power" || route=="config" || route=="memory" || route=="winget" || route=="vhdx") {
             rollback.Text="Type "+plan.Str("name")+" to confirm."+(route=="power" || reconcile?"":" Failed checks trigger rollback when safe.");
-            var confirm=new TextBox {AccessibleName=route=="winget"?"Confirm task name":route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
+            var confirm=new TextBox {AccessibleName=route=="winget" || route=="vhdx"?"Confirm task name":route=="config"?"Confirm service name":(route=="restart" || route=="power" || route=="memory")?"Confirm container name":"Confirm project name",BackColor=Paper,ForeColor=Ink,MaxLength=128};
             confirm.SetBounds(D(200),D(468),D(205),D(30)); review.Controls.Add(confirm); confirm.BringToFront();
-            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":route=="winget"?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
+            approve.Left=D(412); approve.Width=D(145); approve.Text=reconcile?"Record result":route=="winget" || route=="vhdx"?(plan.Str("action")=="restore"?"Restore file":"Apply repair"):plan.ContainsKey("recreate")?"Deploy now":route=="memory"?"Apply limits":route=="config"?"Save file":route=="restart"?"Apply policy":route=="power"?Sentence(plan.Str("action")):plan.Map("after").Count==0?"Remove stack":"Deploy";
             approve.Enabled=false;
             confirm.TextChanged+=delegate { approve.Enabled=confirm.Text==plan.Str("name") && changes.RowCount>0; };
             approve.Click+=delegate { approval["confirm"]=confirm.Text; };

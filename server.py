@@ -490,6 +490,8 @@ def restore_preview(db,request,docker):
         return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
         return deployment.preview(db,dict(restore=plan["name"]))
+    if route=="vhdx":
+        return verification.vhdx_preview(db,{},restore=True)
     if route=="winget":
         return verification.winget_preview(db,{},plan)
     if route=="taskage":
@@ -617,6 +619,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/memory/preview", "/api/memory/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup",
+                             "/api/vhdx/preview", "/api/vhdx/apply",
                              "/api/winget/preview", "/api/winget/apply",
                              "/api/wsl/preview", "/api/wsl/apply",
                              "/api/taskage/preview", "/api/taskage/apply",
@@ -714,6 +717,10 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a Compose review request")
                     result = compose.survey(db,PROBES["Docker"])
+                elif self.path == "/api/vhdx/preview":
+                    result = verification.vhdx_preview(db,request)
+                elif self.path == "/api/vhdx/apply":
+                    result = verification.apply_config(db,request,"vhdx",verification.VHDX_SCRIPT)
                 elif self.path == "/api/winget/preview":
                     result = verification.winget_preview(db,request)
                 elif self.path == "/api/winget/apply":

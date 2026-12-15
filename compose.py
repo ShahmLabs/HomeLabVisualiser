@@ -1,4 +1,5 @@
 """Versioned, non-secret Compose overrides. Never change a managed workload."""
+from decimal import Decimal
 import hashlib
 import json
 import os
@@ -959,6 +960,17 @@ def check_probe(result,row,base,paths,command):
         pass
 
 
+def probe_nanoseconds(value):
+    # YAML can retain 90s while Compose renders the same duration as 1m30s.
+    units = {"h":3600000000000,"m":60000000000,"s":1000000000,"ms":1000000,"us":1000,"µs":1000,"ns":1}
+    if not isinstance(value,str) or len(value)>64:
+        return None
+    parts = re.findall(r"(\d+(?:\.\d+)?)(ms|us|µs|ns|h|m|s)",value)
+    if not parts or "".join(number+unit for number,unit in parts)!=value:
+        return None
+    return sum(Decimal(number)*units[unit] for number,unit in parts)
+
+
 def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
     if project in YAML_STACKS:
@@ -999,6 +1011,13 @@ def compare_project(row,item,values,cache=None):
         except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
             project_input = "Unverified"
     checks,inherited,port_changes,networks = compare_model(row,base,item["observed"],hashes)
+    probe = base["services"][service].get("healthcheck") or {}
+    if not probe.get("disable") and probe.get("test")!=["NONE"]:
+        timings = row[33] if len(row)>33 and row[33] else [None]*4
+        for key,actual in zip(("interval","timeout","start_period","retries"),timings):
+            if key in probe:
+                expected = probe[key] if key=="retries" else probe_nanoseconds(probe[key])
+                checks["Probe "+key.replace("_"," ")] = actual==expected if actual and expected else None
     if not item["observed"]:
         del checks["Supported values"]
     aliases = alias_changes(row,base)

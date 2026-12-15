@@ -858,6 +858,8 @@ class ComposeOverrides(unittest.TestCase):
         self.row.extend(["stamp",2**30,2**31,"no"])
         item = dict(owner=dict(files=[str(path)]),observed=dict(TZ="UTC"))
         spec = dict(image="tag",container_name="web",mem_limit="1g",ports=[dict(target=80,published="8080",protocol="tcp")])
+        spec["healthcheck"] = dict(interval="1m30s",timeout="5s",start_period="60s",retries=3)
+        self.row.extend([None]*10+[[90000000000,5000000000,None,4]])
         def config(env):
             return SimpleNamespace(stdout=json.dumps(dict(name=project,services=dict(web=dict(spec,environment=env)))),stderr="")
         self.run.side_effect = [config({"TOKEN":"${PRIVATE}"}),SimpleNamespace(returncode=0,stdout=image),
@@ -868,6 +870,9 @@ class ComposeOverrides(unittest.TestCase):
         self.assertEqual(result["changed"],["TZ"])
         self.assertTrue(result["checks"]["Supported values"])
         self.assertEqual(result["portChanges"],{"80/tcp":"Map omits address"})
+        self.assertIs(result["checks"]["Probe interval"],True)
+        self.assertIsNone(result["checks"]["Probe start period"])
+        self.assertIs(result["checks"]["Probe retries"],False)
         for key in ("Compose hash","Published ports","Memory limits"):
             self.assertIsNone(result["checks"][key])
         self.assertNotIn("PRIVATE",json.dumps(result))

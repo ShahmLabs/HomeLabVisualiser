@@ -2349,7 +2349,143 @@ def saved_media(db):
     return pending
 
 
+def pocket_runtime(rows,expected,*,idle=False):
+    targets = [r for r in rows if r[6]=="pocketrisu" or r[1]=="/local-pocketrisu"]
+    if len(targets)!=1:
+        raise ValueError("Check PocketRisu project ownership.")
+    row = mapping.pocketrisu_source("container:"+targets[0][0],lambda:rows)
+    enabled = expected==POCKET_HASH["Enabled"]
+    if (not single_service(row,rows) or len(row)<34 or row[19]!=expected or row[2]!=mapping.POCKET_CURRENT_IMAGE
+            or row[15]!=str(mapping.REVIEW_PROJECTS["pocketrisu"]) or row[22]!="always"
+            or row[10]!={"6001/tcp":[{"HostIp":"127.0.0.1","HostPort":"6001"}]}
+            or set(row[9])!={"local-ai-network","pocketrisu_default"} or not standard_policy(row)
+            or not any(m["Destination"]=="/app/save" and m["RW"] for m in row[11])
+            or row[5]!=("healthy" if enabled else None)
+            or (probe_schedule(row)!=dict(mapping.PROBE_TIMING,retries="3") if enabled else row[33] is not None)):
+        raise ValueError("PocketRisu image, health, mounts, ports or networks changed.")
+    if enabled:
+        # Compare the command locally. Avoid returning the container's command in diagnostics.
+        if json.loads(cli("inspect","--format","{{json .Config.Healthcheck.Test}}",row[0]))!=mapping.POCKET_CHECK["test"]:
+            raise ValueError("PocketRisu health command changed.")
+    if idle:
+        storage = mapping.pocketrisu_backups(row)
+        changes = cli("diff",row[0]).splitlines()
+        if any(not re.fullmatch(r"[AC] (?:/app(?:/(?:save|backups|scene-memory\.cjs|webview-scroll\.cjs|dist"
+                                r"(?:/index\.html|/assets(?:/(?:scene|reading)-[0-9a-f]{16}\.js)?)?))?"
+                                r"|/tmp(?:/node-compile-cache(?:/[\w./-]+)?)?)",change) for change in changes):
+            raise ValueError("PocketRisu has unexpected container-local changes. Preserve them before deployment.")
+        if storage.get("storage")!="Container only" or storage.get("archives")!=0 or storage.get("temporary")!=0:
+            raise ValueError("Check and preserve the container backup directory before replacement.")
+        try:
+            cli("exec",row[0],"node","-e",
+                "for(const f of ['tcp','tcp6']) for(const l of require('fs').readFileSync('/proc/net/'+f,'utf8').split('\\n'))"
+                "{const a=l.trim().split(/\\s+/);if(a[1]?.endsWith(':'+Number(6001).toString(16))&&a[3]==='01')process.exit(1)}")
+        except subprocess.CalledProcessError:
+            raise ValueError("Close active PocketRisu clients and check for an idle HTTP listener.") from None
+    cli("exec",row[0],*mapping.POCKET_PROBE)
+    return row
+
+
+POCKET_HASH = {"Absent":"0fd037e4a25bd9a5a56a3f860269bf1ba4bab7bae1aac21019aaa447459663f6",
+               "Enabled":"163180fed2a073f341f804f8714098fb15deb2ab8663a588bad09f8e42c5d64a"}
+
+
+def pocket_deployment(db,rows,draft,restore):
+    import verification
+    last = control.latest(db,"config/pocketrisu")
+    path = mapping.REVIEW_PROJECTS["pocketrisu"]
+    if not last or last[2]!="Verified" or path.stat().st_nlink!=1:
+        raise ValueError("Select the latest verified PocketRisu save.")
+    prior = json.loads(last[1])
+    if restore:
+        if prior!=restore or not prior.get("appliedUid"):
+            raise ValueError("The deployed PocketRisu receipt changed.")
+    elif (type(draft.get("savedReceipt")) is not int or draft["savedReceipt"]!=last[0] or
+          draft.get("recreate") is not True or draft.get("values")!={"httpProbe":"Enabled"} or
+          prior.get("recreate") or prior["after"]!=draft["values"]):
+        raise ValueError("Select the saved PocketRisu probe in Compose review.")
+    text,stamp = network.read_config(path)
+    anchor = "    stop_grace_period: 30s\r\n"
+    block = "    healthcheck: "+json.dumps(mapping.POCKET_CHECK)+"\r\n"
+    base = text.replace(anchor+block,anchor)
+    if (stamp!=prior["proposed"] or hashlib.sha256(base.encode()).hexdigest()!=mapping.POCKET_FILE or
+            base.replace(anchor,anchor+block)!=text and base!=text):
+        raise ValueError("The PocketRisu file no longer matches the saved version.")
+    before,after = (prior["after"],prior["before"]) if restore else (prior["before"],prior["after"])
+    old,new = [base if v["httpProbe"]=="Absent" else base.replace(anchor,anchor+block) for v in (before,after)]
+    previous,proposed = (POCKET_HASH[v["httpProbe"]] for v in (before,after))
+    if (mapping.project_config("pocketrisu",[path],replacement=old,hashes=True)!={"pocketrisu":previous} or
+            mapping.project_config("pocketrisu",[path],replacement=new,hashes=True)!={"pocketrisu":proposed}):
+        raise ValueError("PocketRisu Compose identity changed.")
+    model = mapping.project_config("pocketrisu",[path],replacement=new)
+    row = pocket_runtime(rows,previous,idle=True)
+    uid = "container:"+row[0]
+    item = mapping.registry(db,rows,review=True).get(mapping.POCKET_TARGET,{})
+    if (item.get("owner",{}).get("state")!="Runtime file only" or item.get("uid")!=uid
+            or prior.get("appliedUid",prior["uid"])!=uid):
+        raise ValueError("PocketRisu has been replaced since the receipt.")
+    report = mapping.check_save_volume({"uid":uid},docker,
+        lambda live,image: verification.pocket_coverage(db,Path(__file__).parent,live,image))
+    backup = report.get("backup",{})
+    if report.get("startup")!="Passed" or backup.get("status")!="Matches":
+        raise ValueError("Choose Save data and verify a current encrypted PocketRisu backup before deployment.")
+    scripts = [network.read_config(path.with_name(name))[1] for name in ("webview-scroll.cjs","scene-memory.cjs")]
+    proof = dict(creation=previous,previous=previous,proposed=proposed,image=row[2],started=row[14],
+                 scripts=mapping.reviewed_scripts(row[2],scripts),
+                 backupId=backup["receipt"],backup=backup["saved"])
+    plan = dict(target="config/pocketrisu",scope="config",name="pocketrisu",serviceTarget=mapping.POCKET_TARGET,
+                path=str(path),uid=uid,version=last[0],source=item["source"],draftVersion=item.get("version",0),
+                fileChain="Runtime file only",siblings=0,layers=prior["layers"],before=before,after=after,running=before,
+                sha256=hashlib.sha256(old.encode()).hexdigest(),proposed=hashlib.sha256(new.encode()).hexdigest(),
+                recreate=proof)
+    if not restore:
+        plan.update(savedReceipt=last[0],savedReceipts=[last[0]])
+    return plan,old.encode(),new.encode(),[path],model,[stamp]
+
+
+def recreate_pocket(plan,paths,stamps,operation,reverse=False):
+    proof = plan["recreate"]
+    expected = proof["previous" if reverse else "proposed"]
+    with ExitStack() as locks:
+        for path in (paths[0],paths[0].with_name("scene-memory.cjs"),paths[0].with_name("webview-scroll.cjs")):
+            handle = _winapi.CreateFile(str(path),_winapi.GENERIC_READ,1,0,_winapi.OPEN_EXISTING,0,0)
+            locks.callback(_winapi.CloseHandle,handle)
+        if (network.read_config(paths[0])[1]!=stamps[0] or
+                [network.read_config(paths[0].with_name(name))[1] for name in ("webview-scroll.cjs","scene-memory.cjs")]!=proof["scripts"] or
+                mapping.project_config("pocketrisu",paths,hashes=True)!={"pocketrisu":expected}):
+            raise ValueError("PocketRisu Compose file changed.")
+        rows = docker()
+        if reverse:
+            targets = [r for r in rows if r[6]=="pocketrisu" or r[1]=="/local-pocketrisu"]
+            if len(targets)>1 or any(r[2]!=proof["image"] or r[19] not in (proof["previous"],proof["proposed"])
+                                    or r[6:8]!=["pocketrisu","pocketrisu"] for r in targets):
+                raise ValueError("Review the interrupted PocketRisu replacement.")
+        else:
+            row = pocket_runtime(rows,proof["previous"],idle=True)
+            if ("container:"+row[0]!=plan["uid"] or row[14]!=proof["started"] or time.time()>=plan["expires"]
+                    or any(m["state"]!="Absent" for m in maintenance.markers().values())):
+                raise ValueError("PocketRisu changed, approval expired or maintenance started.")
+        operation["attempted"] = True
+        compose_up_one("pocketrisu",paths,"pocketrisu")
+        for attempt in range(12):
+            try:
+                row = pocket_runtime(docker(),expected)
+                break
+            except (ValueError,subprocess.CalledProcessError):
+                if attempt==11:
+                    raise
+                time.sleep(1)
+        uid = "container:"+row[0]
+        if not reverse and uid==plan["uid"]:
+            raise ValueError("PocketRisu was not replaced.")
+        if mapping.check_save_volume({"uid":uid},docker).get("status")!="Passed":
+            raise ValueError("PocketRisu database verification failed after replacement.")
+        return uid
+
+
 def pocket_probe_plan(db,rows,draft,restore):
+    if (restore and "recreate" in restore) or (draft and draft.get("recreate")):
+        return pocket_deployment(db,rows,draft,restore)
     item = mapping.registry(db,rows,review=True).get(mapping.POCKET_TARGET,{})
     path = mapping.REVIEW_PROJECTS["pocketrisu"]
     if (item.get("owner",{}).get("state")!="Runtime file only" or item["files"]!=[str(path)]
@@ -3003,9 +3139,10 @@ def file_recovery(db,request):
 def recover_member(prior,rows,services,target,rid,request,pocket,members=None,replacements=None):
     item = services.get(prior["serviceTarget"],{})
     row = next((r for r in rows if "container:"+r[0]==item.get("uid")),None)
-    if pocket:
+    deployed_pocket = pocket and "recreate" in prior
+    if pocket and not deployed_pocket:
         mapping.pocketrisu_source(prior["uid"],lambda:rows)
-    if not single_service(row,rows) or row[4:6]!=["running",None if pocket else "healthy"] or row[7]!=prior["name"]:
+    if not single_service(row,rows) or row[7]!=prior["name"] or (not deployed_pocket and row[4:6]!=["running",None if pocket else "healthy"]):
         raise ValueError("Check the original Compose service and its health.")
     proxy = prior["serviceTarget"]==PROXY
     paths = proxy_files(item) if proxy else list(map(Path,item["files"] if pocket else item["owner"]["files"]))
@@ -3032,7 +3169,14 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
     saved = stamp==prior["proposed"]
     proof = prior.get("recreate")
     waiting = bool(proof and saved and item["uid"]==prior["uid"] and row[19]==proof["creation"])
-    if proof:
+    if deployed_pocket:
+        expected = proof["proposed" if saved and not waiting else "previous"]
+        if expected!=row[19] or row[2]!=proof["image"]:
+            raise ValueError("PocketRisu and its Compose file disagree. Check the replacement before recovery.")
+        pocket_runtime(rows,expected)
+        if mapping.check_save_volume({"uid":item["uid"]},docker).get("status")!="Passed":
+            raise ValueError("PocketRisu databases need review.")
+    elif proof:
         model,hashes,unresolved = mapping.read_project(row[6],paths)
         expected = proof["proposed" if saved else "previous"]
         if (unresolved or hashes[row[7]]!=expected or row[2]!=proof["image"]
@@ -3053,7 +3197,7 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
     running = ({k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
-               {"httpProbe":"Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias"} else
+               {"httpProbe":"Enabled" if row[5]=="healthy" else "Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias"} else
                current_probe(row,item,keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
@@ -3109,7 +3253,8 @@ def recheck_file(db,plan):
     if "savedReceipt" in plan:
         draft["savedReceipt"] = plan["savedReceipt"]
     rollback = None
-    if (plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
+    if (plan["serviceTarget"]==mapping.POCKET_TARGET and "recreate" in plan and "savedReceipt" not in plan or
+            plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
             or plan["after"].get("httpProbe")=="Absent"):
         last = control.latest(db,plan["target"])
         if not last or last[0]!=plan["version"]:
@@ -3207,7 +3352,8 @@ def file_apply(db,approval):
                         if "members" in plan:
                             deploy_members(dict(checked,expires=plan["expires"]),paths,stamps,operation)
                         else:
-                            applied_uid = recreate_media(plan,paths,stamps,operation)
+                            replace = recreate_pocket if plan["serviceTarget"]==mapping.POCKET_TARGET else recreate_media
+                            applied_uid = replace(plan,paths,stamps,operation)
                     outcome = "Verified"
             except subprocess.TimeoutExpired:
                 if operation["attempted"]:
@@ -3242,7 +3388,8 @@ def file_apply(db,approval):
                                 if "members" in plan:
                                     deploy_members(dict(checked,expires=plan["expires"]),paths,stamps,operation,reverse=True)
                                 else:
-                                    recreate_media(plan,paths,stamps,operation,reverse=True)
+                                    replace = recreate_pocket if plan["serviceTarget"]==mapping.POCKET_TARGET else recreate_media
+                                    replace(plan,paths,stamps,operation,reverse=True)
                             outcome = "Rolled back"
                 except Exception:
                     pass

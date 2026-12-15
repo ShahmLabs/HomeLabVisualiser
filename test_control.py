@@ -1434,6 +1434,37 @@ class ComposeOverrides(unittest.TestCase):
             self.assertEqual(set(service),{"healthcheck"})
             self.assertEqual(service["healthcheck"]["test"][1:],run.call_args.args[0][5:])
 
+    def test_pocketrisu_replacement_requires_idle_clients_and_empty_backup_folder(self):
+        row = self.row
+        row[1:8] = ["/local-pocketrisu",compose.POCKET_CURRENT_IMAGE,"image","running",None,"pocketrisu","pocketrisu"]
+        row[9] = {"local-ai-network":{},"pocketrisu_default":{}}
+        row[10] = {"6001/tcp":[{"HostIp":"127.0.0.1","HostPort":"6001"}]}
+        row[11] = [dict(Destination="/app/save",RW=True)]
+        row[15] = str(compose.REVIEW_PROJECTS["pocketrisu"])
+        original = deployment.POCKET_HASH["Absent"]
+        row.extend([original,0,0,"always",0,0,0,0,"",False,0,[],0,False,None])
+        storage = dict(storage="Container only",archives=1,temporary=0)
+        with patch.object(compose,"pocketrisu_source",return_value=row), \
+             patch.object(compose,"pocketrisu_backups",return_value=storage),patch.object(deployment,"cli") as cli:
+            cli.return_value = "A /app/other-data"
+            with self.assertRaisesRegex(ValueError,"container-local"):
+                deployment.pocket_runtime([row],original,idle=True)
+            cli.return_value = "C /app/dist/index.html"
+            with self.assertRaisesRegex(ValueError,"backup directory"):
+                deployment.pocket_runtime([row],original,idle=True)
+            storage["archives"] = 0
+            cli.side_effect = ["",deployment.subprocess.CalledProcessError(1,"busy")]
+            with self.assertRaisesRegex(ValueError,"clients"):
+                deployment.pocket_runtime([row],original,idle=True)
+            cli.side_effect = None
+            self.assertIs(deployment.pocket_runtime([row],original,idle=True),row)
+            row[5],row[19],row[33] = "healthy",deployment.POCKET_HASH["Enabled"],[60*10**9,5*10**9,60*10**9,3]
+            cli.return_value = '["CMD","wrong"]'
+            with self.assertRaisesRegex(ValueError,"command changed"):
+                deployment.pocket_runtime([row],row[19])
+            cli.return_value = json.dumps(compose.POCKET_CHECK["test"])
+            self.assertIs(deployment.pocket_runtime([row],row[19]),row)
+
     def test_save_volume_does_not_protect_pocketrisu_server_backups(self):
         self.row[11] = [dict(Type="volume",Name="pocketrisu_risuai-save",Destination="/app/save")]
         self.run.return_value = SimpleNamespace(returncode=0,stdout="[2,1]")

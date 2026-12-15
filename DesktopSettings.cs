@@ -3408,7 +3408,7 @@ partial class Dashboard {
             string state=backup.Str("status","Unverified");
             bool update=state=="Save differs" || state=="Image differs" || state=="Scripts differ";
             if(update) { volume.Tag=backup.Str("disk"); volume.Text="Backups ▾"; }
-            coverage.Value=(state=="Matches"?"Save matches":state=="Save differs"?
+            coverage.Value=(state=="Matches"?(backup.Yes("indexChanged")?"Save matches apart from SQLite index":"Save matches"):state=="Save differs"?
                 (backup.Yes("scriptsMatch")?"Live save differs":"Save and scripts differ"):state)+
                 (backup.ContainsKey("saved")?"    ·    "+When(backup.Get("saved")):"")+
                 (backup.Str("checksum")=="Passed"?"    ·    Checksum passed":"");
@@ -3552,6 +3552,10 @@ partial class Dashboard {
                     if(report.Get("probeDraft")!=null) show("HTTP probe",report.Yes("probeEditable")?
                         "Save the check now. It runs every 60 s after recreation.":"Every 60 s after deployment. Export for owner review. Requires recreation.");
                 }
+                if(model.Yes("probeSaved")) {
+                    show("HTTP probe","Saved · Requires container replacement");
+                    if(report.ContainsKey("savedReceipt")) sheet.Controls["State"].Text="Probe saved";
+                }
                 if(storage.Count>0) show("Backup coverage","Select Save data → Check live copy");
                 if(!report.Yes("readOnly") && model.Get("changed")!=null) {
                     var changed=model.Items("changed");
@@ -3686,7 +3690,10 @@ partial class Dashboard {
                 copy.Enabled=true; template.Enabled=report.Get("template")!=null;
                 save.Text=report.Get("probeDraft")!=null?"Export probe":report.Get("aliasDraft")!=null?"Export aliases":"Export draft";
                 save.Enabled=true; save.Visible=report.Get("override")!=null || report.Get("aliasDraft")!=null || report.Get("probeDraft")!=null;
-                if(report.Yes("probeEditable") || report.Yes("aliasEditable")) {
+                if(model.Yes("probeSaved") && report.ContainsKey("savedReceipt")) {
+                    recheck.SetBounds(D(319),D(463),D(100),D(35));
+                    write.Text="Deploy probe…"; write.Left=D(428); write.Width=D(146); write.Visible=true; Accent(write);
+                } else if(report.Yes("probeEditable") || report.Yes("aliasEditable")) {
                     copy.Text="Copy"; copy.Width=D(72);
                     volume.Left=D(102); volume.Width=D(124);
                     save.Text="Export"; save.Left=D(234); save.Width=D(88);
@@ -3745,12 +3752,14 @@ partial class Dashboard {
                 object request=draft;
                 if(report.Yes("aliasEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
                     source=report.Str("source"),values=new {cpuAlias="Included"}};
+                else if(report.Map("model").Yes("probeSaved") && report.ContainsKey("savedReceipt"))
+                    request=new {target=report.Str("target"),savedReceipt=report.Get("savedReceipt"),recreate=true,values=new {httpProbe="Enabled"}};
                 else if(report.Yes("probeEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
                     source=report.Str("source"),values=new {httpProbe="Enabled"}};
                 var approval=await Api("config/preview",request);
                 if(sheet.IsDisposed) return;
                 sheet.Enabled=true;
-                if(await Confirm(sheet,"Save Compose file · "+approval.Map("plan").Str("name"),"config",approval,"")) {
+                if(await Confirm(sheet,(approval.Map("plan").ContainsKey("recreate")?"Deploy saved probe · ":"Save Compose file · ")+approval.Map("plan").Str("name"),"config",approval,"")) {
                     sheet.Close();
                     Reload(true);
                 }
@@ -3995,6 +4004,8 @@ partial class Dashboard {
                 impact=saved?"Replaces this service using the saved file. Requests may fail. Rollback restores the file and service from before the save.":
                     "Saves the file and replaces "+ServiceName(plan.Str("name"))+" now. Requests can fail during restart. "+(proof.Map("historical").Count>0?"Earlier memory limits explain the creation hash.":"The image and config folder stay in place.");
             }
+            if(plan.Str("target")=="config/pocketrisu" && plan.ContainsKey("recreate"))
+                impact="Close clients first. PocketRisu will restart using the same named save volume. Container-local files are lost. Rollback restores the previous file and service.";
             if(plan.Str("target")=="config/photoprism/options")
                 impact="Saves options.yml and checks PhotoPrism configuration. No restart or rebuild. The running process may still use earlier settings.";
             if(plan.ContainsKey("members")) impact="One shared file will change. Running containers stay unchanged. History restores the group together while all service identities and files match.";

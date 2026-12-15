@@ -728,6 +728,7 @@ while ((entry=d.readSync())) {
     if (/^risu-backup-\d+\.bin\.tmp$/.test(entry.name)) pending++;
 }
 d.closeSync();
+if (total!==count+pending) process.exit(1);
 console.log(JSON.stringify([count,pending]));
 """
     try:
@@ -1346,6 +1347,14 @@ def review(db,draft,docker):
         if (report["mappedFiles"]==list(map(str,paths)) and read_config(path)[1]==CPU_BASE
                 and read_config(paths[1])[1]==CPU_HEALTH):
             report["aliasEditable"] = True
+    if target==POCKET_TARGET and model.get("probeSaved"):
+        saved = db.execute("SELECT id,plan,outcome FROM control_changes WHERE target='config/pocketrisu' ORDER BY id DESC LIMIT 1").fetchone()
+        if saved and saved[2]=="Verified":
+            prior = json.loads(saved[1])
+            if (prior.get("uid")==item["uid"] and prior.get("after")=={"httpProbe":"Enabled"} and
+                    not prior.get("recreate") and prior.get("proposed")==read_config(REVIEW_PROJECTS["pocketrisu"])[1]):
+                report["savedReceipt"] = saved[0]
+                report["restrictions"] = ["Deployment requires a matching backup, an empty backup folder and no active clients."]
     if target==POCKET_TARGET and report["probeDraft"] and read_config(REVIEW_PROJECTS["pocketrisu"])[1]==POCKET_FILE:
         report["probeEditable"] = True
     if report["fileChain"] in ("Project only","External override"):

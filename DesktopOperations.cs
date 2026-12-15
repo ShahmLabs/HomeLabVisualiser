@@ -61,6 +61,11 @@ partial class Dashboard {
         double bytes=Convert.ToDouble(value);
         return bytes>=1073741824?(bytes/1073741824).ToString("0.##")+" GiB":(bytes/1048576).ToString("0.##")+" MiB";
     }
+    static Obj ServiceCheck(Obj service,string key) {
+        var row=service.Map(key);
+        double age=Now-row.Num("observed");
+        return age>=-5 && age<=900?row:new Obj();
+    }
     bool readingActivity;
     async void ReadOperation(string path,bool run=false,bool automatic=false) {
         if(automatic && readingActivity) return;
@@ -91,7 +96,8 @@ partial class Dashboard {
             Populate();
         } catch(Exception ex) {
             if(token==generation && !IsDisposed) {
-                if(path=="activity") { extra["stale"]=true; Populate(); }
+                if(path=="verification") { extra=new Obj(); Populate(); footer.Text="Checks unavailable. Showing retained samples only."; }
+                else if(path=="activity") { extra["stale"]=true; Populate(); }
                 else footer.Text=ex is ApiError?ex.Message:"Read failed. Check the collector and refresh.";
             }
         } finally {
@@ -235,7 +241,11 @@ partial class Dashboard {
             Columns("","Task","Last outcome","Runs","Review","Last event","Definition");
             grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=174;
             grid.Columns[2].FillWeight=60; grid.Columns[4].FillWeight=133; grid.Columns[5].FillWeight=110;
-        } else if(Board=="Service reliability") Columns("","Container","Score","Running","Stable","Probe","Dependencies");
+        } else if(Board=="Service reliability") {
+            Columns("","Container","Score","Running","Readiness","Access","Config","Backup");
+            grid.Columns[0].FillWeight=188; grid.Columns[1].FillWeight=78;
+            grid.Columns[2].FillWeight=110; grid.Columns[3].FillWeight=110;
+        }
         else if(Board=="Container resources") {
             Columns("","Container","CPU","RAM used","RAM %","Peak 1h","RAM cap","Reserved","Alert");
             if(sortField==null) { sortField="RAM used"; reverse=true; }
@@ -303,7 +313,16 @@ partial class Dashboard {
                     var samples=summary.Map("reliability").Map(key);
                     return samples.Count==0?"—":samples.Str("passed")+" / "+samples.Str("total");
                 };
-                Row(p.id,n,name,Percent(summary,"score"),ratio("running"),ratio("stable"),ratio("probe"),ratio("dependencies"));
+                var checks=Fresh("Docker")?extra.Map("services").Map(p.id):new Obj();
+                var prefs=checks.Map("preferences");
+                string access=checks.Yes("privileged")?"Privileged":checks.Yes("dockerSocket")?"Socket":
+                    checks.Get("privileged")==null?"—":"2 clear";
+                string config=prefs.Num("differs")>0?"Drift":prefs.Num("matches")>0?prefs.Str("matches")+" match":"—";
+                var backup=ServiceCheck(checks,"backup");
+                var sql=ServiceCheck(checks,"sqlPair");
+                string copy=backup.Count>0?backup.Str("status"):sql.Count>0?"SQL "+sql.Str("status"):"—";
+                string readiness=summary.Map("reliability").ContainsKey("probe")?"probe":"endpoint";
+                Row(p.id,n,name,Percent(summary,"score"),ratio("running"),ratio(readiness),access,config,copy);
             } else if(Board=="Container resources" && kind=="container") {
                 var sample=Fresh("Stats") && Fresh("Docker")?Stats.Map("samples").Map(p.id):null;
                 var rule=Stats.Map("pressure").Map(p.id).Map("after");

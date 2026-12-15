@@ -981,6 +981,37 @@ partial class Dashboard {
             if(!dated) inventory.Rows[i].Cells[1].Style.ForeColor=Amber;
         }
     }
+    void ReliabilityDetails(Form f,string id,Action<string,string> show) {
+        var history=snapshot.Map("summaries").Map(id);
+        var group=history.Map("reliability");
+        show("Reliability",history.Get("score")==null?"Insufficient samples":Percent(history,"score")+"    ·    "+group.Count+" equally weighted ratios");
+        var inputs=DetailPage(f,"Score inputs","Measure","Passed / total","Weight","First hour","Last hour");
+        inputs.Columns[2].FillWeight=72;
+        string[] keys={"running","stable","probe","endpoint","dependencies","network"};
+        string[] labels={"Running","No restart","Docker probe","Endpoint ready","Dependencies up","No network errors"};
+        for(int i=0;i<keys.Length;i++) {
+            var sample=group.Map(keys[i]);
+            if(keys[i]=="endpoint" && group.ContainsKey("probe")) continue;
+            inputs.Rows.Add(labels[i],sample.Count==0?"—":sample.Str("passed")+" / "+sample.Str("total"),
+                Percent(sample,"weightPercent"),When(sample.Get("since")),When(sample.Get("lastHour")));
+        }
+        if(!Fresh("Docker")) { show("Current checks","Docker inventory stale"); return; }
+        show("Docker sample",When(Sources.Map("Docker").Get("observed")));
+        show("Readiness",group.ContainsKey("probe")?"Docker health probe":group.ContainsKey("endpoint")?"Independent endpoint check":"No definitive observations");
+        var checks=extra.Map("services").Map(id);
+        show("Privileged mode",checks.Get("privileged")==null?"Unknown":Val(checks.Get("privileged")));
+        show("Docker socket bind",checks.Get("dockerSocket")==null?"Unknown":checks.Yes("dockerSocket")?"Present":"Not observed");
+        var prefs=checks.Map("preferences");
+        show("Compared settings",prefs.Count==0 || prefs.Num("matches")+prefs.Num("differs")+prefs.Num("unknown")==0?"No comparable preferences":
+            prefs.Str("matches")+" match    ·    "+prefs.Str("differs")+" differ    ·    "+prefs.Str("unknown")+" unknown");
+        foreach(string key in new[]{"health","backup","sqlPair"}) {
+            var check=ServiceCheck(checks,key);
+            if(check.Count>0) show(key=="health"?"App health":key=="backup"?"Backup check":"Possible SQL backup",
+                check.Str("status")+"    ·    "+When(check.Get("observed"))+"\r\n"+check.Str("detail"));
+        }
+        if(ServiceCheck(checks,"backup").Count==0 && ServiceCheck(checks,"sqlPair").Count==0)
+            show("Backup check","No current result. Run Verification for supported services.");
+    }
     void Inspect(Entry row,string openTab=null) {
         var n=row.record;
         bool incident=page=="Incidents" || page=="Overview";
@@ -1350,7 +1381,8 @@ partial class Dashboard {
                     }
                 }
             } else {
-                if(component && (Board=="" || Board=="Storage and backups" || kind=="coordinator")) ComponentSummary(summary,id,node);
+                if(component && Board=="Service reliability") ReliabilityDetails(f,id,show);
+                else if(component && (Board=="" || Board=="Storage and backups" || kind=="coordinator")) ComponentSummary(summary,id,node);
                 else {
                     for(int i=1;i<row.cells.Length;i++) {
                         string key=grid.Columns[i].Name;

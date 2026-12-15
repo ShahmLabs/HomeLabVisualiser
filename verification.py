@@ -2180,10 +2180,49 @@ def run(db, root, snapshot, probes):
         LOCK.release()
 
 
+def service_assessments(snapshot,checks):
+    docker = snapshot["sources"].get("Docker",{})
+    if not network.fresh(snapshot,docker):
+        return {}
+    nodes = docker.get("nodes",{})
+    services = {uid:dict(privileged=n.get("privileged"),dockerSocket=False,
+                         preferences=dict(matches=0,differs=0,unknown=0))
+                for uid,n in nodes.items() if n["kind"]=="container"}
+    for edge in docker.get("edges",[]):
+        if edge["relation"]=="mounts" and edge["a"] in services:
+            mount = nodes.get(edge["b"],{})
+            if mount.get("kind")=="bind" and mount.get("name","").replace("\\","/") in (
+                    "/var/run/docker.sock","/run/docker.sock","/run/host-services/docker.proxy.sock"):
+                services[edge["a"]]["dockerSocket"] = True
+    for row in docker.get("environment",[]):
+        if row.get("uid") not in services:
+            continue
+        counts = services[row["uid"]]["preferences"]
+        for field in row.get("comparison",{}).values():
+            counts[{"Matches":"matches","Differs":"differs"}.get(field["result"],"unknown")] += 1
+    for key,check in checks.items():
+        uid = check.get("container")
+        if uid not in services or check.get("invalid") or check.get("source")!="Media":
+            continue
+        if key.startswith(("backup:","health:")):
+            services[uid][key.split(":")[0]] = {k:check[k] for k in ("status","detail","observed","created") if k in check}
+    backups = snapshot["sources"].get("Backups",{})
+    if network.fresh(snapshot,backups):
+        for edge in backups.get("edges",[]):
+            if edge["relation"]!="possible backup of" or edge["b"] not in services:
+                continue
+            node = backups["nodes"].get(edge["a"],{})
+            check = checks.get(edge["a"],{})
+            if (node.get("location")=="Local" and node.get("rank")==1 and
+                    check.get("source")=="Backups" and not check.get("invalid")):
+                services[edge["b"]]["sqlPair"] = {k:check[k] for k in ("status","observed","detail")}
+    return services
+
+
 def report(db, root, snapshot):
     latest = db.execute("SELECT id,checked,version,results FROM verification ORDER BY id DESC LIMIT 1").fetchone()
     if not latest:
-        return dict(checks={})
+        return dict(checks={},services=service_assessments(snapshot,{}))
     run_id,checked,version,body = latest
     checks = json.loads(body)
     now = time.time()
@@ -2212,6 +2251,10 @@ def report(db, root, snapshot):
             row["invalid"] = "Backup pair changed"
         elif uid.startswith("wsl:") and row["fingerprint"]!=wsl_fingerprint(source.get("nodes",{}).get(uid,{})):
             row["invalid"] = "WSL registration, state or settings changed"
+        elif row.get("source")=="Media" and row.get("container") and (
+                row["container"] not in current or
+                checks.get(row["container"],{}).get("fingerprint")!=current[row["container"]].get("fingerprint")):
+            row["invalid"] = "Application state or identity changed"
         elif row.get("container") and row["container"] not in current:
             row["invalid"] = "Application container changed"
         elif uid.startswith(("endpoint:","dns:")) and not -5<=now-snapshot["sources"].get("Docker",{}).get("observed",0)<=freshness:
@@ -2236,4 +2279,4 @@ def report(db, root, snapshot):
         if (endpoint and endpoint.get("container")==uid and row["detail"]=="No Docker health probe"
                 and not row.get("invalid") and not endpoint.get("invalid")):
             row["endpoint"] = {k:endpoint[k] for k in ("source","status","detail","observed")}
-    return dict(id=run_id,checked=checked,version=version,checks=checks)
+    return dict(id=run_id,checked=checked,version=version,checks=checks,services=service_assessments(snapshot,checks))

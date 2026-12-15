@@ -862,7 +862,8 @@ partial class Dashboard : Form {
         search.SelectAll();
         subtitle.Text="Loading…"; footer.Text=""; Actions(); Arrange();
         if(training) { extra=TourSection(); Populate(); return; }
-        if(Board=="Maintenance review") ReadOperation("maintenance");
+        if(Board=="Service reliability") ReadOperation("verification");
+        else if(Board=="Maintenance review") ReadOperation("maintenance");
         else if(Board=="Docker activity") ReadOperation("activity");
         else if(endpoints.ContainsKey(page)) LoadSection();
         else if(snapshot.Count!=0) Populate();
@@ -1072,6 +1073,7 @@ partial class Dashboard : Form {
             if(data!=null || next!=freshness) {
                 if((page=="Environment" || page=="Verification" && primary.Enabled && extra.ContainsKey("checks"))
                     && subtitle.Text!="Reading…") LoadSection();
+                else if(Board=="Service reliability") ReadOperation("verification",automatic:true);
                 else if(!endpoints.ContainsKey(page)) Populate();
             }
             freshness=next;
@@ -1375,7 +1377,7 @@ partial class Dashboard : Form {
             footer.ForeColor=old?Amber:Hint;
             footer.Text=extra.Count==0?"No saved review. Choose Check maintenance.":(old?"Historical":"Last review")+"   ·   "+When(extra.Get("checked"))+"   ·   "+extra.Str("baseline");
         }
-        if(Board=="Service reliability") footer.Text="Passing samples / total samples    ·    Score averages available checks    ·    —  Insufficient evidence";
+        if(Board=="Service reliability") footer.Text="Score averages observed ratios    ·    Inspect for weights and scope    ·    —  No evidence";
         if(Board=="Container resources") footer.Text=total+" containers    ·    "+(Fresh("Stats") && Fresh("Docker")?
             "Docker stats "+When(Stats.Get("observed")):"Current stats unavailable")+"    ·    Peak is sampled RAM % over the past hour";
         if(Board=="Dependencies" && rows.Count>0)

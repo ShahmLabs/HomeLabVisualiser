@@ -573,7 +573,7 @@ def homelab_preview_dns(component_id: str, ttl: int) -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600,21600,86400]=3600) -> dict[str,Any]:
-    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error in the metric's units. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Possible relationships remain inferred."""
+    """Read scoped evidence, relations and recent resource or latency samples. Forecasts use completed hours, a six-hour horizon, approximate 95% prediction intervals and an optional held-out error in the metric's units. A Windows host also includes available hardware statistics for the window. Disk and network rates are bytes per second. These are host readings, not process attribution. Possible relationships remain inferred. Container reliability averages observed passing ratios, using endpoint readiness only without Docker probe samples. Network measures error-free intervals. Assessment covers privilege, Docker socket mounts, compared preferences and available media checks separately."""
     snap = api("topology")
     rows = inventory(snap)
     uid = next((k for k,r in rows.items() if r["id"]==id),None)
@@ -596,6 +596,10 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
     result["forecasts"] = {k:v for k,v in snap.get("summaries",{}).get(uid,{}).items()
                            if isinstance(v,dict) and "target" in v and v.get("end",0)>time.time()-3600
                            and freshness(snap,item["source"])=="Current"}
+    if node["kind"]=="container":
+        result["reliability"] = fields(snap.get("summaries",{}).get(uid,{}),"score reliability")
+        if item["freshness"]=="Current":
+            result["assessment"] = api("verification").get("services",{}).get(uid,{})
     if node["kind"]=="host" and item["source"]=="Windows":
         data = api("trend",dict(uid="visualizer:hardware",seconds=seconds))
         points = data["points"]

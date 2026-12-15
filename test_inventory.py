@@ -199,6 +199,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(endpoint["probeTarget"],"compose/pocketrisu/pocketrisu")
         self.assertEqual((endpoint["samples"]["passed"],endpoint["samples"]["total"]),(1,2))
         self.assertNotIn("probe",online["summaries"]["container:ui"]["reliability"])
+        self.assertEqual(online["summaries"]["container:ui"]["reliability"]["endpoint"]["passed"],1)
         scan(self.db,{"Docker":probes["Docker"]},prior=online)
         self.assertEqual(self.db.execute("SELECT SUM(count) FROM hourly WHERE metric='endpoint'").fetchone(),(2,))
         self.assertEqual(online["incidents"][0]["outcome"],"Recovered")
@@ -448,6 +449,19 @@ class InventoryTests(unittest.TestCase):
         app[0] = "replacement"
         self.assertNotIn("powerActions",nodes()["container:replacement"])
 
+    def test_service_assessment_reports_socket_and_withholds_expired_backup(self):
+        import verification
+        app = ["id","/app","img","app:v1","running",None,None,None,None,{}, {},
+               [dict(Type="bind",Source="/run/host-services/docker.proxy.sock",Destination="/var/run/docker.sock",RW=False)],[],0,"a"]
+        snapshot = self.collect(lambda:[app])
+        check = dict(source="Media",container="container:id",status="Passed",observed=1,detail="Database restored")
+        def service():
+            return verification.service_assessments(snapshot,{"backup:app":check})["container:id"]
+        self.assertTrue(service()["dockerSocket"])
+        self.assertEqual(service()["backup"]["status"],"Passed")
+        check["invalid"] = "Expired"
+        self.assertNotIn("backup",service())
+
     def test_service_reliability_separates_missing_checks_and_restarts(self):
         app = ["id", "/web","image","web:v1","running",None,"demo","web","db:service_healthy",{}, {},[],[],0,"a"]
         db = ["data","/db","image","db:v1","running","healthy","demo","db","",{}, {},[],[],0,"a"]
@@ -465,6 +479,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(row["score"],50)
         self.assertEqual(row["reliability"]["dependencies"]["total"],2)
         self.assertEqual(row["reliability"]["stable"]["total"],1)
+        self.assertEqual(row["reliability"]["stable"]["weightPercent"],33.33)
         self.assertNotIn("probe",row["reliability"])
         app[0] = "replacement"
         self.assertNotIn("score",self.collect(lambda:[app,db])["summaries"]["container:replacement"])

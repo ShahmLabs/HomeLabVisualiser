@@ -442,6 +442,10 @@ def record(db, source, current, settings, old, docker=None):
                     observations[uid] = (service.get("display") or service["name"],symptom)
         if source == "Stats":
             container_rates(db,current,old,settings,docker)
+            for uid,sample in current["samples"].items():
+                rates = sample.get("ioRates",{})
+                if "rxErrors" in rates and "txErrors" in rates:
+                    readings.append((uid,"network",int(rates["rxErrors"]==rates["txErrors"]==0)))
             ram_alerts(db,current,old,settings,observations,docker)
         if source == "Docker":
             service_readings(db,current,old,settings,readings)
@@ -875,7 +879,7 @@ def summaries(db, now):
             entry["passing"] = entry.get("passing", 0) + int(total)
             entry["checks"] = entry.get("checks", 0) + count
             entry.setdefault("since", bucket*3600)
-        elif metric in ("running","stable","probe","dependencies","endpoint"):
+        elif metric in ("running","stable","probe","dependencies","endpoint","network"):
             group = entry if metric=="endpoint" else entry.setdefault("reliability",{})
             item = group.setdefault(metric,dict(since=bucket*3600,passed=0,total=0))
             item["passed"] += int(total)
@@ -915,7 +919,11 @@ def summaries(db, now):
             result[uid]["backupBytes"] = backup
     for entry in result.values():
         group = entry.get("reliability",{})
+        if "endpoint" in entry and "probe" not in group and group:
+            group["endpoint"] = entry["endpoint"]
         if len(group) >= 2 and group.get("running",{}).get("total",0) >= 3:
+            for sample in group.values():
+                sample["weightPercent"] = round(100/len(group),2)
             ratios = [v["passed"]/v["total"] for v in group.values()]
             entry["score"] = round(100*sum(ratios)/len(ratios),2)
     return {uid: entry for uid, entry in result.items() if entry}

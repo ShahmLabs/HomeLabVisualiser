@@ -1,8 +1,8 @@
-# Homelab Visualizer 0.279
+# Homelab Visualizer 0.280
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
-Use **Tours → Choose a section** to practice with fictional data. In Overview, switch from 15m to 1h to find an earlier CPU spike. In Topology map, select Cedar API and choose **Trace impact**. Use **?** or F1 for help on the current page.
+Use **Tours → Choose a section** to practice with fictional data. In Overview, switch from 15m to 1h to find an earlier CPU spike. In Topology map, select Cedar API and choose **Trace impact**. Use **?** or F1 for help on the current page or dialog. In Deploy Compose project, help follows the selected tab. **Try this section** opens a sample lesson and keeps your draft in place.
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 

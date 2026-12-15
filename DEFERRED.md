@@ -1,6 +1,6 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.279 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.280 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 Ã— 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -68,7 +68,7 @@ The installed release passed package integrity, shortcut and MCP checks. An offs
 ## Outstanding acceptance and coverage
 
 - The native palette now uses charcoal surfaces and a deeper sidebar. The Windows Update row and details passed inspection at 960 × 675. Check display scaling on multiple monitors, keyboard focus and contrast in additional dialogs.
-- First-launch onboarding, Settings replay, native help and 32 isolated sample sections passed sequential and standalone exercises. Verify true high DPI, real user restarts, dialog-specific help and broader production editor coverage. Overview, Containers and Monitors now use the native plot with fictional samples. The topology lesson has selectable nodes. Five lessons accept practice values. Other exercises still rely on a practice grid and guided buttons.
+- First-launch onboarding, Settings replay, native help and 32 isolated sample sections passed sequential and standalone exercises. Compose dialog help passed an offscreen tab switch, lesson and return to selected draft text. Verify true high DPI, real user restarts and broader production editor coverage. Overview, Containers and Monitors now use the native plot with fictional samples. The topology lesson has selectable nodes. Five lessons accept practice values. Other exercises still rely on a practice grid and guided buttons.
 
 - Verify the next natural sign-in and reboot in an approved maintenance window. Check the existing startup shortcut, collector recovery and long-running resource usage under real workloads.
 - Verify empty directory override removal and History restore on an authorized live change. Isolated checks covered changed machine and user values, effective session changes and restoration.

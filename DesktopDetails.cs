@@ -986,7 +986,7 @@ partial class Dashboard {
                     if(n.ContainsKey("default") && !Object.Equals(n.Get("effective"),n.Get("default"))) show("Default",SettingValue(n,"default"));
                 }
                 if(n.ContainsKey("fileValue")) {
-                    show("Base file",SettingValue(n,"fileValue")+(n.Yes("fileDiffers")?"    ·    Differs from Docker":""));
+                    show("Saved file",SettingValue(n,"fileValue")+(n.Yes("fileDiffers")?"    ·    Differs from Docker":""));
                     action("Edit file",99,()=>EditSavedVariable(n));
                 }
                 if(n.ContainsKey("trackingStatus")) {

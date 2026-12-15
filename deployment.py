@@ -16,7 +16,7 @@ import maintenance
 import network
 from compose import CHECK_IMAGE
 from discovery import DOCKER, docker
-from environment import compose_document, declarations, preferences, PREFERENCES
+from environment import compose_document, declarations, preferences, PREFERENCES, WUD_LIMITS
 from settings import sign
 
 OWNER = "io.homelab.visualizer.owner"
@@ -989,6 +989,24 @@ def mapped_restart(text,service,policy=None):
     return {"restart":old},changed.encode()
 
 
+def wud_limits(text,values):
+    doc = compose_document(text)
+    env = doc["services"]["wud"]["environment"]
+    before = {}
+    for key,value in values.items():
+        if value not in WUD_LIMITS.get(key,()) or env.get(key) not in WUD_LIMITS[key]:
+            raise ValueError
+        before[key] = env[key]
+        pattern = rf'(?m)^      {key}: "{env[key]}"(?=\r?$)'
+        text,count = re.subn(pattern,f'      {key}: "{value}"',text)
+        if count!=1:
+            raise ValueError
+        env[key] = value
+    if not values or before==values or compose_document(text)!=doc:
+        raise ValueError
+    return before,text.encode()
+
+
 def file_services(db,rows):
     services = mapping.registry(db,rows)
     projects = mapping.deployment_map()
@@ -1005,10 +1023,20 @@ def file_services(db,rows):
             paths = mapping.mapped_paths(projects[project],service)
             if paths[0]!=mapping.REVIEW_PROJECTS[project] or paths[0].stat().st_nlink!=1:
                 continue
+            limits = {}
             for i,path in enumerate(paths):
                 text,stamp = network.read_config(path)
                 doc = compose_document(text)
                 mapping.yaml_inputs(doc,project)
+                if name=="wud/wud":
+                    env = doc["services"].get(service,{}).get("environment",{})
+                    if (i==2 and path==paths[0].with_name("compose.bi-daily-only.yaml") and
+                            path.stat().st_nlink==1 and hashlib.sha256(text.encode()).hexdigest()==stamp):
+                        limits = {k:env[k] for k,choices in WUD_LIMITS.items() if env.get(k) in choices
+                                  and re.search(rf'(?m)^      {k}: "{env[k]}"(?=\r?$)',text)}
+                    elif i>2:
+                        for key in env:
+                            limits.pop(key,None)
                 if i==0:
                     if len(text.encode())>32000 or hashlib.sha256(text.encode()).hexdigest()!=stamp:
                         raise ValueError
@@ -1026,6 +1054,9 @@ def file_services(db,rows):
         item = services[target]
         if item.get("uid")==uid and item["owner"].get("files")==[str(p) for p in paths]:
             item.update(mappedPolicy=True,fileRestartPolicy=policy)
+            saved = {k:v for k,v in limits.items() if k in item["observed"]}
+            if saved:
+                item.update(fileValues=saved,fileLayer=2,fileDifferences=[k for k,v in saved.items() if item["observed"][k]!=v])
     path = mapping.REVIEW_PROJECTS["dashboarr"]
     row = next((r for r in rows if r[6:8]==["dashboarr","dashboarr-backend"]),None)
     if not single_service(row,rows) or row[1]!="/dashboarr-backend" or row[4]!="running" or row[15]!=str(path):
@@ -1087,7 +1118,8 @@ def file_plan(db,draft,restore=None):
     _,project,service = target.split("/")
     yaml_policy = target==DASHBOARR and item.get("policyOnly") and policy
     mapped_policy = policy and item.get("mappedPolicy")
-    if not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
+    limits = target=="compose/wud/wud" and not policy and item.get("fileLayer")==2 and values.keys()<=item["fileValues"].keys()
+    if not limits and not mapped_policy and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
     if row[5]!="healthy" or row[17]:
@@ -1100,17 +1132,24 @@ def file_plan(db,draft,restore=None):
     last = control.latest(db,key)
     control.check_recovery(last,"set")
     paths = [Path(p) for p in item["owner"]["files"]]
-    path = paths[0]
-    expected = mapping.REVIEW_PROJECTS[project] if yaml_policy or mapped_policy else mapping.ROOTS[0]/project/"compose.canonical.json"
+    index = item["fileLayer"] if limits else 0
+    path = paths[index]
+    if limits:
+        expected = mapping.REVIEW_PROJECTS["wud"].with_name("compose.bi-daily-only.yaml")
+    else:
+        expected = mapping.REVIEW_PROJECTS[project] if yaml_policy or mapped_policy else mapping.ROOTS[0]/project/"compose.canonical.json"
     if path!=expected or path.stat().st_nlink!=1:
         raise ValueError("Choose the original canonical Compose file.")
     try:
         stamps = [network.read_config(p)[1] for p in paths]
         original = network.read_config(path)[0].encode()
-        if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[0]:
+        if len(original)>32000 or hashlib.sha256(original).hexdigest()!=stamps[index]:
             raise ValueError
-        if mapped_policy:
-            before,candidate = mapped_restart(original.decode(),service,values["restart"])
+        if limits or mapped_policy:
+            if limits:
+                before,candidate = wud_limits(original.decode(),values)
+            else:
+                before,candidate = mapped_restart(original.decode(),service,values["restart"])
             model,hashes,unresolved = mapping.read_project(project,paths)
         elif yaml_policy:
             before = {"restart":dashboarr_policy(original)}
@@ -1128,25 +1167,25 @@ def file_plan(db,draft,restore=None):
             verify_flare_migration(row,paths,original,model)
         spec = model["services"][service]
         settings = spec if policy else spec["environment"]
-        if (unresolved and not mapped_policy) or any(settings.get(k)!=v for k,v in before.items()):
+        if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in before.items()):
             raise ValueError
         settings.update(values)
-        if mapping.project_config(project,paths,replacement=candidate.decode())!=model:
+        if mapping.project_config(project,paths,replacement=candidate.decode(),replacement_index=index)!=model:
             raise ValueError
         if stamps!=[network.read_config(p)[1] for p in paths]:
             raise ValueError
     except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
         raise ValueError("Cannot verify the exact file edit across all Compose layers. Check format, values and overrides.") from None
-    layers = hashlib.sha256(json.dumps([item["owner"]["files"],stamps[1:]],sort_keys=True).encode()).hexdigest()
+    layers = hashlib.sha256(json.dumps([item["owner"]["files"],stamps[:index]+stamps[index+1:]],sort_keys=True).encode()).hexdigest()
     proposed = hashlib.sha256(candidate).hexdigest()
-    if restore and (restore["proposed"]!=stamps[0] or restore["sha256"]!=proposed or
+    if restore and (restore["proposed"]!=stamps[index] or restore["path"]!=str(path) or restore["sha256"]!=proposed or
                     restore["layers"]!=layers or restore["uid"]!=item["uid"]):
         raise ValueError("The service or its Compose files changed. Review the current configuration.")
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
-                sha256=stamps[0],proposed=proposed,layers=layers,before=before,after=values,
+                sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
                 running={"restart":row[22]} if policy else {k:item["observed"][k] for k in values},fileChain=item["owner"]["state"],
-                creationMatches=None if mapped_policy and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
+                creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
     return plan,original,candidate,paths,model,stamps
 
 
@@ -1180,11 +1219,12 @@ def file_apply(db,approval):
                     VALUES(?,?,?,?,?,'Pending')""",(plan["target"],time.time(),fp,
                     json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
             outcome = "Recovery required"
-            path = paths[0]
+            path = Path(checked["path"])
+            stamps[paths.index(path)] = plan["proposed"]
             try:
                 network.commit_config(path,plan["sha256"],candidate)
                 if (mapping.project_config(model["name"],paths)==model and
-                        [network.read_config(p)[1] for p in paths]==[plan["proposed"],*stamps[1:]]):
+                        [network.read_config(p)[1] for p in paths]==stamps):
                     outcome = "Verified"
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
                 pass

@@ -29,6 +29,16 @@ class ComposeDeployment(unittest.TestCase):
         self.assertEqual(row["fileValues"],{"TZ":"UTC"})
         self.assertEqual(row["fileDifferences"],["TZ"])
 
+    def test_wud_limits_preserve_other_environment_and_reject_unreviewed_keys(self):
+        key = "WUD_REGISTRY_HUB_PUBLIC_CONCURRENCY"
+        text = 'services:\r\n  wud:\r\n    environment:\r\n      '+key+': "1"\r\n      OTHER: "1"\r\n'
+        before,changed = deployment.wud_limits(text,{key:"4"})
+        self.assertEqual(changed,text.replace('"1"','"4"',1).encode())
+        self.assertEqual(deployment.wud_limits(changed.decode(),before)[1],text.encode())
+        for values in ({"OTHER":"2"},{key:"5"},{key:"1"}):
+            with self.assertRaises(ValueError):
+                deployment.wud_limits(text,values)
+
     def test_saved_restart_preserves_siblings_comments_and_unresolved_inputs(self):
         text = ("services:\r\n  postgres:\r\n    restart: always\r\n    environment:\r\n"
                 "      PASSWORD: ${PASSWORD}\r\n  redis:\r\n    restart: always  # keep\r\n")

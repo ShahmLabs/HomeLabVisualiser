@@ -332,7 +332,7 @@ def checked_service(draft, services):
     return target,after,current
 
 
-def project_config(project,paths,overlay=None,hashes=False,webui_input=False,replacement=None):
+def project_config(project,paths,overlay=None,hashes=False,webui_input=False,replacement=None,replacement_index=0):
     args = [DOCKER,"--context","desktop-linux","compose","-p",project,"--project-directory",str(paths[0].parent)]
     if webui_input:
         if (project!="local-webui" or paths[0]!=ROOTS[0]/"open-webui"/"compose.yaml"
@@ -344,7 +344,7 @@ def project_config(project,paths,overlay=None,hashes=False,webui_input=False,rep
             raise ValueError
         args.extend(("--env-file",str(dotenv)))
     for index,path in enumerate(paths):
-        args.extend(("-f","-" if index==0 and replacement is not None else str(path)))
+        args.extend(("-f","-" if index==replacement_index and replacement is not None else str(path)))
     if overlay:
         args.extend(("-f","-"))
     args.extend(("config","--no-env-resolution"))

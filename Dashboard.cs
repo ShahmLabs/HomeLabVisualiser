@@ -352,6 +352,7 @@ partial class Dashboard : Form {
             if(target!="") ComposeReview(this,new Obj{{"target",target},{"uid",uid},{"inspect",true}});
         };
         editFile.Click+=delegate {
+            if(page=="Operations" && Board=="WUD updates") { EditRegistryLimits(true); return; }
             if(Selected==null) return;
             if(page=="Compose") Edit(Selected,"config");
             else EditSavedVariable(Selected.record);
@@ -1465,7 +1466,7 @@ partial class Dashboard : Form {
                     n.Yes("unavailable")?"Unavailable":n.Str("state",n.Yes("idle")?"Idle":"Busy"));
             }
         } else if(page=="Compose") {
-            Columns("Compose services","Service","Docker","Base file","Staged","Policy","Tracking");
+            Columns("Compose services","Service","Docker","Saved file","Staged","Policy","Tracking");
             grid.Columns[0].FillWeight=153; grid.Columns[1].FillWeight=220; grid.Columns[3].FillWeight=75; grid.Columns[4].FillWeight=116;
             grid.Columns[5].MinimumWidth=D(103);
             var services=extra.GroupBy(p=>ServiceName(p.Key.Split('/')[2])).OrderBy(g=>g.Key);
@@ -1475,7 +1476,7 @@ partial class Dashboard : Form {
                 string policy=n.Str("policy");
                 string values=String.Join("  ·  ",n.Map("observed").OrderByDescending(v=>v.Key=="TZ").Select(v=>
                     (v.Key=="S6_VERBOSITY"?"s6":v.Key=="AIO_LOG_LEVEL" || v.Key=="PHOTOPRISM_LOG_LEVEL"?"Log":
-                     v.Key.StartsWith("PHOTOPRISM_")?"Workers":v.Key)+" "+v.Value));
+                     v.Key.StartsWith("PHOTOPRISM_")?"Workers":v.Key.StartsWith("WUD_REGISTRY_")?LabelFor(v.Key).Replace(" requests",""):v.Key)+" "+v.Value));
                 int saved=n.Map("fileValues").Count;
                 Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,
                     saved==0?"—":n.Items("fileDifferences").Length>0?"Differs":saved==n.Map("observed").Count?"Matches":"Partial",
@@ -1546,6 +1547,7 @@ partial class Dashboard : Form {
         inputs.Text=page=="Compose"?"Deploy…":page=="Media apps"?"Retries":"Inputs";
         inputs.Visible=page=="Compose" || page=="Environment" && showOwners && extra.Items("inputs").Length>0;
         searchPath.Visible=page=="Windows";
+        editFile.Text=page=="Operations"?"Edit limits":"Edit file";
         editFile.Visible=page=="Compose" || ((page=="Environment" || page=="Settings") && !showOwners &&
             rows.Any(item=>item.record.ContainsKey("fileValue")));
         editFile.Enabled=r!=null && (page=="Compose"?r.record.Map("fileValues").Count>0:r.record.ContainsKey("fileValue"));
@@ -1654,7 +1656,8 @@ partial class Dashboard : Form {
         }
         if(page=="Operations") {
             if(Board=="WUD updates") {
-                environment.Visible=true; environment.Text="Registry limits";
+                environment.Visible=true; environment.Text="Draft limits";
+                editFile.Visible=true; editFile.Enabled=Fresh("Docker") && !disconnected;
                 environment.Enabled=Fresh("Docker") && !disconnected;
             }
             if(Board=="Dependencies") primary.Text="Trace impact";

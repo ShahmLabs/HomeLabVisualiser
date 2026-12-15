@@ -576,7 +576,7 @@ def read(db, docker, snapshot, variables_only=False):
                         row["effective"] = observed[key]
                     if key in item.get("fileValues",{}):
                         row.update(fileValue=item["fileValues"][key],fileDiffers=key in item["fileDifferences"])
-                        row["impact"] = "Edit the base file or stage a draft. Docker keeps its current value until recreation."
+                        row["impact"] = "Edit the saved Compose file or stage a draft. Docker keeps its current value until recreation."
                         if row["fileDiffers"]:
                             row["status"] = "File differs"
                     if key in staged:

@@ -958,7 +958,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 IMPACT = {
     "idle":"FlareSolverr only. Reclaim idle file cache via Docker Desktop WSL after at least 90 quiet seconds. No restart or memory cap change. Disable to stop future checks.",
     "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
-    "config":"Save selected preferences to the canonical Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
+    "config":"Save selected preferences to the mapped Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
     "power":"Changes the live container. Sessions and jobs can be interrupted or resumed. No Compose file or restart policy change.",
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
@@ -989,6 +989,8 @@ def remember(adapter, approval):
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
         if plan["fileChain"]=="Reviewed migration":
             view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
+        elif plan["serviceTarget"]=="compose/wud/wud" and "restart" not in plan["after"]:
+            view["impact"] = "Save request limits in the WUD override. Higher limits may cause throttling after recreation. Schedules, triggers and the running service stay unchanged."
         elif plan.get("creationMatches") is None:
             view["impact"] = "Only the saved restart policy changes. Unresolved references prevent a creation hash comparison. Docker keeps its current policy until recreation."
         elif plan["fileChain"]=="Runtime file only":

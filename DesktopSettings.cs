@@ -490,7 +490,7 @@ partial class Dashboard {
         };
         return f;
     }
-    async void EditRegistryLimits() {
+    async void EditRegistryLimits(bool saved=false) {
         int token=generation;
         const string target="compose/wud/wud";
         environment.Enabled=false;
@@ -498,12 +498,16 @@ partial class Dashboard {
         try {
             var editor=(await Api("compose")).Map(target);
             if(IsDisposed || token!=generation) return;
-            if(editor.Yes("sourceChanged") || !editor.Map("observed").Keys.Any(k=>k.StartsWith("WUD_REGISTRY_"))) {
+            if((!saved && editor.Yes("sourceChanged")) || !editor.Map("observed").Keys.Any(k=>k.StartsWith("WUD_REGISTRY_"))) {
                 footer.Text="WUD settings unavailable or changed. Review the service in Compose.";
                 return;
             }
+            if(saved && editor.Map("fileValues").Count==0) {
+                footer.Text="No verified registry limits file. Review WUD in Compose.";
+                return;
+            }
             Filter();
-            Edit(new Entry{id=target,record=editor,cells=new[]{"WUD"}},"compose");
+            Edit(new Entry{id=target,record=editor,cells=new[]{"WUD"}},saved?"config":"compose");
         } catch(Exception ex) {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Cannot read WUD settings.";
         } finally { if(!IsDisposed && token==generation) Actions(); }
@@ -1824,8 +1828,9 @@ partial class Dashboard {
             impact="Applies immediately without restarting the container. Recreating it can restore the Compose policy.";
         } else if(route=="config") {
             if(n.Map("fileValues").Count==0) return null;
-            caption=ComposeName(r.id)+" · Base file";
+            caption=r.id=="compose/wud/wud"?"WUD · Saved registry limits":ComposeName(r.id)+" · Base file";
             impact="Saved values are selected. Changes take effect on recreation. Local drafts and running containers stay unchanged.";
+            if(r.id=="compose/wud/wud") impact="Applies after recreation. Higher concurrency can trigger rate limits. Schedules and triggers stay unchanged.";
             foreach(var p in n.Map("fileValues")) {
                 labels[p.Key]=LabelFor(p.Key)+"   ·   Docker "+n.Map("observed").Str(p.Key);
                 options[p.Key]=Sources.Map("Docker").Map("choices").Items(p.Key);
@@ -2982,12 +2987,15 @@ partial class Dashboard {
             changes.Columns[0].FillWeight=180;
             foreach(string key in plan.Map("after").Keys)
                 if(key=="restart") changes.Rows.Add("Restart policy",PolicyName(plan.Map("before").Str(key)),PolicyName(plan.Map("after").Str(key)),PolicyName(plan.Map("running").Str(key)));
-                else changes.Rows.Add(key,plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
+                else changes.Rows.Add(LabelFor(key),plan.Map("before").Str(key),plan.Map("after").Str(key),plan.Map("running").Str(key));
+            Fact(exact,"File",Path.GetFileName(plan.Str("path")));
             Fact(exact,"File order",plan.Str("fileChain"));
             Fact(exact,"Before SHA-256",plan.Str("sha256"));
             Fact(exact,"After SHA-256",plan.Str("proposed"));
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
-            impact=plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":
+            impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
+                "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
+                plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";

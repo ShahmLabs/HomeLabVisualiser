@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.236
+# Homelab Visualizer 0.237
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,9 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.237 preview
+WUD timeout incidents show the next scheduled attempt when Windows confirms it. Select **Check waits** from Overview or Incidents to compare the earlier timeout with current task states. **Open task** goes to the coordinator in Scheduled tasks. MCP update reports include the current schedule separately from past runs.
 
 ## 0.236 preview
 PhotoPrism now shows the indexing schedule and separate pixel limits for prebuilt and on-demand thumbnails. Edit existing values in the Compose file or stage a draft. Compare Docker with PhotoPrism configuration in Preferences before deployment. Settings in options.yml can override the environment.

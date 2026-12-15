@@ -1072,11 +1072,18 @@ PROBE_CHOICES = dict(interval=("15s","30s","45s","60s","90s","120s","180s","300s
                      retries=tuple(map(str,range(1,11))))
 
 
-def probe_values(check):
+MAPPED_PROBES = {"local-databases":"compose.yaml","private-dns":"private-dns.health.json",
+                 "rustdesk":"rustdesk.health.json","wud-events":"compose.health.yaml"}
+MAPPED_TIMINGS = dict(PROBE_CHOICES,interval=("10s",*PROBE_CHOICES["interval"]),
+                      timeout=("3s","5s","7s","10s","15s","20s","30s"),
+                      start_period=("10s","15s","20s","30s","40s","45s","60s","90s","120s","180s","300s"))
+
+
+def probe_values(check,options=PROBE_CHOICES):
     if not check.get("test") or check.get("disable") or type(check.get("retries"))!=int:
         raise ValueError
     result = {}
-    for key,choices in PROBE_CHOICES.items():
+    for key,choices in options.items():
         raw = str(check[key])
         value = raw.removesuffix("000000000ns")+"s" if raw.endswith("000000000ns") else raw
         if value not in choices:
@@ -1087,8 +1094,8 @@ def probe_values(check):
     return result
 
 
-def set_probe(check,values):
-    if (values.keys()!=PROBE_CHOICES.keys() or any(v not in PROBE_CHOICES[k] for k,v in values.items())
+def set_probe(check,values,options=PROBE_CHOICES):
+    if (values.keys()!=options.keys() or any(v not in options[k] for k,v in values.items())
             or int(values["timeout"][:-1])>int(values["interval"][:-1])):
         raise ValueError("Choose supported health timings with timeout no longer than the interval.")
     for key,value in values.items():
@@ -1235,31 +1242,40 @@ def dashboarr_policy(raw):
     return matches[0].decode().strip('"')
 
 
-def mapped_fields(text,service):
+def mapped_fields(text,service,*nested):
     import yaml
     try:
         node = yaml.compose(text,Loader=yaml.SafeLoader)
-        for key in ("services",service):
+        for key in ("services",service,*nested):
             node = {k.value:v for k,v in node.value}[key]
         return {k.value:v for k,v in node.value}
     except yaml.YAMLError:
         raise ValueError("Cannot locate literal service settings.") from None
 
 
-def mapped_memory(text,service,values):
+def mapped_values(text,service,values,options=None):
     doc = compose_document(text)
     spec = doc["services"][service]
-    before = {k:spec[k] for k in MEMORY_KEYS}
+    if options:
+        fields = mapped_fields(text,service,"healthcheck")
+        spec = spec["healthcheck"]
+        before = probe_values(spec,options)
+        updated = spec.copy()
+        set_probe(updated,values,options)
+    else:
+        fields = mapped_fields(text,service)
+        before = {k:spec[k] for k in MEMORY_KEYS}
+        updated = values
     if before==values:
-        raise ValueError("Memory limits already match.")
-    fields = mapped_fields(text,service)
-    for key in sorted(MEMORY_KEYS,key=lambda k:fields[k].start_mark.index,reverse=True):
+        raise ValueError("Settings already match.")
+    for key in sorted(before,key=lambda k:fields[k].start_mark.index,reverse=True):
         start,end = fields[key].start_mark.index,fields[key].end_mark.index
         raw = text[start:end]
-        if raw not in (before[key],json.dumps(before[key])):
+        if raw not in (str(spec[key]),json.dumps(spec[key])):
             raise ValueError
-        text = text[:start]+(json.dumps(values[key]) if raw.startswith('"') else values[key])+text[end:]
-    spec.update(values)
+        replacement = json.dumps(updated[key]) if raw.startswith('"') else str(updated[key])
+        text = text[:start]+replacement+text[end:]
+    spec.update(updated)
     if compose_document(text)!=doc:
         raise ValueError
     return before,text.encode()
@@ -1377,11 +1393,14 @@ def file_services(db,rows):
                 continue
             limits = {}
             memory_layers = []
+            probe_layers = []
             for i,path in enumerate(paths):
                 text,stamp = network.read_config(path)
                 doc = compose_document(text)
                 mapping.yaml_inputs(doc,project)
                 spec = doc["services"].get(service,{})
+                if "healthcheck" in spec:
+                    probe_layers.append((i,spec["healthcheck"]))
                 if spec.keys() & set(MEMORY_KEYS):
                     memory_layers.append((i,spec))
                 if name=="wud/wud":
@@ -1410,6 +1429,17 @@ def file_services(db,rows):
         item = services[target]
         if item.get("uid")==uid and item["owner"].get("files")==[str(p) for p in paths]:
             item.update(mappedPolicy=True,fileRestartPolicy=policy)
+            if len(probe_layers)==1 and project in MAPPED_PROBES:
+                index,check = probe_layers[0]
+                running = probe_schedule(row,allow_no_grace=True)
+                if (paths[index]==paths[0].with_name(MAPPED_PROBES[project]) and isinstance(check,dict)
+                        and running and running.keys()==check.keys() & MAPPED_TIMINGS.keys()):
+                    choices = {k:MAPPED_TIMINGS[k] for k in running}
+                    try:
+                        item.update(probeLayer=index,fileProbe=probe_values(check,choices),runningProbe=running,
+                                    probeChoices=choices,deployProbe=False)
+                    except (ValueError,KeyError):
+                        pass
             if (len(memory_layers)==1 and memory_layers[0][0]==(1 if project=="local-monitoring" else 0)
                     and not row[23] and not row[28] and
                     all(type(v)==int and v>0 and v%1048576==0 for v in row[20:22])):
@@ -1846,7 +1876,7 @@ def file_plan(db,draft,restore=None):
         draft = dict(target=target,values=restore["before"],source=current.get("source"),version=current.get("version",0))
     policy = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"restart"}
     memory = isinstance(draft.get("values"),dict) and draft["values"].keys()==set(MEMORY_KEYS)
-    probe = isinstance(draft.get("values"),dict) and draft["values"].keys()==PROBE_CHOICES.keys()
+    probe = isinstance(draft.get("values"),dict) and "interval" in draft["values"]
     port_map = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"portOverride"}
     alias = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"flareAlias"}
     target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe or port_map or alias else draft,services)
@@ -1860,8 +1890,13 @@ def file_plan(db,draft,restore=None):
             raise ValueError("The reviewed proxy map is unavailable.")
         row = next(r for r in rows if "container:"+r[0]==item["uid"])
         return proxy_map_plan(db,draft,item,row,restore)
+    mapped_probe = probe and "probeLayer" in item
     if probe:
+        if mapped_probe and draft.get("recreate"):
+            raise ValueError("Save the health timings for the next owner-managed recreation.")
         values = draft["values"]
+        if values.keys()!=(item["probeChoices"] if mapped_probe else PROBE_CHOICES).keys():
+            raise ValueError("Choose all configured health timings.")
     if memory:
         values = memory_limits(draft["values"],target)
     _,project,service = target.split("/")
@@ -1869,12 +1904,12 @@ def file_plan(db,draft,restore=None):
     mapped_policy = policy and item.get("mappedPolicy")
     mapped_memory_edit = memory and "memoryLayer" in item
     limits = target=="compose/wud/wud" and not policy and item.get("fileLayer")==2 and values.keys()<=item["fileValues"].keys()
-    mapped_edit = limits or mapped_policy or mapped_memory_edit
+    mapped_edit = limits or mapped_policy or mapped_memory_edit or mapped_probe
     proxy = target==PROXY and "fileRestartPolicy" in item
     if not proxy and not mapped_edit and not yaml_policy and not canonical_service(target,item.get("policy"),item["owner"]["state"]):
         raise ValueError("No verified canonical file writer for this service.")
     row = next(r for r in rows if "container:"+r[0]==item["uid"])
-    if probe and not probe_schedule(row):
+    if probe and not probe_schedule(row,allow_no_grace=mapped_probe):
         raise ValueError("Docker health timings are unavailable.")
     if memory and not all(v>0 and v%1048576==0 for v in row[20:22]):
         raise ValueError("Check the current Docker memory limits.")
@@ -1888,10 +1923,13 @@ def file_plan(db,draft,restore=None):
     last = control.latest(db,key)
     control.check_recovery(last,"set")
     paths = proxy_files(item) if proxy else [Path(p) for p in item["owner"]["files"]]
-    index = item["memoryLayer"] if mapped_memory_edit else item["fileLayer"] if limits else 0
+    index = (item["probeLayer"] if mapped_probe else item["memoryLayer"] if mapped_memory_edit else
+             item["fileLayer"] if limits else 0)
     path = paths[index]
     if proxy:
         expected = mapping.ROOTS[0]/"nginx-proxy-manager"/"compose.yaml"
+    elif mapped_probe:
+        expected = mapping.REVIEW_PROJECTS[project].with_name(MAPPED_PROBES[project])
     elif mapped_memory_edit:
         expected = mapping.REVIEW_PROJECTS[project]
         if index==1 and project=="local-monitoring":
@@ -1923,8 +1961,8 @@ def file_plan(db,draft,restore=None):
             model = mapping.project_config(project,paths[:3])
             hashes = mapping.project_config(project,paths[:3],hashes=True)
         elif mapped_edit:
-            if mapped_memory_edit:
-                before,candidate = mapped_memory(original.decode(),service,values)
+            if mapped_memory_edit or mapped_probe:
+                before,candidate = mapped_values(original.decode(),service,values,item["probeChoices"] if mapped_probe else None)
             elif limits:
                 before,candidate = wud_limits(original.decode(),values)
             else:
@@ -1947,6 +1985,8 @@ def file_plan(db,draft,restore=None):
         spec = model["services"][service]
         settings = spec["healthcheck"] if probe else spec if policy or memory else spec["environment"]
         def normalized(entries):
+            if mapped_probe:
+                return dict(entries,retries=int(entries["retries"]))
             if probe:
                 return compose_probe(entries)
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory and not mapped_memory_edit else entries
@@ -1980,7 +2020,7 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
-                running=(flare_alias(row,rows) if alias else probe_schedule(row) if probe else
+                running=(flare_alias(row,rows) if alias else probe_schedule(row,allow_no_grace=mapped_probe) if probe else
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if mapped_edit and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
@@ -2070,7 +2110,7 @@ def file_recovery(db,request):
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
     running = ({"httpProbe":"Absent"} if pocket else flare_alias(row,rows) if "flareAlias" in keys else
-               probe_schedule(row) if keys==PROBE_CHOICES.keys() else
+               probe_schedule(row,allow_no_grace="start_period" not in keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
                {k:item["observed"].get(k) for k in keys})

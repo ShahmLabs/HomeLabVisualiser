@@ -677,7 +677,7 @@ def read(db, docker, snapshot, variables_only=False):
                     for key,value in item.get("fileProbe",{}).items():
                         running = item["runningProbe"][key]
                         field("config","probes/"+target[8:],key,target.split("/")[-1],"Health check",
-                              item["owner"]["files"][0],"Save for later or replace this service now. Requests may fail during restart." if item["deployProbe"] else
+                              item["owner"]["files"][item.get("probeLayer",0)],"Save for later or replace this service now. Requests may fail during restart." if item["deployProbe"] else
                               "Timings apply on recreation. Longer intervals can delay detection.",
                               item,containerUid=item["uid"],stored=value,effective=running,choices=item["probeChoices"][key],canRecreate=item["deployProbe"],
                               status="Matches" if value==running else "File differs")

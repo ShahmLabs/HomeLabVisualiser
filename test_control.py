@@ -165,13 +165,24 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.wud_limits(text,values)
 
+    def test_mapped_probe_keeps_absent_grace_and_command(self):
+        body = ("services:\n  redis:\n    healthcheck:\n      test: [CMD, redis-cli, ping]\n"
+                "      interval: 10s\n      timeout: 5s\n      retries: 10  # keep\n")
+        values = dict(interval="30s",timeout="5s",retries="4")
+        options = {k:deployment.MAPPED_TIMINGS[k] for k in values}
+        old,changed = deployment.mapped_values(body,"redis",values,options)
+        self.assertEqual(changed,body.replace("10s","30s").replace("10  #","4  #").encode())
+        self.assertEqual(deployment.mapped_values(changed.decode(),"redis",old,options)[1],body.encode())
+        with self.assertRaises(ValueError):
+            deployment.mapped_values(body,"redis",dict(values,test="other"),options)
+
     def test_mapped_limits_preserve_sibling_and_literal_format(self):
         text = ('services:\r\n  web:\r\n    mem_limit: 256m\r\n  redis:\r\n'
                 '    memswap_limit: "512m"  # keep\r\n    mem_limit: 256m\r\n')
         values = dict(mem_limit="384m",memswap_limit="1024m")
-        old,changed = deployment.mapped_memory(text,"redis",values)
+        old,changed = deployment.mapped_values(text,"redis",values)
         self.assertEqual(changed,text.replace('"512m"','"1024m"').replace('keep\r\n    mem_limit: 256m','keep\r\n    mem_limit: 384m').encode())
-        self.assertEqual(deployment.mapped_memory(changed.decode(),"redis",old)[1],text.encode())
+        self.assertEqual(deployment.mapped_values(changed.decode(),"redis",old)[1],text.encode())
 
     def test_saved_restart_preserves_siblings_comments_and_unresolved_inputs(self):
         text = ("services:\r\n  postgres:\r\n    restart: always\r\n    environment:\r\n"

@@ -49,14 +49,16 @@ FORMAT += """,{{json .HostConfig.RestartPolicy.MaximumRetryCount}},{{json .HostC
 FORMAT += """,{{with (index .Config "Healthcheck")}}[{{json (index . "Interval")}},{{json (index . "Timeout")}},{{json (index . "StartPeriod")}},{{json (index . "Retries")}}]{{else}}null{{end}}"""
 
 
-def probe_schedule(row):
+def probe_schedule(row,*,allow_no_grace=False):
     if len(row)<=33 or not row[33]:
         return {}
     interval,timeout,grace,retries = row[33]
-    if not all(type(v)==int and v>0 and v%1000000000==0 for v in (interval,timeout,grace)) or not retries:
+    timings = dict(interval=interval,timeout=timeout)
+    if grace or not allow_no_grace:
+        timings["start_period"] = grace
+    if not all(type(v)==int and v>0 and v%1000000000==0 for v in timings.values()) or not retries:
         return {}
-    return dict(interval=f"{interval//1000000000}s",timeout=f"{timeout//1000000000}s",
-                start_period=f"{grace//1000000000}s",retries=str(retries))
+    return {**{k:f"{v//1000000000}s" for k,v in timings.items()},"retries":str(retries)}
 
 
 _script_analysis = {}

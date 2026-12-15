@@ -43,6 +43,10 @@ def initialize(db):
         CREATE TABLE IF NOT EXISTS hourly(
             hour INTEGER, uid TEXT, metric TEXT, total REAL, count INTEGER, PRIMARY KEY(hour,uid,metric)
         );
+        CREATE TABLE IF NOT EXISTS forecasts(
+            target INTEGER, uid TEXT, metric TEXT, issued REAL, estimate REAL, low REAL, high REAL, unit TEXT,
+            PRIMARY KEY(target,uid,metric)
+        );
         CREATE TABLE IF NOT EXISTS acknowledgments(
             incident INTEGER PRIMARY KEY, opened REAL, acknowledged REAL
         );
@@ -953,6 +957,30 @@ def trend(db, request):
     return dict(end=end, points=list(rows))
 
 
+def forecast_results(db, snapshot, estimates, now):
+    hour = int(now//3600)
+    db.execute("DELETE FROM forecasts WHERE issued<?",(now-86400,))
+    # Keep the first published estimate. A later refit is not the original prediction.
+    for name in ("Windows","Stats","WSL"):
+        source = snapshot["sources"].get(name,{})
+        if not fresh(snapshot,source) or source.get("reused"):
+            continue
+        ids = source.get("samples",{}) if name=="Stats" else source.get("nodes",{})
+        db.executemany("INSERT OR IGNORE INTO forecasts VALUES(?,?,?,?,?,?,?,?)",(
+            (p["target"]//3600,uid,key,now,p["estimate"],p["lower"],p["upper"],p["unit"])
+            for uid in ids for key,p in estimates.get(uid,{}).items()
+            if key!="backupBytes" and isinstance(p,dict) and p.get("end")==hour*3600 and "target" in p))
+    rows = db.execute("""SELECT f.uid,f.metric,target,issued,estimate,low,high,unit,h.total/h.count,h.count
+        FROM forecasts f JOIN hourly h ON h.hour=f.target AND h.uid=f.uid AND h.metric=f.metric
+        WHERE f.target<? AND h.count>=4 ORDER BY f.target DESC""",(hour,))
+    for uid,key,target,issued,estimate,low,high,unit,actual,count in rows:
+        results = estimates.setdefault(uid,{}).setdefault("forecastResults",{})
+        if key not in results:
+            results[key] = dict(issued=issued,target=target*3600,estimate=estimate,lower=low,upper=high,unit=unit,
+                                actual=round(actual,2),samples=count,error=round(abs(estimate-actual),2),
+                                withinInterval=low<=actual<=high)
+
+
 def forecast_alerts(db, snapshot, estimates):
     windows = snapshot["sources"].get("Windows",{})
     if not fresh(snapshot,windows):
@@ -986,6 +1014,7 @@ def history(db, snapshot=None):
     estimates = summaries(db,now)
     if snapshot is not None:
         with db:
+            forecast_results(db,snapshot,estimates,now)
             forecast_alerts(db,snapshot,estimates)
     trends = {}
     for uid, observed, cpu, memory in db.execute(

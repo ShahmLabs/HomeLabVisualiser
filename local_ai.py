@@ -406,8 +406,14 @@ def brief(snapshot, uid):
         if available and time.time()-3600<p.get("end",0)<=time.time() and "lower" in p:
             add(f"{label} six-hour projection from {p['hours']} hourly averages: {p['estimate']}% "
                 f"(approximate prediction interval {p['lower']} to {p['upper']}%).",
-                "Compare the forecast with current readings and the latest backtest before acting.",
+                "Compare the forecast with current readings and past errors before acting.",
                 "Hourly history","resources",p["end"])
+        result = history.get("forecastResults",{}).get(metric)
+        if available and result and result["issued"]<result["target"]<=time.time()-3600:
+            add(f"{label} recorded forecast: {result['estimate']}%, observed mean {result['actual']}% "
+                f"from {result['samples']} samples, absolute error {result['error']} percentage points.",
+                "Check the target hour and prediction interval. A single result cannot establish future accuracy.",
+                "Hourly history","resources",result["target"]+3600)
     if history.get("checks"):
         add(f"Passing health samples: {int(history['passing'])} of {int(history['checks'])}.",
             "Review gaps and the underlying checks. Sample share is not time-based uptime.")

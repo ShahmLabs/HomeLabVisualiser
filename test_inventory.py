@@ -1961,6 +1961,35 @@ class InventoryTests(unittest.TestCase):
         self.assertGreater(result["upper"],result["estimate"])
         self.assertNotIn("host:pc",summaries(self.db,31*3600))
 
+    def test_published_forecast_survives_refit_and_waits_for_complete_target_hour(self):
+        from monitoring import forecast_results, summaries
+        from unittest.mock import patch
+        uid = "host:pc"
+        self.db.executemany("INSERT INTO hourly VALUES(?,?,?,?,?)",
+            [(h,uid,"memory",10*(20+h),10) for h in range(24)])
+        now = 24*3600
+        source = dict(observed=now,nodes={uid:{}})
+        snap = dict(sources={"Windows":source})
+        estimates = summaries(self.db,now)
+        with patch("network.time.time",return_value=now):
+            forecast_results(self.db,snap,estimates,now)
+            estimates[uid]["memory"]["estimate"] = 75
+            forecast_results(self.db,snap,estimates,now+1)
+        self.db.execute("INSERT INTO hourly VALUES(29,?,'memory',550,10)",(uid,))
+        results = {}
+        forecast_results(self.db,snap,results,30*3600-1)
+        self.assertFalse(results)
+        forecast_results(self.db,snap,results,30*3600)
+        check = results[uid]["forecastResults"]["memory"]
+        self.assertEqual((check["estimate"],check["actual"],check["error"],check["withinInterval"]),(49,55,6,False))
+        import local_ai
+        source.update(observed=30*3600,nodes={uid:dict(kind="host")},edges=[])
+        with patch("network.time.time",return_value=30*3600):
+            brief = local_ai.brief(dict(snap,summaries=results,incidents=[]),uid)
+            self.assertIn("absolute error 6",str(brief["facts"]))
+        forecast_results(self.db,snap,{},now+86401)
+        self.assertFalse(self.db.execute("SELECT 1 FROM forecasts").fetchone())
+
     def test_forecast_warning_uses_lower_bound_hysteresis_and_cooldown(self):
         import time
         from monitoring import forecast_alerts

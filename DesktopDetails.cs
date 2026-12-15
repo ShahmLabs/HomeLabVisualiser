@@ -552,8 +552,13 @@ partial class Dashboard {
         }
     }
 
+    static string ForecastValue(Obj metric,double n) {
+        return metric.Str("unit")=="percent"?n.ToString("0.##")+"%":
+            metric.Str("unit")=="bytes/s"?(n/1024).ToString("N1")+" KiB/s":Capacity(n);
+    }
     void ForecastPage(Form f,string id) {
         var data=snapshot.Map("summaries").Map(id);
+        var results=data.Map("forecastResults");
         var labels=new Dictionary<string,string>{{"used","Disk used"},{"memory","Memory"},{"gpu","GPU activity"},
             {"download","Download"},{"upload","Upload"},{"inventoryBytes","Inventory DB"},{"backupBytes","One recovery copy"},
             {"allocatedBytes","Allocated space"}};
@@ -566,18 +571,28 @@ partial class Dashboard {
                 Fact(table,"Target hour",When(p.Get("target"))+"    ·    Six hours ahead");
                 Fact(table,"Method","Linear trend of hourly averages    ·    Approx. 95% prediction interval");
             }
-            Func<double,string> value=n=>p.Str("unit")=="percent"?n.ToString("0.##")+"%":
-                p.Str("unit")=="bytes/s"?(n/1024).ToString("N1")+" KiB/s":Capacity(n);
+            Func<double,string> value=n=>ForecastValue(p,n);
             string detail=value(p.Num("estimate"))+"    ·    "+value(p.Num("lower"))+" – "+value(p.Num("upper"));
             if(label.Key=="backupBytes") detail+="    ·    Inventory size plus 4 KiB";
             Fact(table,label.Value,detail);
             if(label.Key=="backupBytes") continue;
             Fact(table,"History",When(p.Get("start"))+" – "+When(p.Get("end"))+"\n"+
                 p.Str("hours")+" hourly averages    ·    "+p.Num("samples").ToString("N0")+" samples");
+            if(results.ContainsKey(label.Key)) continue;
             var test=p.Map("backtest");
             if(test.Count>0) Fact(table,"Backtest",When(test.Get("target"))+"    ·    Estimated "+value(test.Num("estimate"))+
                 "    ·    Observed "+value(test.Num("actual"))+"\nAbsolute error    "+
                 (p.Str("unit")=="percent"?test.Str("error")+" percentage points":value(test.Num("error"))));
+        }
+        foreach(var label in labels) {
+            var r=results.Map(label.Key);
+            if(r.Count==0) continue;
+            if(table==null) table=DetailPage(f,"Forecast");
+            Func<double,string> value=n=>ForecastValue(r,n);
+            Fact(table,label.Value+" · Result","Issued "+When(r.Get("issued"))+" for "+When(r.Get("target"))+
+                "\nPredicted "+value(r.Num("estimate"))+"    ·    Observed "+value(r.Num("actual"))+" ("+r.Str("samples")+" samples)"+
+                "\nAbsolute error "+(r.Str("unit")=="percent"?r.Str("error")+" percentage points":value(r.Num("error")))+
+                "    ·    "+(r.Yes("withinInterval")?"Inside":"Outside")+" "+value(r.Num("lower"))+" – "+value(r.Num("upper")));
         }
     }
 

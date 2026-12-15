@@ -1353,7 +1353,7 @@ def homelab_pocketrisu_backup(disk: str, action: Literal["preview","check"]="che
 
 @mcp.tool(annotations=LOCAL)
 def homelab_check_pocketrisu(component_id: str) -> dict[str,Any]:
-    """Check local-pocketrisu using its current ID from homelab_components. Status covers hashes and SQLite checks. Startup separately checks the pinned app on a matching memory copy with networking disabled. No durable backup, login or live restore."""
+    """Check local-pocketrisu using its current ID from homelab_components. Status covers hashes and SQLite checks. Startup checks a memory copy offline. backup compares this snapshot to the newest verified encrypted copy and checks its checksum. For Save differs, preview a new copy with homelab_pocketrisu_backup on backup.disk. No login, restore or backup write."""
     for uid,node in api("topology")["sources"].get("Docker",{}).get("nodes",{}).items():
         if node["kind"]=="container" and node["name"]=="local-pocketrisu" and reference(uid)==component_id:
             return api("compose/check-save",dict(uid=uid))

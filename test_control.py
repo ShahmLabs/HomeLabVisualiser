@@ -959,6 +959,15 @@ class ComposeOverrides(unittest.TestCase):
         self.run.return_value.returncode = 1
         self.assertEqual(compose.pocketrisu_backups(self.row),dict(saveVolume=True,storage="Unknown",restore="Unverified"))
 
+    def test_pocketrisu_script_pair_is_pinned_to_the_reviewed_image(self):
+        image = compose.POCKET_CURRENT_IMAGE
+        scripts = list(compose.POCKET_UPDATED_SCRIPTS)
+        self.assertEqual(compose.reviewed_scripts(image,scripts),scripts)
+        with self.assertRaises(ValueError):
+            compose.reviewed_scripts(next(key for key in compose.POCKETRISU_IMAGES if key!=image),scripts)
+        with self.assertRaises(ValueError):
+            compose.reviewed_scripts(image,[scripts[0],"f"*64])
+
     def test_pocketrisu_review_checks_both_scripts_and_rejects_changed_inputs(self):
         names = ("scene-memory.cjs","webview-scroll.cjs")
         folder = compose.REVIEW_PROJECTS["pocketrisu"].parent
@@ -993,7 +1002,7 @@ class ComposeOverrides(unittest.TestCase):
             self.assertIn("--network=none",args)
             self.assertIn("--read-only",args)
             self.assertIn("--rm",args)
-            checked = dict(files=12,bytes=4096,databases=4,manifest="a"*64)
+            checked = dict(files=12,bytes=4096,databases=4,manifest="a"*64,scripts=list(compose.POCKETRISU_IMAGES[self.row[2]]))
             for marker,expected in ((b"Verified","Passed"),(b"","Unverified")):
                 self.run.side_effect = [SimpleNamespace(returncode=0,stdout=json.dumps(checked)),
                                         SimpleNamespace(returncode=0,stdout=marker)]

@@ -776,7 +776,8 @@ class Handler(BaseHTTPRequestHandler):
                     if result["model"].get("aliasChanges"):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/check-save":
-                    result = compose.check_save_volume(request,PROBES["Docker"])
+                    result = compose.check_save_volume(request,PROBES["Docker"],
+                        lambda live,image: verification.pocket_coverage(db,ROOT,live,image))
                 elif self.path == "/api/compose/save-backup":
                     result = verification.pocket_backup(db,ROOT,request,PROBES["Docker"])
                 elif self.path == "/api/compose/preview":

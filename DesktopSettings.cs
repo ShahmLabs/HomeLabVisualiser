@@ -2852,10 +2852,15 @@ partial class Dashboard {
             default: return "Could not verify the Compose hash with the project .env.";
         }
     }
-    async Task CheckPocketSave(Form sheet,Table summary,Obj report,Button volume,Button recheck,Button copy) {
-        volume.Enabled=recheck.Enabled=copy.Enabled=false;
+    async Task CheckPocketSave(Form sheet,Table summary,Obj report,Button volume,Button recheck,Button copy,Button write) {
+        volume.Enabled=recheck.Enabled=copy.Enabled=write.Enabled=false;
+        volume.Tag=null;
+        volume.Text="Save data ▾";
         var context=sheet.Controls["Context"];
         var evidence=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Save data").Cells[1];
+        var coverage=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Backup coverage").Cells[1];
+        coverage.Value="Checking latest verified copy…";
+        coverage.Style.ForeColor=Ink;
         evidence.Value="Named volume    ·    Restore unverified";
         context.Text="Checking databases and starting an offline copy in memory…";
         try {
@@ -2864,16 +2869,28 @@ partial class Dashboard {
             string detail=result.Str("status")=="Passed"
                 ?result.Str("files")+" files verified    ·    "+Capacity(result.Get("bytes"))+"    ·    "+result.Str("databases")+" databases passed"
                 :result.Str("status")+"    ·    Check for active writes and retry.";
-            context.Text=detail;
+            var backup=result.Map("backup");
+            string state=backup.Str("status","Unverified");
+            bool update=state=="Save differs" || state=="Image differs" || state=="Scripts differ";
+            if(update) { volume.Tag=backup.Str("disk"); volume.Text="Backups ▾"; }
+            coverage.Value=(state=="Matches"?"Save matches":state=="Save differs"?
+                (backup.Yes("scriptsMatch")?"Live save differs":"Save and scripts differ"):state)+
+                (backup.ContainsKey("saved")?"    ·    "+When(backup.Get("saved")):"")+
+                (backup.Str("checksum")=="Passed"?"    ·    Checksum passed":"");
+            if(state!="Matches") coverage.Style.ForeColor=Amber;
+            context.Text=update?"Live data differs. Choose Backups → Update copy.":detail;
             evidence.Value=(result.Str("startup")=="Passed"?"Offline startup passed":"Startup unverified")+"    ·    "+
-                When(result.Get("checked"))+"    ·    No backup created";
+                When(result.Get("checked"))+(update?"    ·    "+detail:"");
         } catch(Exception ex) {
-            if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Save volume check unavailable.";
+            if(!sheet.IsDisposed) {
+                coverage.Value="Unverified";
+                context.Text=ex is ApiError?ex.Message:"Save volume check unavailable.";
+            }
         } finally {
-            if(!sheet.IsDisposed) volume.Enabled=recheck.Enabled=copy.Enabled=true;
+            if(!sheet.IsDisposed) volume.Enabled=recheck.Enabled=copy.Enabled=write.Enabled=true;
         }
     }
-    async void PocketBackup(Form sheet,string uid,bool check,string disk="") {
+    async void PocketBackup(Form sheet,string uid,bool check,string disk="",Action saved=null) {
         var context=sheet.Controls["Context"];
         string original=context.Text;
         sheet.Enabled=false;
@@ -2889,7 +2906,7 @@ partial class Dashboard {
                     context.Text=original;
                     var menu=new ContextMenuStrip {Font=TextFont};
                     foreach(var d in disks) menu.Items.Add(d.Str("drive")+"   Disk "+d.Str("disk"),null,
-                        delegate { PocketBackup(sheet,uid,check,d.Str("id")); });
+                        delegate { PocketBackup(sheet,uid,check,d.Str("id"),saved); });
                     menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
                     menu.Show(Cursor.Position);
                     return;
@@ -2911,6 +2928,7 @@ partial class Dashboard {
                 if(sheet.IsDisposed) return;
                 if(result.Str("outcome")!="Verified") { context.Text="Recovery required. Check History and the recovery folder."; return; }
             }
+            if(!check && saved!=null) saved();
             context.Text=check?"Offline startup: "+result.Str("startup")+"   ·   Docker probe: "+result.Str("dockerProbe"):
                 "Offline restore passed   ·   "+result.Str("name");
         } catch(Exception ex) {
@@ -2971,6 +2989,7 @@ partial class Dashboard {
         Obj report=null;
         EventHandler refresh=async delegate(object sender,EventArgs args) {
             recheck.Enabled=copy.Enabled=template.Enabled=save.Visible=volume.Visible=write.Visible=false;
+            volume.Text="Save data ▾"; volume.Tag=null;
             copy.Text="Copy review";
             foreach(var table in sheet.Controls.OfType<Table>()) table.Rows.Clear();
             try {
@@ -2997,6 +3016,7 @@ partial class Dashboard {
                     if(report.Get("probeDraft")!=null) show("HTTP probe",report.Yes("probeEditable")?
                         "Save the check now. It runs every 60 s after recreation.":"Every 60 s after deployment. Export for owner review. Requires recreation.");
                 }
+                if(storage.Count>0) show("Backup coverage","Select Save data → Check live copy");
                 if(!report.Yes("readOnly") && model.Get("changed")!=null) {
                     var changed=model.Items("changed");
                     show("Draft",changed.Length==0?"No changes to mapped preferences":"Changes "+Val(changed)+" for this service only");
@@ -3143,10 +3163,18 @@ partial class Dashboard {
         sheet.Shown+=refresh; recheck.Click+=refresh;
         volume.Click+=delegate {
             var menu=new ContextMenuStrip {Font=TextFont};
-            menu.Items.Add("Check live copy").Click+=async delegate {
-                await CheckPocketSave(sheet,summary,report,volume,recheck,copy);
+            Action saved=delegate {
+                volume.Tag=null; volume.Text="Save data ▾";
+                var cell=summary.Rows.Cast<DataGridViewRow>().First(r=>Convert.ToString(r.Cells[0].Value)=="Backup coverage").Cells[1];
+                cell.Value="Copy verified. Check live copy to compare again."; cell.Style.ForeColor=Ink;
             };
-            menu.Items.Add("Back up to disk…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),false); };
+            if(volume.Tag is string) menu.Items.Add("Update copy…").Click+=delegate {
+                PocketBackup(sheet,report.Str("uid"),false,(string)volume.Tag,saved);
+            };
+            menu.Items.Add("Check live copy").Click+=async delegate {
+                await CheckPocketSave(sheet,summary,report,volume,recheck,copy,write);
+            };
+            menu.Items.Add("Back up to disk…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),false,"",saved); };
             menu.Items.Add("Verify saved backup…").Click+=delegate { PocketBackup(sheet,report.Str("uid"),true); };
             menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
             menu.Show(volume,0,volume.Height);

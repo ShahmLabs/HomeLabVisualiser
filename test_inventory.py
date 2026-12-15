@@ -1074,7 +1074,7 @@ class InventoryTests(unittest.TestCase):
         import verification
         folder = Path(self.enterContext(TemporaryDirectory())).resolve()
         disk = dict(folder=str(folder),disk=1,dockerDisk=0,id="test",free=1024**3)
-        info = dict(files=7,databases=4,bytes=4096,manifest="a"*64)
+        info = dict(files=7,databases=4,bytes=4096,manifest="a"*64,scripts=["b"*64,"c"*64])
         self.enterContext(patch("verification.recovery_disk",return_value=disk))
         self.enterContext(patch("deployment.check_locks"))
         self.enterContext(patch("compose.pocketrisu_source",return_value=["id","name","image"]+[None]*12))
@@ -1088,11 +1088,15 @@ class InventoryTests(unittest.TestCase):
         first = preview("pocketrisu-20261215T000001Z.risu")
         self.assertFalse(list(folder.iterdir()))
         self.assertEqual(backup("store",**first)["outcome"],"Verified")
+        def coverage():
+            return verification.pocket_coverage(self.db,folder,info,"image")["status"]
+        self.assertEqual(coverage(),"Matches")
         saved = folder/first["plan"]["name"]
         self.assertNotIn(b"private archive",saved.read_bytes())
-        startup.assert_called_once_with("image","a"*64,b"private archive")
+        startup.assert_called_once_with("image","a"*64,b"private archive",scripts=info["scripts"])
         second = preview("pocketrisu-20261215T000002Z.risu")
         info["manifest"] = "b"*64
+        self.assertEqual(coverage(),"Save differs")
         with self.assertRaises(ValueError):
             backup("store",**second)
         third = preview("pocketrisu-20261215T000003Z.risu")
@@ -1103,6 +1107,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(backup("store",**fourth)["outcome"],"Recovery required")
         startup.side_effect = None
         self.assertEqual(backup("check")["name"],third["plan"]["name"])
+        (folder/third["plan"]["name"]).write_bytes(b"corrupt")
+        self.assertEqual(coverage(),"Unverified")
 
     def test_backup_limits_preserve_existing_archives_and_restore_from_history(self):
         from pathlib import Path

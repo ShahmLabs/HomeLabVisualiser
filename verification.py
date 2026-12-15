@@ -373,6 +373,34 @@ def pocket_read(path):
     return path.read_bytes()
 
 
+def pocket_coverage(db,root,live,image):
+    """Compare this save snapshot to the newest verified copy without exposing file names or live hashes."""
+    record = db.execute("""SELECT id,finished,plan FROM control_changes
+        WHERE target LIKE 'recovery/pocketrisu/%' AND outcome='Verified' ORDER BY id DESC LIMIT 1""").fetchone()
+    if not record:
+        return dict(status="No verified copy")
+    result = dict(status="Unverified",receipt=record[0],saved=record[1])
+    try:
+        old = json.loads(record[2])
+        disk = pocket_disk(root,old["disk"])
+        if disk["folder"]!=old["folder"] or disk["disk"]!=old["destinationDisk"]:
+            return result
+        path = Path(disk["folder"])/old["after"]
+        if path.parent!=Path(disk["folder"]) or hashlib.sha256(pocket_read(path)).hexdigest()!=old["sha256"]:
+            return result
+        result.update(disk=old["disk"],files=old["files"],bytes=old["bytes"],checksum="Passed")
+        if old["image"]!=image:
+            result["status"] = "Image differs"
+        elif re.fullmatch("[a-f0-9]{64}",live.get("manifest","")):
+            previous = old.get("scripts",list(compose.POCKETRISU_IMAGES.get(image,())))
+            result["scriptsMatch"] = previous==live.get("scripts")
+            result["status"] = ("Save differs" if live["manifest"]!=old["manifest"] else
+                                "Matches" if result["scriptsMatch"] else "Scripts differ")
+    except (ValueError,OSError,KeyError,TypeError):
+        pass
+    return result
+
+
 def pocket_backup(db,root,request,docker):
     action = request.get("action")
     if action not in ("plan","store","check") or not control.LOCK.acquire(blocking=False):
@@ -398,7 +426,7 @@ def pocket_backup(db,root,request,docker):
         if action=="check":
             if not old:
                 raise ValueError("No verified PocketRisu copy on this disk.")
-            compose.rehearse_save(old["image"],old["manifest"],pocket_crypt(sealed,decrypt=True),probe=True)
+            compose.rehearse_save(old["image"],old["manifest"],pocket_crypt(sealed,decrypt=True),probe=True,scripts=old.get("scripts"))
             return dict(name=previous.name,sha256=old["sha256"],startup="Passed",dockerProbe="Passed",checked=time.time())
         if disk["free"]<300*1024**2:
             raise ValueError("Keep at least 300 MiB free for the new copy.")
@@ -448,7 +476,7 @@ def pocket_backup(db,root,request,docker):
             saved = pocket_read(path)
             if saved!=encrypted:
                 raise ValueError
-            compose.rehearse_save(row[2],info["manifest"],pocket_crypt(saved,decrypt=True))
+            compose.rehearse_save(row[2],info["manifest"],pocket_crypt(saved,decrypt=True),scripts=info["scripts"])
             if previous:
                 pocket_disk(root,plan["disk"])
                 if (hashlib.sha256(pocket_read(previous)).hexdigest()!=plan["replace"][0]["sha256"]

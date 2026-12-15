@@ -66,13 +66,17 @@ def check(archive):
                 raise ValueError
     if len(databases)!=4 or inventory()!=(entries,size):
         return "Unverified"
+    scripts = []
+    for name in ("webview-scroll.cjs","scene-memory.cjs"):
+        script = Path("/app")/name
+        if not stat.S_ISREG(script.lstat().st_mode) or script.stat().st_size>256*1024:
+            raise ValueError
+        scripts.append(hashlib.sha256(script.read_bytes()).hexdigest())
     if archive is not None:
         # Save the exact hashed files before SQLite rebuilds shared memory.
         with tarfile.open(fileobj=archive,mode="w:gz",compresslevel=1) as out:
             for name in ("webview-scroll.cjs","scene-memory.cjs"):
                 script = Path("/app")/name
-                if not stat.S_ISREG(script.lstat().st_mode) or script.stat().st_size>256*1024:
-                    raise ValueError
                 out.add(script,arcname=name,recursive=False)
             for path in entries:
                 out.add(path,arcname="save/"+str(path),recursive=False)
@@ -91,7 +95,7 @@ def check(archive):
     for name,digest in sorted((bytes(path),digest) for path,digest in entries.items()):
         manifest.update(name+b"\0"+(digest or b""))
     return dict(files=sum(v is not None for v in entries.values()),bytes=size,databases=len(databases),
-                manifest=manifest.hexdigest())
+                manifest=manifest.hexdigest(),scripts=scripts)
 
 
 if __name__=="__main__":

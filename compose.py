@@ -20,14 +20,19 @@ from settings import sign
 
 MAP = Path("D:/Docker/Maintenance/Canonical-Docker-Deploy/deployment-map.json")
 # Reviewed webview-scroll and scene-memory scripts, in startup order.
+POCKET_CURRENT_IMAGE = "sha256:8fbceeae3ebf342f918af8917e93ae79071a42095cfb4b226f48f3c63ca6f072"
 POCKETRISU_IMAGES = {
     "sha256:7709b3f2300ddd17ef79e079aae99117a4efefd08230a3a18879b8e083ed03ee": (
         "fddcf8630f3dc1d7ae01b04e96192cb1a88d0ebd40b4e529c53639f95af5a25f",
         "0065bafa541406fa4ed8c6cd9c1428c8a76cb846007bacaa64ce6ace8cf52cec"),
-    "sha256:8fbceeae3ebf342f918af8917e93ae79071a42095cfb4b226f48f3c63ca6f072": (
+    POCKET_CURRENT_IMAGE: (
         "0e8a9c18169c8d29cb2f05197fd4123af1b389b42f3ec09fb1e9b543cd69b7a2",
         "c2adeb88f4f8dd8b52d2b81ec6fad35a4ebe4cb8cae308c83def3866ad688343"),
 }
+POCKET_UPDATED_SCRIPTS = (
+    POCKETRISU_IMAGES[POCKET_CURRENT_IMAGE][0],
+    "cc70230c40e38acc27ba326bb1aa8c16bc88b82d8f256db77bea182642e7edba",
+)
 YAML_STACKS = {"local-proxy":"nginx-proxy-manager","local-webui":"open-webui","whispersubs-worker":"whispersubs-worker"}
 REVIEW_PROJECTS = {
     "dashboarr": ROOTS[0]/"dashboarr"/"compose.yaml",
@@ -768,6 +773,14 @@ POCKET_FILE = "bf553c60e62218224838997638eec8bd728643697ac99ab6f60c9cf77c77740c"
 POCKET_CHECK = dict(test=["CMD",*POCKET_PROBE],**PROBE_TIMING)
 
 
+def reviewed_scripts(image,scripts):
+    original = POCKETRISU_IMAGES.get(image)
+    if original and isinstance(scripts,list) and (tuple(scripts)==original or
+            image==POCKET_CURRENT_IMAGE and tuple(scripts)==POCKET_UPDATED_SCRIPTS):
+        return scripts
+    raise ValueError("The mounted PocketRisu scripts need review before backup or startup.")
+
+
 def save_archive(row):
     args = isolated_checker()+["--volumes-from",row[0]+":ro",CHECK_IMAGE,"python","-IB","-","archive"]
     run = subprocess.run(args,input=Path(__file__).with_name("check_pocketrisu.py").read_bytes(),
@@ -778,12 +791,15 @@ def save_archive(row):
     result = json.loads(header)
     if result["databases"]!=4 or not re.fullmatch("[a-f0-9]{64}",result["manifest"]):
         raise ValueError("Save manifest unavailable.")
+    reviewed_scripts(row[2],result.get("scripts"))
     return result,archive
 
 
-def rehearse_save(image,manifest,archive,*,probe=False):
+def rehearse_save(image,manifest,archive,*,probe=False,scripts=None):
     if image not in POCKETRISU_IMAGES or not re.fullmatch("[a-f0-9]{64}",manifest):
         raise ValueError("Unrecognized recovery image or manifest.")
+    # Earlier verified backups used the original pinned pair for this image.
+    hashes = POCKETRISU_IMAGES[image] if scripts is None else reviewed_scripts(image,scripts)
     script = Path(__file__).with_name("check_pocketrisu.cjs").read_text(encoding="utf-8")
     args = isolated_checker(create=probe)
     if probe:
@@ -791,7 +807,7 @@ def rehearse_save(image,manifest,archive,*,probe=False):
         for key,value in PROBE_TIMING.items():
             args += ["--health-"+key.replace("_","-"),str(value)]
     args += ["--entrypoint","/usr/bin/timeout",image,"-s","KILL","52" if probe else "42",
-             "node","-e",script,"recovery",manifest,*POCKETRISU_IMAGES[image]]
+             "node","-e",script,"recovery",manifest,*hashes]
     docker = [DOCKER,"--context","desktop-linux","container"]
     cid = None
     def command(args):
@@ -817,7 +833,7 @@ def rehearse_save(image,manifest,archive,*,probe=False):
             command(docker+["rm","-f",cid])
 
 
-def check_save_volume(request,docker):
+def check_save_volume(request,docker,coverage=None):
     if set(request)!={"uid"} or not VOLUME_CHECK.acquire(blocking=False):
         raise ValueError("Select one container and wait for any active volume check.")
     try:
@@ -835,17 +851,20 @@ def check_save_volume(request,docker):
         if isinstance(result,dict) and re.fullmatch("[a-f0-9]{64}",str(result.get("manifest"))):
             try:
                 run = subprocess.run(command+["--entrypoint","/usr/bin/timeout",row[2],"-s","KILL","30",
-                    "node","-",result["manifest"],*POCKETRISU_IMAGES[row[2]]],input=Path(__file__).with_name("check_pocketrisu.cjs").read_bytes(),
+                    "node","-",result["manifest"],*reviewed_scripts(row[2],result.get("scripts"))],input=Path(__file__).with_name("check_pocketrisu.cjs").read_bytes(),
                     capture_output=True,timeout=38,creationflags=subprocess.CREATE_NO_WINDOW)
                 if not run.returncode and run.stdout==b"Verified":
                     startup = "Passed"
-            except (OSError,subprocess.SubprocessError):
+            except (OSError,ValueError,subprocess.SubprocessError):
                 pass
         if not any(r[0]==row[0] and r[4]=="running" and r[13:15]==row[13:15] for r in docker()):
             raise ValueError("PocketRisu changed during verification. Review again.")
         if not isinstance(result,dict) or any(type(result.get(k)) is not int for k in ("files","bytes","databases")):
             return dict(status="Database check failed" if result=="Database check failed" else "Unverified",checked=time.time())
-        return dict(status="Passed",startup=startup,checked=time.time(),files=result["files"],bytes=result["bytes"],databases=result["databases"])
+        report = dict(status="Passed",startup=startup,checked=time.time(),files=result["files"],bytes=result["bytes"],databases=result["databases"])
+        if coverage:
+            report["backup"] = coverage(result,row[2])
+        return report
     finally:
         VOLUME_CHECK.release()
 

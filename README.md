@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.185
+# Homelab Visualizer 0.186
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -348,6 +348,10 @@ Use **homelab_components** with kind `dns` or `proxy`, then pass the ID to **hom
 Mappings require matching Docker mounts and a unique alias or DNS name on a shared network. Host targets, unavailable sources and ambiguous matches remain unresolved. Select the collector count to see timestamps, errors and Windows TCP state totals. Filter by listener, interface or route to see binding scopes, process links, local addresses, active routes and counters. Interface throughput is a mean over successive observations when counters did not reset. Same-binding edges indicate matching addresses and ports only. Full exports include private network metadata.
 
 ## Windows automation and WSL
+
+In **Operations → Task verification**, open **HEVC Unattended Coordinator → Timeline**. The latest recognized HEVC log message has its own timestamp alongside scheduler events. A maintenance pause can end with a zero exit code. A staging check can refer to a previous commit. Neither proves a new encode. MCP returns the same message in `homelab_task_runs` as `hevcLog`.
+
+The collector retains up to 20 scheduler events for this task separately. It requires one RunOnce log within ten seconds of a recorded start and checks the filename, process ID in the header and expected script. This is a time match. Only known labels and timestamps from the last 64 KiB are shown. Missing or ambiguous evidence leaves the scheduler record alone.
 
 For **SHAHM Maintenance - Updates**, open **Operations → Task verification → Packages** or inspect the current incident. When the task is present, the collector also reads up to 20 scheduler events for it at startup, hourly and after event gaps. These stay separate from the busy general event stream. Select a retained run to compare failed WinGet targets with the current account’s portable package registrations. Hover over **User install** for the version before the attempt and the observation time. A dash indicates unavailable evidence. A matching version does not prove which installer changed it. MCP exposes `previous`, `target` and `userVersion` when available in `upgradeFailures` on each `homelab_task_runs` row. The collector checks local Updates reports up to 128 KiB created in the first seconds of the run. Attribution requires a unique match by time and a matching failure total. Missing evidence leaves the scheduler result alone. An elevation conflict requires a standard user session for user-scoped packages.
 

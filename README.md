@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.282
+# Homelab Visualizer 0.283
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -589,7 +589,7 @@ services:
 
 **Review file** checks the current service and Compose layers and previews a change to the registered file. The picker only reads the input document. The service keeps running. **Review recreation** also previews replacing a supported media container. Check the target, changes and interruption before approving. History can restore a verified change while its identity and file checks still match.
 
-For mapped projects, **From service** fills in the supported settings. Edit restart policy, both memory limits, health timings or WUD registry limits. Unchanged groups are skipped. **Review file** lists the files affected. The app saves them together in one Windows transaction, verifies the combined Compose configuration and leaves Docker running. History restores them together. Only services in the same project with the same ordered file list can share a save.
+For mapped projects, **From service** fills in the supported settings. Edit restart policy, both memory limits, health timings or WUD registry limits. Unchanged groups are skipped. Grouped reviews show changed values and any differences from Docker. **Review file** lists the files affected. The app saves them together in one Windows transaction, verifies the combined Compose configuration and leaves Docker running. History restores them together. Only services in the same project with the same ordered file list can share a save.
 
 For canonical projects, use supported literal environment preferences, health timings with integer retries, a restart policy on its own, or both `mem_limit` and `memswap_limit`. Quote string values including `"no"`. Only the four supported media applications can combine environment and timing changes or request recreation. For a shared save, include two to six services from `unowned-services` or `standalone-migration` that use the same canonical file and override order. Each must have an actual change. Review the full list and type the project name. History restores the group together while all service identities and files match. Choose **Review recreation** for a direct deployment of Sonarr, Radarr, Lidarr or Prowlarr together. The listed order controls replacement. Each service needs a recent verified backup and must pass health checks before continuing. On failure the app attempts to restore the file and reverse the attempted replacements. After a timeout, review History for pending services. Deploy previously saved changes individually. Image changes, commands, external inputs and unsupported fields are rejected. MCP uses `homelab_preview_existing_service(override, recreate=False)` with the same checks.
 

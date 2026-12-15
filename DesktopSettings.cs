@@ -2477,7 +2477,7 @@ partial class Dashboard {
         sheet.Enabled=false;
         try {
             if(disk=="") {
-                context.Text="Checking recovery disks…";
+                context.Text="Checking recovery disksâ€¦";
                 var disks=(await Api("backups",new {action="disks"})).Rows("disks")
                     .Where(d=>d.Get("dockerDisk")!=null && d.Str("disk")!=d.Str("dockerDisk") && Directory.Exists(d.Str("folder"))).ToArray();
                 if(sheet.IsDisposed) return;
@@ -2495,7 +2495,7 @@ partial class Dashboard {
                 disk=disks[0].Str("id");
             }
             const string route="compose/save-backup";
-            context.Text=check?"Starting the encrypted copy offline…":"Checking the live save and estimating backup size…";
+            context.Text=check?"Checking offline startup and Docker healthâ€¦":"Checking the live save and estimating backup sizeâ€¦";
             var result=await Api(route,new {action=check?"check":"plan",disk,uid});
             if(sheet.IsDisposed) return;
             if(!check) {
@@ -2504,12 +2504,13 @@ partial class Dashboard {
                     if(review.ShowDialog(sheet)!=DialogResult.OK) { context.Text=original; return; }
                 }
                 sheet.Enabled=false;
-                context.Text="Encrypting and verifying offline startup…";
+                context.Text="Encrypting and verifying offline startupâ€¦";
                 result=await Api(route,new {action="store",disk,plan=result.Map("plan"),fingerprint=result.Str("fingerprint")});
                 if(sheet.IsDisposed) return;
                 if(result.Str("outcome")!="Verified") { context.Text="Recovery required. Check History and the recovery folder."; return; }
             }
-            context.Text="Offline restore passed   ·   "+result.Str("name");
+            context.Text=check?"Offline startup: "+result.Str("startup")+"   Â·   Docker probe: "+result.Str("dockerProbe"):
+                "Offline restore passed   Â·   "+result.Str("name");
         } catch(Exception ex) {
             if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Check History and the recovery disk before retrying.";
         } finally { if(!sheet.IsDisposed) sheet.Enabled=true; }
@@ -2633,7 +2634,7 @@ partial class Dashboard {
                         show("Server backups",storage.Str("storage")=="Unknown"?"Folder unverified":
                             storage.Str("archives")+" found    Â·    "+(storage.Str("storage")=="Container only"?
                             "Folder removed on recreation":"Mounted folder"));
-                        show("Save data",(storage.Yes("saveVolume")?"Named volume":"Volume unverified")+"    Â·    Restore unverified");
+                        show("Save data",(storage.Yes("saveVolume")?"Named volume":"Volume unverified")+"    Â·    Live copy unchecked");
                         volume.Visible=draft.Yes("inspect") && storage.Yes("saveVolume") && checks.Yes("Mounted scripts");
                         if(storage.Num("temporary")>0) show("Temporary files","Check for an active backup before restarting.");
                     }

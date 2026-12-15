@@ -1155,7 +1155,7 @@ def compose_checks(model):
 
 @mcp.tool(annotations=LOCAL)
 def homelab_pocketrisu_backup(disk: str, action: Literal["preview","check"]="check") -> dict[str,Any]:
-    """Check the latest encrypted PocketRisu copy without mounting the live volume, or preview a new copy for homelab_apply. Select an initialized private folder from homelab_recovery_disks on a different physical disk from Docker. Review replace carefully."""
+    """Check offline startup and Docker HTTP probe on the latest encrypted PocketRisu copy without mounting the live volume, or preview a new copy for homelab_apply. Select an initialized private folder from homelab_recovery_disks on a different physical disk from Docker. Review replace carefully."""
     if action=="check":
         return api("compose/save-backup",dict(action="check",disk=disk))
     for uid,node in api("topology")["sources"].get("Docker",{}).get("nodes",{}).items():

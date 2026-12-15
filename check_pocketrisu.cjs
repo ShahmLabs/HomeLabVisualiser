@@ -75,6 +75,8 @@ async function check() {
                     const file = fs.openSync(path, 'r');
                     try { fs.readSync(file, header); } finally { fs.closeSync(file); }
                     if (header.toString() === 'SQLite format 3\0') {
+                        // Allow the first Docker startup probe (5 s) and its HTTP timeout (3 s).
+                        if (process.argv[5] === 'probe') await wait(9000);
                         process.stdout.write('Verified');
                         return;
                     }

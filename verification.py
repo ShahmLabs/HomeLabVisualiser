@@ -377,8 +377,8 @@ def pocket_backup(db,root,request,docker):
         if action=="check":
             if not old:
                 raise ValueError("No verified PocketRisu copy on this disk.")
-            compose.rehearse_save(old["image"],old["manifest"],pocket_crypt(sealed,decrypt=True))
-            return dict(name=previous.name,sha256=old["sha256"],startup="Passed",checked=time.time())
+            compose.rehearse_save(old["image"],old["manifest"],pocket_crypt(sealed,decrypt=True),probe=True)
+            return dict(name=previous.name,sha256=old["sha256"],startup="Passed",dockerProbe="Passed",checked=time.time())
         if disk["free"]<300*1024**2:
             raise ValueError("Keep at least 300 MiB free for the new copy.")
         plan = request.get("plan")

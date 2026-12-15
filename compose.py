@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import subprocess
 import threading
 import time
@@ -704,8 +705,16 @@ def pocketrisu_source(uid,docker):
     return row
 
 
-def isolated_checker():
-    return [DOCKER,"--context","desktop-linux","run","--rm","-i","--pull=never","--network=none",
+PROBE_TIMING = dict(interval="60s",timeout="5s",retries=3,start_period="60s")
+POCKET_PROBE = ["node","-e",
+    "fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
+    ".then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1)) "
+    ".catch(()=>process.exit(1))"]
+
+
+def isolated_checker(*,create=False):
+    return [DOCKER,"--context","desktop-linux",*(["create"] if create else ["run","--rm"]),
+               "-i","--pull=never","--network=none",
                "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=40",
                "--memory=512m","--memory-swap=512m","--cpus=0.5","--log-driver=none",
                "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m"]
@@ -724,15 +733,40 @@ def save_archive(row):
     return result,archive
 
 
-def rehearse_save(image,manifest,archive):
+def rehearse_save(image,manifest,archive,*,probe=False):
     if image not in POCKETRISU_IMAGES or not re.fullmatch("[a-f0-9]{64}",manifest):
         raise ValueError("Unrecognized recovery image or manifest.")
     script = Path(__file__).with_name("check_pocketrisu.cjs").read_text(encoding="utf-8")
-    args = isolated_checker()+["--entrypoint","/usr/bin/timeout",image,"-s","KILL","42",
-                               "node","-e",script,"recovery",manifest,*POCKETRISU_IMAGES[image]]
-    run = subprocess.run(args,input=archive,capture_output=True,timeout=50,creationflags=subprocess.CREATE_NO_WINDOW)
-    if run.returncode or run.stdout!=b"Verified":
-        raise ValueError("Archive startup or manifest check failed. The live volume was not mounted.")
+    args = isolated_checker(create=probe)
+    if probe:
+        args += ["--health-cmd","exec "+shlex.join(POCKET_PROBE)]
+        for key,value in PROBE_TIMING.items():
+            args += ["--health-"+key.replace("_","-"),str(value)]
+    args += ["--entrypoint","/usr/bin/timeout",image,"-s","KILL","52" if probe else "42",
+             "node","-e",script,"recovery",manifest,*POCKETRISU_IMAGES[image]]
+    docker = [DOCKER,"--context","desktop-linux","container"]
+    cid = None
+    def command(args):
+        return subprocess.run(args,check=True,capture_output=True,timeout=12,
+                              creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
+    if probe:
+        created = command(args+["probe"]).decode("ascii")
+        if not re.fullmatch("[0-9a-f]{64}",created):
+            raise ValueError("Cannot identify the isolated probe container.")
+        cid = created
+        args = docker+["start","-ai",cid]
+    try:
+        run = subprocess.run(args,input=archive,capture_output=True,timeout=62 if probe else 50,
+                             creationflags=subprocess.CREATE_NO_WINDOW)
+        if run.returncode or run.stdout!=b"Verified":
+            raise ValueError("Archive startup or manifest check failed. The live volume was not mounted.")
+        if probe:
+            codes = command(docker+["inspect","--format","{{range .State.Health.Log}}{{.ExitCode}} {{end}}",cid]).split()
+            if not codes or codes[-1]!=b"0":
+                raise ValueError("The archive started but Docker did not confirm the HTTP probe.")
+    finally:
+        if cid:
+            command(docker+["rm","-f",cid])
 
 
 def check_save_volume(request,docker):
@@ -835,7 +869,7 @@ def relay_model(row,paths,probe=None):
 
 def check_probe(result,row,base,paths,command):
     project,service = row[6:8]
-    probe = dict(test=["CMD",*command],interval="60s",timeout="5s",retries=3,start_period="60s")
+    probe = dict(test=["CMD",*command],**PROBE_TIMING)
     draft = {"services":{service:{"healthcheck":probe}}}
     result["probeCheck"] = "Merge unverified"
     try:
@@ -954,11 +988,8 @@ def compare_project(row,item,values,cache=None):
             checks["Mounted scripts"] = pocketrisu_scripts(row) if row[4]=="running" else None
             if row[4]=="running":
                 result["backupStorage"] = pocketrisu_backups(row)
-            test = ("fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
-                    ".then(async r=>process.exit(r.status===200 && (await r.text()).includes('<title')?0:1)) "
-                    ".catch(()=>process.exit(1))")
             if checks["Mounted scripts"]:
-                check_probe(result,row,base,paths,["node","-e",test])
+                check_probe(result,row,base,paths,POCKET_PROBE)
     if unresolved and not hashes:
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:

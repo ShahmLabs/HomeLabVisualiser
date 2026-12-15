@@ -13,6 +13,7 @@ import threading
 from subprocess import SubprocessError
 import sys
 import time
+import winreg
 import xml.etree.ElementTree as XML
 
 from environment import OLLAMA_READINGS, PREFERENCES, compare_settings, compose_inventory, container_preferences, preferences
@@ -284,9 +285,53 @@ UPDATE_TASK = r"\SHAHM Maintenance - Updates"
 UPDATE_LOGS = Path.home()/"AppData/Local/ShahmMaintenance/Logs"
 
 
+PACKAGE_VERSION = re.compile(r"[vV]?\d[\w.+-]{0,63}|N-\d{1,10}-g[a-f0-9]{1,40}-\d{8}",re.ASCII)
+
+
+def upgrade_versions(lines,failures):
+    headers = [i for i,line in enumerate(lines) if re.fullmatch(r"Name +Id +Version +Available +Source *",line)]
+    if not headers:
+        return
+    start = headers[0]
+    columns = [lines[start].index(name) for name in ("Id","Version","Available","Source")]
+    versions = {}
+    for line in lines[start+2:]:
+        if not line.strip() or re.fullmatch(r"\d+ upgrades? available\.",line):
+            break
+        name,old,new = [line[a:b].strip() for a,b in zip(columns,columns[1:])]
+        if line[columns[-1]:].strip()=="winget" and all(PACKAGE_VERSION.fullmatch(v) for v in (old,new)):
+            versions.setdefault(name,[]).append((old,new))
+    for item in failures:
+        pairs = versions.get(item["package"],[])
+        if len(pairs)==1:
+            item["previous"],item["target"] = pairs[0]
+
+
+def user_package_versions(runs):
+    # The WinGet portable-package registration is current evidence, separate from the run.
+    registrations = {}
+    for run in runs:
+        for item in run.get("upgradeFailures",[]):
+            package = item["package"]
+            item.pop("userVersion",None)
+            if package not in registrations:
+                registrations[package] = None
+                key = (r"Software\Microsoft\Windows\CurrentVersion\Uninstall"+"\\"+
+                       package+"_Microsoft.Winget.Source_8wekyb3d8bbwe")
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key) as handle:
+                        value,kind = winreg.QueryValueEx(handle,"DisplayVersion")
+                    if kind==winreg.REG_SZ and PACKAGE_VERSION.fullmatch(value):
+                        registrations[package] = value
+                except OSError:
+                    pass
+            if registrations[package]:
+                item["userVersion"] = registrations[package]
+
+
 def update_failures(runs):
     for run in runs:
-        if run["outcome"]!="Action needs review" or "durationMs" not in run or "upgradeFailures" in run:
+        if run["outcome"]!="Action needs review" or "durationMs" not in run or run.get("versionsChecked"):
             continue
         matches = []
         for second in range(run["start"]//1000,min(run["start"]//1000+6,run["end"]//1000+1)):
@@ -320,11 +365,15 @@ def update_failures(runs):
                         failures.append(dict(package=match[2],code=f"0x{int(match[3]) & 0xffffffff:08X}"))
                 else:
                     if len(failures)==int(end.split()[-1]):
+                        upgrade_versions(lines,failures)
                         matches.append(failures)
             except (OSError,ValueError,OverflowError,IndexError):
                 continue
         if len(matches)==1:
             run["upgradeFailures"] = matches[0]
+        if run.get("upgradeFailures"):
+            run["versionsChecked"] = True
+    user_package_versions(runs)
 
 
 def sync_records(*, previous=False, history=False):
@@ -896,12 +945,14 @@ def task_event(xml):
     return row
 
 
-def scheduler_records(anchor):
+def scheduler_records(anchor,*,updates=False):
     # Keep the query and enumeration on one thread. Only the selected event fields leave this function.
     api = ctypes.WinDLL("wevtapi",use_last_error=True)
     api.EvtQuery.restype = wintypes.HANDLE
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
+    if updates:
+        query += f"[EventData[Data[@Name='TaskName']='{UPDATE_TASK}']]"
     handle = wintypes.HANDLE(api.EvtQuery(None,SCHEDULER_LOG,query,0x201))  # Channel path, newest first
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -911,12 +962,12 @@ def scheduler_records(anchor):
         event = wintypes.HANDLE()
         count,used,properties = wintypes.DWORD(),wintypes.DWORD(),wintypes.DWORD()
         deadline = time.monotonic()+18
-        for _ in range(500):
+        for _ in range(20 if updates else 500):
             if time.monotonic()>deadline:
                 raise TimeoutError("Scheduler read timed out")
             if not api.EvtNext(handle,1,ctypes.byref(event),2000,0,ctypes.byref(count)):
                 error = ctypes.get_last_error()
-                if error==259 and rows:  # ERROR_NO_MORE_ITEMS
+                if error==259 and (rows or updates):  # ERROR_NO_MORE_ITEMS
                     break
                 raise ctypes.WinError(error)
             try:

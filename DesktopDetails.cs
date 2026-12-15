@@ -599,14 +599,32 @@ partial class Dashboard {
             } finally { running=false; }
         };
     }
-    void UpgradeEvidence(Form f,Obj run,Action<string,string> show) {
+    Table UpgradeTable(Form f) {
+        var table=DetailPage(f,"Packages","Package","User install","Target at run","WinGet result");
+        table.DefaultCellStyle.Padding=new Padding(D(9),D(3),D(8),D(3));
+        table.CellFormatting+=delegate(object sender,DataGridViewCellFormattingEventArgs e) {
+            string version=e.Value as string;
+            if((e.ColumnIndex==1 || e.ColumnIndex==2) && version!=null && version.StartsWith("N-") && version.Contains("-g"))
+                e.Value=version.Substring(0,version.IndexOf("-g",StringComparison.Ordinal));
+        };
+        table.Columns[0].FillWeight=168;
+        table.Columns[3].FillWeight=99;
+        return table;
+    }
+
+    void UpgradeRows(Table table,Obj run) {
+        table.Rows.Clear();
         var failures=run.Rows("upgradeFailures").ToArray();
-        if(failures.Length==0) return;
-        if(failures.All(p=>p.Str("code")=="0x8A15007D"))
-            show("Next step","Run these updates from a standard Windows session. Keep machine-wide updates separate.");
-        var table=DetailPage(f,"Packages ("+failures.Length+")","Package","WinGet result");
-        table.DefaultCellStyle.Padding=new Padding(D(9),D(5),D(8),D(5));
-        foreach(var p in failures) table.Rows.Add(p.Str("package"),p.Str("code"));
+        if(failures.Length==0) table.Rows.Add("No matched failure report");
+        foreach(var p in failures) {
+            string current=Fresh("Events")?p.Str("userVersion","—"):"Stale";
+            int i=table.Rows.Add(p.Str("package"),current,p.Str("target","—"),p.Str("code"));
+            var cell=table.Rows[i].Cells[1];
+            cell.ToolTipText="User install   "+current+"   ·   "+When(Sources.Map("Events").Get("observed"))+"\nBefore run   "+p.Str("previous","—");
+            table.Rows[i].Cells[2].ToolTipText=p.Str("target","—");
+            if(current==p.Str("target")) cell.Style.ForeColor=Sea;
+            else if(current==p.Str("previous")) cell.Style.ForeColor=Amber;
+        }
     }
 
     void IncidentEvidence(Form f,Obj incident,Action<string,string> show,Action<string,int,Action> action) {
@@ -787,7 +805,11 @@ partial class Dashboard {
                 if(id.StartsWith("service:") && Watched(id)) action("Unwatch",106,()=>PreviewServiceWatch(id));
                 var last=IncidentRun(n,node);
                 if(last!=null) {
-                    UpgradeEvidence(f,last,show);
+                    if(last.Items("upgradeFailures").Length>0) {
+                        UpgradeRows(UpgradeTable(f),last);
+                        if(last.Rows("upgradeFailures").All(p=>p.Str("code")=="0x8A15007D"))
+                            show("Next step","Run these updates from a standard Windows session. Keep machine-wide updates separate.");
+                    }
                     if(last.Get("start")!=null) show("Run start",When(last.Num("start")/1000));
                     var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
                     show("Hold reason",String.Join(", ",reasons));

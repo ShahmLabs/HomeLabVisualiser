@@ -6,7 +6,7 @@ from collections import defaultdict
 from statistics import linear_regression, stdev
 
 import control
-from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, update_failures
+from discovery import SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, scheduler_records, update_failures
 from network import fresh, monitor_targets
 from settings import initialize_settings
 
@@ -719,8 +719,25 @@ def task_runs(current, old, windows=None):
         current["gap"] = old["gap"]
     records.update(incoming)
     current["records"] = sorted(records.values(), key=lambda e: e["record"], reverse=True)[:2000]
+    timeline = current["records"]
+    if any(n.get("kind")=="task" and n.get("name")==UPDATE_TASK for n in (windows or {}).get("nodes",{}).values()):
+        # Keep nightly evidence separate so frequent tasks cannot evict it or move the event cursor.
+        backfill = old.get("upgradeRecords",[])
+        retry = old.get("upgradeRefresh",0)
+        if current.get("gap")==current["observed"] or not current["observed"]<retry<=current["observed"]+3600:
+            try:
+                backfill = scheduler_records(None,updates=True)
+                retry = current["observed"]+3600
+            except (OSError,ValueError):
+                backfill = []
+                retry = current["observed"]+300
+        updates = {e["record"]:e for e in backfill}
+        updates.update((e["record"],e) for e in timeline if e["task"]==UPDATE_TASK)
+        current["upgradeRecords"] = sorted(updates.values(),key=lambda e:e["record"],reverse=True)[:20]
+        current["upgradeRefresh"] = retry
+        timeline = [e for e in timeline if e["task"]!=UPDATE_TASK]+current["upgradeRecords"]
     runs = {}
-    for event in current["records"]:
+    for event in timeline:
         task = event["task"].casefold()
         correlation = (event["run"] or f"record:{event['record']}").strip("{}").lower()
         run = runs.setdefault((task, correlation), dict(task=event["task"], correlation=correlation,
@@ -772,7 +789,8 @@ def task_runs(current, old, windows=None):
         if [r["events"] for r in previous]==[r["events"] for r in upgrades]:
             for prior,run in zip(previous,upgrades):
                 if prior.get("upgradeFailures"):
-                    run["upgradeFailures"] = prior["upgradeFailures"]
+                    run["upgradeFailures"] = [dict(item) for item in prior["upgradeFailures"]]
+                    run["versionsChecked"] = prior.get("versionsChecked",False)
         update_failures(upgrades)
     execution_evidence(current,old,windows or {})
 

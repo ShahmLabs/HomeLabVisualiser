@@ -374,8 +374,7 @@ partial class Dashboard {
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var source=Sources.Map("Events");
         var runs=source.Map("runs").Rows(n.Str("name")).ToArray();
-        var selected=runs.FirstOrDefault(r=>r.Str("correlation")==n.Str("correlation"));
-        if(selected!=null && page!="Incidents" && page!="Overview") UpgradeEvidence(f,selected,add);
+        var packages=page!="Incidents" && page!="Overview" && runs.Any(r=>r.Items("upgradeFailures").Length>0)?UpgradeTable(f):null;
         add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
@@ -389,15 +388,21 @@ partial class Dashboard {
         review.Location=new System.Drawing.Point(D(546),D(133));
         f.Controls.AddRange(new Control[]{picker,review});
         var issues=runs.Where(r=>r.Items("holds").Length>0 || new[]{"Action needs review","Start failed","Terminated"}.Contains(r.Str("outcome"))).ToArray();
-        events.VisibleChanged+=delegate {
-            picker.Visible=events.Visible;
-            review.Visible=events.Visible && issues.Length>0 && issues.Length<runs.Length;
+        EventHandler switchTab=delegate {
+            picker.Visible=events.Visible || packages!=null && packages.Visible;
+            review.Visible=picker.Visible && issues.Length>0 && issues.Length<runs.Length;
         };
+        events.VisibleChanged+=switchTab;
+        if(packages!=null) {
+            packages.Bounds=events.Bounds;
+            packages.VisibleChanged+=switchTab;
+        }
         Obj[] choices=runs;
         picker.SelectedIndexChanged+=delegate {
             events.Rows.Clear();
             if(picker.SelectedIndex<0) return;
             var run=choices[picker.SelectedIndex];
+            if(packages!=null) UpgradeRows(packages,run);
             foreach(var e in run.Rows("events").Concat(run.Rows("holds")).Concat(run.Rows("syncPasses")).OrderBy(e=>e.Num("at"))) {
                 string raw=e.Str("result"),code=TaskResult(raw);
                 int i=events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),code);

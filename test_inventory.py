@@ -661,6 +661,40 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual({e["relation"] for e in second["edges"]}, {"runs on", "hosted by", "started by"})
         self.assertEqual(len(first["nodes"].keys() - second["nodes"].keys()), 1)
 
+    def test_update_backfill_survives_rotation_without_moving_scheduler_cursor(self):
+        from unittest.mock import patch
+        from monitoring import task_runs, UPDATE_TASK
+        task = dict(nodes={"task:updates":dict(kind="task",name=UPDATE_TASK)})
+        def batch(record):
+            event = dict(task="Other",run="x",record=record,at=5000,event=100,result=None)
+            return dict(nodes={},edges=[],observed=6,events=[event],syncRecords=None)
+        entry = dict(task=UPDATE_TASK,run="daily",record=10,at=1000,event=100,result=None)
+        first,second = batch(3000),batch(6000)
+        with patch("monitoring.scheduler_records",return_value=[entry]) as read:
+            task_runs(first,{},task)
+            task_runs(second,first,task)
+            read.assert_called_once_with(None,updates=True)
+        self.assertEqual(second["records"][0]["record"],6000)
+        self.assertEqual(second["runs"][UPDATE_TASK][0]["start"],1000)
+        self.assertNotIn(entry,second["records"])
+
+    def test_upgrade_versions_keep_live_registration_separate_from_report(self):
+        import discovery
+        from unittest.mock import patch
+        lines = ["Name   Id            Version  Available  Source","-"*47,
+                 "Tool   Tool.Example  1.1      1.2        winget","1 upgrade available."]
+        item = dict(package="Tool.Example")
+        discovery.upgrade_versions(lines,[item])
+        self.assertEqual((item["previous"],item["target"]),("1.1","1.2"))
+        with patch.object(discovery.winreg,"OpenKey"), patch.object(discovery.winreg,"QueryValueEx") as read:
+            read.return_value = ("1.3",discovery.winreg.REG_SZ)
+            discovery.user_package_versions([dict(upgradeFailures=[item])])
+            self.assertEqual(item["userVersion"],"1.3")
+            read.side_effect = FileNotFoundError
+            discovery.user_package_versions([dict(upgradeFailures=[item])])
+            self.assertNotIn("userVersion",item)
+            self.assertEqual(item["target"],"1.2")
+
     def test_upgrade_report_requires_one_enclosing_run_and_matching_total(self):
         from datetime import datetime
         from pathlib import Path

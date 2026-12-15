@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.310
+# Homelab Visualizer 0.311
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.311 preview
+
+Operations → Service reliability → Inspect → Recovery shows a rehearsal order, measured backup gaps, current image identifiers and blockers for PhotoPrism and supported media apps. MCP includes the guide under assessment.recovery. Verification invalidates a scheduled media archive result when its file identity, length or modification timestamp changes. Rerun verification after updating. No production restore or application startup is inferred from a successful database check.
 
 ## 0.310 preview
 

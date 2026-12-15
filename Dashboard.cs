@@ -1577,12 +1577,15 @@ partial class Dashboard : Form {
             try { SettingRows(); } finally { updatingRows=false; }
         } else if(page=="Windows") {
             Columns("","Preference","Scope","Stored","New session","Source","Desired");
-            grid.Columns[3].MinimumWidth=D(111); grid.Columns[4].MinimumWidth=D(94); grid.Columns[5].MinimumWidth=D(97);
+            grid.Columns[0].MinimumWidth=D(240); grid.Columns[3].MinimumWidth=D(111);
+            grid.Columns[4].MinimumWidth=D(94); grid.Columns[5].MinimumWidth=D(94);
             var watch=Sources.Map("Windows").Map("updateWatch");
             if(watch.Count>0) {
                 string policy=!Fresh("Windows")?"Stale":watch.Str("mode")=="Unavailable"?"Unavailable":
                     watch.Str("conflict")!=""?"Conflict":watch.Items("drift").Length>0?"Drift":"Matches";
-                Row("policy/updates",watch,"Windows Update","Machine",policy,Fresh("Windows") && watch.Yes("restartPending")?"Restart pending":"—","Watcher "+watch.Str("mode").ToLowerInvariant(),"Manual install");
+                string mode=watch.Str("mode");
+                string label=Fresh("Windows") && watch.Yes("restartPending")?"Windows Update · Restart pending":"Windows Update";
+                Row("policy/updates",watch,label,"Machine",policy,"—",mode=="Enabled"?"Watcher on":mode=="Off"?"Watcher off":mode,"Manual");
             }
             foreach(var n in extra.Rows("rows")) Row(n.Str("target"),n,LabelFor(n.Str("key")),Sentence(n.Str("scope")),
                 WindowsValue(n.Get(n.Str("scope")),n.Str("key")),WindowsValue(n.Get("effective"),n.Str("key")),n.Str("effectiveSource"),

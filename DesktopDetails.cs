@@ -891,7 +891,7 @@ partial class Dashboard {
             context=(variableOwner==""?"Local backup":extra.Map("disk").Str("drive")+" recovery copy")+"    ·    "+row.cells[1]+"    ·    "+Capacity(n.Get("size"));
             state=n.Map("result").Map("startup").Str("status")=="Failed"?"Startup failed":row.cells[3];
         }
-        else if(id=="policy/updates") { context="Windows    ·    Machine policy"; state=row.cells[2]; }
+        else if(id=="policy/updates") { name="Windows Update"; context="Windows    ·    Machine policy"; state=row.cells[2]; }
         else if(CompareWindows) { context="Windows    ·    Environment scopes"; state=n.Str("status"); }
         else if(page=="Environment") { context=EnvironmentOwner(n)+"    ·    "+SettingAccess(n); state=row.cells.Length==7?row.cells[5]:row.cells.Last(); }
         else if(page=="Settings") {

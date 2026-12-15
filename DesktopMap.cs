@@ -55,6 +55,18 @@ partial class Dashboard {
     }
 
     sealed class GraphCanvas : Panel {
+        protected override bool IsInputKey(Keys keyData) {
+            switch(keyData & Keys.KeyCode) {
+                case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down:
+                case Keys.Enter: case Keys.Space: case Keys.Home: return true;
+            }
+            return base.IsInputKey(keyData);
+        }
+        public void Announce(string label) {
+            if(AccessibleName==label) return;
+            AccessibleName=label;
+            AccessibilityNotifyClients(AccessibleEvents.NameChange,-1);
+        }
         public GraphCanvas() { DoubleBuffered=true; ResizeRedraw=true; TabStop=true; SetStyle(ControlStyles.Selectable,true); }
     }
     sealed class MapDot {
@@ -80,8 +92,9 @@ partial class Dashboard {
     readonly Dictionary<string,MapDot> dots=new Dictionary<string,MapDot>();
     MapDot[] hubs=new MapDot[0];
     MapArc[] arcs=new MapArc[0],bundles=new MapArc[0];
+    readonly Panel minimap=new Panel {BackColor=Paper,Visible=false,Cursor=Cursors.Cross,AccessibleName="Recenter map"};
     MapDot hover;
-    string kindFilter="";
+    string kindFilter="",keyboardId="";
     bool wholeMap=true,individual,spread,dragged;
     int graphSide=1,placedColumns;
     float zoom=1;
@@ -170,8 +183,66 @@ partial class Dashboard {
         canvas.Invalidate();
     }
 
+    MapDot KeyboardDot() {
+        if(individual) {
+            MapDot dot;
+            if(keyboardId!="" && matchedIds.Contains(keyboardId) && dots.TryGetValue(keyboardId,out dot)) return dot;
+            return Selected!=null && dots.TryGetValue(Selected.id,out dot)?dot:null;
+        }
+        return hubs.FirstOrDefault(h=>h.id==keyboardId)??hubs.FirstOrDefault(h=>h.id==kindFilter)??hubs.FirstOrDefault();
+    }
+    void GraphKey(object sender,KeyEventArgs e) {
+        if(e.Alt || training) return;
+        var key=e.KeyCode;
+        if(key==Keys.Home) {
+            shift=PointF.Empty; zoom=1; hover=null; canvas.Invalidate(); e.SuppressKeyPress=true; return;
+        }
+        var current=hover??KeyboardDot();
+        if(current==null) return;
+        int dx=key==Keys.Left?-1:key==Keys.Right?1:0,dy=key==Keys.Up?-1:key==Keys.Down?1:0;
+        if(dx!=0 || dy!=0) {
+            if(e.Control) {
+                shift.X-=dx*D(64); shift.Y-=dy*D(64);
+            } else {
+                var points=individual?matchedIds.Where(dots.ContainsKey).Select(id=>dots[id]):hubs.AsEnumerable();
+                double best=Double.MaxValue;
+                var next=current;
+                foreach(var point in points) {
+                    float x=point.screen.X-current.screen.X,y=point.screen.Y-current.screen.Y;
+                    if(x*dx+y*dy<=0) continue;
+                    double cost=x*x+y*y+4*Math.Pow(x*dy-y*dx,2);
+                    if(cost<best) { best=cost; next=point; }
+                }
+                current=next;
+                var p=next.screen;
+                if((minimap.Visible && minimap.Bounds.Contains(Point.Round(p))) || p.X<D(32) || p.X>canvas.Width-D(32) || p.Y<D(72) || p.Y>canvas.Height-D(104)) {
+                    shift.X+=GraphCenter().X-p.X; shift.Y+=GraphCenter().Y-p.Y;
+                }
+            }
+        } else if(key==Keys.Enter) {
+            e.SuppressKeyPress=true; OpenMapDot(current); return;
+        } else if(key==Keys.Space) {
+            e.SuppressKeyPress=true; SelectMapDot(current); return;
+        } else if(key==Keys.Add || key==Keys.Oemplus || key==Keys.Subtract || key==Keys.OemMinus)
+            ZoomGraph(key==Keys.Add || key==Keys.Oemplus?1.4f:1/1.4f,Point.Round(current.screen));
+        else return;
+        e.SuppressKeyPress=true;
+        keyboardId=current.id; hover=null; canvas.Invalidate();
+    }
     void InitOverview() {
         content.Controls.Add(canvas);
+        canvas.AccessibleDescription="Arrows move, Control and arrows pan, plus and minus zoom, Home fits, Space selects and Enter opens.";
+        canvas.KeyDown+=GraphKey;
+        canvas.Controls.Add(minimap);
+        minimap.Paint+=PaintMinimap;
+        minimap.MouseClick+=delegate(object s,MouseEventArgs e) {
+            if(e.Button!=MouseButtons.Left) return;
+            float factor=zoom/MiniScale();
+            shift=new PointF((minimap.Width/2-e.X)*factor,(minimap.Height/2-e.Y)*factor);
+            hover=null; canvas.Focus(); canvas.Invalidate();
+        };
+        canvas.GotFocus+=delegate { canvas.Invalidate(); };
+        canvas.LostFocus+=delegate { keyboardId=""; canvas.Invalidate(); };
         canvas.Visible=false;
         map.Controls.Add(allConnections);
         allConnections.Click+=delegate { Navigate("Topology map"); };
@@ -189,7 +260,7 @@ partial class Dashboard {
         canvas.MouseWheel+=delegate(object s,MouseEventArgs e) { ZoomGraph(e.Delta>0?1.25f:.8f,e.Location); };
         canvas.MouseDown+=delegate(object s,MouseEventArgs e) {
             if(e.Button!=MouseButtons.Left) return;
-            canvas.Focus(); dragStart=dragLast=e.Location; dragged=false;
+            keyboardId=""; canvas.Focus(); dragStart=dragLast=e.Location; dragged=false;
         };
         canvas.MouseMove+=delegate(object s,MouseEventArgs e) {
             if(e.Button==MouseButtons.Left && (dragged || Math.Abs(e.X-dragStart.X)+Math.Abs(e.Y-dragStart.Y)>D(4))) {
@@ -207,31 +278,36 @@ partial class Dashboard {
             if(dragged || e.Button!=MouseButtons.Left) return;
             var hit=HitGraph(e.Location);
             if(hit==null) { FilterKind(""); return; }
-            if(!individual) FilterKind(hit.id==kindFilter?"":hit.id);
-            else {
-                kindFilter=""; restoreSelection=hit.id;
-                if(search.Text!="") search.Clear(); else Filter();
-                grid.Focus();
-            }
+            SelectMapDot(hit);
         };
         canvas.MouseDoubleClick+=delegate(object s,MouseEventArgs e) {
             var hit=HitGraph(e.Location);
-            if(hit==null || e.Button!=MouseButtons.Left) return;
-            if(individual) FocusMap(hit.id);
-            else {
-                SetGraphMode(true,false);
-                zoom=graphSide*.8f;
-                float unit=GraphUnit();
-                shift=new PointF((graphSide*.5f-hit.x)*unit,(graphSide*.5f-hit.y)*unit);
-                hover=null; FilterKind(hit.id);
-            }
+            if(hit!=null && e.Button==MouseButtons.Left) OpenMapDot(hit);
         };
         canvas.VisibleChanged+=delegate { if(!canvas.Visible) ReleaseGraphLayer(); };
         canvas.Paint+=PaintGraph;
     }
+    void SelectMapDot(MapDot hit) {
+        if(!individual) FilterKind(hit.id==kindFilter?"":hit.id);
+        else {
+            kindFilter=""; restoreSelection=hit.id;
+            if(search.Text!="") search.Clear(); else Filter();
+            grid.Focus();
+        }
+    }
+    void OpenMapDot(MapDot hit) {
+        if(individual) FocusMap(hit.id);
+        else {
+            SetGraphMode(true,false);
+            zoom=graphSide*.8f;
+            float unit=GraphUnit();
+            shift=new PointF((graphSide*.5f-hit.x)*unit,(graphSide*.5f-hit.y)*unit);
+            hover=null; FilterKind(hit.id);
+        }
+    }
     void SetGraphMode(bool nodesVisible,bool expanded) {
         if(spread!=expanded || !nodesVisible) { zoom=1; shift=PointF.Empty; }
-        individual=nodesVisible; spread=expanded; hover=null;
+        individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
         detailMode.Text=individual?"Group by kind":"All nodes";
         spreadMode.Text=spread?"Compact":"Expand";
         Arrange(); canvas.Invalidate();
@@ -495,13 +571,33 @@ partial class Dashboard {
         }
     }
 
+    float MiniScale() {
+        return Math.Min((minimap.Width-D(10))/(float)canvas.Width,(minimap.Height-D(10))/(float)(canvas.Height-D(115)));
+    }
+    void PaintMinimap(object sender,PaintEventArgs e) {
+        if(!minimap.Visible) return;
+        float scale=MiniScale()/zoom;
+        float x=minimap.Width/2-shift.X*scale,y=minimap.Height/2-shift.Y*scale;
+        var center=GraphCenter();
+        using(var brush=new SolidBrush(Hint))
+        using(var pen=new Pen(Amber,D(2))) {
+            foreach(var dot in individual?(IEnumerable<MapDot>)dots.Values:hubs) {
+                float r=individual?1:D(2);
+                e.Graphics.FillEllipse(brush,x+(dot.screen.X-center.X)*scale-r,y+(dot.screen.Y-center.Y)*scale-r,2*r,2*r);
+            }
+            float w=canvas.Width*scale,h=(canvas.Height-D(115))*scale;
+            e.Graphics.DrawRectangle(pen,x-w/2,y-h/2,w,h);
+        }
+    }
     void DrawGraph(Graphics g,GraphInk ink) {
         var center=GraphCenter();
         float unit=GraphUnit();
         bool filtered=search.Text.Trim().Length>0 || kindFilter!="";
         var matches=filtered?new HashSet<string>(matchedIds):null;
         var kinds=filtered?new HashSet<string>(dots.Values.Where(d=>matches.Contains(d.id)).Select(d=>d.group.id)):null;
-        MapDot active=hover;
+        MapDot active=hover??(canvas.Focused?KeyboardDot():null);
+        if(canvas.Focused) canvas.Announce(active==null?"All infrastructure connections":
+            active.label+", "+(individual?active.group.label:active.count+" components")+", "+active.degree+(active.degree==1?" link":" links"));
         if(active==null && individual && Selected!=null && (filtered || grid.Focused)) dots.TryGetValue(Selected.id,out active);
         if(active==null && !individual) active=hubs.FirstOrDefault(h=>h.id==kindFilter);
         var incoming=new HashSet<MapDot>();
@@ -519,6 +615,12 @@ partial class Dashboard {
                 Math.Min(unit*.265f,D(13)+(float)Math.Log(1+d.count)*D(2));
         }
         var viewport=new Rectangle(0,D(43),canvas.Width,Math.Max(1,canvas.Height-D(115)));
+        bool showMini=!training && !display.Yes("hideMinimap") && (zoom>1 || !shift.IsEmpty) && viewport.Height>D(150) && viewport.Width>D(260);
+        if(showMini) {
+            minimap.SetBounds(viewport.Right-D(120),viewport.Top+D(6),D(114),D(82));
+            minimap.Invalidate();
+        }
+        minimap.Visible=showMini;
         var blockers=new Dictionary<MapDot,RectangleF>();
         if(focused.Length>0 && !dense) foreach(var d in points) {
             float r=d.radius+D(4);
@@ -601,7 +703,7 @@ partial class Dashboard {
                 ink.Dot(null,outline,x,y,r);
                 if(!display.Yes("hideCounts")) ink.Text(d.count.ToString(),Strong,new Rectangle((int)x-D(24),(int)y-D(11),D(48),D(22)),color,flags);
             }
-            if(active!=null && individual) {
+            if(active!=null && (individual || canvas.Focused)) {
                 float radius=active.radius+D(3);
                 outline.Color=Amber;
                 ink.Dot(null,outline,active.screen.X,active.screen.Y,radius);

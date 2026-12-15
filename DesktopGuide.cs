@@ -116,6 +116,8 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         if(index<0) index=0;
         var lesson=Lessons[index];
         string text=String.IsNullOrWhiteSpace(explanation)?lesson[1]:explanation;
+        if(topic=="Topology map" && OverviewMap && explanation==null)
+            text="F6 switches between map and list. Arrows move between nodes. Space selects and Enter opens. Use + or − to zoom, Ctrl with arrows to pan and Home to fit. Click the minimap to recenter.";
         using(var f=Sheet(PageName(lesson[0])+" help",184,false)) {
             var body=Caption(text,TextFont,Ink);
             body.SetBounds(D(22),D(14),D(542),D(98));

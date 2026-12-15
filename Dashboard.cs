@@ -359,9 +359,9 @@ partial class Dashboard : Form {
         var mapTitle=Caption("Topology",Section,Ink);
         var chartsTitle=Caption("Charts",Section,Ink);
         mapTitle.SetBounds(D(22),D(12),D(545),D(33));
-        chartsTitle.SetBounds(D(22),D(197),D(545),D(33));
+        chartsTitle.SetBounds(D(22),D(230),D(545),D(33));
         var note=Caption("",Small,Hint);
-        note.SetBounds(D(22),D(148),D(545),D(44));
+        note.SetBounds(D(22),D(181),D(545),D(44));
         f.Controls.AddRange(new Control[]{mapTitle,chartsTitle,note});
         add("accelerate","Use hardware acceleration",22,48,false);
         add("focusOnly","Hide unrelated links on focus",300,48,false);
@@ -369,28 +369,29 @@ partial class Dashboard : Form {
         add("hideRatios","Show relationship ratios",300,81,true);
         add("spread","Start with all nodes expanded",22,114,false);
         add("hideCounts","Show group counts",300,114,true);
-        add("expandOverview","Expand Overview charts",22,236,false);
-        add("expandContainers","Expand Containers charts",300,236,false);
-        add("hidePower","Show power readings",22,269,true);
-        add("hideTemps","Show temperature readings",300,269,true);
-        add("hideDisks","Show disk activity",22,302,true);
-        add("hideNetwork","Show host network activity",300,302,true);
-        add("hideChecks","Show pills below latency",22,335,true);
-        add("hidePeaks","Show CPU and memory peaks",300,335,true);
+        add("hideMinimap","Show minimap when zoomed",22,147,true);
+        add("expandOverview","Expand Overview charts",22,269,false);
+        add("expandContainers","Expand Containers charts",300,269,false);
+        add("hidePower","Show power readings",22,302,true);
+        add("hideTemps","Show temperature readings",300,302,true);
+        add("hideDisks","Show disk activity",22,335,true);
+        add("hideNetwork","Show host network activity",300,335,true);
+        add("hideChecks","Show pills below latency",22,368,true);
+        add("hidePeaks","Show CPU and memory peaks",300,368,true);
         Action explain=()=>note.Text=!options["accelerate"].Checked?"Software rendering. Uses no dedicated GPU surface.":
             graphFallback || SystemInformation.TerminalServerSession || System.Windows.Media.RenderCapability.Tier==0?
             "Hardware rendering unavailable. The map will use software.":
             "WPF graphics tier "+(System.Windows.Media.RenderCapability.Tier>>16)+". Hardware acceleration is requested only while the map is open.";
         options["accelerate"].CheckedChanged+=delegate { explain(); }; explain();
-        var defaults=command("Restore defaults",22,382,164);
+        var defaults=command("Restore defaults",22,415,164);
         defaults.Click+=delegate { foreach(var c in options.Values) c.Checked=(bool)c.Tag; };
-        var cancel=command("Revert",346,382,104);
+        var cancel=command("Revert",346,415,104);
         cancel.Click+=delegate { foreach(var pair in options) pair.Value.Checked=display.Yes(pair.Key)!=(bool)pair.Value.Tag; explain(); };
-        var save=command("Save",462,382,104); Accent(save);
-        var notice=command("Alerts",22,442,99);
-        var monitor=command("Monitoring",131,442,144);
-        var ai=command("Local AI",285,442,109);
-        var admin=command("Admin session",404,442,162);
+        var save=command("Save",462,415,104); Accent(save);
+        var notice=command("Alerts",22,475,99);
+        var monitor=command("Monitoring",131,475,144);
+        var ai=command("Local AI",285,475,109);
+        var admin=command("Admin session",404,475,162);
         if(training) {
             options["expandOverview"].Click+=delegate { if(lessonStep==0) TourAction(); };
             save.Click+=delegate { if(lessonStep==1) TourAction(); };
@@ -803,6 +804,10 @@ partial class Dashboard : Form {
                 e.SuppressKeyPress=true; return;
             }
             if(e.KeyCode==Keys.F1) ContextHelp(this,Topic);
+            else if(OverviewMap && e.KeyCode==Keys.F6) {
+                if(canvas.Focused) grid.Focus();
+                else { hover=null; canvas.Focus(); }
+            }
             else if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");

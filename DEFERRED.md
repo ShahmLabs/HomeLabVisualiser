@@ -1,10 +1,13 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.272 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.273 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Remaining verification
+
+- The normal AWAC profile passed live 4B placement verification. Verify the 12B profile on its next natural load. The gateway catalog matches the reviewed Q5 digest. AWAC was left running.
+- The December 15 proxy map, FlareSolverr alias and PocketRisu probe file reviews expired without approval. No production files were written by those reviews.
 
 - Version 0.269 passed an unnamed Redis 8 Compose import, loopback PING, Docker limit readback and removal. Imported stacks remain separate from existing external projects. Direct takeover of external stacks is unsupported.
 

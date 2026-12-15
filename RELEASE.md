@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.272
+# Homelab Visualizer 0.273
 
 December 15, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 15, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.273 preview
+
+- Model identity checks follow the reviewed AWAC weight profile. The normal 4B runner uses Q8 weights and the roleplay 12B model uses Q5 weights despite their client aliases. The gateway reported both expected digests. Only the 4B runner was resident.
+- Settings compares Ollama creation values with immutable image defaults independently of deployment map coverage. Four fields matched the live images without a matching declaration in the map.
+- Containers and MCP retain the reason and timestamp for deferred FlareSolverr cache cleanup. The approved cleanup command and workload checks are unchanged.
 
 ## 0.272 preview
 

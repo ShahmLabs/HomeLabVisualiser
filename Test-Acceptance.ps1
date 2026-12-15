@@ -230,7 +230,8 @@ try {
     foreach ($field in $variables.rows | Where-Object adapter -eq ollama) {
         $setting = @($index.rows | Where-Object { $_.adapter -eq 'ollama' -and $_.containerUid -ceq $field.uid -and $_.key -ceq $field.key })
         if ($setting.Count -ne 1 -or $field.access -ne $setting[0].access -or $field.target -cne $setting[0].target -or
-            $field.observed -cne $setting[0].creation -or $field.mapped -cne $setting[0].mapped -or $field.mapStatus -ne $setting[0].status) {
+            $field.observed -cne $setting[0].creation -or $field.mapped -cne $setting[0].mapped -or $field.mapStatus -ne $(if ($setting[0].mapStatus) { $setting[0].mapStatus } else { $setting[0].status }) -or
+            ($setting[0].imageComparison -and ($field.imageComparison -cne $setting[0].imageComparison -or $field.imageDefault -cne $setting[0].imageDefault))) {
             throw 'Ollama environment disagrees with the creation and deployment map comparison'
         }
     }

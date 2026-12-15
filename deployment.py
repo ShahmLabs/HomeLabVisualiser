@@ -395,6 +395,20 @@ def import_port(entry):
     return "127.0.0.1:"+entry if entry.count(":")==1 else entry
 
 
+def import_ports(entries, published):
+    if not isinstance(entries,list) or len(entries)>4:
+        raise ValueError("Use a list of up to four port mappings per service.")
+    ports = [import_port(entry) for entry in entries]
+    for port in ports:
+        match = re.fullmatch(r"127\.0\.0\.1:([1-9]\d{3,4}):([1-9]\d{0,4})",port,re.ASCII)
+        if not match or not 1024<=int(match[1])<=65535 or int(match[2])>65535:
+            raise ValueError("Use loopback TCP ports with host 1024–65535 and target 1–65535, such as 8080:80.")
+        if match[1] in published:
+            raise ValueError("Duplicate host port. Use a different host port for each binding.")
+        published.add(match[1])
+    return ports
+
+
 def environment_entries(fields):
     if isinstance(fields,list):
         pairs = {}
@@ -435,6 +449,13 @@ def draft_syntax(request):
             return dict(line=line,error="Check indentation, quotes and duplicate keys.")
         if not isinstance(document,dict) or not isinstance(document.get("services"),dict):
             return dict(line=0,error="Expected a services mapping.")
+        published = set()
+        for spec in document["services"].values():
+            if isinstance(spec,dict) and "ports" in spec:
+                try:
+                    import_ports(spec["ports"],published)
+                except ValueError as exc:
+                    return dict(line=0,error=str(exc))
     return {}
 
 
@@ -470,6 +491,7 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,
             or not extra["services"].keys()<=services.keys()):
         raise ValueError("Overrides must reference services in this file.")
     used = set()
+    published = set()
     for name,spec in services.items():
         patch = extra["services"].get(name,{})
         import_limits(spec)
@@ -544,24 +566,19 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,
             consumers[name] = sorted(inherited)
         spec.update(patch)
         spec["environment"] = env
-        deps,ports = spec.get("depends_on",[]),spec.get("ports",[])
-        if isinstance(ports,list) and ports:
-            mapped = [import_port(p) for p in ports]
-            if imported is not None and mapped!=ports:
+        deps = spec.get("depends_on",[])
+        if "ports" in spec:
+            mapped = import_ports(spec["ports"],published)
+            if imported is not None and mapped!=spec["ports"]:
                 imported.setdefault("loopback",[]).append(name)
-            spec["ports"] = ports = mapped
+            spec["ports"] = mapped
         if isinstance(deps,dict):
             if any(rule!={"condition":"service_healthy"} for rule in deps.values()):
                 raise ValueError("Managed dependencies must wait for service_healthy.")
             spec["depends_on"] = deps = list(deps)
         if (not isinstance(deps,list) or not all(isinstance(d,str) and d!=name and d in services for d in deps)
-                or len(deps)!=len(set(deps))
-                or not isinstance(ports,list) or len(ports)>4 or not all(isinstance(p,str) and
-                re.fullmatch(r"127\.0\.0\.1:[1-9]\d{3,4}:[1-9]\d{0,4}",p,re.ASCII) and
-                1024<=int(p.split(":")[1])<=65535 and int(p.split(":")[2])<=65535 for p in ports)):
-            raise ValueError("Use local dependencies and loopback ports such as 127.0.0.1:8080:80.")
-        if len({p.split(":")[1] for p in ports})!=len(ports):
-            raise ValueError("Use a different host port for each binding.")
+                or len(deps)!=len(set(deps))):
+            raise ValueError("Use unique dependencies on other services in this project.")
         stack_memory(spec)
         if (spec.setdefault("restart","no") not in ("no","unless-stopped","on-failure")
                 or type(spec.setdefault("cpus",0.5)) not in (float,int) or not 0.1<=spec["cpus"]<=2):

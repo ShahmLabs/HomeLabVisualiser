@@ -26,6 +26,15 @@ class ComposeDeployment(unittest.TestCase):
             self.assertNotIn("secret",str(issue))
         self.assertEqual(deployment.draft_syntax(dict(kind="compose",text="services:\n  redis:\n    image: redis:8")), {})
 
+        services = {"one":{"ports":["8080:80"]},"two":{"ports":[{"published":8080,"target":81}]}}
+        def issue():
+            return deployment.draft_syntax(dict(kind="compose",text=json.dumps({"services":services})))
+        self.assertIn("Duplicate host port",issue()["error"])
+        services["two"]["ports"] = ["private:99999"]
+        self.assertNotIn("private",issue()["error"])
+        services["two"]["ports"] = ["8081:80"]
+        self.assertEqual(issue(),{})
+
     def test_preview_waits_for_managed_update_then_rechecks_all_locks_once(self):
         with patch.object(deployment.maintenance,"LOCKS",{"Coordinator":"first","Managed update":"second"}), \
                 patch.object(deployment.maintenance,"lock_status") as status, patch.object(deployment.time,"sleep") as sleep:

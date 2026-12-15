@@ -28,6 +28,7 @@ partial class Dashboard {
         return adapter=="media" || adapter=="compose"?field.Str("target"):adapter;
     }
     string OwnerTitle(string id,Obj field) {
+        if(id=="wsl") return "WSL 2";
         if(id=="dns") return "CoreDNS";
         if(id=="latency") return "Latency alerts";
         if(id=="watch") return "Service alerts";
@@ -198,6 +199,7 @@ partial class Dashboard {
         if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
         if(target=="user/PATH") return "User PATH";
         if(target.StartsWith("latency/monitor:")) return "Latency · Monitor "+target.Substring(16);
+        if(target=="wsl/resources") return "WSL 2 resources";
         if(target=="assistant") return "Local assistant";
         if(target=="Monitoring") return "Visualizer settings";
         if(target=="startup/jellyfinDelay") return "Jellyfin boot delay";
@@ -214,6 +216,8 @@ partial class Dashboard {
     }
     const string LimitsImpact="Zero disables each limit. Retention skips older Usenet releases. Restoring limits cannot undo downloads.";
     static string LimitValue(string key,object value) {
+        if(key=="autoMemoryReclaim") return Val(value)=="dropCache"?"Drop cache":Words(Val(value));
+        if((key=="memory" || key=="swap") && Val(value).EndsWith("GB")) return Val(value).Replace("GB"," GB");
         if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds")) return JellyfinValue(key,value);
         if(key=="CUDA_VISIBLE_DEVICES" || key=="HIP_VISIBLE_DEVICES")
             return Val(value)=="-1"?"Hidden (−1)":Val(value)=="0"?"Device 0":Val(value);
@@ -292,7 +296,7 @@ partial class Dashboard {
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
-        if(n.Str("adapter")=="media" || n.Str("adapter")=="assistant") return LimitValue(n.Str("key"),v);
+        if(n.Str("adapter")=="media" || n.Str("adapter")=="assistant" || n.Str("adapter")=="wsl") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
         if(v is int && n.Str("adapter")=="settings") {
             if(n.Str("key").StartsWith("history")) return LimitValue(n.Str("key"),v);
@@ -920,9 +924,10 @@ partial class Dashboard {
             string name=route=="config"?"Compose file · "+plan.Str("name"):route=="restart"?"restart policy · "+plan.Str("name"):route=="deploy"?plan.Str("name"):route=="compose"?plan.ContainsKey("changes")?plan.Items("changes").Length+" service drafts":
                 ComposeName(plan.Str("target")):route=="settings"?"visualizer preferences":
                 route=="latency"?"latency alert":route=="media"?plan.ContainsKey("changes")?"media preferences":AppName(plan.Str("app"))+" preferences":route=="ram"?"RAM alert":
-                route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
+                route=="wsl"?"WSL 2 resources":route=="assistant"?"assistant preferences":route=="watch"?"service alert":route=="startup" || route=="path"?ReceiptName(plan.Str("target")):plan.ContainsKey("changes")?"user preferences":plan.Str("key");
             string impact=route=="compose"?"Restores local drafts only. Running services and files stay unchanged.":
                 route=="settings"?"Restores the selected local settings. Existing backup files stay in place.":
+                route=="wsl"?WslImpact:
                 route=="assistant"?AssistantImpact:
                 route=="latency"?LatencyImpact:
                 route=="watch"?WatchImpact:
@@ -1605,6 +1610,9 @@ partial class Dashboard {
     }
     static string LabelFor(string key) {
         switch(key) {
+            case "memory":return "Memory limit";
+            case "swap":return "Swap size";
+            case "autoMemoryReclaim":return "Reclaim cached memory";
             case "ttl":return "A record TTL";
             case "OLLAMA_CONTEXT_LENGTH":return "Context length";
             case "CUDA_VISIBLE_DEVICES":return "CUDA device mask";
@@ -1733,6 +1741,7 @@ partial class Dashboard {
     void Edit(Entry r,string route,string focus="",string access="",int? suggested=null,Obj imported=null) {
         using(var form=EditorSheet(r,route,focus,access,suggested,imported)) if(form!=null) form.ShowDialog(this);
     }
+    const string WslImpact="Applies to all WSL 2 distributions, including Docker, at the next cold start. Lower limits can interrupt workloads. No restart is requested.";
     Form EditorSheet(Entry r,string route,string focus,string access,int? suggested,Obj imported) {
         var n=r.record;
         var labels=new Dictionary<string,string>();
@@ -1758,6 +1767,16 @@ partial class Dashboard {
                 history?"Points are capped separately for resource samples and monitor heartbeats. Set 0 to use the time limit alone.":
                 restarts?"Applies to all containers, counted separately. Zero turns the alert off. Docker restart policies stay unchanged.":
                 "A network gap of 0 checks every scan. Set a CPU or memory threshold to 0 to turn off that warning.";
+        } else if(route=="wsl") {
+            caption="WSL 2 resources";
+            impact=WslImpact;
+            draft["version"]=n.Get("version");
+            draft["sha256"]=n.Str("sha256");
+            values=n.Map("values");
+            foreach(string key in values.Keys) {
+                labels[key]=LabelFor(key);
+                options[key]=n.Map("choices").Items(key);
+            }
         } else if(route=="assistant") {
             caption="Local assistant";
             impact=AssistantImpact;
@@ -1996,7 +2015,7 @@ partial class Dashboard {
                 string preference=userGroup?k:n.Str("key",focus);
                 object machine=userGroup?n.Rows("rows").First(item=>item.Str("key")==k && item.Str("scope")=="user").Get("machine"):null;
                 foreach(var v in options[k]) combo.Items.Add(route=="restart"?PolicyName((string)v):
-                    route=="media" || route=="assistant"?LimitValue(k,v):
+                    route=="media" || route=="assistant" || route=="wsl"?LimitValue(k,v):
                     userGroup && v==null?(machine==null?"Inherit · Unset":"Inherit · Machine "+WindowsValue(machine,k)):
                     route=="windows" && PlainPreference(preference)?
                         (v==null?"Inherit":Val(v)):
@@ -2918,6 +2937,7 @@ partial class Dashboard {
             target=(archive.ContainsKey("folder")?Path.GetPathRoot(archive.Str("folder")).TrimEnd('\\')+"    ·    ":"")+
                 archive.Str("name")+"    ·    Saved revision "+archive.Str("revision");
         }
+        if(route=="wsl") target="WSL 2    ·    .wslconfig";
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
         if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));

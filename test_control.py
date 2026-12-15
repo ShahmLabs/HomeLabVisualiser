@@ -1067,6 +1067,43 @@ class WindowsPreferences(unittest.TestCase):
         self.write = self.enterContext(patch.object(control, "write_user", side_effect=lambda k,v: self.values.update(user=v)))
         self.machine = self.enterContext(patch.object(control, "write_machine"))
 
+    def test_wsl_resources_preserve_private_lines_and_restore_exact_bytes(self):
+        import tempfile
+        from pathlib import Path
+        import verification
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        settings.initialize_settings(self.db)
+        path = Path(root)/".wslconfig"
+        self.enterContext(patch.object(verification,"WSL_CONFIG",path))
+        original = (b"\xef\xbb\xbf[wsl2]\r\nkernel=private\r\nmemory = 10GB # custom\r\nswap=4GB\r\n"
+                    b"[experimental]\r\nautoMemoryReclaim=dropCache\r\n")
+        path.write_bytes(original)
+        rows = []
+        registry.wsl_settings(self.db,lambda *args,**kw: rows.append(args[7]))
+        editor = rows[0]
+        draft = dict(version=0,sha256=editor["sha256"],values=dict(editor["values"],memory="8GB"))
+        with self.assertRaises(ValueError):
+            verification.wsl_preview(self.db,dict(draft,values=dict(draft["values"],kernel="other")))
+        with self.assertRaises(ValueError):
+            verification.wsl_layout(original.decode("utf-8-sig").replace("swap","MEMORY=8GB\nswap"))
+        approval = verification.wsl_preview(self.db,draft)
+        self.assertNotIn("private",str(approval))
+        path.write_bytes(original+b"# edit")
+        with self.assertRaises(ValueError):
+            verification.wsl_apply(self.db,approval)
+        path.write_bytes(original)
+        saved = verification.wsl_apply(self.db,approval)
+        self.assertEqual(saved["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original.replace(b"10GB",b"8GB"))
+        receipt, = control.receipts(self.db)
+        self.assertNotIn("private",str(receipt))
+        self.assertEqual(receipt["after"],draft["values"])
+        restore = restore_preview(self.db,dict(id=saved["id"],fingerprint=saved["fingerprint"]),None)
+        self.assertEqual(verification.wsl_apply(self.db,restore)["outcome"],"Verified")
+        self.assertEqual(path.read_bytes(),original)
+        with self.assertRaises(ValueError):
+            verification.wsl_apply(self.db,approval)
+
     def test_allowlist_scope_and_approval_binding(self):
         for changes in [dict(target="user/PATH"),dict(target="machine/PYTHONUTF8"),
                         dict(target="machine/NO_COLOR",observed=None,value="1"),

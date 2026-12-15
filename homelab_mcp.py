@@ -968,6 +968,7 @@ IMPACT = {
     "restart":"Change Docker restart behavior for this container without restarting it. The Compose file stays unchanged. Recreation can replace this policy. Restore from History while identity matches.",
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
+    "wsl":"Updates .wslconfig for all WSL 2 distributions at next cold start. No restart.",
     "dns":"CoreDNS reloads automatically. Cached answers may retain the previous TTL.",
     "recovery":"Create a private folder if needed and one new encrypted database snapshot. Recovery requires the same Windows DPAPI profile. No overwrites or deletions.",
     "assistant":"Default gateway and model for manual reviews. No inference or model loads.",
@@ -1066,6 +1067,8 @@ def remember(adapter, approval):
         view.update(deadline=plan["deadline"],componentId=reference(plan["binding"]["uid"]),
                     impact="Use Seerr's key inside the current container. Save a protected reference for this Windows user. No settings edits.",
                     rollback="Disconnect in Media apps to revoke local use.")
+    if adapter=="wsl":
+        view.update(fields(plan,"sha256 proposedSha256"))
     if adapter=="dns":
         view.update(fields(plan,"sha256 proposedSha256 line routeCount routesDigest binding"))
         view["rollback"] = "Failed checks trigger rollback if the file still matches. Conflicts require manual recovery."
@@ -1525,6 +1528,8 @@ def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
         draft = dict(revision=editor["revision"],values={**editor["values"],**values})
     elif adapter=="restart":
         draft = dict(uid=editor["uid"],policy=values["restartPolicy"])
+    elif adapter=="wsl":
+        draft = dict(fields(editor,"version sha256"),values={**editor["values"],**values})
     elif adapter=="dns":
         draft = dict(fields(editor,"uid sha256"),ttl=values["ttl"])
     elif adapter=="assistant":

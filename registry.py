@@ -277,6 +277,34 @@ def ram_status(snapshot, uid, policy, limit, running):
                 effective=rule, sampledAt=stats["observed"], consecutive=state["count"], clearBelow=state["clear"])
 
 
+def wsl_settings(db,field):
+    target = verification.WSL_TARGET
+    try:
+        text,stamp = network.read_config(verification.WSL_CONFIG)
+        values = verification.wsl_layout(text)[0]
+    except FileNotFoundError:
+        return
+    except (OSError,ValueError):
+        field("wsl",target,"resources","WSL 2","Resources",".wslconfig",
+              "Check file access, duplicate keys and supported whole GB limits.",None,status="Unavailable")
+        return
+    last = control.latest(db,target)
+    editor = dict(version=last[0] if last else 0,sha256=stamp,values=values,choices=verification.WSL_CHOICES)
+    tracked = control.tracked_plan(db,target)
+    if tracked:
+        editor["desired"] = tracked["after"]
+    status = {}
+    if last and last[2] in ("Pending","Recovery required"):
+        editor = None
+        status["status"] = last[2]
+    elif not tracked:
+        status["status"] = "Configured"
+    for key,value in values.items():
+        field("wsl",target,key,"WSL 2","Resources",".wslconfig",
+              "Applies to all WSL 2 distributions at the next cold start. No restart.",editor,
+              stored=value,choices=verification.WSL_CHOICES[key],**status)
+
+
 def dns_settings(db,snapshot,field):
     sources = snapshot.get("sources",{})
     last = control.latest(db,verification.DNS_TARGET)
@@ -376,6 +404,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "assistant": ("values","version","choices","digests"),
                 "latency": ("uid","version","after","binding","canEnable"),
                 "watch": ("uid","version"),
+                "wsl": ("version","sha256","values","choices"),
                 "dns": ("uid","name","sha256","ttl"),
                 "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
                 "restart": ("uid","policy","basePolicy"),
@@ -394,6 +423,7 @@ def read(db, docker, snapshot, variables_only=False):
 
     if not variables_only:
         dns_settings(db,snapshot,field)
+        wsl_settings(db,field)
         config = settings.read(db)
         config["schema"] = settings.SCHEMA
         retained = {}
@@ -739,8 +769,8 @@ def read(db, docker, snapshot, variables_only=False):
             last = history[target]
             if last:
                 applied = last[0]["count"] if adapter=="path" else last[0]
-                if adapter not in ("media","assistant") or row["key"] in applied:
-                    row.update(lastApplied=applied[row["key"]] if adapter in ("media","assistant") else applied,appliedAt=last[1])
+                if adapter not in ("media","assistant","wsl") or row["key"] in applied:
+                    row.update(lastApplied=applied[row["key"]] if adapter in ("media","assistant","wsl") else applied,appliedAt=last[1])
         if adapter=="windows" and row["scope"]=="Machine":
             row["brokerReady"] = state["broker"]
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else

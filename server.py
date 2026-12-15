@@ -484,6 +484,8 @@ def restore_preview(db,request,docker):
         return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
         return deployment.preview(db,dict(restore=plan["name"]))
+    if route=="wsl":
+        return verification.wsl_preview(db,dict(version=version,sha256=plan["proposedSha256"],values=plan["before"]))
     if route=="dns":
         return verification.dns_preview(db,dict(uid=plan["uid"],sha256=plan["proposedSha256"],ttl=plan["before"]))
     if route=="path":
@@ -600,6 +602,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/restart/preview", "/api/restart/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup",
+                             "/api/wsl/preview", "/api/wsl/apply",
                              "/api/dns/review", "/api/dns/preview", "/api/dns/apply",
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
@@ -694,6 +697,10 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a Compose review request")
                     result = compose.survey(db,PROBES["Docker"])
+                elif self.path == "/api/wsl/preview":
+                    result = verification.wsl_preview(db,request)
+                elif self.path == "/api/wsl/apply":
+                    result = verification.wsl_apply(db,request)
                 elif self.path == "/api/dns/review":
                     result = verification.review_dns(request)
                 elif self.path == "/api/dns/preview":

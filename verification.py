@@ -667,6 +667,114 @@ def review_dns(request):
         LOCK.release()
 
 
+WSL_CONFIG = Path.home()/".wslconfig"
+WSL_TARGET = "wsl/resources"
+WSL_CHOICES = {"memory":[f"{n}GB" for n in range(2,33)],
+               "swap":[f"{n}GB" for n in range(17)],
+               "autoMemoryReclaim":["disabled","gradual","dropCache"]}
+
+
+def wsl_layout(text):
+    section,seen,positions,values = "",set(),{},{}
+    lines = text.splitlines(keepends=True)
+    for i,line in enumerate(lines):
+        item = line.partition("#")[0].strip()
+        if not item or item.startswith(";"):
+            continue
+        if re.fullmatch(r"\[[\w.-]+\]",item):
+            section = item.lower()
+            if section in seen:
+                raise ValueError("Duplicate WSL section")
+            seen.add(section)
+            continue
+        match = re.fullmatch(r"[ \t]*([\w.-]+)[ \t]*=[ \t]*([^#\r\n]*?)[ \t]*(?:#[^\r\n]*)?\r?\n?",line)
+        if not match or not section:
+            raise ValueError("Unsupported WSL syntax")
+        for key,choices in WSL_CHOICES.items():
+            if match[1].lower()!=key.lower():
+                continue
+            expected = "[experimental]" if key=="autoMemoryReclaim" else "[wsl2]"
+            if section!=expected or key in positions or match[2] not in choices:
+                raise ValueError("Unsupported or duplicate WSL resource setting")
+            positions[key] = (i,*match.span(2))
+            values[key] = match[2]
+    if not values:
+        raise ValueError("No supported resource limits")
+    return values,lines,positions
+
+
+def wsl_plan(db,request):
+    last = control.latest(db,WSL_TARGET)
+    control.check_recovery(last,"set")
+    text,stamp = network.read_config(WSL_CONFIG)
+    version = last[0] if last else 0
+    before,lines,positions = wsl_layout(text)
+    after = request.get("values")
+    if request!=dict(version=version,sha256=stamp,values=after):
+        raise ValueError("WSL settings changed. Refresh and preview again.")
+    if (not isinstance(after,dict) or after.keys()!=before.keys() or after==before or
+            any(v not in WSL_CHOICES[k] for k,v in after.items())):
+        raise ValueError("Choose a different supported WSL resource setting.")
+    for key,(i,start,end) in positions.items():
+        lines[i] = lines[i][:start]+after[key]+lines[i][end:]
+    encoding = "utf-8" if hashlib.sha256(text.encode()).hexdigest()==stamp else "utf-8-sig"
+    original = text.encode(encoding)
+    candidate = "".join(lines).encode(encoding)
+    if hashlib.sha256(original).hexdigest()!=stamp or max(len(original),len(candidate))>16383:
+        raise ValueError("Cannot safely back up this WSL configuration.")
+    plan = dict(target=WSL_TARGET,scope="wsl",action="set",version=version,before=before,after=after,
+                sha256=stamp,proposedSha256=hashlib.sha256(candidate).hexdigest(),path=str(WSL_CONFIG))
+    return plan,original,candidate
+
+
+def wsl_preview(db,request):
+    plan = wsl_plan(db,request)[0]
+    plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=settings.sign({"wsl":plan}))
+
+
+def wsl_apply(db,request):
+    plan,fp = request.get("plan"),request.get("fingerprint")
+    if (not isinstance(plan,dict) or not isinstance(fp,str) or not secrets.compare_digest(fp,settings.sign({"wsl":plan}))
+            or plan["expires"]<=time.time()):
+        raise ValueError("Invalid or expired WSL approval")
+    if not control.LOCK.acquire(blocking=False):
+        raise ValueError("Another change is being verified")
+    try:
+        checked,original,candidate = wsl_plan(db,dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"]))
+        if dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan:
+            raise ValueError("WSL configuration changed. Preview again.")
+        sealed = control.protect_token(original.hex())
+        if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original or time.time()>=plan["expires"]:
+            raise ValueError("WSL backup verification failed or approval expired.")
+        with db:
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES(?,?,?,?,?,'Pending')""",(WSL_TARGET,time.time(),fp,json.dumps(dict(plan,recovery=sealed)),os.getlogin())).lastrowid
+        outcome = "Recovery required"
+        try:
+            network.commit_config(WSL_CONFIG,plan["sha256"],candidate)
+            text,stamp = network.read_config(WSL_CONFIG)
+            if stamp==plan["proposedSha256"] and wsl_layout(text)[0]==plan["after"]:
+                outcome = "Verified"
+        except (OSError,ValueError):
+            pass
+        if outcome!="Verified":
+            try:
+                stamp = network.read_config(WSL_CONFIG)[1]
+                if stamp==plan["sha256"]:
+                    outcome = "Unchanged"
+                elif stamp==plan["proposedSha256"]:
+                    network.commit_config(WSL_CONFIG,stamp,original)
+                    if network.read_config(WSL_CONFIG)[1]==plan["sha256"]:
+                        outcome = "Rolled back"
+            except (OSError,ValueError):
+                pass
+        control.finish(db,change,outcome)
+        return dict(id=change,target=WSL_TARGET,fingerprint=fp,outcome=outcome)
+    finally:
+        control.LOCK.release()
+
+
 DNS_TARGET = "dns/Corefile"
 
 

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.179
+# Homelab Visualizer 0.180
 
 **Check waits** lists current HEVC, AWAC and WUD holds separately from task history. **Mobile identity check** means the recognized V19 package checks the running root task, executable, controller and supporting files during preflight and locked readiness. The visualizer cannot establish that a future check will pass. Queued starts still block updates. The repository-only `Review-WudResume.ps1` is a host-specific maintenance procedure. It is excluded from the installed application and runs in preview by default.
 
@@ -363,7 +363,9 @@ Process identities include host, PID and creation time. Parent links require a s
 
 **Compose file → Edit health check** changes the interval, timeout, startup grace and retry count of existing checks in supported canonical files. Settings compares these with Docker. The probe command stays untouched. MCP accepts individual settings under `probes/project/service` through `homelab_preview`. Durations use seconds such as `30s` and the retry count is a string. Recreating the service is a separate operation.
 
-For supported containers, choose **Compose file → Edit memory limits** or open **Settings** and select the container. The second limit includes RAM and swap together. Compare the file and Docker columns before saving. Existing RAM alerts remain tied to the running cap. Saving never recreates the service. MCP lists both choices under `limits/project/service` and accepts the pair through `homelab_preview_compose_file` using the returned `fileTarget`.
+For supported containers, choose **Compose file → Edit memory limits** or open **Settings** and select the container. The second limit includes RAM and swap together. **Preview file** saves limits for a future recreation. **Preview Docker** changes the running container only and can apply the saved values directly. Both require approval. Existing RAM alerts pause if the running cap changes. To restore, open History while the container and source still match.
+
+Live changes require a healthy service, verified Compose ownership, finite limits and Docker Desktop cgroup v2 readback. Before decreasing limits the editor checks for 20% or 64 MiB of RAM headroom, whichever is larger, and 32 MiB above any active swap use. A later spike can still stop a workload. The collector verifies the kernel limits, container identity and health after updating. MCP offers `homelab_preview_memory` for the live action. MCP lists both choices under `limits/project/service` and accepts the pair through `homelab_preview_compose_file` using the returned `fileTarget`.
 
 Under **Settings → WSL 2**, preview edits to existing `.wslconfig` entries for memory (2–32 GB), swap (0–16 GB) and automatic memory reclamation. These are editor limits. The collector verifies the stored file and leaves WSL and Docker running. [WSL reads these settings at startup](https://learn.microsoft.com/en-us/windows/wsl/wsl-config). History can restore the previous values if the file still matches. MCP uses target `wsl/resources`. The two PowerShell probes require a local execution policy that permits the scripts.
 

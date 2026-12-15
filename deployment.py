@@ -1012,6 +1012,20 @@ def set_probe(check,values):
             check[key] = value[:-1]+"000000000ns" if check[key].endswith("ns") else value
 
 
+FLARE_NETWORKS = {"Omitted":["local-ai-network"],"Included":{"local-ai-network":{"aliases":["local-flaresolverr"]}}}
+
+
+def flare_alias(row,rows):
+    for peer in rows:
+        net = peer[9].get("local-ai-network",{})
+        if peer[0]!=row[0] and any(a.lower()=="local-flaresolverr" for a in
+                                   (net.get("Aliases") or [])+(net.get("DNSNames") or [])):
+            raise ValueError("Another container uses local-flaresolverr.")
+    if "local-flaresolverr" not in (row[9].get("local-ai-network",{}).get("Aliases") or []):
+        raise ValueError("Docker no longer has the local-flaresolverr alias.")
+    return {"flareAlias":"Included"}
+
+
 def patch_preferences(original,service,values):
     data = json.loads(original)
     def encode():
@@ -1019,6 +1033,13 @@ def patch_preferences(original,service,values):
     if encode()!=original:
         raise ValueError("The file format changed. Refusing to rewrite unrelated text.")
     spec = data["services"][service]
+    if values.keys()=={"flareAlias"}:
+        after = values["flareAlias"]
+        before = "Omitted" if after=="Included" else "Included"
+        if service!="flaresolverr" or after not in FLARE_NETWORKS or spec.get("networks")!=FLARE_NETWORKS[before]:
+            raise ValueError("Check the FlareSolverr network configuration.")
+        spec["networks"] = FLARE_NETWORKS[after]
+        return {"flareAlias":before},encode()
     if values.keys() & PROBE_CHOICES.keys():
         check = spec["healthcheck"]
         before = probe_values(check)
@@ -1099,6 +1120,9 @@ def verify_flare_migration(db,row,paths,original,model):
         if verified_edit("interval",probe_values(spec["healthcheck"]))!=schedule:
             raise ValueError
         set_probe(spec["healthcheck"],schedule)
+    included = spec["networks"]==FLARE_NETWORKS["Included"]
+    if included:
+        spec["networks"] = FLARE_NETWORKS["Omitted"]
     spec.update(container_name="local-flaresolverr",restart="unless-stopped")
     env = spec["environment"]
     for key,initial in (("TZ","Asia/Amman"),("LANG","C.UTF-8"),("LOG_LEVEL","info")):
@@ -1107,8 +1131,8 @@ def verify_flare_migration(db,row,paths,original,model):
             raise ValueError
         env[matches[0]] = key+"="+initial
     hashes = mapping.project_config(row[6],paths,hashes=True,replacement=json.dumps(data))
-    if hashes.get(row[7])!=row[19] or mapping.alias_changes(row,model)!=[
-            dict(network="local-ai-network",alias="local-flaresolverr",side="Docker only")]:
+    expected = [] if included else [dict(network="local-ai-network",alias="local-flaresolverr",side="Docker only")]
+    if hashes.get(row[7])!=row[19] or mapping.alias_changes(row,model)!=expected:
         raise ValueError
 
 
@@ -1324,6 +1348,8 @@ def compose_settings(db,rows):
             row = runtime.get(item.get("uid"))
             if not row or row[5]!="healthy" or row[17]:
                 continue
+            if item["owner"]["state"]=="Reviewed migration" and spec.get("networks")==FLARE_NETWORKS["Omitted"]:
+                item["flareAlias"] = "Omitted"
             if target in pending:
                 receipt,plan,current = pending[target]
                 running = probe_schedule(row) if "interval" in plan["after"] else item["observed"]
@@ -1646,7 +1672,13 @@ def file_plan(db,draft,restore=None):
     memory = isinstance(draft.get("values"),dict) and draft["values"].keys()==set(MEMORY_KEYS)
     probe = isinstance(draft.get("values"),dict) and draft["values"].keys()==PROBE_CHOICES.keys()
     port_map = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"portOverride"}
-    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe or port_map else draft,services)
+    alias = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"flareAlias"}
+    target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe or port_map or alias else draft,services)
+    if alias:
+        values = draft["values"]
+        if (target!="compose/standalone-migration/flaresolverr" or item["owner"]["state"]!="Reviewed migration"
+                or draft.get("recreate") or values!=dict(flareAlias="Omitted" if restore else "Included")):
+            raise ValueError("Only the verified FlareSolverr alias can be saved. Use History to restore it.")
     if port_map:
         if target!=PROXY or not item.get("portOverride"):
             raise ValueError("The reviewed proxy map is unavailable.")
@@ -1734,9 +1766,17 @@ def file_plan(db,draft,restore=None):
             if probe:
                 return compose_probe(entries)
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory else entries
-        if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
-            raise ValueError
-        settings.update(normalized(values))
+        if alias:
+            networks = {"Omitted":{"local-ai-network":None},"Included":FLARE_NETWORKS["Included"]}
+            if unresolved or spec["networks"]!=networks[before["flareAlias"]]:
+                raise ValueError
+            if not restore and not mapping.alias_draft(row,model,paths,mapping.alias_changes(row,model)):
+                raise ValueError
+            spec["networks"] = networks[values["flareAlias"]]
+        else:
+            if (unresolved and not (limits or mapped_policy)) or any(settings.get(k)!=v for k,v in normalized(before).items()):
+                raise ValueError
+            settings.update(normalized(values))
         runtime = paths[:3] if proxy else paths
         if mapping.project_config(project,runtime,replacement=candidate.decode(),replacement_index=index)!=model:
             raise ValueError
@@ -1756,7 +1796,7 @@ def file_plan(db,draft,restore=None):
     plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(path),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
                 sha256=stamps[index],proposed=proposed,layers=layers,before=before,after=values,
-                running=(probe_schedule(row) if probe else
+                running=(flare_alias(row,rows) if alias else probe_schedule(row) if probe else
                          {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if memory else
                          {"restart":row[22]} if policy else {k:item["observed"][k] for k in values}),fileChain=item["owner"]["state"],
                 creationMatches=None if (limits or mapped_policy) and not hashes else hashes.get(service)==row[19],siblings=len(model["services"])-1)
@@ -1841,7 +1881,7 @@ def file_recovery(db,request):
     elif item["uid"]!=prior["uid"]:
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
-    running = (probe_schedule(row) if keys==PROBE_CHOICES.keys() else
+    running = (flare_alias(row,rows) if "flareAlias" in keys else probe_schedule(row) if keys==PROBE_CHOICES.keys() else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
                {k:item["observed"].get(k) for k in keys})
@@ -1900,10 +1940,10 @@ def file_apply(db,approval):
             if "savedReceipt" in plan:
                 draft["savedReceipt"] = plan["savedReceipt"]
             rollback = None
-            if plan["after"].get("portOverride")=="Omitted":
+            if plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted":
                 last = control.latest(db,plan["target"])
                 if not last or last[0]!=plan["version"]:
-                    raise ValueError("The proxy map receipt changed.")
+                    raise ValueError("The configuration receipt changed.")
                 rollback = json.loads(last[1])
             checked,original,candidate,paths,model,stamps = file_plan(db,draft,rollback)
             if dict(checked,nonce=plan["nonce"],expires=plan["expires"])!=plan:

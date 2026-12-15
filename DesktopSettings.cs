@@ -975,15 +975,17 @@ partial class Dashboard {
                     if(details!=this) details.Close();
                     DeploySaved(target,editor);
                 }));
-            if(editor.Str("portOverride")=="Omitted")
-                file.DropDownItems.Insert(1,new ToolStripMenuItem("Review port mismatch…",null,async delegate {
+            bool alias=editor.Str("flareAlias")=="Omitted";
+            if(alias || editor.Str("portOverride")=="Omitted")
+                file.DropDownItems.Insert(1,new ToolStripMenuItem(alias?"Preserve local-flaresolverr…":"Review port mismatch…",null,async delegate {
                     if(details!=this) details.Close();
                     try {
-                        var draft=new {target,source=editor.Str("source"),version=editor.Get("version")??0,values=new {portOverride="Included"}};
+                        var values=new Obj{{alias?"flareAlias":"portOverride","Included"}};
+                        var draft=new {target,source=editor.Str("source"),version=editor.Get("version")??0,values};
                         var approval=await Api("config/preview",draft);
-                        if(!IsDisposed && await Confirm(this,"Proxy deployment map","config",approval,"")) Navigate("History");
+                        if(!IsDisposed && await Confirm(this,alias?"FlareSolverr network alias":"Proxy deployment map","config",approval,"")) Navigate("History");
                     } catch(Exception ex) {
-                        if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Cannot verify the proxy deployment map.";
+                        if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Cannot verify the Compose configuration.";
                     }
                 }));
             if(editor.ContainsKey("fileProbe"))
@@ -1814,6 +1816,7 @@ partial class Dashboard {
             case "endpoint":return "Gateway";
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";
+            case "flareAlias":return "local-flaresolverr";
             case "portOverride":return "Port override";
             case "TZ":return "Time zone";
             case "LANG":return "Language and locale";
@@ -3221,7 +3224,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
+                (plan.Map("after").ContainsKey("flareAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?"    ·    Health check":"    ·    Environment");
         }
         if(plan.ContainsKey("archive")) {
             var archive=plan.Map("archive");
@@ -3353,11 +3356,13 @@ partial class Dashboard {
             if(plan.Map("historical").Count>0) Fact(exact,"Earlier hash match",EarlierFields(plan.Map("historical")));
             impact=plan.Str("serviceTarget")=="compose/wud/wud" && !plan.Map("after").ContainsKey("restart")?
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
+                plan.Map("after").Str("flareAlias")=="Included"?"Keep local-flaresolverr on local-ai-network for future deployments. No restart or live network change.":
+                plan.Map("after").Str("flareAlias")=="Omitted"?"Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.":
                 plan.Map("after").Str("portOverride")=="Included"?"Future deployments use Docker's restricted bindings. "+
                     (plan.Map("historical").Count>0?"Earlier limits, name and aliases explain the hash difference. ":"")+"No restart or live port changes.":
                 plan.Map("after").Str("portOverride")=="Omitted"?"Future deployments could publish HTTP on all interfaces and limit HTTPS to loopback. No live ports change.":
                 plan.Str("portOverride")=="Omitted"?"Shared base file only. The deployment map omits Docker's port override. No proxy restart or port changes.":
-                plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias.":
+                plan.Str("fileChain")=="Reviewed migration"?"Only the mapped file changes. Docker still references the migration snapshot. Check aliases before recreation.":
                 plan.Str("fileChain")=="Runtime file only"?"Only the restart line changes. Docker references this YAML directly. No deployment map. Secret references stay unchanged.":
                 (plan.Get("creationMatches")==null?"Unresolved references prevent a creation hash comparison. ":plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";

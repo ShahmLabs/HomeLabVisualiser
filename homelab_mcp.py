@@ -1083,6 +1083,10 @@ def remember(adapter, approval):
             if "savedReceipt" in plan:
                 view["impact"] = f"Replace {plan['name']} now using the saved file. Requests may fail during restart."
             view["rollback"] = "Restore the pre-save file and service when safe. Interrupted requests cannot be restored. Timeouts require inspection."
+        elif "flareAlias" in plan["after"]:
+            view["impact"] = ("Keep local-flaresolverr on local-ai-network for future deployments. No live network change."
+                              if plan["after"]["flareAlias"]=="Included" else
+                              "Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.")
         elif "portOverride" in plan["after"]:
             if plan.get("historical"):
                 view["earlierHashFields"] = plan["historical"]["fields"]
@@ -1094,7 +1098,7 @@ def remember(adapter, approval):
             view["impact"] = "Only the shared proxy base file changes. The deployment map omits Docker's port override. No proxy restart or port changes."
             view["mappedModel"] = plan["mappedModel"]
         elif plan["fileChain"]=="Reviewed migration":
-            view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Recreation may lose the local-flaresolverr alias."
+            view["impact"] = "Only the mapped file changes. Docker still references the migration snapshot. Check aliases before recreation."
         elif plan["serviceTarget"]=="compose/wud/wud" and "restart" not in plan["after"]:
             view["impact"] = "Save request limits in the WUD override. Higher limits may cause throttling after recreation. Schedules, triggers and the running service stay unchanged."
         elif plan.get("creationMatches") is None:
@@ -1754,7 +1758,7 @@ def homelab_preview_compose_recovery(id: int, fingerprint: str) -> dict[str,Any]
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
-    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
+    """Preview health timings (interval, timeout, start_period in seconds like 30s and retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. Set recreate=true only to save and deploy all four health timings together, TZ or S6_VERBOSITY for Prowlarr, Sonarr, Radarr or Lidarr. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
     editor = api("compose").get(target)
     if not target.startswith("compose/") or not editor or not editor.get("uid") or not values:
         raise ToolError("Choose a supported Compose service and preferences.")

@@ -177,6 +177,18 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.mapped_restart(invalid,"redis","no")
 
+    def test_flare_alias_preserves_network_and_rejects_other_aliases(self):
+        def document(networks):
+            data = {"services":{"flaresolverr":{"networks":networks},"other":{"networks":["local-ai-network"]}}}
+            return json.dumps(data,indent=2).replace("\n","\r\n").encode()
+        raw = document(["local-ai-network"])
+        values = {"flareAlias":"Included"}
+        before,after = deployment.patch_preferences(raw,"flaresolverr",values)
+        self.assertEqual(after,document({"local-ai-network":{"aliases":["local-flaresolverr"]}}))
+        self.assertEqual(deployment.patch_preferences(after,"flaresolverr",before)[1],raw)
+        with self.assertRaises(ValueError):
+            deployment.patch_preferences(document({"local-ai-network":{"aliases":["custom"]}}),"flaresolverr",values)
+
     def test_compose_restart_policy_is_separate_from_environment_and_reversible(self):
         spec = dict(restart="unless-stopped",environment={"restart":"unchanged","TZ":"UTC"})
         raw = json.dumps(dict(services=dict(web=spec,other=spec)),indent=2).replace("\n","\r\n").encode()

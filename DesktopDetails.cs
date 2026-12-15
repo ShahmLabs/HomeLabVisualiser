@@ -1067,6 +1067,10 @@ partial class Dashboard {
                     show("Tracked",LimitValue(n.Str("key"),n.Str("tracked","—")));
                     show("Service baseline",n.Str("trackingStatus"));
                 }
+                if(!env && n.ContainsKey("connectionAction")) {
+                    show("Local access",n.Str("connectionState")+"    ·    "+AppName(n.Str("owner")));
+                    action(n.Str("connectionAction"),130,()=>OpenEntry(row,true));
+                }
                 if(env && IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
                 else if(env && HasVariableSources(n)) action("Source files",135,()=>ShowEnvironmentSources(n.Str("uid")));
                 else if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));

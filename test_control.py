@@ -1565,6 +1565,8 @@ class WindowsPreferences(unittest.TestCase):
         self.assertEqual(set(report["missing"]),{"Docker","Startup"})
         item = next(r for r in report["rows"] if r["target"]=="media/jellyfin")
         self.assertEqual((item["stored"],item["access"]),(2,"Tracking only"))
+        self.assertEqual(item["connectionAction"],"Connect")
+        self.assertEqual(set(report["mediaConnections"]["jellyfin"]),{"app","connection"})
         self.assertNotIn("effective",item)
         self.assertNotIn("private",json.dumps(report))
         row = next(r for r in report["rows"] if r["target"] == self.draft["target"])

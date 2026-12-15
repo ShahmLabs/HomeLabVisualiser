@@ -723,7 +723,7 @@ def homelab_local_review(id: str, model_id: str="",
 @mcp.tool(annotations=READ)
 def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
                      target: str="", component_id: str="", managed_only: bool=False) -> dict[str,Any]:
-    """Search typed settings and last applied evidence. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
+    """Search typed settings and last applied evidence. connectionAction shows how to enable supported media settings. Connect through connectionRoute and refresh before editing. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
     index = api("registry")
     rows = []
     for r in index["rows"]:
@@ -735,6 +735,13 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         if r["adapter"]=="config" or r["adapter"]=="restart" and r.get("basePolicy"):
             row["fileTarget"] = "compose/"+r["target"].split("/",1)[1]
             row.update(fields(r,"canRecreate"))
+        if "connectionAction" in r:
+            row.update(fields(r,"connectionAction connectionState"))
+            link = index["mediaConnections"][r["owner"]]
+            row["connectionVersion"] = link["connection"]["version"]
+            row["connectionRoute"] = ("homelab_preview_seerr_connection" if link.get("localAvailable") and
+                                      (link["connection"].get("containerKey") or r["connectionState"]=="Disconnected") else
+                                      "Native Media apps")
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches controllerAt"))
         if r["adapter"]=="ollama":

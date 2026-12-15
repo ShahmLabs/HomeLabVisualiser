@@ -58,13 +58,14 @@ partial class Dashboard {
         }
     }
     static string SettingAccess(Obj n) {
+        if(n.ContainsKey("connectionAction")) return n.Str("connectionAction");
         if(n.ContainsKey("savedReceipt")) return "Deploy saved";
         if(n.Str("adapter")=="config" && n.Yes("canRecreate")) return "File + deploy";
-        if(!n.ContainsKey("fileValue")) return n.Str("access","Read only");
+        if(!n.ContainsKey("fileValue")) return n.Str("access","Read only")=="Read only"?"Inspect":n.Str("access");
         return n.Yes("canRecreate")?"File + deploy":"File + draft";
     }
     static string OwnerAccess(IEnumerable<Obj> group) {
-        var controls=group.Select(n=>n.ContainsKey("fileValue")?"Edit":n.Str("access","Read only")).Where(a=>a!="Read only").ToArray();
+        var controls=group.Select(n=>n.Str("connectionAction",n.ContainsKey("fileValue")?"Edit":n.Str("access","Read only"))).Where(a=>a!="Read only").ToArray();
         if(controls.Length==0) return "Read only";
         int edits=controls.Count(a=>a=="Edit"), previews=controls.Count(a=>a=="Preview");
         if(edits==controls.Length) return edits+" editable";
@@ -314,6 +315,8 @@ partial class Dashboard {
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
         if(n.Str("owner")=="jellyfin" && v is int) return JellyfinValue(n.Str("key"),v);
+        if(n.Str("owner")=="qbittorrent" && n.Str("key").EndsWith("_limit") && v is int)
+            return (int)v==0?"Unlimited":((int)v).ToString("N0");
         if(n.Str("adapter")=="config" || n.Str("adapter")=="media" || n.Str("adapter")=="assistant" || n.Str("adapter")=="wsl" || n.Str("adapter")=="taskage") return LimitValue(n.Str("key"),v);
         if(field=="declared" && n.ContainsKey("uid")) return Declaration(n,field);
         if(v is int && n.Str("adapter")=="settings") {
@@ -1675,12 +1678,22 @@ partial class Dashboard {
         return field.Str("access","Read only")=="Read only" && field.ContainsKey("uid") &&
             extra.Rows("files").Any(file=>file.Str("uid")==field.Str("uid"));
     }
+    void OpenAccess(Entry entry) {
+        if(entry.record.ContainsKey("savedReceipt")) {
+            if(Fresh("Docker") && !disconnected) DeploySaved(entry.record.Str("target"),entry.record);
+            else footer.Text="Refresh Docker before deploying a saved change.";
+        } else if(entry.record.ContainsKey("fileValue")) EditSavedVariable(entry.record);
+        else OpenEntry(entry,true);
+    }
     void OpenRow() { OpenEntry(Selected); }
-    void OpenEntry(Entry row) {
+    void OpenEntry(Entry row,bool accessLink=false) {
         if(row==null) return;
         if(showKinds) { Navigate("Inventory",view:row.record); return; }
         if(showOwners) { FilterVariables("",ownerId:row.id); return; }
         if(Board=="Dependencies") { Impact(row.id); return; }
+        if(page=="Settings" && row.record.ContainsKey("connectionAction") && (accessLink || !row.record.Yes("trackingOnly"))) {
+            Connection(extra.Map("mediaConnections").Map(row.record.Str("owner"))); return;
+        }
         if(row.record.Yes("trackingOnly")) {
             JellyfinPreferences(page=="Settings"?extra.Map("editors").Map(row.record.Str("target")):row.record);
             return;

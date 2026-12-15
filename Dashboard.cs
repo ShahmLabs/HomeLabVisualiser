@@ -467,6 +467,10 @@ partial class Dashboard : Form {
                 else FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
                 return;
             }
+            if(page=="Settings" && !showOwners && e.RowIndex>=0 && e.ColumnIndex==5 && grid.Columns[5].Name=="Access") {
+                OpenAccess(visible[e.RowIndex]);
+                return;
+            }
             if(page=="Compose" && e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name=="Tracking") { ComposeTracking(visible[e.RowIndex]); return; }
             if(showKinds && e.RowIndex>=0 && e.ColumnIndex==0) { OpenEntry(visible[e.RowIndex]); return; }
             if(e.RowIndex<0 || e.ColumnIndex<0 || grid.Columns[e.ColumnIndex].Name!="Address") return;
@@ -477,7 +481,7 @@ partial class Dashboard : Form {
         };
         grid.CellDoubleClick+=delegate(object s,DataGridViewCellEventArgs e) {
             if(page=="Environment" && showOwners && e.ColumnIndex==4 && e.RowIndex>=0 && visible[e.RowIndex].record.ContainsKey("reviewTarget")) return;
-            if(e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name!="Address" && grid.Columns[e.ColumnIndex].Name!="Tracking") OpenRow();
+            if(e.RowIndex>=0 && e.ColumnIndex>=0 && !(grid.Columns[e.ColumnIndex] is DataGridViewLinkColumn)) OpenRow();
         };
         grid.CellMouseDown+=delegate(object s,DataGridViewCellMouseEventArgs e) {
             if(page=="Containers" && e.Button==MouseButtons.Right && e.RowIndex>=0 && e.RowIndex<visible.Count)
@@ -499,6 +503,8 @@ partial class Dashboard : Form {
             e.SuppressKeyPress=true;
             if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Tracking" && Selected!=null)
                 ComposeTracking(Selected);
+            else if(page=="Settings" && !showOwners && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Access" && Selected!=null)
+                OpenAccess(Selected);
             else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==3 &&
                     Selected!=null && Selected.record.ContainsKey("managedService"))
                 ManageStack(Selected.id,Selected.record.Map("managedService"));
@@ -1003,7 +1009,7 @@ partial class Dashboard : Form {
         if(grid.Columns.Cast<DataGridViewColumn>().Select(c=>c.Name).SequenceEqual(names)) return;
         grid.RowCount=0; grid.Columns.Clear();
         for(int i=0;i<names.Length;i++) {
-            int index=names[i]=="Address" || names[i]=="Tracking" || (showOwners && names[i]=="Access") || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
+            int index=names[i]=="Address" || names[i]=="Tracking" || ((showOwners || page=="Settings") && names[i]=="Access") || (showKinds && i==0)?grid.Columns.Add(new DataGridViewLinkColumn {
                 Name=names[i],HeaderText=names[i],LinkColor=names[i]=="Tracking"?Sea:Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
                 LinkBehavior=names[i]=="Tracking"?LinkBehavior.AlwaysUnderline:LinkBehavior.HoverUnderline }):grid.Columns.Add(names[i],names[i]);
             var c=grid.Columns[index]; c.SortMode=DataGridViewColumnSortMode.Programmatic;
@@ -1073,7 +1079,7 @@ partial class Dashboard : Form {
         } else if(term.Length!=0 && (page=="Settings" || page=="Environment")) {
             string textFilter=term;
             if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
-                query=query.Where(r=>r.record.Str("access","Read only")!="Read only");
+                query=query.Where(r=>r.record.Str("access","Read only")!="Read only" || r.record.ContainsKey("connectionAction"));
                 textFilter=term.Substring(7);
             }
             var tokens=textFilter.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
@@ -1388,6 +1394,7 @@ partial class Dashboard : Form {
             }
             if(latency) basis=n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms";
             string status=n.Str("status");
+            if(n.ContainsKey("connectionAction") && status=="Disconnected") status="Unlinked";
             if(adapter=="ollama") status=n.Str("trackingStatus","Matches")!="Matches"?n.Str("trackingStatus"):
                 status=="Matches"?"Map matches":status=="Mismatch"?"Map differs":"Unverified";
             if(adapter=="compose" && n.Yes("review") && status!="Source changed") status=n.Str("trackingStatus",status);
@@ -1667,6 +1674,8 @@ partial class Dashboard : Form {
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="ollama")
             primary.Text=r.record.Str("access")=="Tracking only"?"Compare":"Inspect";
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="watch") primary.Text="Unwatch";
+        if(page=="Settings" && !showOwners && r!=null && r.record.ContainsKey("connectionAction"))
+            primary.Text=r.record.Yes("trackingOnly")?"Track":r.record.Str("connectionAction");
         secondary.Visible=secondary.Text!="";
         if(page=="Inventory") {
             if(serviceList) brief.Visible=false;

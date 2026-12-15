@@ -439,6 +439,7 @@ def restart_settings(db,containers,services,field):
 def read(db, docker, snapshot, variables_only=False):
     rows, editors, missing = [], {}, []
     media_sources = {}
+    media_connections = {}
 
     def field(adapter, target, key, owner, scope, source, impact, editor, **values):
         row = dict(adapter=adapter, target=target, key=key, owner=owner, scope=scope,
@@ -726,6 +727,14 @@ def read(db, docker, snapshot, variables_only=False):
                     if containers is not None or app["app"]=="jellyfin":
                         missing.append(app["app"])
                     continue
+                if "connection" in app:
+                    connection = app["connection"]
+                    if connection["state"]!="Configured" or app.get("unverified"):
+                        link = {k:app[k] for k in ("app","localAvailable","unverified") if k in app}
+                        link["connection"] = {k:connection[k] for k in ("state","version","deadline","containerKey") if k in connection}
+                        if app["app"]!="jellyfin":
+                            link["binding"] = {"port":app["binding"]["port"]}
+                        media_connections[app["app"]] = link
                 if app.get("trackingOnly"):
                     for key,value in app["stored"].items():
                         if key in media.RESUME_FIELDS and "resume" in app:
@@ -780,6 +789,8 @@ def read(db, docker, snapshot, variables_only=False):
                                     item if edit else None,containerUid=item["binding"].get("uid"),
                                     **({"stored":stored[key]} if key in stored else {}))
                         row["observedAt"] = item["observed"]
+                        if name=="qbittorrent" and key not in rules:
+                            row["impact"] = "Queue settings are observed from disk. Only transfer speed limits have an editor."
                         if key in rules:
                             if (section and type(rules[key][0]) is int) or name=="qbittorrent":
                                 row.update(min=rules[key][0],max=rules[key][-1])
@@ -819,6 +830,16 @@ def read(db, docker, snapshot, variables_only=False):
     for row in rows:
         adapter, target = row["adapter"],row["target"]
         editor = editors.get(target,{})
+        if adapter=="media" and row["owner"] in media_connections:
+            app = row["owner"]
+            if (app=="seerr" and row["key"] in seerr.FIELDS or app=="qbittorrent" and row["key"] in qbittorrent.FIELDS
+                    or app=="jellyfin" and row["key"] in media.RESUME_FIELDS):
+                link = media_connections[app]
+                state_name = link["connection"]["state"]
+                row.update(connectionAction="Connect" if state_name=="Disconnected" else "Reconnect",
+                           connectionState="Unverified" if link.get("unverified") else state_name)
+                if not row.get("trackingOnly"):
+                    row.setdefault("status",state_name)
         if "desired" in editor and adapter != "compose" and "access" not in row:
             desired = editor["desired"]
             if not isinstance(desired,dict) or row["key"] in desired:
@@ -871,7 +892,7 @@ def read(db, docker, snapshot, variables_only=False):
                          "Tracking only" if adapter=="ollama" or row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" else
                          "Preview" if row.get("brokerReady") is False
                          else "Edit")
-    index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"])
+    index = dict(rows=rows,editors=editors,missing=missing,broker=state["broker"],mediaConnections=media_connections)
     if variables_only:
         index.update(session=report.get("session"),sessionAt=report.get("observed"))
         result = environment(snapshot,index,managed_environment(db,containers) if containers else None)

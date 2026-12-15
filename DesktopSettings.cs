@@ -546,8 +546,8 @@ partial class Dashboard {
     static void RequestBroker(string broker,bool single) {
         using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
             FileName=PowerShellPath,WorkingDirectory=Path.GetDirectoryName(broker),
-            UseShellExecute=true,Verb="runas",WindowStyle=System.Diagnostics.ProcessWindowStyle.Minimized,
-            Arguments="-NoLogo -NoProfile -File \""+broker+"\" "+(single?"-SingleAction":"-Minutes 60")
+            UseShellExecute=true,Verb="runas",WindowStyle=SessionBroker(broker)?System.Diagnostics.ProcessWindowStyle.Hidden:System.Diagnostics.ProcessWindowStyle.Minimized,
+            Arguments="-NoLogo -NoProfile "+(SessionBroker(broker)?"-WindowStyle Hidden ":"")+"-File \""+broker+"\" "+(single?"-SingleAction":"-Minutes 60")
         })) {}
     }
     Form AdminSheet(bool requireDelay,bool schedules=false) {
@@ -564,9 +564,10 @@ partial class Dashboard {
         var end=Command(f,"End session",237,164,147); end.Visible=false;
         var timer=new System.Windows.Forms.Timer {Interval=1000};
         double expires=0;
+        string sessionName="Admin access";
         timer.Tick+=delegate {
             var left=TimeSpan.FromSeconds(Math.Max(0,expires-Now));
-            status.Text=left.TotalSeconds>0?"Admin access · "+left.ToString(@"hh\:mm\:ss")+" remaining":"Admin session expired";
+            status.Text=left.TotalSeconds>0?sessionName+" · "+left.ToString(@"hh\:mm\:ss")+" remaining":"Admin session expired";
             if(left.TotalSeconds<=0) { timer.Stop(); end.Visible=false; }
         };
         f.Disposed+=delegate { timer.Dispose(); };
@@ -579,7 +580,8 @@ partial class Dashboard {
                     f.DialogResult=DialogResult.OK;
                     return;
                 }
-                status.Text=online?"Admin session active":"Admin session offline";
+                sessionName=state.Str("sessionMode")=="single"?"One action":"HV1hr-Admin";
+                status.Text=online?sessionName+" active":"Admin session offline";
                 string broker=ReviewedBroker();
                 start.Enabled=!online && broker!=null && (!requireDelay || SessionBroker(broker));
                 start.Visible=!online;
@@ -594,7 +596,7 @@ partial class Dashboard {
                     "The older broker supports sign-in tasks and machine preferences. Jellyfin boot delay requires the current broker.":
                     state.Str("sessionMode")=="single"?"Protected schedules require a separate admin session.":
                     online?"You can read protected schedules and review supported Windows changes.":
-                    start.Enabled?"The installed broker matches this release. Close its console to end the session early.":
+                    start.Enabled?SessionBroker(broker)?"HV1hr-Admin runs in the background. Use End session here to stop it early.":"Close the legacy console to end the session early.":
                     "The reviewed broker or PowerShell 7 is missing or changed. Check the administrator installation.";
                 if(schedules) {
                     status.Text=online?"One-time access is reserved for a change":"Protected schedules";

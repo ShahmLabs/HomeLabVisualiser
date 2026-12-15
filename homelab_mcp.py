@@ -206,6 +206,8 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):
         result.update(sessionExpires=state["sessionExpires"],sessionMode=state["sessionMode"])
+        if state["sessionMode"]=="session":
+            result["sessionName"] = "HV1hr-Admin"
     result["canEnd"] = bool(result["installed"]=="Current" and state["broker"] and
                             state.get("sessionMode") in ("single","session") and (state.get("sessionExpires") or 0)>time.time())
     if include_schedules and state["broker"] and state.get("sessionMode")!="single":
@@ -251,7 +253,9 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
     script = broker[0]
     try:
         mode = "-SingleAction" if single_action else "-Minutes 60"
-        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -File "{script}" {mode}',str(script.parent),7)
+        background = status["installed"]=="Current"
+        window = "-WindowStyle Hidden " if background else ""
+        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile {window}-File "{script}" {mode}',str(script.parent),0 if background else 7)
     except OSError as exc:
         if exc.winerror==1223:
             return dict(requested=False,reason="Windows confirmation cancelled")

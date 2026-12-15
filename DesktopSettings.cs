@@ -1771,7 +1771,7 @@ partial class Dashboard {
             "Leave the API key blank and set days to 0 to link Seerr without expiry. Relink if the key rotates or the container identity changes. Removing the link ends local access.":
             "Set days to 0 for no expiry. Windows protects your saved key. Disconnecting removes local access and leaves the application key valid.");
         {
-            var state=Caption(ConnectionAccess(item)+(current.Yes("noExpiry")?"    ·    No expiry":exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+When(current.Get("deadline")):""),Section,Ink);
+            var state=Caption(ConnectionAccess(item)+(current.Yes("noExpiry")?"    ·    No expiry":exists?"    ·    "+(current.Str("state")=="Expired"?"Expired ":"Expires ")+ArchiveTime(current.Get("deadline")):""),Section,Ink);
             state.SetBounds(D(22),D(12),D(540),D(33));
             var note=Caption(item.Yes("unavailable")?"Local application unavailable. Check the application and its port, then refresh Media apps.":
                 relink?"Leave the key blank to relink Seerr after rotation. Review the current container before replacing the saved reference.":
@@ -3913,9 +3913,9 @@ partial class Dashboard {
                 Fact(exact,"Key location","Seerr container · local-seerr-data");
                 Fact(exact,"Image",plan.Map("binding").Str("image"));
             }
-            Fact(exact,"Access expires",plan.Yes("noExpiry")?"No expiry":When(plan.Get("deadline")));
+            Fact(exact,"Access expires",plan.Yes("noExpiry")?"No expiry":ArchiveTime(plan.Get("deadline")));
             Fact(exact,"Instance",plan.Map("binding").Str("uid")); Fact(exact,"Local port",plan.Map("binding").Str("port"));
-            impact+=plan.Yes("noExpiry")?" No expiry. A changed instance or key requires relinking.":" Access expires "+When(plan.Get("deadline"))+".";
+            impact+=plan.Yes("noExpiry")?" No expiry. A changed instance or key requires relinking.":" Access expires "+ArchiveTime(plan.Get("deadline"))+".";
         }
         if(route=="windows") {
             foreach(var item in plan.Rows("changes").DefaultIfEmpty(plan)) {
@@ -4336,7 +4336,7 @@ partial class Dashboard {
                 changes.Rows.Add(LabelFor(key),prior,next);
             }
         } else if(connection && (plan.Str("action")=="renew" || plan.Str("action")=="relink")) {
-            changes.Rows.Add("Local access expires",plan.Num("previousDeadline")==-1?"No expiry":When(plan.Get("previousDeadline")),plan.Yes("noExpiry")?"No expiry":When(plan.Get("deadline")));
+            changes.Rows.Add("Local access expires",plan.Num("previousDeadline")==-1?"No expiry":ArchiveTime(plan.Get("previousDeadline")),plan.Yes("noExpiry")?"No expiry":ArchiveTime(plan.Get("deadline")));
             changes.Rows.Add(plan.Yes("containerKey")?"Key source":"Stored copy",Val(before),Val(after));
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));

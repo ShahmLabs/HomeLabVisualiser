@@ -169,7 +169,7 @@ partial class Dashboard {
         switch(kind) {
             case "": Columns(name,"Component","Kind","Source",status,"Observed"); break;
             case "process":
-                Columns(Fresh("Windows")?"Windows processes    ·    Memory in MiB    ·    I/O in KiB/s":"Windows processes    ·    Stale",
+                Columns(name,
                     "Process","PID","CPU %","RAM","GPU %","VRAM","Read/s","Write/s");
                 if(sortField==null) { sortField="CPU %"; reverse=true; }
                 break;

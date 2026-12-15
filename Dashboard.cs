@@ -1356,8 +1356,10 @@ partial class Dashboard : Form {
             string source=viewFilter.Str("provider");
             footer.ForeColor=Fresh(source)?Hint:Amber;
             footer.Text=(total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of ":"")+total+
-                "    ·    "+source+"    ·    "+(!Fresh(source)?"Stale":Sources.Map(source).Yes("reused")?"Cached":"Observed")+
-                " "+When(Sources.Map(source).Get("observed"))+"    ·    Esc returns to groups";
+                (viewFilter.Str("kind")=="process"?"    ·    ":"    ·    "+source+"    ·    ")+
+                (!Fresh(source)?"Stale":Sources.Map(source).Yes("reused")?"Cached":"Observed")+
+                " "+When(Sources.Map(source).Get("observed"))+
+                (viewFilter.Str("kind")=="process"?"    ·    RAM / VRAM in MiB    ·    I/O in KiB/s":"    ·    Esc returns to groups");
         }
         if(showKinds) footer.Text=nodes.Count+" components    ·    Ctrl+F searches all components";
         if(Board=="WUD updates") {

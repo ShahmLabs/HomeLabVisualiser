@@ -739,7 +739,18 @@ def read(db, docker, snapshot, variables_only=False):
             missing.append("Docker")
             containers = None
         if containers is not None:
-            for target,service in compose.ollama_settings(db,containers).items():
+            runners = compose.ollama_settings(db,containers)
+            runner_ids = {item["uid"] for item in runners.values() if item.get("uid")}
+            images = {"container:"+r[0]:r[2] for r in containers if "container:"+r[0] in runner_ids
+                      and re.fullmatch(r"sha256:[0-9a-f]{64}",r[2] or "")}
+            defaults = {}
+            if images and not variables_only:
+                ids = tuple(sorted(set(images.values())))
+                try:
+                    defaults = image_defaults(ids,ids)
+                except (OSError,subprocess.SubprocessError,ValueError):
+                    pass
+            for target,service in runners.items():
                 observed,mapped,tracked = service["observed"],service["mapped"],service.get("tracked",{})
                 for key in sorted(observed.keys() | mapped.keys() | tracked.keys()):
                     actual = observed.get(key,"Absent" if service.get("uid") else "Unavailable")
@@ -751,6 +762,12 @@ def read(db, docker, snapshot, variables_only=False):
                                 service if service["canTrack"] or tracked else None,containerUid=service.get("uid"),
                                 creation=actual,mapped=expected,mappedFile=service["files"].get(key),status=status,
                                 fileChain=service["fileChain"])
+                    default = defaults.get(images.get(service.get("uid")),{}).get(key)
+                    if default in OLLAMA_READINGS.get(key,()) and actual in OLLAMA_READINGS[key]:
+                        comparison = "Matches image" if actual==default else "Overrides image"
+                        row.update(imageDefault=default,imageComparison=comparison)
+                        if expected=="No declaration":
+                            row.update(mapStatus=status,status=comparison,source="Docker and image defaults")
                     if tracked:
                         row.update(tracked=tracked.get(key),trackingStatus=service["trackingStatus"],replaced=service["replaced"])
             services = deployment.compose_settings(db,containers)
@@ -971,7 +988,7 @@ def read(db, docker, snapshot, variables_only=False):
             else:
                 row["status"] = row.get("access","External")
         row["review"] = row.get("trackingStatus") in ("Drift","Replaced","Unavailable") or row["status"] in ("Drift","Pending","Recovery required","Source changed","Duplicates","Missing folder",
-                                         "Mismatch","Unavailable","Unverified","Awaiting scan","Blocked",
+                                         "Mismatch","Unavailable","Unverified","Overrides image","Awaiting scan","Blocked",
                                          "Cap changed","No sample","Stopped","Alert","Not resident","Monitor changed","Stale",
                                          "Unexpected","Memory hold","File differs")
         if adapter == "settings":

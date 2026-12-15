@@ -167,7 +167,7 @@ def docker():
     return [json.loads("[" + line + "]") for line in rows.splitlines()]
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def image_defaults(ids, ollama_ids=()):
     """Read only the immutable images in the current Environment view."""
     if not ids:

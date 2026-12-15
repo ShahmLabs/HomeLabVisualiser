@@ -1151,6 +1151,7 @@ partial class Dashboard {
                         if(n.ContainsKey("controllerAt")) show("AWAC telemetry",When(n.Get("controllerAt")));
                     } else if(n.Str("adapter")=="ollama") {
                         show("Docker at creation",SettingValue(n,"creation"));
+                        if(n.ContainsKey("imageDefault")) show("Image default",SettingValue(n,"imageDefault")+"    ·    "+n.Str("imageComparison"));
                         show("Deployment map",SettingValue(n,"mapped"));
                         show("File order",n.Str("fileChain"));
                     } else if(n.ContainsKey("effective")) show("Effective",SettingValue(n,"effective"));

@@ -767,7 +767,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
         if r["adapter"]=="awac":
             row.update(fields(r,"source expected modelName identityMatches quantization controllerAt"))
         if r["adapter"]=="ollama":
-            row.update(fields(r,"creation mapped mappedFile fileChain"))
+            row.update(fields(r,"creation mapped mappedFile fileChain mapStatus imageDefault imageComparison"))
         if r["adapter"]=="dns":
             row.update(fields(r,"line checkedAt"),componentId=reference(r["dnsUid"]))
         if r.get("containerUid"):

@@ -262,6 +262,12 @@ try {
     }
     $wud = $inventory.sources.WUD
     if (!$wud.reported -or $now-$wud.reported -gt 50400) { throw 'WUD report is unavailable or overdue' }
+    if ($wud.api.status -eq 'Connected') {
+        $listed = @($wud.nodes.psobject.Properties.Value | Where-Object { $_.kind -eq 'update' -and $_.apiUpdate -in 'Available','None reported','Unknown' })
+        if ($listed.Count -ne $wud.api.tracked -or @($listed | Where-Object apiUpdate -eq 'Available').Count -ne $wud.api.available) {
+            throw 'WUD API totals disagree with the update table'
+        }
+    }
     $observed = @($inventory.sources.Docker.nodes.psobject.Properties.Name | Where-Object { $_ -like 'container:*' })
     if (@($index.rows | Where-Object adapter -eq ram).Count -ne $observed.Count) {
         throw 'RAM alert coverage disagrees with Docker'
@@ -305,6 +311,7 @@ try {
         Collectors=$inventory.sources.psobject.Properties.Name.Count; Containers=$observed.Count
         DockerStream=$stream.status; DockerEvents=$stream.events.Count; StreamNotices=$stream.notices.Count
         Monitors=$kuma.Count; ChartChecks=$chartChecks; ResidentModels=$resident.Count; UnauthorizedStatus=$denied.StatusCode
+        WudApi=$wud.api.status
         WudReportEntries=@($wud.nodes.psobject.Properties.Value | Where-Object { $_.kind -eq "update" -and $_.modified }).Count
         AutomaticReports=$wud.automatic.Count
         TaskEvidence=$inventory.sources.Events.nodes.psobject.Properties.Name.Count

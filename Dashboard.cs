@@ -410,7 +410,7 @@ partial class Dashboard : Form {
             }
             if(display.Yes("spread")!=next.Yes("spread")) {
                 individual=spread=next.Yes("spread");
-                detailMode.Text=individual?"Group by kind":"All nodes";
+                detailMode.Text=individual?"Group nodes":"All nodes";
                 spreadMode.Text=spread?"Compact":"Expand";
                 shift=PointF.Empty; zoom=1;
             }
@@ -865,7 +865,9 @@ partial class Dashboard : Form {
             if((page=="Environment" && showOwners || ScopedInventory) && right-width<D(100)) width=right;
         search.SetBounds(page=="Environment"?Math.Min(D(158),right-width):right-width,D(9),width,D(30));
         board.SetBounds(0,D(9),Math.Min(right-width-D(8),D(230)),D(30));
-        subtitle.SetBounds(0,D(3),Math.Max(0,right-width-D(6)),D(36));
+        grouping.SetBounds(0,D(5),D(125),D(32));
+        int inset=OverviewMap?D(134):0;
+        subtitle.SetBounds(inset,D(3),Math.Max(0,right-width-D(6)-inset),D(36));
         ownerList.SetBounds(0,D(5),Math.Min(D(128),right-width-D(8)),D(32));
         top+=D(48);
         grid.SetBounds(D(24),top,w,h-top-D(39));
@@ -945,7 +947,7 @@ partial class Dashboard : Form {
         toolbar.Visible=grid.Visible=footer.Visible=refresh.Visible=key!="Preferences";
         expandedCharts=key=="Overview" && display.Yes("expandOverview") || key=="Containers" && display.Yes("expandContainers");
         if(key=="Topology map" && wholeMap && display.Yes("spread") && !spread) {
-            individual=spread=true; shift=PointF.Empty; zoom=1; spreadMode.Text="Compact"; detailMode.Text="Group by kind";
+            individual=spread=true; shift=PointF.Empty; zoom=1; spreadMode.Text="Compact"; detailMode.Text="Group nodes";
         }
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj(); mappedEditors.Clear();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
@@ -969,7 +971,7 @@ partial class Dashboard : Form {
         metrics.Visible=page=="Overview" || page=="Containers" || page=="Monitors" || CollectorCharts;
         chartRequest++; chartUid=null;
         map.Visible=page=="Topology map" && !wholeMap;
-        canvas.Visible=OverviewMap;
+        canvas.Visible=grouping.Visible=OverviewMap;
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;
         activityTimer.Enabled=!training && Board=="Docker activity";
         SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":page=="Environment"?"Find variable or owner":"Filter  ·  Ctrl+F");
@@ -1390,7 +1392,7 @@ partial class Dashboard : Form {
         string last=fromTop || Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=page=="Overview"?OverviewRows(term==""):rows;
-        if(OverviewMap && kindFilter!="") query=query.Where(r=>r.record.Str("kind")==kindFilter);
+        if(OverviewMap && groupFilter!="") query=query.Where(r=>dots[r.id].group.id==groupFilter);
         if(page=="Inventory") {
             query=query.Where(r=>MatchesView(r,term));
         } else if(page=="Environment" && term.StartsWith("=")) {
@@ -1493,8 +1495,8 @@ partial class Dashboard : Form {
         environmentMatches=page=="Environment" && variableOwner.StartsWith("container:")?matches:null;
         if(page=="Topology map") matchedIds=matches.Select(r=>r.id).Distinct().ToArray();
         if(OverviewMap) {
-            clearKind.Visible=kindFilter!="";
-            if(clearKind.Visible) UpdateKindButton();
+            clearGroup.Visible=groupFilter!="";
+            if(clearGroup.Visible) UpdateGroupButton();
             canvas.Invalidate();
         }
         int total=matches.Count;

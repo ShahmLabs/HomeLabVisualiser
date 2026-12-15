@@ -18,6 +18,7 @@ partial class Dashboard {
         var data=ProtectedData.Unprotect(Convert.FromBase64String(row.Str("sealed")),Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser);
         return Json.Parse(Encoding.UTF8.GetString(data));
     }
+    static readonly string[] MapLabels={"Family","Zone","Purpose"};
     void NotePage(Form f,string id,string name) {
         var tab=DetailPage(f,"Notes");
         tab.TabStop=false;
@@ -28,17 +29,26 @@ partial class Dashboard {
         var save=ActionButton("Save note"); save.Enabled=false; Accent(save);
         panel.Controls.AddRange(new Control[]{edit,info,save});
         f.Controls.Add(panel); panel.BringToFront();
+        var labels=MapLabels.Select(key=>new TextBox {AccessibleName=key,ReadOnly=true,MaxLength=48}).ToArray();
+        for(int i=0;i<labels.Length;i++) {
+            var title=Caption(MapLabels[i],Small,Hint);
+            title.SetBounds(D(228*i),0,D(218),D(23));
+            labels[i].SetBounds(title.Left,D(25),title.Width,D(28));
+            panel.Controls.AddRange(new Control[]{title,labels[i]});
+        }
         string original="",version="";
+        Func<string> current=()=>Json.Encode(new {text=edit.Text,labels=labels.Select(t=>t.Text).ToArray()});
+        Func<bool> empty=()=>String.IsNullOrWhiteSpace(edit.Text) && labels.All(t=>String.IsNullOrWhiteSpace(t.Text));
         bool loaded=false,saving=false;
         Action state=delegate {
-            save.Enabled=loaded && !saving && edit.Text!=original;
-            save.Text=edit.Text.Trim()=="" && version!=""?"Delete note":"Save note";
+            save.Enabled=loaded && !saving && current()!=original;
+            save.Text=empty() && version!=""?"Delete note":"Save note";
         };
         tab.VisibleChanged+=async delegate {
             panel.Visible=tab.Visible;
             if(!tab.Visible) return;
             panel.Bounds=tab.Bounds;
-            edit.SetBounds(0,0,panel.Width,panel.Height-D(54));
+            edit.SetBounds(0,D(64),panel.Width,panel.Height-D(118));
             info.SetBounds(0,panel.Height-D(44),panel.Width-D(150),D(44));
             save.SetBounds(panel.Width-D(132),panel.Height-D(40),D(132),D(36));
             if(loaded) return;
@@ -46,15 +56,24 @@ partial class Dashboard {
                 var row=(await Api("notes")).Map("notes").Map(id);
                 if(f.IsDisposed || loaded) return;
                 version=row.Str("version");
-                edit.Text=original=ReadNote(id,row).Str("text");
+                var note=ReadNote(id,row);
+                edit.Text=note.Str("text");
+                foreach(var box in labels) { box.Text=note.Str(box.AccessibleName); box.ReadOnly=false; }
+                original=current();
                 loaded=true; edit.ReadOnly=false; state();
                 info.ForeColor=Hint;
-                info.Text="Private to this Windows account. Keep credentials out of notes.";
+                info.Text="Optional topology labels and notes are private to this Windows account.";
                 if(tab.Visible) edit.Focus();
             } catch(Exception) {
                 if(!f.IsDisposed) { info.ForeColor=Amber; info.Text="Note unavailable. Check your Windows account and collector."; }
             }
         };
+        foreach(var box in labels) {
+            box.TextChanged+=delegate { state(); };
+            box.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.Control && e.KeyCode==Keys.S) { e.SuppressKeyPress=true; save.PerformClick(); }
+            };
+        }
         edit.TextChanged+=delegate {
             state();
             if(loaded) { info.ForeColor=Hint; info.Text=edit.Text.Length+" / 1,024    ·    Ctrl+S to save"; }
@@ -64,27 +83,39 @@ partial class Dashboard {
         };
         save.Click+=async delegate {
             string text=edit.Text.Trim()==""?"":edit.Text;
-            if(text=="" && version!="" && MessageBox.Show(f,"Delete this component note?","Operator note",
+            bool remove=empty();
+            if(remove && version!="" && MessageBox.Show(f,"Delete this component note and its topology labels?","Operator note",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
             saving=true; edit.ReadOnly=true; state();
+            var note=new Obj{{"name",name.Length>120?name.Substring(0,120):name},{"text",text}};
+            foreach(var box in labels) {
+                box.ReadOnly=true;
+                if(box.Text.Trim()!="") note[box.AccessibleName]=box.Text.Trim();
+            }
             try {
-                string data=text==""?"":Convert.ToBase64String(ProtectedData.Protect(
-                    Encoding.UTF8.GetBytes(Json.Encode(new {name=name.Length>120?name.Substring(0,120):name,text})),
+                string data=remove?"":Convert.ToBase64String(ProtectedData.Protect(
+                    Encoding.UTF8.GetBytes(Json.Encode(note)),
                     Encoding.UTF8.GetBytes(id),DataProtectionScope.CurrentUser));
                 var result=await Api("notes",new {uid=id,version,@sealed=data});
                 if(f.IsDisposed) return;
-                version=result.Str("version"); edit.Text=original=text;
-                info.ForeColor=Sea; info.Text=text==""?"Note removed":"Saved to this Windows account";
+                version=result.Str("version"); edit.Text=text;
+                foreach(var box in labels) box.Text=note.Str(box.AccessibleName);
+                original=current();
+                if(MapLabels.Contains(groupBy)) {
+                    mapLabels[id]=note.Str(groupBy);
+                    if(OverviewMap) Populate();
+                }
+                info.ForeColor=Sea; info.Text=remove?"Note removed":"Saved to this Windows account";
             } catch(Exception ex) {
                 if(!f.IsDisposed) { info.ForeColor=Amber; info.Text=ex is ApiError?ex.Message:"Save unconfirmed. Copy your edits and reopen Notes."; }
             } finally {
                 saving=false;
-                if(!f.IsDisposed) { edit.ReadOnly=false; state(); }
+                if(!f.IsDisposed) { edit.ReadOnly=false; foreach(var box in labels) box.ReadOnly=false; state(); }
             }
         };
         f.FormClosing+=delegate(object sender,FormClosingEventArgs e) {
             if(e.CloseReason!=CloseReason.UserClosing) return;
-            if(saving || (loaded && edit.Text!=original && MessageBox.Show(f,"Discard your unsaved note changes?","Operator note",
+            if(saving || (loaded && current()!=original && MessageBox.Show(f,"Discard your unsaved note changes?","Operator note",
                 MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)) e.Cancel=true;
         };
     }
@@ -217,7 +248,7 @@ partial class Dashboard {
                         catch(CryptographicException) { continue; }
                         string label=nodes.ContainsKey(id)?ComponentName(nodes.Map(id)):note.Str("name");
                         add(2,label,nodes.ContainsKey(id)?"Operator note":"Note · Missing component",
-                            "notes "+note.Str("text"),()=>OpenNote(id,label));
+                            "notes "+note.Str("text")+" "+String.Join(" ",MapLabels.Select(key=>note.Str(key))),()=>OpenNote(id,label));
                     }
                     var saved=await Api("views");
                     if(!f.Visible) return;

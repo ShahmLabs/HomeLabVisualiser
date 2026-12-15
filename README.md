@@ -126,6 +126,10 @@ Run .\Backup.ps1 -Path .\inventory.dpapi -RestoreDirectory .\recovery to decrypt
 
 ## Windows dashboard
 
+On first interactive launch, choose **Run full tour**, **Choose a section** or **Skip**. Return through **Settings → Tours**. Pause remembers the section for this Windows profile, while Exit ends the tour. Press **F1** or select **?** for help with the current section. Dialog help preserves the underlying draft.
+
+**Training · Sample data** uses fictional Cedar services and an isolated, disposable practice grid. Follow the highlighted action or enter a sample value. The examples have no live command handlers, credentials or access to production History. The background collector continues independently.
+
 Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends and open incidents. Select Inspect for a summary. Ctrl+Tab switches between available detail tabs. Use Connections to inspect neighbors and Evidence for exact identifiers. In Settings, Source includes stored and desired values even when they match the effective value. Select a container for its CPU and memory or a monitor for latency. The default chart ranges are 15m, 1h, 6h and 24h. Hover over the plot to read exact values at the same local time on both resource charts. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
 Choose **Find** or press **Ctrl+P** from any dashboard page. Type a service, variable, setting or Operations view. Results match all search words, including exact names and keys. For example, `radarr rss` selects the correct schedule in Settings. Use Up and Down to choose, Enter to open or Esc to cancel. Results include up to 60 matches. The first search in each dialog reads setting names from the current Settings page or requests the local registry once.

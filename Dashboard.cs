@@ -370,7 +370,10 @@ partial class Dashboard : Form {
             nav.Add(key,b); rail.Controls.Add(b); y+=33;
         }
         Controls.Add(content); Controls.Add(rail); content.Dock=DockStyle.Fill;
-        content.Controls.AddRange(new Control[]{title,status,find,refresh,metrics,toolbar,grid,footer,priorPage,nextPage});
+        content.Controls.AddRange(new Control[]{title,status,find,refresh,guide,tours,metrics,toolbar,grid,footer,priorPage,nextPage});
+        guide.AccessibleName="Help for this section (F1)";
+        guide.Click+=delegate { ContextHelp(this,Topic); };
+        tours.Click+=delegate { TourPicker(); };
         find.Click+=delegate { QuickFind(); };
         CreateMap();
         CreateOperations();
@@ -646,6 +649,7 @@ partial class Dashboard : Form {
             if(tray.Visible) AlertLabel();
             Navigate(initialIncident==null?"Overview":"Incidents",selectId:initialIncident??"");
             timer.Start();
+            OfferTour();
         };
         timer.Tick+=delegate {
             if(nextResume>0 && Now>=nextResume) AlertLabel();
@@ -661,7 +665,8 @@ partial class Dashboard : Form {
             tray.Dispose(); timer.Dispose(); connection.Dispose();
         };
         KeyDown+=delegate(object s,KeyEventArgs e) {
-            if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
+            if(e.KeyCode==Keys.F1) ContextHelp(this,Topic);
+            else if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.Control && e.KeyCode==Keys.P) QuickFind();
@@ -687,11 +692,14 @@ partial class Dashboard : Form {
     void Arrange() {
         int w=content.ClientSize.Width-D(48), h=content.ClientSize.Height;
         if(w<D(440)) return;
-        int titleWidth=Math.Min(D(420),w-D(446));
+        int guideWidth=D(tours.Visible?123:44);
+        int titleWidth=Math.Min(D(420),w-D(446)-guideWidth);
         title.SetBounds(D(24),D(12),titleWidth,D(43));
         refresh.SetBounds(D(24)+w-D(88),D(18),D(88),D(32));
         find.SetBounds(D(24)+w-D(205),D(18),D(109),D(32));
-        status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(217),D(34)); status.TextAlign=ContentAlignment.MiddleRight;
+        guide.SetBounds(D(24)+w-D(247),D(18),D(34),D(32));
+        tours.SetBounds(D(24)+w-D(326),D(18),D(71),D(32));
+        status.SetBounds(D(24)+titleWidth,D(16),w-titleWidth-D(217)-guideWidth,D(34)); status.TextAlign=ContentAlignment.MiddleRight;
         int top=D(66);
         if(metrics.Visible) {
             top+=ArrangeCharts(w,h,top)+D(13);
@@ -784,6 +792,7 @@ partial class Dashboard : Form {
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
         if(key=="Topology map") wholeMap=!direct;
+        tours.Visible=key=="Settings";
         page=key; generation++; sortField=null; reverse=false; compareFiles=files; extra=new Obj();
         variableOwner=ownerId; environmentMatches=null; expandedKeys=allVariables=showOwners=ownerList.Visible=false;
         ownerList.Text=page=="History"?"All changes":"All owners";
@@ -986,6 +995,7 @@ partial class Dashboard : Form {
         button.ForeColor=page=="Backups"?Color.White:blocked && !rotate?Amber:Color.FromArgb(202,216,230);
     }
     async void Reload(bool force) {
+        if(training) return;
         if(force && Board=="Docker activity") ReadOperation("activity");
         if(force && Board=="Maintenance review") { ReadOperation("maintenance"); return; }
         if(force && endpoints.ContainsKey(page)) { LoadSection(); return; }
@@ -994,7 +1004,7 @@ partial class Dashboard : Form {
         try {
             bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
             var data=await Api(compact?"alerts":"topology",null,force);
-            if(IsDisposed) return;
+            if(IsDisposed || training) return;
             if(compact) {
                 if(data!=null) Notify(tray,notifications,data);
                 return;

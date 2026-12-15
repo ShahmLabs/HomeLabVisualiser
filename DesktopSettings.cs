@@ -349,10 +349,16 @@ partial class Dashboard {
         if(n.Str("adapter")=="windows") return WindowsValue(v,n.Str("key"));
         return Val(v);
     }
-    Form Sheet(string caption,int h) {
+    Form Sheet(string caption,int h,bool help=true) {
         var sheet=new Form { Text=caption,Font=TextFont,BackColor=Surface,ForeColor=Ink,
             AutoScaleMode=AutoScaleMode.None,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,
             ClientSize=new Size(D(590),D(h)),FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false };
+        if(help) {
+            sheet.HelpButton=true;
+            string topic=caption.Contains("administrator session")?"Administrator session":caption.Contains("AI brief")?"AI brief":Topic;
+            sheet.HelpButtonClicked+=delegate(object sender,System.ComponentModel.CancelEventArgs e) { e.Cancel=true; ContextHelp(sheet,topic); };
+            sheet.HelpRequested+=delegate(object sender,HelpEventArgs e) { e.Handled=true; ContextHelp(sheet,topic); };
+        }
         Theme(sheet);
         return sheet;
     }

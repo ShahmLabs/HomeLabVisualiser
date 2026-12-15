@@ -41,6 +41,7 @@ if ROOT.name.startswith("release-") and (ROOT.parent / "installation.json").is_f
 reload_settings = threading.Event()
 stopping = threading.Event()
 docker_changed = threading.Event()
+flare_idle = deployment.FlareIdle()
 stream = None
 stream_status = "Starting"
 TOKEN = secrets.token_urlsafe(32)
@@ -229,6 +230,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
               for seq, at, source, uid, name, change in db.execute("SELECT * FROM events ORDER BY sequence DESC LIMIT 200")]
     snapshot = dict(sources=sources, dependencies=network.dependencies(sources), effective=config["values"], revision=config["revision"],
                     scanMs=duration, scannedAt=scanned_at, changes=changes, events=events, **history(db))
+    snapshot["flareIdle"] = flare_idle.status.copy()
     snapshot["backupCapacity"] = space
     snapshot["endpoints"] = verification.endpoint_checks(sources)
     for uid,endpoint in snapshot["endpoints"].items():
@@ -353,6 +355,7 @@ def collect():
                     reload_settings.clear()
                     docker_changed.clear()
                     tasks.subscribe()
+                    flare_idle.tick(db)
                     latest = scan(db,routine=routine,meter=meter,task_signal=tasks)
                     deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
                     while not stopping.is_set() and time.monotonic() < deadline:
@@ -539,6 +542,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/preview", "/api/deploy/apply",
                              "/api/power/preview", "/api/power/apply",
+                             "/api/idle/preview", "/api/idle/apply",
                              "/api/restart/preview", "/api/restart/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup",
@@ -650,6 +654,11 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/power/apply":
                     result = deployment.power_apply(db,request)
                     docker_changed.set()
+                elif self.path == "/api/idle/preview":
+                    result = deployment.idle_preview(db,request)
+                elif self.path == "/api/idle/apply":
+                    result = deployment.idle_apply(db,request)
+                    reload_settings.set()
                 elif self.path == "/api/restart/preview":
                     result = deployment.restart_preview(db,request)
                 elif self.path == "/api/restart/apply":

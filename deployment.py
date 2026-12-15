@@ -38,6 +38,131 @@ def cli(*args,body="",timeout=8):
         creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip()
 
 
+IDLE_TARGET = "idle/flaresolverr"
+IDLE_SCRIPT = r"""set -eu
+cd "/sys/fs/cgroup/docker/$1" || exit 1
+idle() {
+  init=0; app=0
+  for pid in $(cat cgroup.procs); do
+    case "$(cat "/proc/$pid/comm")" in
+      dumb-init) init=$((init+1));;
+      python|python3) app=$((app+1));;
+      Xvfb) ;;
+      *) return 1;;
+    esac
+  done
+  test "$init" = 1 && test "$app" = 1
+}
+idle || { echo busy; exit 0; }
+cpu=$(awk '$1=="usage_usec" {print $2}' cpu.stat)
+cache=$(awk '$1=="file" {f=$2} $1=="shmem" || $1=="file_mapped" || $1=="file_dirty" || $1=="file_writeback" {keep+=$2} END {print f-keep}' memory.stat)
+before=$(cat memory.current)
+if test "$cache" -gt 67108864 && test "$2" -gt 0 && test "$cpu" -ge "$2" && test "$((cpu-$2))" -lt 500000; then
+  idle || { echo busy; exit 0; }
+  echo "$((cache-33554432)) swappiness=0" >memory.reclaim || exit 2
+  echo "trim $before $(cat memory.current)"
+  exit 0
+fi
+echo "$cpu $cache $before $(cat memory.current)"
+"""
+
+
+def idle_policy(db):
+    last = control.latest(db,IDLE_TARGET)
+    if last and last[2]=="Verified":
+        plan = json.loads(last[1])
+        if plan["after"]=="On":
+            return last[0],plan["identity"]
+    return (last[0] if last else 0),None
+
+
+def idle_identity():
+    fmt = ('{{.Id}} {{.Image}} {{.Name}} {{index .Config.Labels "com.docker.compose.project"}} '
+           '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.Health.Status}} {{.HostConfig.Privileged}}')
+    info = cli("container","inspect","--format",fmt,"flaresolverr",timeout=4).split()
+    if (info[2:]!=["/flaresolverr","standalone-migration","flaresolverr","running","healthy","false"]
+            or not re.fullmatch("[0-9a-f]{64}",info[0]) or not re.fullmatch("sha256:[0-9a-f]{64}",info[1])):
+        raise ValueError("Select the running, healthy FlareSolverr service.")
+    return dict(uid="container:"+info[0],image=info[1],script=hashlib.sha256(IDLE_SCRIPT.encode()).hexdigest())
+
+
+def idle_preview(db,request):
+    if set(request)!={"enabled","uid"} or type(request["enabled"]) is not bool:
+        raise ValueError("Choose a FlareSolverr container and idle policy.")
+    version,old = idle_policy(db)
+    current = idle_identity() if request["enabled"] else old
+    if not current or current["uid"]!=request["uid"] or (request["enabled"] and old==current):
+        raise ValueError("Refresh the container and idle policy before changing it.")
+    plan = dict(target=IDLE_TARGET,scope="idle",name="flaresolverr",identity=current,version=version,
+                before="Off" if not old else "On" if old==current else "Suspended",
+                after="On" if request["enabled"] else "Off",expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=sign({"idle":plan}))
+
+
+def idle_apply(db,approval):
+    plan = approval.get("plan")
+    if not isinstance(plan,dict) or sign({"idle":plan})!=approval.get("fingerprint"):
+        raise ValueError("Approve the current idle policy.")
+    with control.LOCK, db:
+        preview = idle_preview(db,dict(enabled=plan["after"]=="On",uid=plan["identity"]["uid"]))
+        if dict(preview["plan"],nonce=plan["nonce"],expires=plan["expires"])!=plan or time.time()>=plan["expires"]:
+            raise ValueError("Idle policy changed or expired.")
+        now = time.time()
+        rid = db.execute("""INSERT INTO control_changes(target,approved,finished,fingerprint,plan,actor,outcome)
+            VALUES(?,?,?,?,?,?,'Verified')""",(IDLE_TARGET,now,now,approval["fingerprint"],json.dumps(plan),os.getlogin())).lastrowid
+    return dict(id=rid,target=IDLE_TARGET,fingerprint=approval["fingerprint"],outcome="Verified")
+
+
+class FlareIdle:
+    def __init__(self):
+        self.version = self.cpu = self.since = 0
+        self.status = dict(state="Off")
+
+    def tick(self,db):
+        version,identity = idle_policy(db)
+        if self.version!=version:
+            self.version,self.cpu,self.since = version,0,0
+            self.status = dict(state="Watching" if identity else "Off")
+        if not identity:
+            return
+        state = self.status
+        state.update(uid=identity["uid"],checked=time.time())
+        try:
+            if not control.LOCK.acquire(blocking=False):
+                state["state"] = "Change in progress"
+                self.cpu = 0
+                return
+            try:
+                if idle_policy(db)!=(version,identity) or idle_identity()!=identity:
+                    state["state"] = "Suspended"
+                    self.cpu = 0
+                    return
+                now = time.monotonic()
+                baseline = self.cpu if now-self.since>=90 else 0
+                if baseline:
+                    check_locks()
+                result = subprocess.run([r"C:\Windows\System32\wsl.exe","-d","docker-desktop","--exec",
+                    "/bin/sh","-c",IDLE_SCRIPT,"sh",identity["uid"][10:],str(baseline)],
+                    capture_output=True,check=True,timeout=5,creationflags=subprocess.CREATE_NO_WINDOW).stdout.split()
+            finally:
+                control.LOCK.release()
+            if result==[b"busy"]:
+                state["state"] = "Busy"
+                self.cpu = 0
+            elif len(result)==3 and result[0]==b"trim":
+                before,after = map(int,result[1:])
+                state.update(state="Idle",lastTrim=time.time(),beforeBytes=before,afterBytes=after)
+                self.cpu = 0
+            else:
+                cpu,cache,_,_ = map(int,result)
+                if not self.cpu or baseline or cpu<self.cpu or cpu-self.cpu>=500000:
+                    self.cpu,self.since = cpu,now
+                state["state"] = "Idle" if cache<=64*1024**2 else "Watching"
+        except (OSError,ValueError,subprocess.SubprocessError):
+            self.cpu = 0
+            state["state"] = "Deferred"
+
+
 def image_id(ref,targets=()):
     if not isinstance(ref,str) or not re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,150}(?::[A-Za-z0-9_.-]{1,64}|@sha256:[a-f0-9]{64})",ref):
         raise ValueError("Use a local image with an explicit tag or repository digest.")

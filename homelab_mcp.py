@@ -265,6 +265,7 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective")
+    result["flareIdle"] = fields(snap.get("flareIdle",{}),"state checked beforeBytes afterBytes lastTrim")
     uid = "visualizer:collector"
     readings = (snap.get("trends",{}).get(uid,[]) if resource_minutes<=60
                 else api("trend",dict(uid=uid,seconds=resource_minutes*60))["points"])
@@ -939,6 +940,7 @@ def homelab_preview_backup(name: str, sha256: str, current_revision: int, keys: 
 
 
 IMPACT = {
+    "idle":"FlareSolverr only. Reclaim idle file cache via Docker Desktop WSL after at least 90 quiet seconds. No restart or memory cap change. Disable to stop future checks.",
     "pocket":"Encrypt a PocketRisu save copy using this Windows profile. Verify detached startup before permanently removing any listed previous copy.",
     "config":"Save selected preferences to the canonical Compose file. Docker stays unchanged until the owner recreates the service. History restores the file only while the service and file fingerprints match.",
     "power":"Changes the live container. Sessions and jobs can be interrupted or resumed. No Compose file or restart policy change.",
@@ -969,7 +971,7 @@ def remember(adapter, approval):
     view["impact"] = IMPACT[adapter]
     if adapter=="config":
         view.update(fields(plan,"serviceTarget running sha256 proposed layers fileChain creationMatches siblings"))
-    if adapter in ("restart","power"):
+    if adapter in ("restart","power","idle"):
         view["identity"] = plan["identity"]
     if adapter=="power":
         view["rollback"] = "A separate start or stop can change availability. Interrupted work cannot be restored."
@@ -1428,7 +1430,15 @@ def preview_path(action,values=None):
 
 @mcp.tool(annotations=READ)
 def homelab_preview(target: str, values: dict[str,Any]) -> dict[str,Any]:
-    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
+    """Preview one homelab_settings target or a service watchTarget from homelab_components with enabled=true or false. For idle/flaresolverr use enabled=true or false to control idle cache reclamation. Supply changed keys only. Null clears a preferred model, Windows value or Compose draft key. ramAlert needs percent, latencyAlert needs milliseconds (0 disables, max 60000). Both need required (1-10). For user/PATH use removeDuplicates=true, or removeMissing=<one position> with userDigest=<user.digest> from homelab_environment(view="path"), or combine both. Nothing applied."""
+    if target=="idle/flaresolverr":
+        if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
+            raise ToolError("Choose enabled=true or false for idle/flaresolverr.")
+        snap = api("topology")
+        uid = (next((k for k,v in snap["sources"].get("Docker",{}).get("nodes",{}).items()
+                     if v["kind"]=="container" and v["name"]=="flaresolverr"),"")
+               if values["enabled"] else snap.get("flareIdle",{}).get("uid",""))
+        return remember("idle",api("idle/preview",dict(uid=uid,enabled=values["enabled"])))
     if target.startswith("watch/"):
         if values.keys()!={"enabled"} or type(values["enabled"]) is not bool:
             raise ToolError("Use enabled=true or false with the service watchTarget from homelab_components.")

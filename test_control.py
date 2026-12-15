@@ -52,6 +52,40 @@ class ComposeDeployment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 deployment.patch_preferences(raw+b"\n","web",{"TZ":"Asia/Amman"})
 
+    def test_flare_idle_resets_after_browser_activity_and_rejects_replacement(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        idle = deployment.FlareIdle()
+        identity = dict(uid="container:"+"a"*64,image="pinned",script="reviewed")
+        with patch.object(deployment,"idle_identity",return_value=identity) as current, \
+                patch.object(deployment,"check_locks"),patch.object(deployment.time,"monotonic") as clock, \
+                patch.object(deployment.subprocess,"run") as run:
+            idle.tick(db)
+            run.assert_not_called()
+            request = dict(uid=identity["uid"],enabled=True)
+            approval = deployment.idle_preview(db,request)
+            deployment.idle_apply(db,approval)
+            with self.assertRaises(ValueError):
+                deployment.idle_apply(db,approval)
+            for now,output,baseline in [(0,b"100 90000000 150000000 150000000","0"),(60,b"busy","0"),
+                                         (120,b"200 90000000 150000000 150000000","0"),
+                                         (180,b"300 90000000 150000000 150000000","0"),
+                                         (240,b"trim 150000000 80000000","200")]:
+                clock.return_value = now
+                run.return_value.stdout = output
+                idle.tick(db)
+                self.assertEqual(run.call_args.args[0][-1],baseline)
+            self.assertEqual(idle.status["afterBytes"],80000000)
+            run.reset_mock()
+            current.return_value = dict(identity,uid="container:"+"b"*64)
+            idle.tick(db)
+            self.assertEqual(idle.status["state"],"Suspended")
+            deployment.idle_apply(db,deployment.idle_preview(db,dict(request,enabled=False)))
+            idle.tick(db)
+            self.assertEqual(idle.status["state"],"Off")
+            run.assert_not_called()
+
     def test_restart_settings_require_matching_container_and_standard_policy(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

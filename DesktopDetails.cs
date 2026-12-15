@@ -11,6 +11,17 @@ partial class Dashboard {
         Action leave=delegate { if(details!=null) details.Close(); };
         if(node.ContainsKey("stack"))
             menu.Items.Add("Service settings").Click+=delegate { leave(); ManageStack(id,node); };
+        if(node.Str("name")=="flaresolverr") {
+            var idle=snapshot.Map("flareIdle");
+            bool enabled=idle.Str("uid")==id;
+            menu.Items.Add(enabled?"Disable idle cleanup…":"Enable idle cleanup…").Click+=async delegate {
+                leave();
+                try {
+                    var review=await Api("idle/preview",new {uid=id,enabled=!enabled});
+                    if(!IsDisposed && await Confirm(this,"FlareSolverr","idle",review,"")) Reload(true);
+                } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Refresh FlareSolverr and retry."; }
+            };
+        }
         menu.Items.Add("All settings").Click+=delegate { leave(); Navigate("Settings",ownerId:id); };
         if(row!=null) {
             menu.Items.Add("Environment").Click+=delegate { Navigate("Environment",ownerId:id); };
@@ -208,6 +219,11 @@ partial class Dashboard {
             case "container":
                 show("Docker health",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
                 if(node.ContainsKey("restartTarget") || node.ContainsKey("stack")) show("Restart policy",PolicyName(node.Str("restartPolicy")));
+                if(node.Str("name")=="flaresolverr") {
+                    var idle=snapshot.Map("flareIdle");
+                    show("Idle cleanup",idle.Str("state","Off"));
+                    if(idle.Get("lastTrim")!=null) show("Last cleanup",Capacity(idle.Get("beforeBytes"))+" → "+Capacity(idle.Get("afterBytes"))+"    ·    "+When(idle.Get("lastTrim")));
+                }
                 if(Fresh("Docker") && node.ContainsKey("powerBlocker")) show("Dependency",node.Map("powerBlocker").Str("reason"));
                 var endpoint=snapshot.Map("endpoints").Map(id);
                 if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",

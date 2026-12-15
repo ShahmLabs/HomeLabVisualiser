@@ -193,6 +193,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
+        if(target=="idle/flaresolverr") return "FlareSolverr · Idle cleanup";
         if(target=="dns/Corefile") return "CoreDNS TTL";
         if(target.StartsWith("watch/")) return target.Substring(6)+" · Service alert";
         if(target=="user/PATH") return "User PATH";
@@ -2934,6 +2935,12 @@ partial class Dashboard {
             Fact(exact,"Other services",plan.Str("siblings")+" unchanged");
             impact=(plan.Yes("creationMatches")?"":"The saved model differs from the container creation hash. ")+
                 "Only the file changes. Docker keeps its current values until the service is recreated.";
+        } else if(route=="idle") {
+            changes.Rows.Add("Idle cleanup",plan.Str("before"),plan.Str("after"));
+            Fact(exact,"Container",plan.Map("identity").Str("uid").Substring(10));
+            Fact(exact,"Image",plan.Map("identity").Str("image"));
+            Fact(exact,"Cleanup script",plan.Map("identity").Str("script"));
+            impact=plan.Str("after")=="On"?"After 90 quiet seconds, release unused file cache through Docker Desktop WSL. FlareSolverr stays online. Browser sessions block cleanup.":"Stop future cache cleanup. FlareSolverr stays online.";
         } else if(route=="restart" || route=="power") {
             if(route=="power") changes.Rows.Add("Container",plan.Str("before"),plan.Str("after"));
             else changes.Rows.Add("Restart policy",PolicyName(plan.Str("before")),PolicyName(plan.Str("after")));
@@ -3133,6 +3140,7 @@ partial class Dashboard {
         var note=Caption(impact,TextFont,Ink);
         note.SetBounds(D(24),D(352),D(674),D(54));
         var rollback=Caption(trial?"An interruption or conflicting edit may need recovery. Check History for the result.":
+            route=="idle"?"Change this anytime from FlareSolverr’s Manage menu.":
             route=="dns"?"Failed checks trigger rollback unless the file changed. Allow up to 90 seconds.":
             plan.Yes("previewOnly")?plan.Str("requires","Start the matching administrator broker and preview again to approve this change."):
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":

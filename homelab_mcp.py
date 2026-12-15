@@ -1532,14 +1532,14 @@ def compose_checks(model):
 
 @mcp.tool(annotations=LOCAL)
 def homelab_stack_backup(project: str, service: str, disk: str, action: Literal["preview","check"]="check") -> dict[str,Any]:
-    """Check the latest encrypted volume backup on a separate disk without the live stack. Managed PostgreSQL 19 with its matching Windows credential supports online pg_basebackup. Other services must be cleanly stopped. Use homelab_recovery_disks and homelab_deployments. Review replace before homelab_apply. No automatic stop or restart."""
+    """Check the latest encrypted volume backup on a separate disk without the live stack. rehearsalSeconds measures decryption, detached file restore and any supported startup check. savedAt is the verification receipt time. Production recovery time remains unknown. Managed PostgreSQL 19 with its matching Windows credential supports online pg_basebackup. Other services must be cleanly stopped. Use homelab_recovery_disks and homelab_deployments. Review replace before homelab_apply. No automatic stop or restart."""
     result = api("deploy/backup",dict(action="plan" if action=="preview" else "check",project=project,service=service,disk=disk))
     return remember("volume",result) if action=="preview" else result
 
 
 @mcp.tool(annotations=LOCAL)
 def homelab_pocketrisu_backup(disk: str, action: Literal["preview","check"]="check") -> dict[str,Any]:
-    """Check offline startup and Docker HTTP probe on the latest encrypted PocketRisu copy without mounting the live volume, or preview a new copy for homelab_apply. Select an initialized private folder from homelab_recovery_disks on a different physical disk from Docker. Review replace carefully."""
+    """Check offline startup and Docker HTTP probe on the latest encrypted PocketRisu copy without mounting the live volume, or preview a new copy for homelab_apply. Select an initialized private folder from homelab_recovery_disks on a different physical disk from Docker. rehearsalSeconds measures offline rehearsal only. savedAt is the verification receipt time. Review replace carefully."""
     if action=="check":
         return api("compose/save-backup",dict(action="check",disk=disk))
     for uid,node in api("topology")["sources"].get("Docker",{}).get("nodes",{}).items():

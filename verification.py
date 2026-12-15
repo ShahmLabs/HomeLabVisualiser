@@ -800,7 +800,7 @@ def workload_backup(db,root,request,docker,*,stack=False):
         last = control.latest(db,target)
         if action!="check":
             control.check_recovery(last,"set")
-        verified = db.execute("SELECT plan FROM control_changes WHERE target=? AND outcome='Verified' ORDER BY id DESC LIMIT 1",
+        verified = db.execute("SELECT plan,finished FROM control_changes WHERE target=? AND outcome='Verified' ORDER BY id DESC LIMIT 1",
                               (target,)).fetchone()
         old = json.loads(verified[0]) if verified else None
         previous = None
@@ -814,11 +814,13 @@ def workload_backup(db,root,request,docker,*,stack=False):
         if action=="check":
             if not old:
                 raise ValueError("No verified copy for this workload on this disk.")
+            started = time.monotonic()
             startup = rehearse(old,sealed,probe=True)
+            timing = dict(rehearsalSeconds=round(time.monotonic()-started,3),savedAt=verified[1],checked=time.time())
             if stack:
                 return dict(name=previous.name,sha256=old["sha256"],files=old["files"],bytes=old["bytes"],
-                            volumes=old["volumes"],fileRestore="Passed",startup=startup,checked=time.time())
-            return dict(name=previous.name,sha256=old["sha256"],startup="Passed",dockerProbe="Passed",checked=time.time())
+                            volumes=old["volumes"],fileRestore="Passed",startup=startup,**timing)
+            return dict(name=previous.name,sha256=old["sha256"],startup="Passed",dockerProbe="Passed",**timing)
         if disk["free"]<300*1024**2:
             raise ValueError("Keep at least 300 MiB free for the new copy.")
         fp = request.get("fingerprint")
@@ -889,7 +891,9 @@ def workload_backup(db,root,request,docker,*,stack=False):
             saved = pocket_read(path,prefix,suffix)
             if saved!=encrypted:
                 raise ValueError
+            started = time.monotonic()
             startup = rehearse(plan,saved)
+            elapsed = time.monotonic()-started
             if previous:
                 pocket_disk(root,plan["disk"])
                 if (hashlib.sha256(pocket_read(previous,prefix,suffix)).hexdigest()!=plan["replace"][0]["sha256"]
@@ -901,8 +905,10 @@ def workload_backup(db,root,request,docker,*,stack=False):
             pass
         control.finish(db,rid,outcome)
         result = dict(id=rid,outcome=outcome,name=path.name,sha256=sha,fingerprint=fp)
-        if stack and outcome=="Verified":
-            result.update(fileRestore="Passed",startup=startup)
+        if outcome=="Verified":
+            result["rehearsalSeconds"] = round(elapsed,3)
+            if stack:
+                result.update(fileRestore="Passed",startup=startup)
         return result
     finally:
         control.LOCK.release()

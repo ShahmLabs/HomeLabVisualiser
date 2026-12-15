@@ -1489,7 +1489,10 @@ class InventoryTests(unittest.TestCase):
         saved = folder/receipt["name"]
         self.assertNotIn(data,saved.read_bytes())
         snapshot.reset_mock()
-        self.assertEqual(backup("check")["fileRestore"],"Passed")
+        checked = backup("check")
+        self.assertEqual(checked["fileRestore"],"Passed")
+        self.assertGreaterEqual(checked["rehearsalSeconds"],0)
+        self.assertLessEqual(checked["savedAt"],checked["checked"])
         snapshot.assert_not_called()
         detached.assert_called_with(info["volumes"],archive=data)
         info["stackOwner"] = "another"

@@ -3629,6 +3629,8 @@ partial class Dashboard {
             if(!check && saved!=null) saved();
             context.Text=stack?"Files restored · "+(result.Str("startup")=="Redis passed"?"Redis started offline":result.Str("startup")=="PostgreSQL passed"?"PostgreSQL query passed offline":result.Str("startup")=="Seerr passed"?"Seerr database and startup passed":"Startup untested")+" · "+result.Str("name"):check?"Offline startup: "+result.Str("startup")+"   ·   Docker probe: "+result.Str("dockerProbe"):
                 "Offline restore passed   ·   "+result.Str("name");
+            if(result.Get("rehearsalSeconds")!=null) context.Text="Trial "+result.Num("rehearsalSeconds").ToString("0.##")+" s    ·    "+
+                (check && result.Get("savedAt")!=null?"Saved "+When(result.Get("savedAt"))+"    ·    ":"")+context.Text;
         } catch(Exception ex) {
             if(!sheet.IsDisposed) context.Text=ex is ApiError?ex.Message:"Check History and the recovery disk before retrying.";
         } finally { if(!sheet.IsDisposed) sheet.Enabled=true; }

@@ -43,11 +43,34 @@ partial class Dashboard : Form {
         public Func<int,ContextMenuStrip> RowMenu;
         public Func<int,string> Address;
         public Func<int,string> BaseFile;
+        static readonly Regex AbsolutePath=new Regex(@"^(?:[a-zA-Z]:[\\/]|\\\\[a-zA-Z0-9][a-zA-Z0-9.-]*\\[^\\/:*?""<>|\x00-\x1f]+(?:\\|\z))[^""<>:|?*\x00-\x1f]*\z");
+        string Target(int row,string value) {
+            if(String.IsNullOrWhiteSpace(value) || value.Length>2048) return null;
+            string target=value.Trim();
+            if(target.StartsWith("https://",StringComparison.OrdinalIgnoreCase) || target.StartsWith("http://",StringComparison.OrdinalIgnoreCase)) {
+                Uri url;
+                return !target.Any(Char.IsWhiteSpace) && !target.Contains("\\") && Uri.TryCreate(target,UriKind.Absolute,out url) &&
+                    url.UserInfo=="" && url.Host!="" ? url.AbsoluteUri : null;
+            }
+            if(target.StartsWith(".") && BaseFile!=null && Regex.IsMatch(target,@"^\.\.?[\\/]")) {
+                string file=BaseFile(row);
+                if(String.IsNullOrEmpty(file) || !AbsolutePath.IsMatch(file)) return null;
+                try { target=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file),target)); }
+                catch(ArgumentException) { return null; }
+                catch(NotSupportedException) { return null; }
+                catch(IOException) { return null; }
+            }
+            return AbsolutePath.IsMatch(target)?target:null;
+        }
 
         protected override void OnCellFormatting(DataGridViewCellFormattingEventArgs e) {
             base.OnCellFormatting(e);
             if(e.RowIndex<0 || e.ColumnIndex<0) return;
             string column=Columns[e.ColumnIndex].HeaderText;
+            if(!(Columns[e.ColumnIndex] is DataGridViewLinkColumn) && Target(e.RowIndex,e.Value as string)!=null) {
+                e.CellStyle.ForeColor=e.CellStyle.SelectionForeColor=Blue;
+                return;
+            }
             if(column=="Value" && e.ColumnIndex==1 && Columns[0].Name=="Field")
                 column=Convert.ToString(Rows[e.RowIndex].Cells[0].Value);
             string value=(Convert.ToString(e.Value)??"").Trim().ToLowerInvariant();
@@ -81,7 +104,10 @@ partial class Dashboard : Form {
 
         protected override void OnCellMouseClick(DataGridViewCellMouseEventArgs e) {
             base.OnCellMouseClick(e);
-            if(e.Button!=MouseButtons.Right || e.RowIndex<0 || e.ColumnIndex<0) return;
+            if(e.RowIndex<0 || e.ColumnIndex<0 || e.RowIndex>=RowCount || e.ColumnIndex>=ColumnCount) return;
+            bool link=e.Button==MouseButtons.Left && !(Columns[e.ColumnIndex] is DataGridViewLinkColumn) &&
+                Target(e.RowIndex,Rows[e.RowIndex].Cells[e.ColumnIndex].FormattedValue as string)!=null;
+            if(e.Button!=MouseButtons.Right && !link) return;
             var menu=CellMenu(e.RowIndex,e.ColumnIndex);
             if(menu!=null) menu.Show(this,PointToClient(System.Windows.Forms.Cursor.Position));
         }
@@ -102,19 +128,10 @@ partial class Dashboard : Form {
                     try { Clipboard.SetText(text); }
                     catch(ExternalException) { MessageBox.Show(this,"Clipboard busy. Try again.","Copy value"); }
                 };
-                string target=text.Trim();
-                Uri url;
-                bool web=Uri.TryCreate(target,UriKind.Absolute,out url) && (url.Scheme=="http" || url.Scheme=="https") &&
-                    url.UserInfo=="" && url.Host!="" && !target.Any(Char.IsWhiteSpace);
-                if(!web && Regex.IsMatch(target,@"^\.\.?[\\/]") && BaseFile!=null) {
-                    var file=BaseFile(row);
-                    if(!String.IsNullOrEmpty(file) && Regex.IsMatch(file,@"^[A-Za-z]:[\\/]"))
-                        try { target=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file),target)); }
-                        catch(ArgumentException) { target=""; }
-                        catch(NotSupportedException) { target=""; }
-                        catch(IOException) { target=""; }
-                }
-                if(Application.OpenForms.OfType<Dashboard>().Any(f=>!f.training) && (web || Regex.IsMatch(target,@"^[A-Za-z]:[\\/][^""<>:|?*\x00-\x1f]*\z"))) {
+                string target=Target(row,text);
+                if(target!=null && Application.OpenForms.OfType<Dashboard>().Any(f=>!f.training)) {
+                    bool web=target.StartsWith("http",StringComparison.OrdinalIgnoreCase);
+                    Uri url=web?new Uri(target):null;
                     menu.Items.Add(web?"Open "+url.Host:"Show in Explorer").Click+=delegate {
                         try {
                             var info=web?new System.Diagnostics.ProcessStartInfo(url.AbsoluteUri){UseShellExecute=true}:
@@ -746,7 +763,7 @@ partial class Dashboard : Form {
                 grid.CurrentCell=grid.Rows[e.RowIndex].Cells[0];
         };
         grid.Address=i=>Service(visible[i].id);
-        grid.BaseFile=i=>visible[i].record==null?"":visible[i].record.Str("path");
+        grid.BaseFile=i=>i<visible.Count && visible[i].record!=null?visible[i].record.Str("path"):"";
         grid.RowMenu=i=>page=="Containers"?ContainerMenu(visible[i].id,visible[i].record,row:visible[i]):null;
         grid.KeyDown+=delegate(object s,KeyEventArgs e) {
             if(e.KeyData==(Keys.Shift|Keys.F10) && Selected!=null) {

@@ -150,6 +150,8 @@ In **Containers**, select **Manage**, right-click a row or press **Shift+F10** o
 
 Inventory opens by component type and source. Click a type to open its components. Select **Count** or **Memory (MiB)** to bring the largest values to the top. Within a group, the footer shows when the source was observed. **By kind** or Escape returns to groups. Type in the grouped view to search all components, or use **Show all** for the full list.
 
+In native tables, right-click a value to copy its displayed text. Click a blue file path or HTTP(S) URL to see available actions. Relative paths need a known source file. Show in Explorer selects files and opens folders. A network share is contacted only when you explicitly choose that action.
+
 Reopening Environment, Configuration or Compose within one minute can reuse the same scan. The footer shows when cached data was read. Refresh or F5 forces a new read. A new scan, a disconnected collector or an apply request invalidates these entries. Change previews and verification always query the collector.
 
 Press Ctrl+1 through Ctrl+5 for Overview, Containers, Monitors, Incidents and Inventory. Ctrl+F filters the current table. In Inventory, filter by a readable label or paste the full Windows name or Docker mount path. Search still matches exact component names. Inspect shows raw paths where needed. Enter opens a selection, Escape clears the filter and F5 requests the latest available data. Search and column sorting cover every matching row. Above 100 matches, use Previous and Next or Ctrl+Page Up and Ctrl+Page Down. The window checks for changed snapshots every five seconds while visible. Refresh settings pages to reread their sources.

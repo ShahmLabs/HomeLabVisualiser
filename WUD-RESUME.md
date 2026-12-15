@@ -12,7 +12,7 @@ After release, existing schedules can process media, replace library files and r
 
 ## December 15 maintenance record
 
-At 02:22 Amman time the operator-approved change passed the locked AWAC and WUD checks. All five original hashes matched the recovery files. The installed dashboard recognized the new package and found no holds. Use `0961C32562D01D5ED74F682903845AE6BC606CFE14A7AF8CFFF8019475BF8B6C` as the original fingerprint for a reversal preview. The next scheduled HEVC and WUD results still need checking.
+At 02:22 Amman time the operator-approved change passed the locked AWAC and WUD checks. All five original hashes matched the recovery files. The installed dashboard recognized the new package and found no holds. Use `0961C32562D01D5ED74F682903845AE6BC606CFE14A7AF8CFFF8019475BF8B6C` as the original fingerprint for a reversal preview. The December 15 midnight coordinator exited successfully after acknowledging the drain. The 06:00 run passed the drain boundary and began reconciling prior commits. Its own log recorded library hash and Sonarr checks. This confirms the hold was lifted. It does not establish whether new media was encoded or whether the run finished. The separate Validation Worker is disabled. The coordinator calls the worker and verifies staged results inside its own cycle. Check the coordinator’s final log and the 07:12 WUD V19 report separately.
 
 ### Sonarr recovery watcher
 

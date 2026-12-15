@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.194
+# Homelab Visualizer 0.195
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -530,7 +530,7 @@ Choose **Containers → FlareSolverr → Manage → Enable idle cleanup**. Use t
 
 This optional rule uses the Docker Desktop WSL distribution's Linux root context for a fixed cgroup v2 operation on the approved container only. No Windows elevation, container restart, global cache flush or change to Docker memory limits. Reapprove after container replacement or a cleanup script change. **Deferred** means the operation was unavailable or maintenance was busy. **Last cleanup** compares the container's total cgroup memory immediately before and after the request. Docker's usage figure can differ because it excludes inactive file cache.
 
-Use `homelab_preview(target="idle/flaresolverr", values={"enabled":true})` and approve the fingerprint through `homelab_apply`. Set `enabled` to false to stop cleanup. See `homelab_status().flareIdle` for the last measurement. History records policy changes.
+Use `homelab_preview(target="idle/flaresolverr", values={"enabled":true})` and approve the fingerprint through `homelab_apply`. Set `enabled` to false to stop cleanup. Container details and `homelab_status().flareIdle` show estimated reclaimable file cache and total memory including cache. Docker’s working set excludes inactive file cache. Busy scans and cleanup runs clear the estimate until the next quiet measurement. History records policy changes.
 
 ### Start, stop and restart
 

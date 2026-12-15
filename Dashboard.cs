@@ -805,6 +805,9 @@ partial class Dashboard : Form {
             }
             if(e.KeyCode==Keys.F1) ContextHelp(this,Topic);
             else if(OverviewMap && e.Alt && e.KeyCode==Keys.Left && mapLevels.Count>0) ParentGroup();
+            else if(Latency && e.KeyCode==Keys.F6 && heartbeats.Visible) {
+                if(heartbeats.Focused) grid.Focus(); else heartbeats.Focus();
+            }
             else if(OverviewMap && e.KeyCode==Keys.F6) {
                 if(canvas.Focused) grid.Focus();
                 else { hover=null; canvas.Focus(); }

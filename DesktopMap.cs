@@ -54,11 +54,11 @@ partial class Dashboard {
         else Populate();
     }
 
-    sealed class GraphCanvas : Panel {
+    sealed class KeyCanvas : Panel {
         protected override bool IsInputKey(Keys keyData) {
             switch(keyData & Keys.KeyCode) {
                 case Keys.Left: case Keys.Right: case Keys.Up: case Keys.Down:
-                case Keys.Enter: case Keys.Space: case Keys.Home: return true;
+                case Keys.Enter: case Keys.Space: case Keys.Home: case Keys.End: return true;
             }
             return base.IsInputKey(keyData);
         }
@@ -67,7 +67,7 @@ partial class Dashboard {
             AccessibleName=label;
             AccessibilityNotifyClients(AccessibleEvents.NameChange,-1);
         }
-        public GraphCanvas() { DoubleBuffered=true; ResizeRedraw=true; TabStop=true; SetStyle(ControlStyles.Selectable,true); }
+        public KeyCanvas() { DoubleBuffered=true; ResizeRedraw=true; TabStop=true; SetStyle(ControlStyles.Selectable,true); }
     }
     sealed class MapDot {
         public string id,label;
@@ -86,7 +86,7 @@ partial class Dashboard {
         public int count;
         public System.Drawing.Drawing2D.DashStyle style;
     }
-    readonly GraphCanvas canvas=new GraphCanvas {BackColor=Surface,AccessibleName="All infrastructure connections"};
+    readonly KeyCanvas canvas=new KeyCanvas {BackColor=Surface,AccessibleName="All infrastructure connections"};
     readonly Button allConnections=ActionButton("All connections"),detailMode=ActionButton("All nodes"),
         spreadMode=ActionButton("Expand"),
         zoomIn=ActionButton("+"),zoomOut=ActionButton("−"),fitGraph=ActionButton("Fit"),clearGroup=ActionButton("");

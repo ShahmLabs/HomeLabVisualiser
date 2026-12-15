@@ -18,10 +18,11 @@ partial class Dashboard {
     readonly Button[] ranges = new Button[4];
     static readonly int[] windows = {900,3600,21600,86400};
     static readonly string[] checkStates = {"up","maintenance","pending","down"};
-    sealed class HeartbeatStrip : Panel {
-        public HeartbeatStrip() { DoubleBuffered=true; ResizeRedraw=true; AccessibleName="Monitor heartbeats"; }
-    }
-    readonly HeartbeatStrip heartbeats=new HeartbeatStrip();
+    readonly KeyCanvas heartbeats=new KeyCanvas {
+        AccessibleName="Monitor heartbeats",
+        AccessibleDescription="Left and right step through checks. Control and arrows jump to failures. Home and End select the first and last checks. F6 returns to the table."
+    };
+    int[] checkPositions=new int[0];
     static readonly Color UpColor=Color.FromArgb(91,220,139), DownColor=Color.FromArgb(255,99,112);
     int[] heartbeatSlots=new int[0];
     bool statusOnly;
@@ -45,6 +46,7 @@ partial class Dashboard {
         double first=Convert.ToDouble(chartRows[0][0]),last=Convert.ToDouble(chartRows.Last()[0]);
         if(heartbeatSlots.Length!=count) {
             heartbeatSlots=Enumerable.Repeat(-1,count).ToArray();
+            checkPositions=new int[chartRows.Length];
             if(!statusOnly && plots[0].Model!=null) {
                 var axis=plots[0].Model.Axes[0];
                 first=axis.Minimum; last=axis.Maximum;
@@ -52,6 +54,7 @@ partial class Dashboard {
             // A failure takes precedence when checks share a slot.
             for(int i=0;i<chartRows.Length;i++) {
                 int slot=last<=first?count-1:(int)Math.Round((Convert.ToDouble(chartRows[i][0])-first)/(last-first)*(count-1));
+                checkPositions[i]=slot;
                 if(slot<0 || slot>=count) continue;
                 int prior=heartbeatSlots[slot];
                 if(prior<0 || Array.IndexOf(checkStates,chartRows[i][2] as string)>=Array.IndexOf(checkStates,chartRows[prior][2] as string))
@@ -68,7 +71,14 @@ partial class Dashboard {
                 string state=chartRows[row][2] as string;
                 pen.Color=CheckColor(state);
                 float x=(i+.5f)*width/count;
-                g.DrawLine(pen,x,D(row==cursorRow?3:6),x,D(row==cursorRow?20:17));
+                bool selected=cursorRow>=0 && checkPositions[cursorRow]==i;
+                int top=D(selected?3:6),bottom=D(selected?20:17);
+                if(state=="down") {
+                    g.DrawLine(pen,x,top,x,D(8));
+                    g.DrawLine(pen,x,D(15),x,bottom);
+                } else g.DrawLine(pen,x,top,x,bottom);
+                if(selected && heartbeats.Focused)
+                    g.DrawRectangle(Pens.White,(int)x-D(4),0,D(8),D(23));
             }
         }
         if(!statusOnly) return;
@@ -78,9 +88,24 @@ partial class Dashboard {
         TextRenderer.DrawText(g,HeartbeatAge(last),Small,bounds,Hint,flags|TextFormatFlags.Right);
     }
 
+    void StepHeartbeat(object sender,KeyEventArgs e) {
+        if(chartRows.Length==0) return;
+        int row=cursorRow;
+        if(e.KeyCode==Keys.Home) row=0;
+        else if(e.KeyCode==Keys.End) row=chartRows.Length-1;
+        else if(e.KeyCode==Keys.Left || e.KeyCode==Keys.Right) {
+            int step=e.KeyCode==Keys.Left?-1:1;
+            for(int i=row+step;i>=0 && i<chartRows.Length;i+=step)
+                if(!e.Control || Equals(chartRows[i][2],"down")) { row=i; break; }
+        } else return;
+        e.SuppressKeyPress=true;
+        Highlight(row);
+    }
+
     void InspectHeartbeat(object sender,MouseEventArgs e) {
         int i=e.X*heartbeatSlots.Length/Math.Max(1,heartbeats.Width);
-        Highlight(i>=0 && i<heartbeatSlots.Length && e.Y<D(24)?heartbeatSlots[i]:-1);
+        int row=i>=0 && i<heartbeatSlots.Length && e.Y<D(24)?heartbeatSlots[i]:-1;
+        if(row>=0 || !heartbeats.Focused) Highlight(row);
     }
     int rangeIndex=1, chartRequest, cursorRow=-1;
     string chartUid,manualRangeUid;
@@ -359,12 +384,15 @@ partial class Dashboard {
             plotStats[i].TextAlign=ContentAlignment.MiddleRight;
             var plot=plots[i]=NewPlot();
             plot.MouseMove+=delegate(object sender,MouseEventArgs e) { InspectChart((PlotView)sender,e); };
-            plot.MouseLeave+=delegate { Highlight(-1); };
+            plot.MouseLeave+=delegate { if(!heartbeats.Focused) Highlight(-1); };
             half.Controls.AddRange(new Control[]{plot,plotNames[i],plotStats[i]});
         }
         heartbeats.Paint+=DrawHeartbeats;
         heartbeats.MouseMove+=InspectHeartbeat;
-        heartbeats.MouseLeave+=delegate { Highlight(-1); };
+        heartbeats.MouseLeave+=delegate { if(!heartbeats.Focused) Highlight(-1); };
+        heartbeats.KeyDown+=StepHeartbeat;
+        heartbeats.GotFocus+=delegate { Highlight(chartRows.Length-1); heartbeats.Invalidate(); };
+        heartbeats.LostFocus+=delegate { if(Latency) Highlight(-1); };
         halves[0].Controls.Add(heartbeats);
         halves[1].Controls.Add(hardware);
         for(int i=0;i<ranges.Length;i++) {
@@ -471,6 +499,7 @@ partial class Dashboard {
             chartSummary.ForeColor=window.Str("status")=="Alert"?Amber:Ink;
         } else chartSummary.ForeColor=Ink;
         if(uid==chartUid && chartSource==src && chartFresh==fresh) return;
+        object selectedCheck=Latency && uid==chartUid && heartbeats.Focused && cursorRow>=0?chartRows[cursorRow][0]:null;
         int request=++chartRequest;
         chartUid=uid; chartSource=src; chartFresh=fresh;
         int historyHours=Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24);
@@ -495,7 +524,10 @@ partial class Dashboard {
         chartRows=new object[0][];
         cursorRow=-1;
         heartbeatSlots=new int[0];
-        heartbeats.Visible=false;
+        if(selectedCheck==null) {
+            heartbeats.Visible=false;
+            heartbeats.Announce("Monitor heartbeats");
+        }
         if(CollectorCharts) {
             chartSummary.Text="Measuring collector usage…";
             var latest=recent.LastOrDefault() as object[];
@@ -526,6 +558,7 @@ partial class Dashboard {
             } catch(Exception) {
                 if(IsDisposed || request!=chartRequest) return;
                 chartUid=null;
+                heartbeats.Visible=false;
                 if(CollectorCharts) chartSummary.Text="Collector history unavailable";
                 foreach(var label in plotStats) label.Text="History unavailable";
                 return;
@@ -581,6 +614,10 @@ partial class Dashboard {
                 }
             }
             plots[i].Model=model;
+        }
+        if(Latency && heartbeats.Focused && chartRows.Length>0) {
+            int row=Array.FindIndex(chartRows,r=>Equals(r[0],selectedCheck));
+            Highlight(row<0?chartRows.Length-1:row);
         }
     }
 
@@ -641,9 +678,11 @@ partial class Dashboard {
     void InspectChart(PlotView plot,MouseEventArgs e) {
         var model=plot.Model;
         if(model==null || chartRows.Length==0 || !model.PlotArea.Contains(e.X,e.Y)) {
-            Highlight(-1); return;
+            if(!heartbeats.Focused) Highlight(-1);
+            return;
         }
-        Highlight(ChartPoint(model,chartRows,e.X,e.Y,scale,chartGap));
+        int row=ChartPoint(model,chartRows,e.X,e.Y,scale,chartGap);
+        if(row>=0 || !heartbeats.Focused) Highlight(row);
     }
 
     static int ChartPoint(PlotModel model,object[][] chartRows,int x,int y,double scale,double gap) {
@@ -663,7 +702,12 @@ partial class Dashboard {
     void Highlight(int row) {
         if(row==cursorRow) return;
         cursorRow=row;
-        if(Latency) heartbeats.Invalidate();
+        if(Latency) {
+            heartbeats.Invalidate();
+            heartbeats.Announce(row<0?"Monitor heartbeats":String.Format("Check {0} of {1}, {2}, {3}{4}",
+                row+1,chartRows.Length,chartRows[row][2],When(chartRows[row][0]),
+                chartRows[row][1]==null?"":", "+FormatReading(chartRows[row][1],0)));
+        }
         for(int i=0;i<(Latency?1:2);i++) {
             var model=plots[i].Model;
             if(Latency) {

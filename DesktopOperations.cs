@@ -338,9 +338,12 @@ partial class Dashboard {
                 foreach(var run in window.Rows("recentOverlap"))
                     Fact(table,"Past overlap",run.Str("task")+"    ·    "+When(run.Get("start"))+" – "+When(run.Get("end")));
                 if(window.Yes("noGapAtObservedDurations"))
-                    Fact(table,"Estimated risk","No tested slot fits if the longest recorded runs repeat at each daily start.");
+                    Fact(table,"Estimated risk","None of "+window.Str("candidateCount","the tested")+" slots fit if the longest runs repeat.");
                 else if(window.Items("projectedOverlap").Length>0 && window.Items("recentOverlap").Length==0)
                     Fact(table,"Estimated overlap",String.Join(", ",window.Items("projectedOverlap"))+" could run into this slot.");
+                var coordinated=window.Map("coordinateHevc");
+                if(coordinated.Count>0) Fact(table,"Coordinate HEVC",coordinated.Str("time")+" would require moving the "+
+                    coordinated.Str("trigger")+" HEVC start"+(coordinated.Yes("previousDay")?" the night before":"")+". Other jobs may still overlap.");
                 Fact(table,"History coverage",window.Str("jobsWithHistory")+" of "+window.Str("peerCount")+" jobs with recorded durations in the last 7 days"+
                     (window.ContainsKey("historyGap")?"    ·    Event gap detected":""));
                 if(window.ContainsKey("alternative"))

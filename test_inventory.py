@@ -918,6 +918,25 @@ class InventoryTests(unittest.TestCase):
             discovery.cleanup_window(nodes)
             self.assertEqual(cleanup["cleanupWindow"]["observedOverlap"],["HEVC"])
 
+    def test_cleanup_projects_half_minute_triggers_and_cross_midnight_slots(self):
+        import discovery
+        from datetime import datetime,timedelta
+        day = datetime.now().replace(hour=0,minute=0,second=0,microsecond=0)
+        nodes = {"task:"+name:dict(state="Ready",registration="ok",dailyFixed=True,
+                schedule=[dict(start="2025-01-01T10:32:30")]) for name in discovery.CLEANUP_PEERS}
+        cleanup = nodes["task:"+discovery.VHDX_TASK] = dict(state="Ready",registration="ok",timeout="PT2H",
+                nextRun=(day+timedelta(days=1,hours=10)).isoformat())
+        discovery.cleanup_window(nodes)
+        window = cleanup["cleanupWindow"]
+        self.assertEqual(window["overlaps"][0]["time"],"10:32:30")
+        self.assertTrue(any(m%60==15 for _,m in window["minuteSlots"]))
+        self.assertEqual(discovery.cleanup_slot(1395),"23:15–01:15")
+        window["minuteSlots"] = [(30,1395)]
+        run = dict(start=day.timestamp()*1000,end=day.timestamp()*1000+60000,durationMs=60000)
+        discovery.cleanup_history(nodes,dict(observed=day.timestamp()+120,runs={discovery.WUD_TASK:[run]}))
+        self.assertEqual(window["recentOverlap"][0]["task"],"WUD V19")
+        self.assertNotIn("coordinateHevc",window)
+
     def test_cleanup_history_keeps_a_finished_overlap_after_log_rotation(self):
         from datetime import datetime, timedelta
         from unittest.mock import patch
@@ -938,12 +957,12 @@ class InventoryTests(unittest.TestCase):
             initial["records"] = []
             monitoring.task_runs(refresh,initial,dict(nodes=nodes))
         nodes["task:"+name]["schedule"] = [dict(start=day.replace(hour=9,minute=45).isoformat())]
-        window = cleanup["cleanupWindow"] = dict(slots=[(60,0),(30,10),(15,12)])
+        window = cleanup["cleanupWindow"] = dict(minuteSlots=[(60,0),(30,600),(15,720)])
         discovery.cleanup_history(nodes,refresh)
         self.assertEqual(window["recentOverlap"][0]["task"],"HEVC")
         self.assertEqual(window["alternative"]["time"],"12:00–14:00")
         self.assertEqual(window["jobsWithHistory"],1)
-        self.assertNotIn("slots",window)
+        self.assertNotIn("minuteSlots",window)
         self.assertEqual(refresh["records"],[])
 
     def test_task_overlap_replay_and_gap(self):

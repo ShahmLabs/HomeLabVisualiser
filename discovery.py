@@ -792,6 +792,12 @@ def cleanup_check(nodes,now):
     return dict(checked=len(CLEANUP_PEERS),durationMinutes=120,blockers=blockers)
 
 
+def cleanup_slot(minute):
+    def clock(value):
+        return f"{value//60%24:02}:{value%60:02}"
+    return clock(minute)+"–"+clock(minute+120)
+
+
 def cleanup_window(nodes):
     cleanup = nodes.get("task:"+VHDX_TASK,{})
     if not cleanup:
@@ -812,33 +818,32 @@ def cleanup_window(nodes):
                 return
             for trigger in peer["schedule"]:
                 start = datetime.fromisoformat(trigger["start"]).astimezone()
-                if start>now or start.second or start.microsecond:
+                if start>now or start.microsecond:
                     return
-                starts.append((start.hour*60+start.minute,label))
+                starts.append((start.hour*3600+start.minute*60+start.second,label))
     except (KeyError,ValueError,TypeError,OverflowError,OSError):
         return
-    minute = next_run.hour*60+next_run.minute
-    overlaps = sorted(((at-minute)%1440,label,at) for at,label in starts if (at-minute)%1440<120)
-    if not overlaps:
-        return
+    second = next_run.hour*3600+next_run.minute*60
+    overlaps = sorted(((at-second)%86400,label,at) for at,label in starts if (at-second)%86400<7200)
     # Compare trigger times only. An earlier coordinator can still be running.
     review = dict(nextRun=cleanup["nextRun"],durationMinutes=120,
-                  overlaps=[dict(task=label,time=f"{at//60:02}:{at%60:02}") for _,label,at in overlaps],
+                  overlaps=[dict(task=label,time=f"{at//3600:02}:{at//60%60:02}"+(f":{at%60:02}" if at%60 else "")) for _,label,at in overlaps],
                   basis="Local scheduled starts only. Recheck running jobs before maintenance.")
     slots = []
-    for hour in range(22):
-        point = hour*60
-        if next_run.replace(hour=hour,minute=0)<=now:
+    for minute in range(0,1440,15):
+        point = minute*60
+        if next_run.replace(hour=minute//60,minute=minute%60)<=now:
             continue
-        margin = min(min((point-at)%1440,(at-point)%1440-120) for at,_ in starts)
-        if margin>0:
-            slots.append((margin,hour))
+        margin = min(min((point-at)%86400,(at-point)%86400-7200) for at,_ in starts)
+        if margin>=60:
+            slots.append((margin//60,minute))
     if slots:
-        review["slots"] = sorted(slots,key=lambda slot:-slot[0])
-        margin,hour = review["slots"][0]
-        review.update(candidate=f"{hour:02}:00–{hour+2:02}:00",marginMinutes=margin)
+        review["minuteSlots"] = sorted(slots,key=lambda slot:-slot[0])
+        review["candidateCount"] = len(slots)
+        margin,minute = review["minuteSlots"][0]
+        review.update(candidate=cleanup_slot(minute),marginMinutes=margin)
         # A running job can already disprove today's apparent gap between triggers.
-        start = now.replace(hour=hour,minute=0,second=0,microsecond=0)
+        start = now.replace(hour=minute//60,minute=minute%60,second=0,microsecond=0)
         if start<=now:
             for job in cleanup["cleanupCheck"]["blockers"]:
                 if job["reason"]!="Running" or not job.get("lastRun"):
@@ -884,7 +889,7 @@ def wud_hevc_overlap(nodes,events):
 
 def cleanup_history(nodes,events):
     window = nodes.get("task:"+VHDX_TASK,{}).get("cleanupWindow",{})
-    slots = window.pop("slots",[])
+    slots = window.pop("minuteSlots",[]) or [(m,h*60) for m,h in window.pop("slots",[])]
     if not slots or not events:
         return
     observed = events["observed"]
@@ -910,16 +915,23 @@ def cleanup_history(nodes,events):
         if duration>0:
             for trigger in nodes["task:"+name].get("schedule",[]):
                 start = datetime.fromisoformat(trigger["start"]).astimezone()
-                estimates.append((label,start.hour*3600+start.minute*60,duration))
-    for index,(margin,hour) in enumerate(slots):
-        point = hour*3600
+                estimates.append((label,start.hour*3600+start.minute*60+start.second,duration))
+    coordinated = None
+    for index,(margin,minute) in enumerate(slots):
+        point = minute*60
         projected = sorted({job for job,at,duration in estimates if (point-at)%86400<duration})
         conflicts = {}
         for label,begin,finish,start,end in spans:
             # Compare the same local clock hours, including jobs crossing midnight.
-            if (begin<point+7200 and finish>point) or finish>point+86400:
+            if (begin<point+7200 and finish>point) or finish>point+86400 or begin+86400<point+7200:
                 if label not in conflicts or start.timestamp()>conflicts[label]["start"]:
                     conflicts[label] = dict(task=label,start=start.timestamp(),end=end.timestamp())
+        if coordinated is None and set(projected)|set(conflicts)=={"HEVC"}:
+            starts = [at for job,at,duration in estimates if job=="HEVC" and (point-at)%86400<duration]
+            if len(starts)==1:
+                at = starts[0]
+                coordinated = dict(time=cleanup_slot(minute),trigger=f"{at//3600:02}:{at//60%60:02}",
+                                   previousDay=at>point,marginMinutes=margin)
         if index==0:
             if not conflicts and not projected:
                 return
@@ -929,9 +941,11 @@ def cleanup_history(nodes,events):
                 window["projectedOverlap"] = projected
         elif not conflicts and not projected:
             if all(nodes["task:"+name].get("state")=="Ready" for name in CLEANUP_PEERS):
-                window["alternative"] = dict(time=f"{hour:02}:00–{hour+2:02}:00",marginMinutes=margin)
+                window["alternative"] = dict(time=cleanup_slot(minute),marginMinutes=margin)
             return
     window["noGapAtObservedDurations"] = True
+    if coordinated:
+        window["coordinateHevc"] = coordinated
 
 
 def task_trigger(text):

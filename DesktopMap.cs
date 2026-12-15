@@ -73,7 +73,7 @@ partial class Dashboard {
     sealed class MapDot {
         public string id,label;
         public MapDot group;
-        public int count,degree,slot;
+        public int count,degree,slot,rank;
         public double weight,targetX,targetY;
         public float x,y;
         public PointF screen;
@@ -516,31 +516,43 @@ partial class Dashboard {
         if(placedColumns==cols) return;
         placedColumns=cols;
         var neighbors=arcs.SelectMany(e=>new[]{e,new MapArc {from=e.to,to=e.from}}).ToLookup(e=>e.from,e=>e.to);
-        var pending=dots.Values.OrderByDescending(d=>d.degree).ThenBy(d=>d.id).ToArray();
-        foreach(var dot in pending) {
+        var pending=new SortedSet<MapDot>(Comparer<MapDot>.Create((a,b)=>
+            a.weight==b.weight?a.rank.CompareTo(b.rank):b.weight.CompareTo(a.weight)));
+        foreach(var dot in dots.Values.OrderByDescending(d=>d.degree).ThenBy(d=>d.id)) {
             dot.slot=-1;
+            dot.rank=pending.Count;
             dot.weight=dot.targetX=dot.targetY=0;
+            pending.Add(dot);
         }
-        var free=Enumerable.Range(0,cols*lines).ToList();
-        for(int i=0;i<pending.Length;i++) {
+        var free=Enumerable.Range(0,lines).Select(row=>Enumerable.Range(0,cols).ToList()).ToArray();
+        while(pending.Count>0) {
             // Grow the best-connected neighborhood first. Shared hosts exert less pull.
-            MapDot next=null;
-            foreach(var d in pending)
-                if(d.slot<0 && (next==null || d.weight>next.weight)) next=d;
+            var next=pending.Min;
+            pending.Remove(next);
             double x=next.weight>0?next.targetX/next.weight:(cols-1)*.5;
             double y=next.weight>0?next.targetY/next.weight:(lines-1)*.5;
             double best=double.MaxValue;
-            int index=0;
-            for(int j=0;j<free.Count;j++) {
-                double dx=free[j]%cols-x,dy=free[j]/cols-y;
-                double cost=dx*dx+dy*dy;
-                if(cost<best) { best=cost; index=j; }
+            int row=0,index=0;
+            // Only the free columns on either side of x can win in each row.
+            int column=(int)Math.Ceiling(x);
+            for(int j=0;j<lines;j++) {
+                double dy=j-y;
+                if(free[j].Count==0 || dy*dy>best) continue;
+                int pos=free[j].BinarySearch(column);
+                if(pos<0) pos=~pos;
+                for(int k=Math.Max(0,pos-1);k<=pos && k<free[j].Count;k++) {
+                    double dx=free[j][k]-x,cost=dx*dx+dy*dy;
+                    if(cost<best) { best=cost; row=j; index=k; }
+                }
             }
-            next.slot=free[index]; free.RemoveAt(index);
+            next.slot=row*cols+free[row][index];
+            free[row].RemoveAt(index);
             double weight=1.0/Math.Max(1,next.degree);
             foreach(var peer in neighbors[next]) {
                 if(peer.slot>=0) continue;
+                pending.Remove(peer);
                 peer.weight+=weight;
+                pending.Add(peer);
                 peer.targetX+=weight*(next.slot%cols);
                 peer.targetY+=weight*(next.slot/cols);
             }

@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.225
+# Homelab Visualizer 0.226
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -259,6 +259,8 @@ Verification checks two local endpoints separately from Docker health. A matchin
 In **Compose → Review all**, inspect PocketRisu or AWAC Gateway. Individual review checks the proposed health check against the Compose model, then runs the exact command once inside the running container. **Export probe** becomes available only when the merge changes just the health check and the command succeeds. MCP returns the result in `probeCheck` and the override in `probeDraft`. A passing command does not install monitoring.
 
 For AWAC Gateway the visualizer reconstructs the reviewed relay settings in memory using the pinned image and Docker mount metadata. It compares the service hash to Docker’s creation label. Only individual review attempts this comparison. `relayHashReproduced` cannot prove the current contents of AWAC’s protected file. The app reads neither that file nor the mounted keys. The exported draft contains only the health check.
+
+For PocketRisu, **Save probe** writes the tested home page check to the reviewed Compose file. MCP reports `probeEditable` and accepts `{"httpProbe":"Enabled"}` with `homelab_preview_compose_file`. A saved check remains inactive until container recreation. History can reverse the save while the original container and file still match.
 
 PocketRisu requires the reviewed image, single runtime file and Compose hash. Individual review runs `/usr/bin/sha256sum` inside the running container for the two read-only scripts. Both must match the Windows files before and after the check. This script check alone cannot prove mount identity, deployment ownership or save volume recovery. Use **Save data → Verify saved backup** to check the encrypted copy separately.
 

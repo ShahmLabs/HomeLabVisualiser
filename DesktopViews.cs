@@ -101,10 +101,10 @@ partial class Dashboard {
                 version=result.Str("version"); edit.Text=text;
                 foreach(var box in labels) box.Text=note.Str(box.AccessibleName);
                 original=current();
-                if(MapLabels.Contains(groupBy)) {
-                    mapLabels[id]=note.Str(groupBy);
-                    if(OverviewMap) Populate();
-                }
+                foreach(var level in mapLevels)
+                    if(MapLabels.Contains(level.key)) level.labels[id]=note.Str(level.key);
+                if(MapLabels.Contains(groupBy)) mapLabels[id]=note.Str(groupBy);
+                if(OverviewMap && (mapLevels.Count>0 || MapLabels.Contains(groupBy))) Populate();
                 info.ForeColor=Sea; info.Text=remove?"Note removed":"Saved to this Windows account";
             } catch(Exception ex) {
                 if(!f.IsDisposed) { info.ForeColor=Amber; info.Text=ex is ApiError?ex.Message:"Save unconfirmed. Copy your edits and reopen Notes."; }

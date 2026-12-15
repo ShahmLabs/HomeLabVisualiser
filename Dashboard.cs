@@ -804,6 +804,7 @@ partial class Dashboard : Form {
                 e.SuppressKeyPress=true; return;
             }
             if(e.KeyCode==Keys.F1) ContextHelp(this,Topic);
+            else if(OverviewMap && e.Alt && e.KeyCode==Keys.Left && mapLevels.Count>0) ParentGroup();
             else if(OverviewMap && e.KeyCode==Keys.F6) {
                 if(canvas.Focused) grid.Focus();
                 else { hover=null; canvas.Focus(); }
@@ -972,6 +973,7 @@ partial class Dashboard : Form {
         chartRequest++; chartUid=null;
         map.Visible=page=="Topology map" && !wholeMap;
         canvas.Visible=grouping.Visible=OverviewMap;
+        mapUp.Visible=OverviewMap && mapLevels.Count>0;
         board.Visible=page=="Operations"; subtitle.Visible=!board.Visible;
         activityTimer.Enabled=!training && Board=="Docker activity";
         SendMessage(search.Handle,0x1501,(IntPtr)1,page=="Topology map"?"Find component  ·  Ctrl+F":page=="Environment"?"Find variable or owner":"Filter  ·  Ctrl+F");
@@ -1392,7 +1394,8 @@ partial class Dashboard : Form {
         string last=fromTop || Selected==null?null:Selected.id;
         int scroll=grid.FirstDisplayedScrollingRowIndex;
         IEnumerable<Entry> query=page=="Overview"?OverviewRows(term==""):rows;
-        if(OverviewMap && groupFilter!="") query=query.Where(r=>dots[r.id].group.id==groupFilter);
+        if(OverviewMap && (groupFilter!="" || mapLevels.Count>0))
+            query=query.Where(r=>groupFilter==""?dots[r.id].group.id!="outside":dots[r.id].group.id==groupFilter);
         if(page=="Inventory") {
             query=query.Where(r=>MatchesView(r,term));
         } else if(page=="Environment" && term.StartsWith("=")) {
@@ -1522,6 +1525,12 @@ partial class Dashboard : Form {
         grid.Invalidate(); Actions();
         footer.Text=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of "+total+"    ·    Ctrl+F to filter    ·    Ctrl+PgUp / PgDn to change page":
             total==0?"No matches":total==rows.Count?total+(total==1?" result":" results"):total+" of "+rows.Count;
+        if(OverviewMap && mapLevels.Count>0) {
+            int neighbors=dots.Values.Count(d=>d.group.id=="outside"),members=dots.Count-neighbors;
+            string range=total>PageSize?(offset+1)+"–"+(offset+visible.Count)+" of ":"";
+            footer.Text=range+total+" listed    ·    "+members+(members==1?" member":" members")+"    ·    "+
+                neighbors+(neighbors==1?" neighbor":" neighbors")+"    ·    "+String.Join(" › ",mapLevels.Reverse().Select(level=>level.label));
+        }
         if(page=="Overview") footer.Text=rows.Count==0?"No open incidents recorded.":"";
         if(page=="Monitors") {
             var groups=Sources.Map("Kuma").Map("nodes").Values.OfType<Obj>().Where(n=>n.Str("kind")=="group").ToArray();
@@ -1639,7 +1648,7 @@ partial class Dashboard : Form {
         return String.IsNullOrEmpty(value)?"—":Char.ToUpperInvariant(value[0])+value.Substring(1);
     }
     static readonly Dictionary<string,string> Brands=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
-        {"cpu","CPU"},{"gpu","GPU"},{"aio","AIO"},{"awac","AWAC"},{"wud","WUD"},{"webui","WebUI"},{"hevc","HEVC"},
+        {"ai","AI"},{"cpu","CPU"},{"gpu","GPU"},{"aio","AIO"},{"awac","AWAC"},{"wud","WUD"},{"webui","WebUI"},{"hevc","HEVC"},
         {"dns","DNS"},{"postgres","PostgreSQL"},{"hbbr","hbbr"},{"hbbs","hbbs"},
         {"photoprism","PhotoPrism"},{"mariadb","MariaDB"},{"whispersubs","WhisperSubs"},{"coredns","CoreDNS"},{"pocketrisu","PocketRisu"},
         {"rustdesk","RustDesk"},{"qbittorrent","qBittorrent"},{"nginx","NGINX"},{"flaresolverr","FlareSolverr"}

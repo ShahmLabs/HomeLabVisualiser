@@ -97,6 +97,15 @@ partial class Dashboard {
     string groupFilter="",keyboardId="",groupBy="Kind";
     readonly Button grouping=ActionButton("By kind ▾");
     Obj mapLabels=new Obj();
+    sealed class MapLevel {
+        public string key,id,label;
+        public Obj labels;
+        public float zoom;
+        public PointF shift;
+        public bool individual,spread;
+    }
+    readonly Stack<MapLevel> mapLevels=new Stack<MapLevel>();
+    readonly Button mapUp=ActionButton("Back");
     bool wholeMap=true,individual,spread,dragged;
     int graphSide=1,placedColumns;
     float zoom=1;
@@ -120,7 +129,20 @@ partial class Dashboard {
     static string Ratio(IEnumerable<string> values) {
         return values.Distinct().Skip(1).Any()?"N":"1";
     }
+    void ParentGroup() {
+        if(mapLevels.Count==0 || !grouping.Enabled) return;
+        var parent=mapLevels.Pop();
+        mapLabels=parent.labels;
+        groupBy=parent.key; groupFilter=parent.id; offset=0;
+        grouping.Text="By "+groupBy.ToLowerInvariant()+" ▾";
+        SetGraphMode(parent.individual,parent.spread);
+        zoom=parent.zoom; shift=parent.shift;
+        Populate();
+    }
     async void ChangeGrouping(string key) {
+        var selected=hubs.FirstOrDefault(h=>h.id==groupFilter && h.id!="outside");
+        var parent=selected==null?null:new MapLevel {key=groupBy,id=selected.id,label=selected.label,
+            labels=mapLabels,zoom=zoom,shift=shift,individual=individual,spread=spread};
         if(MapLabels.Contains(key)) {
             int token=generation;
             grouping.Enabled=false;
@@ -136,16 +158,15 @@ partial class Dashboard {
                 if(!IsDisposed && token==generation) footer.Text="Cannot read private labels. Check the collector and Windows account.";
                 return;
             } finally { if(!IsDisposed) grouping.Enabled=true; }
-        } else mapLabels.Clear();
+        } else mapLabels=new Obj();
+        if(parent!=null) mapLevels.Push(parent);
         groupBy=key;
         grouping.Text="By "+key.ToLowerInvariant()+" ▾";
         groupFilter=""; offset=0;
         SetGraphMode(false,false);
         Populate();
     }
-    void BuildOverview(Func<Obj,string> ratio) {
-        dots.Clear(); hover=null;
-        var kinds=new Dictionary<string,MapDot>();
+    Obj GroupMembership(string groupBy,Obj mapLabels) {
         var membership=new Obj();
         if(groupBy=="Host") {
             foreach(var source in Sources.Values.OfType<Obj>()) foreach(var edge in source.Rows("edges")) {
@@ -166,9 +187,10 @@ partial class Dashboard {
             foreach(var edge in docker.Rows("edges"))
                 if(edge.Str("relation")=="instantiated by") membership[edge.Str("b")]=membership.Str(edge.Str("a"));
         }
+        var groups=new Obj();
         foreach(var p in nodes) {
             var n=(Obj)p.Value;
-            string kind=n.Str("kind"),label=MapKind(kind,1);
+            string kind=n.Str("kind"),label=kind;
             if(groupBy=="Collector") label=kind=="host"?"Shared host":owners.Str(p.Key);
             else if(groupBy=="Host") label=kind=="host"?ComponentName(n):membership.Str(p.Key);
             else if(groupBy=="Stack") label=membership.Str(p.Key);
@@ -182,14 +204,38 @@ partial class Dashboard {
                 if(kind=="host") label="Windows";
             }
             else if(groupBy!="Kind") label=mapLabels.Str(p.Key);
-            if(groupBy!="Kind") {
-                kind=label==""?"unassigned":"group:"+label;
-                if(label=="") label=groupBy=="Stack"?"No stack link":groupBy=="Host"?"No host link":groupBy=="Platform"?"Unknown":"Unassigned";
-                else if(groupBy=="Stack") label=ServiceName(label);
+            groups[p.Key]=groupBy=="Kind"?kind:label==""?"unassigned":"group:"+label;
+        }
+        return groups;
+    }
+    string GroupCaption(string id) {
+        if(id=="outside") return "Neighbors";
+        if(groupBy=="Kind") return MapKind(id,1);
+        if(id=="unassigned") return groupBy=="Stack"?"No stack link":groupBy=="Host"?"No host link":groupBy=="Platform"?"Unknown":"Unassigned";
+        string raw=id.Substring(6);
+        return groupBy=="Stack"?ServiceName(raw):raw;
+    }
+    void BuildOverview(Func<Obj,string> ratio,Obj[] edges) {
+        dots.Clear(); hover=null;
+        var kinds=new Dictionary<string,MapDot>();
+        var groups=GroupMembership(groupBy,mapLabels);
+        if(mapLevels.Count>0) {
+            foreach(var level in mapLevels) {
+                var parent=GroupMembership(level.key,level.labels);
+                foreach(var id in groups.Keys.Where(id=>parent.Str(id)!=level.id).ToArray()) groups.Remove(id);
             }
+            var inside=new HashSet<string>(groups.Keys);
+            foreach(var edge in edges) {
+                string a=edge.Str("a"),b=edge.Str("b");
+                if(inside.Contains(a)!=inside.Contains(b)) groups[inside.Contains(a)?b:a]="outside";
+            }
+        }
+        foreach(var p in groups) {
+            var n=nodes.Map(p.Key);
+            string kind=(string)p.Value;
             MapDot hub;
             if(!kinds.TryGetValue(kind,out hub)) {
-                hub=new MapDot {id=kind,label=label,color=Blue};
+                hub=new MapDot {id=kind,label=GroupCaption(kind),color=Blue};
                 kinds.Add(kind,hub);
             }
             hub.count++;
@@ -200,6 +246,7 @@ partial class Dashboard {
         foreach(var source in Sources.Values.OfType<Obj>()) foreach(var edge in source.Rows("edges")) {
             MapDot a,b;
             if(!dots.TryGetValue(edge.Str("a"),out a) || !dots.TryGetValue(edge.Str("b"),out b)) continue;
+            if(a.group.id=="outside" && b.group.id=="outside") continue;
             a.degree++; b.degree++;
             a.group.degree++; b.group.degree++;
             links.Add(new MapArc {from=a,to=b,count=1,ratio=ratio(edge),style=EvidenceStyle(source,edge.Str("relation"))});
@@ -212,7 +259,10 @@ partial class Dashboard {
         if(!kinds.ContainsKey(groupFilter)) groupFilter="";
         graphSide=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(hubs.Length)));
         var slots=new List<PointF>();
-        for(int i=0;i<graphSide*graphSide;i++)
+        if(hubs.Length==1) slots.Add(new PointF(.5f,.5f));
+        else if(hubs.Length==2) slots.AddRange(new[]{new PointF(.5f,1),new PointF(1.5f,1)});
+        else if(hubs.Length==3) slots.AddRange(new[]{new PointF(1,.5f),new PointF(.5f,1.42f),new PointF(1.5f,1.42f)});
+        else for(int i=0;i<graphSide*graphSide;i++)
             slots.Add(new PointF(i%graphSide+(i/graphSide%2==0?.43f:.57f),i/graphSide+.5f));
         // Place well-connected groups centrally, then minimize distance to placed neighbors.
         var placed=new HashSet<MapDot>();
@@ -295,14 +345,27 @@ partial class Dashboard {
     void InitOverview() {
         content.Controls.Add(canvas);
         toolbar.Controls.Add(grouping);
+        toolbar.Controls.Add(mapUp);
+        mapUp.UseMnemonic=false; mapUp.Visible=false; mapUp.AutoEllipsis=true;
+        mapUp.Click+=delegate { ParentGroup(); };
         grouping.Visible=false;
         grouping.AccessibleDescription="Group topology by source, placement or private labels.";
         grouping.Click+=delegate {
             var menu=new ContextMenuStrip {Font=TextFont};
             menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+            bool nested=groupFilter!="" && groupFilter!="outside";
+            if(nested) menu.Items.Add(new ToolStripLabel("Group within "+GroupCaption(groupFilter).Replace("&","&&")));
+            if(mapLevels.Count>0) {
+                foreach(var level in mapLevels.Reverse()) menu.Items.Add(new ToolStripLabel(level.key+" · "+level.label.Replace("&","&&")));
+                menu.Items.Add("All components",null,delegate {
+                    mapLevels.Clear(); groupFilter=""; ChangeGrouping("Kind");
+                });
+                menu.Items.Add(new ToolStripSeparator());
+            }
             foreach(string key in new[]{"Kind","Collector","Host","Platform","Stack"}.Concat(MapLabels)) {
                 if(key=="Family") menu.Items.Add(new ToolStripSeparator());
-                var option=new ToolStripMenuItem(key) {Checked=key==groupBy};
+                var option=new ToolStripMenuItem(key) {Checked=key==groupBy,
+                    Enabled=(!nested || key!=groupBy) && !mapLevels.Any(level=>level.key==key)};
                 option.Click+=delegate { ChangeGrouping(key); };
                 menu.Items.Add(option);
             }
@@ -368,7 +431,7 @@ partial class Dashboard {
     void SelectMapDot(MapDot hit) {
         if(!individual) FilterMapGroup(hit.id==groupFilter?"":hit.id);
         else {
-            groupFilter=""; restoreSelection=hit.id;
+            groupFilter=hit.group.id=="outside"?"outside":""; restoreSelection=hit.id;
             if(search.Text!="") search.Clear(); else Filter();
             grid.Focus();
         }
@@ -394,7 +457,10 @@ partial class Dashboard {
         groupFilter=kind; offset=0; Filter(0,true); Arrange();
     }
     Point GraphCenter() { return new Point(canvas.Width/2,(canvas.Height-D(27))/2); }
-    float GraphUnit() { return Math.Max(1,Math.Min(canvas.Width-D(28),canvas.Height-D(133)))*zoom/graphSide; }
+    float GraphUnit() {
+        float unit=Math.Max(1,Math.Min(canvas.Width-D(28),canvas.Height-D(133)))/(float)graphSide;
+        return Math.Min(unit,D(190))*zoom;
+    }
     void ZoomGraph(float factor,Point anchor) {
         float next=Math.Max(1,Math.Min(40,zoom*factor)), ratio=next/zoom;
         var center=GraphCenter();
@@ -414,11 +480,18 @@ partial class Dashboard {
         return best;
     }
     void UpdateGroupButton() {
-        string kind=hubs.First(g=>g.id==groupFilter).label;
+        string kind=GroupCaption(groupFilter);
         clearGroup.AccessibleName="Clear "+kind+" filter";
         clearGroup.Text=TextRenderer.MeasureText(kind+"  ×",Strong).Width+D(16)>clearGroup.Width?"Clear":kind+"  ×";
     }
     void ArrangeOverview(int w,int top,int height) {
+        mapUp.Visible=mapLevels.Count>0;
+        subtitle.Visible=!mapUp.Visible;
+        if(mapLevels.Count>0) {
+            mapUp.Text="← "+mapLevels.Peek().label;
+            mapUp.AccessibleName="Back to "+String.Join(" / ",mapLevels.Reverse().Select(level=>level.label));
+            mapUp.SetBounds(subtitle.Left,D(5),Math.Min(subtitle.Width,D(185)),D(32));
+        }
         subtitle.Text=hubs.Length+(hubs.Length==1?" group":" groups");
         if(subtitle.Width>D(240)) subtitle.Text+="    ·    "+arcs.Length.ToString("N0")+" links";
         int side=spread?w-D(290):Math.Min(w-D(290),Math.Max(w*56/100,height));
@@ -791,8 +864,9 @@ partial class Dashboard {
         }
         g.ResetClip();
         Legend(g,canvas.Width,canvas.Height-D(44),true,active!=null);
-        string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":MapLabels.Contains(groupBy)?"Set "+groupBy.ToLowerInvariant()+" in Inspect → Notes   ·   Double-click to expand":"Select a group to filter   ·   Double-click to expand"):
+        string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":MapLabels.Contains(groupBy)?"Set "+groupBy.ToLowerInvariant()+" in Inspect → Notes   ·   Double-click to expand":groupFilter!="" && groupFilter!="outside"?"Use By "+groupBy.ToLowerInvariant()+" to group inside this selection":"Select a group to filter   ·   Double-click to expand"):
             active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
+        if(dots.Count==0 && mapLevels.Count>0) hint="No current members   ·   Alt+Left returns to the parent";
         if(!display.Yes("hideRatios") && (dense || labels.Count<focused.Length)) {
             string counts=String.Join("    ",focused.GroupBy(edge=>edge.ratio)
                 .OrderByDescending(group=>group.Count()).Select(group=>group.Key.Replace(" ","")+" × "+group.Count()));
@@ -910,7 +984,7 @@ partial class Dashboard {
             .ToDictionary(g=>g.Key,g=>Ratio(g.Select(e=>e.Str("b"))));
         Func<Obj,string> ratio=e=>incoming[new {id=e.Str("b"),rel=e.Str("relation")}]+" : "+
             outgoing[new {id=e.Str("a"),rel=e.Str("relation")}];
-        if(wholeMap) { finding=false; BuildOverview(ratio); return; }
+        if(wholeMap) { finding=false; BuildOverview(ratio,edges); return; }
         if(!nodes.ContainsKey(focusId)) {
             focusId=nodes.Keys.FirstOrDefault(k=>owners.Str(k)=="Windows" && nodes.Map(k).Str("kind")=="host")??nodes.Keys.FirstOrDefault()??"";
             trail.Clear();

@@ -752,6 +752,30 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(report["points"],
                          [(now-120,None,"maintenance"),(now-60,None,"down"),(now,9,"up")])
 
+    def test_kuma_reason_tracks_heartbeat_and_preserves_first_finding(self):
+        import time
+        from monitoring import heartbeat_finding
+        now = int(time.time())
+        row = dict(id=4,name="Push",type="push",active=1,parent=None,status=0,interval=60,heartbeat=now-10,ping=None)
+        def collect():
+            batch = dict(rows=[row],reasons=[[4,now-10,"Task result 1"]])
+            return json.loads(scan(self.db,{"Kuma":lambda:batch}))
+        first = collect()
+        lead = first["incidents"][0]["finding"]
+        self.assertEqual((lead["candidate"],lead["at"]),("Task result 1",now-10))
+        row.update(status=1,heartbeat=now)
+        self.assertEqual(collect()["incidents"][0]["finding"],lead)
+        node = first["sources"]["Kuma"]["nodes"]["monitor:4"]
+        node["pushTarget"] = "task:Demo"
+        event = dict(label="Action finished",result="0",at=(now-60)*1000,record=9)
+        events = dict(observed=now,nodes={"execution:demo":dict(name="Demo")},runs={"Demo":[dict(events=[event])]})
+        snapshot = dict(sources={"Events":events})
+        self.assertIn("returned 0",heartbeat_finding(snapshot,node)["contradiction"])
+        event["result"] = "1"
+        self.assertIn("same code",heartbeat_finding(snapshot,node)["basis"])
+        events["runs"]["Demo"].append(dict(events=[dict(event,record=10)]))
+        self.assertNotIn("same code",heartbeat_finding(snapshot,node)["basis"])
+
     def test_kuma_gaps_and_maintenance_do_not_clear_outage(self):
         import time
         now = int(time.time())

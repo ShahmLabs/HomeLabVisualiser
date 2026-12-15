@@ -567,6 +567,10 @@ def record(db, source, current, settings, old, docker=None):
                 symptom = None if node["pocketRisuOnline"] else "PocketRisu · HTTP readiness not confirmed"
             elif node["kind"] == "monitor" and node["state"] in ("down", "up"):
                 symptom = "Kuma reported DOWN" if node["state"] == "down" else None
+                if symptom and (reason:=db.execute("SELECT reason FROM heartbeat_reason WHERE uid=? AND observed=?",
+                                                  (uid,node["heartbeat"])).fetchone()):
+                    node["failureReason"] = reason[0]
+                    symptom += " · "+reason[0]
             elif node["kind"] == "execution":
                 if node["state"] == "Action returned zero":
                     symptom = None
@@ -751,6 +755,41 @@ def notification_evidence(runs, failure):
         failure.update(programState="Unknown",check="Verify access to the Windows notification executable.")
 
 
+def heartbeat_finding(snapshot, node):
+    reason = node["failureReason"]
+    at = node["heartbeat"]
+    check = {
+        "Connection refused":"Check the listener, published port and service state from the monitor network.",
+        "DNS lookup failed":"Check the hostname and resolver used by the monitor.",
+        "Timeout":"Compare response times with the check timeout and look for service delays.",
+        "TLS or certificate error":"Check certificate validity, hostname and trust from the monitor.",
+        "Missed heartbeat":"Check the sender schedule, last successful run and push interval.",
+        "Missing keyword":"Compare the configured keyword with the response body.",
+    }.get(reason,"Compare the failed check with the service log at the heartbeat time.")
+    finding = dict(candidate=reason,confidence="Reported",at=at,basis="Kuma reported DOWN · "+reason+".",check=check)
+    target = node.get("pushTarget","")
+    code = re.fullmatch(r"Task result (0x[0-9a-f]{1,8}|[0-9]{1,10})",reason,re.I)
+    if not code or not target.startswith("task:"):
+        return finding
+    finding["check"] = "Compare the task action result and run log with the push check. A push may repeat an older result."
+    events = snapshot["sources"].get("Events",{})
+    if not fresh(snapshot,events) or events.get("reused"):
+        return finding
+    # A completion record alone does not imply a successful action.
+    task = events.get("nodes",{}).get("execution:"+target[5:].casefold(),{})
+    runs = events.get("runs",{}).get(task.get("name"),[])
+    actions = [e for run in runs for e in run["events"] if e["label"]==TASK_EVENTS[201]
+               and 0<=at-e["at"]/1000<=900 and re.fullmatch(r"[0-9]{1,10}",str(e.get("result")))]
+    if len(actions)==1:
+        event = actions[0]
+        value = code[1]
+        if int(value,16 if value.lower().startswith("0x") else 10)==int(event["result"]):
+            finding["basis"] += f" Task event {event['record']} returned the same code within the preceding 15 minutes."
+        else:
+            finding["contradiction"] = f"Task event {event['record']} returned {event['result']} within the preceding 15 minutes."
+    return finding
+
+
 def incident_findings(snapshot, active, db):
     """Keep the first supported lead, including disagreement, without reinterpreting closed cases."""
     sources = snapshot["sources"]
@@ -811,16 +850,17 @@ def incident_findings(snapshot, active, db):
                 check="Compare RAM usage, memory limits and restart times around this event.")
         else:
             affected = target.get("uid",uid)
-            if not target and affected not in failures:
-                continue
-            deps = [failures[k] for k in paths.get(affected,()) if k in failures
+            deps = [failures[k] for k in paths.get(affected,()) if (target or affected in failures) and k in failures
                     and k!=affected and 0<=row["opened"]-failures[k]["opened"]<=900]
-            if not deps:
+            if deps:
+                dep = max(deps,key=lambda r:(r["opened"],r["id"]))
+                finding.update(candidate="Dependency failure",at=dep["opened"],incident=dep["id"],
+                    basis=f"{dep['name'][:100]} had a failure at onset or up to 15 minutes earlier.",
+                    check="Verify the dependency path and compare logs. A startup requirement may differ from runtime use.")
+            elif source=="Kuma" and node.get("state")=="down" and node.get("failureReason"):
+                finding.update(heartbeat_finding(snapshot,node))
+            else:
                 continue
-            dep = max(deps,key=lambda r:(r["opened"],r["id"]))
-            finding.update(candidate="Dependency failure",at=dep["opened"],incident=dep["id"],
-                basis=f"{dep['name'][:100]} had a failure at onset or up to 15 minutes earlier.",
-                check="Verify the dependency path and compare logs. A startup requirement may differ from runtime use.")
         if target:
             finding["route"] = "Possible target via "+target["via"]
             if target["probe"]=="healthy":

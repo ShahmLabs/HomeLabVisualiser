@@ -540,6 +540,7 @@ partial class Dashboard : Form {
         admin.Click+=delegate { AdminSession(); };
         save.Click+=delegate {
             var next=options.ToDictionary(x=>x.Key,x=>(object)(x.Value.Checked!=(bool)x.Value.Tag));
+            if(display.ContainsKey("mapLayouts")) next["mapLayouts"]=display["mapLayouts"];
             try { File.WriteAllText(DisplayFile,Json.Encode(next)); }
             catch(Exception ex) {
                 if(!(ex is IOException || ex is UnauthorizedAccessException)) throw;

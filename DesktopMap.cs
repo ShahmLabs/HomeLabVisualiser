@@ -218,7 +218,7 @@ partial class Dashboard {
         return groupBy=="Stack"?ServiceName(raw):raw;
     }
     void BuildOverview(Func<Obj,string> ratio,Obj[] edges) {
-        visibleDots.Clear(); dots.Clear(); hover=null;
+        visibleDots.Clear(); dots.Clear(); hover=moveGroup=null;
         var kinds=new Dictionary<string,MapDot>();
         var groups=GroupMembership(groupBy,mapLabels);
         if(mapLevels.Count>0) {
@@ -282,6 +282,19 @@ partial class Dashboard {
             slots.Remove(slot); placed.Add(hub);
             hub.x=slot.X; hub.y=slot.Y;
             hub.color=hub.degree==0?Hint:hub.count>=20?Sea:Blue;
+        }
+        var saved=display.Map("mapLayouts").Items(groupBy).OfType<string>().ToArray();
+        if(!training && saved.Length>0 && saved.Length==hubs.Length) {
+            var byKey=hubs.ToDictionary(GroupLayoutKey);
+            if(saved.Distinct().Count()==hubs.Length && saved.All(byKey.ContainsKey)) {
+                var positions=OrderedGroups().Select(d=>new PointF(d.x,d.y)).ToArray();
+                for(int i=0;i<saved.Length;i++) {
+                    var hub=byKey[saved[i]];
+                    hub.x=positions[i].X; hub.y=positions[i].Y;
+                }
+            }
+        }
+        foreach(var hub in hubs) {
             int j=0;
             foreach(var dot in dots.Values.Where(d=>d.group==hub).OrderByDescending(d=>d.degree).ThenBy(d=>d.id)) {
                 double angle=j*2.399963, radius=.415*Math.Sqrt(j/Math.Max(10.0,hub.count));
@@ -298,6 +311,30 @@ partial class Dashboard {
         canvas.Invalidate();
     }
 
+    MapDot moveGroup;
+    IEnumerable<MapDot> OrderedGroups() { return hubs.OrderBy(d=>d.y).ThenBy(d=>d.x); }
+    static string GroupLayoutKey(MapDot dot) {
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+            return Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(dot.id)));
+    }
+    void SaveGroupLayout(MapDot from=null,MapDot to=null) {
+        if(training) return;
+        var layouts=new Obj(display.Map("mapLayouts"));
+        if(from==null) layouts.Remove(groupBy);
+        else {
+            if(to==null || to==from || !hubs.Contains(from) || !hubs.Contains(to)) return;
+            layouts[groupBy]=OrderedGroups().Select(d=>GroupLayoutKey(d==from?to:d==to?from:d)).ToArray();
+        }
+        var next=new Obj(display);
+        next["mapLayouts"]=layouts;
+        try { System.IO.File.WriteAllText(DisplayFile,Json.Encode(next)); }
+        catch(Exception ex) {
+            if(!(ex is System.IO.IOException || ex is UnauthorizedAccessException)) throw;
+            footer.Text="Could not save the map layout. Check access to the local data folder."; return;
+        }
+        display=next;
+        Populate();
+    }
     MapDot KeyboardDot() {
         if(individual) {
             MapDot dot;
@@ -329,8 +366,9 @@ partial class Dashboard {
                     double cost=x*x+y*y+4*Math.Pow(x*dy-y*dx,2);
                     if(cost<best) { best=cost; next=point; }
                 }
-                current=next;
                 var p=next.screen;
+                if(e.Shift && !individual && next!=current) SaveGroupLayout(current,next);
+                else current=next;
                 if((minimap.Visible && minimap.Bounds.Contains(Point.Round(p))) || p.X<D(32) || p.X>canvas.Width-D(32) || p.Y<D(72) || p.Y>canvas.Height-D(104)) {
                     shift.X+=GraphCenter().X-p.X; shift.Y+=GraphCenter().Y-p.Y;
                 }
@@ -372,9 +410,13 @@ partial class Dashboard {
                 option.Click+=delegate { ChangeGrouping(key); };
                 menu.Items.Add(option);
             }
+            if(!training && display.Map("mapLayouts").ContainsKey(groupBy)) {
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add("Reset "+groupBy.ToLowerInvariant()+" layout",null,delegate { SaveGroupLayout(); });
+            }
             menu.Show(grouping,0,grouping.Height);
         };
-        canvas.AccessibleDescription="Arrows move, Control and arrows pan, plus and minus zoom, Home fits, Space selects and Enter opens.";
+        canvas.AccessibleDescription="Arrows move, Shift and arrows swap groups, Control and arrows pan, plus and minus zoom, Home fits, Space selects and Enter opens.";
         canvas.KeyDown+=GraphKey;
         canvas.Controls.Add(minimap);
         minimap.Paint+=PaintMinimap;
@@ -405,11 +447,18 @@ partial class Dashboard {
         canvas.MouseDown+=delegate(object s,MouseEventArgs e) {
             if(e.Button!=MouseButtons.Left) return;
             canvas.Focus(); keyboardId=""; hover=HitGraph(e.Location);
+            moveGroup=!individual && !training && (ModifierKeys&Keys.Control)!=0?hover:null;
             dragStart=dragLast=e.Location; dragged=false; canvas.Invalidate();
         };
         canvas.MouseMove+=delegate(object s,MouseEventArgs e) {
             if(e.Button==MouseButtons.Left && (dragged || Math.Abs(e.X-dragStart.X)+Math.Abs(e.Y-dragStart.Y)>D(4))) {
                 dragged=true;
+                if(moveGroup!=null) {
+                    var target=HitGraph(e.Location);
+                    if(hover!=target) { hover=target; canvas.Invalidate(); }
+                    canvas.Cursor=target==null || target==moveGroup?Cursors.No:Cursors.SizeAll;
+                    return;
+                }
                 shift.X+=e.X-dragLast.X; shift.Y+=e.Y-dragLast.Y;
                 dragLast=e.Location; hover=null; canvas.Invalidate(); return;
             }
@@ -417,6 +466,13 @@ partial class Dashboard {
             if(hit==hover && keyboardId=="") return;
             keyboardId="";
             hover=hit; canvas.Cursor=hit==null?Cursors.Default:Cursors.Hand;
+            canvas.Invalidate();
+        };
+        canvas.MouseUp+=delegate(object s,MouseEventArgs e) {
+            if(e.Button!=MouseButtons.Left || moveGroup==null) return;
+            var source=moveGroup;
+            moveGroup=null; canvas.Cursor=Cursors.Default;
+            if(dragged) SaveGroupLayout(source,HitGraph(e.Location));
             canvas.Invalidate();
         };
         canvas.MouseLeave+=delegate { hover=null; canvas.Invalidate(); };
@@ -453,7 +509,7 @@ partial class Dashboard {
     }
     void SetGraphMode(bool nodesVisible,bool expanded) {
         if(spread!=expanded || !nodesVisible) { zoom=1; shift=PointF.Empty; }
-        visibleDots.Clear(); individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
+        visibleDots.Clear(); moveGroup=null; individual=nodesVisible; spread=expanded; hover=null; keyboardId="";
         detailMode.Text=individual?"Group nodes":"All nodes";
         spreadMode.Text=spread?"Compact":"Expand";
         Arrange(); canvas.Invalidate();
@@ -950,7 +1006,7 @@ partial class Dashboard {
         }
         g.ResetClip();
         Legend(g,canvas.Width,canvas.Height-D(44),true,active!=null);
-        string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":MapLabels.Contains(groupBy)?"Set "+groupBy.ToLowerInvariant()+" in Inspect → Notes   ·   Double-click to expand":groupFilter!="" && groupFilter!="outside"?"Use By "+groupBy.ToLowerInvariant()+" to group inside this selection":"Select a group to filter   ·   Double-click to expand"):
+        string hint=active==null?(spread && spacing<D(78)?"Zoom for names   ·   Select a node to highlight its links":individual?"Select a node   ·   Double-click for direct links":MapLabels.Contains(groupBy)?"Set "+groupBy.ToLowerInvariant()+" in Inspect → Notes   ·   Double-click to expand":groupFilter!="" && groupFilter!="outside"?"Use By "+groupBy.ToLowerInvariant()+" to group inside this selection":"Click to filter   ·   Double-click to expand   ·   Ctrl-drag to swap"):
             active.label+"    ·    "+active.degree+(active.degree==1?" link":" links")+(individual?"    ·    "+active.group.label:"    ·    "+active.count+(active.count==1?" component":" components"));
         if(dots.Count==0 && mapLevels.Count>0) hint="No current members   ·   Alt+Left returns to the parent";
         if(!display.Yes("hideRatios") && (dense || labels.Count-clusterLabels<focused.Length)) {
@@ -958,6 +1014,8 @@ partial class Dashboard {
                 .OrderByDescending(group=>group.Count()).Select(group=>group.Key.Replace(" ","")+" × "+group.Count()));
             hint=active.label+"    ·    "+counts;
         }
+        if(moveGroup!=null && dragged) hint=hover==null || hover==moveGroup?"Drop on another group to swap positions":
+            "Swap "+moveGroup.label+" with "+hover.label;
         TextRenderer.DrawText(g,hint,Small,new Rectangle(D(8),canvas.Height-D(70),canvas.Width-D(16),D(26)),active==null?Hint:Ink,flags);
     }
 

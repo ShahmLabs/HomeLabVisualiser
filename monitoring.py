@@ -777,9 +777,11 @@ def trend(db, request):
         raise ValueError("Choose a component and a supported chart range")
     end = time.time()
     if uid=="visualizer:hardware":
-        rows = db.execute("SELECT observed,body FROM hardware WHERE observed BETWEEN ? AND ? ORDER BY observed",
-                          (end-seconds,end))
-        return dict(end=end,points=[dict(at=at,**json.loads(body)) for at,body in rows])
+        rows = db.execute("""SELECT h.observed,h.body,s.cpu,s.memory FROM hardware h
+            LEFT JOIN samples s ON s.observed=h.observed AND s.uid LIKE 'host:%'
+            WHERE h.observed BETWEEN ? AND ? ORDER BY h.observed""",(end-seconds,end))
+        return dict(end=end,points=[dict(at=at,cpu=cpu,memory=memory,**json.loads(body))
+                                    for at,body,cpu,memory in rows])
     query = ("SELECT observed, latency, state FROM heartbeats" if uid.startswith("monitor:")
              else "SELECT observed, cpu, memory FROM samples")
     rows = db.execute(query + " WHERE uid=? AND observed BETWEEN ? AND ? ORDER BY observed",

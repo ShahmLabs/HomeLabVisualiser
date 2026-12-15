@@ -47,13 +47,13 @@ partial class Dashboard {
     }
 
     Form HardwareSheet() {
-        var form=Sheet("Host activity",620,false);
+        var form=Sheet(training?"Training · Sample data · Host activity":"Host activity",620,false);
         form.FormBorderStyle=FormBorderStyle.Sizable;
         form.MaximizeBox=true;
         var work=Screen.FromControl(this).WorkingArea;
         form.ClientSize=new Size(Math.Min(work.Width-D(60),D(1080)),Math.Min(work.Height-D(80),D(800)));
         form.MinimumSize=new Size(D(640),D(440));
-        var title=Caption("Windows host",Section,Ink);
+        var title=Caption(training?"Sample data":"Windows host",Section,training?Amber:Ink);
         var info=Caption("",Small,Hint);
         title.SetBounds(D(18),D(8),D(127),D(34));
         info.SetBounds(D(150),D(8),form.ClientSize.Width-D(360),D(34));
@@ -87,7 +87,7 @@ partial class Dashboard {
             int selected=choice;
             try {
                 int seconds=windows[selected];
-                var data=await Api("trend",new {uid="visualizer:hardware",seconds});
+                var data=training?TourHardware(seconds):await Api("trend",new {uid="visualizer:hardware",seconds});
                 seconds=Math.Min(seconds,3600*Convert.ToInt32(snapshot.Map("effective").Get("historyHours")??24));
                 if(form.IsDisposed) return;
                 var rows=data.Rows("points").ToArray();
@@ -97,8 +97,9 @@ partial class Dashboard {
                 area.SuspendLayout();
                 foreach(var p in panels) p.Dispose();
                 panels.Clear();
+                var cursors=new System.Collections.Generic.List<Action<Obj>>();
                 Action<string,string,string[]> add=(name,unit,keys)=>{
-                    var p=HardwarePlot(name,unit,keys,rows,end,seconds);
+                    var p=HardwarePlot(name,unit,keys,rows,end,seconds,cursors);
                     panels.Add(p); area.Controls.Add(p);
                 };
                 add("GPU activity","%",new[]{"gpu","memoryBusy"});
@@ -109,6 +110,7 @@ partial class Dashboard {
                     add(op=="read"?"Disk read":"Disk write","MiB/s",rows.SelectMany(r=>r.Keys)
                         .Where(k=>k.StartsWith(op+" ")).Distinct().OrderBy(k=>k).ToArray());
                 add("Network","MiB/s",new[]{"download","upload"});
+                add("Host resources","%",new[]{"cpu","memory"});
                 foreach(string key in new[]{"cpuTemp","cpuPower"})
                     add(key=="cpuTemp"?"CPU temperature":"CPU power",key=="cpuTemp"?"°C":"W",new[]{key});
                 layout();
@@ -134,11 +136,11 @@ partial class Dashboard {
             form.Controls.Add(b);
         }
         timer.Tick+=async delegate { await load(); };
-        form.Shown+=delegate { buttons[choice].PerformClick(); timer.Start(); };
+        form.Shown+=delegate { buttons[choice].PerformClick(); if(!training) timer.Start(); };
         return form;
     }
 
-    Panel HardwarePlot(string name,string unit,string[] keys,Obj[] rows,double end,int seconds) {
+    Panel HardwarePlot(string name,string unit,string[] keys,Obj[] rows,double end,int seconds,System.Collections.Generic.List<Action<Obj>> cursors) {
         var panel=new Panel {BackColor=Surface,Width=D(420)};
         var title=Caption(name+"   ·   "+unit,Strong,Ink);
         title.SetBounds(D(12),D(3),D(225),D(29));
@@ -168,10 +170,10 @@ partial class Dashboard {
         var names=new string[keys.Length];
         int columns=keys.Length<2?1:keys.Length<=2?2:3;
         int top=D(34+21*((keys.Length+columns-1)/columns));
-        panel.Tag=top+D(124);
+        panel.Tag=top+D(103);
         for(int i=0;i<keys.Length;i++) {
             string key=keys[i];
-            names[i]=key=="memoryBusy"?"VRAM busy":key=="gpu"?"GPU":key.StartsWith("read ")||key.StartsWith("write ")?
+            names[i]=key=="memoryBusy"?"VRAM busy":key=="gpu"?"GPU":key=="cpu"?"CPU":key.StartsWith("read ")||key.StartsWith("write ")?
                 "Disk "+key.Substring(key.IndexOf(' ')+1):keys.Length==1?"":Sentence(key);
             Color color=colors[i%colors.Length];
             var label=labels[i]=Caption("",Small,color);
@@ -203,14 +205,15 @@ partial class Dashboard {
         };
         show(rows.Last());
         Obj hover=null;
-        Action<Obj> select=row=>{
+        cursors.Add(row=>{
             if(row==hover) return;
             hover=row; show(row??rows.Last());
             model.Annotations.Clear();
             if(row!=null) model.Annotations.Add(new LineAnnotation {Type=LineAnnotationType.Vertical,X=row.Num("at"),
                 Color=ChartColor(Hint),StrokeThickness=scale,LineStyle=LineStyle.Dash});
             plot.InvalidatePlot(false);
-        };
+        });
+        Action<Obj> select=row=>{ foreach(var cursor in cursors) cursor(row); };
         var times=rows.Select(r=>r.Num("at")).ToArray();
         plot.MouseMove+=delegate(object sender,MouseEventArgs e) {
             double at=model.Axes[0].InverseTransform(e.X);
@@ -227,7 +230,7 @@ partial class Dashboard {
     readonly Button hardware=ActionButton("Expand");
     void CreateCharts() {
         hardware.AccessibleName="Expand Windows host activity";
-        hardware.Click+=delegate { if(!training) using(var form=HardwareSheet()) form.ShowDialog(this); };
+        hardware.Click+=delegate { using(var form=HardwareSheet()) form.ShowDialog(this); };
         metrics.Controls.AddRange(new Control[]{chartSummary,scanSettings});
         scanSettings.Click+=async delegate {
             if(training) { TourNavigate("Settings"); return; }
@@ -284,7 +287,7 @@ partial class Dashboard {
             counters[i].SetBounds(i*(start-D(12))/4,0,(start-D(12))/4-1,D(42));
         }
         halves[1].Visible=!Latency;
-        hardware.Visible=!training && !CollectorCharts && !Latency;
+        hardware.Visible=!CollectorCharts && !Latency;
         hardware.SetBounds(width-D(89),D(6),D(78),D(29));
         for(int i=0;i<(Latency?1:2);i++) {
             halves[i].SetBounds(i*(width+D(12)),head,width,height);

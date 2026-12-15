@@ -8,7 +8,7 @@ using System.Windows.Forms;
 partial class Dashboard {
     readonly Button guide=ActionButton("?"), tours=ActionButton("Tours");
     bool training;
-    static readonly string[][] Lessons=@"Overview|Start with an open incident. Compare the last scan with current health before acting. Select a resource chart to inspect its time range.|Cedar host|CPU usage|15m|CPU stayed below 30% in the last 15 minutes. Select 1h to check for an earlier spike.|1h|CPU reached 92% half an hour ago. A short time range hid the spike.
+    static readonly string[][] Lessons=@"Overview|Start with an open incident. Compare the last scan with current health before acting. Select a resource chart to inspect its time range.|Cedar host|CPU usage|15m|CPU stayed below 30% in the last 15 minutes. Select 1h to check for an earlier spike.|1h|CPU reached 92% half an hour ago. Choose Expand and hover over the spike to compare disk, network and GPU activity.
 Containers|Select a container to compare memory, restart history and health. Manage can interrupt clients. Check the dependencies first.|Cedar API|Memory near its limit|Inspect|The API reached 246 of 256 MiB. Its database is healthy.|Check impact|Two services rely on the API. Schedule a window before restarting.
 Monitors|Choose a Kuma monitor to inspect heartbeats and latency. Local latency rules open Visualizer incidents. They leave Kuma configuration unchanged.|Cedar HTTPS|Three slow checks|Latency alert|The proposed limit is 400 ms over three samples.|Review|All three checks exceeded 400 ms. This would open a local incident even though HTTPS stayed up.
 Incidents|Open a symptom and check the evidence time. Acknowledging changes local tracking. Only healthy evidence closes the incident automatically.|Cedar HTTPS|Open|Acknowledge|Acknowledged. The failed heartbeat still needs attention.|Refresh|A new healthy heartbeat closes the sample incident.
@@ -176,6 +176,19 @@ Administrator session|Request elevation for one supported change or up to one ho
             if(latency) return new object[]{end-ago*60,ago<3?520-ago*35:75+ago%7*4,"up"};
             return new object[]{end-ago*60,ago==30?92:18+ago%11,hot?Math.Max(65,96-ago*2):46+ago%7};
         }).ToArray();
+    }
+    Obj TourHardware(int seconds) {
+        double end=Now;
+        var points=TourReadings("host:cedar",seconds,end).Cast<object[]>().Select((r,i)=>{
+            int load=Convert.ToInt32(r[1]);
+            return new Obj {{"at",r[0]},{"cpu",load},{"memory",r[2]},
+                {"gpu",load-5},{"gpuTemp",40+load/3},{"gpuPower",30+load*2},
+                {"memoryBusy",load/2},{"vram",2400+load*12},{"cpuTemp",37+load/2},{"cpuPower",10+load},
+                {"download",load*52000},{"upload",10000*(i%8)},
+                {"read 0 C:",load*1500000},{"read 1 D:",(i%7)*4300000},
+                {"write 0 C:",(i%5)*2100000},{"write 1 D:",load*720000}};
+        }).ToArray();
+        return new Obj {{"end",end},{"points",points}};
     }
     Obj TourSection() {
         switch(page=="Operations"?Board:page) {

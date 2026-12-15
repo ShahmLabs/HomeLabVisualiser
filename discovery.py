@@ -852,6 +852,29 @@ def cleanup_window(nodes):
     cleanup["cleanupWindow"] = review
 
 
+def wud_hevc_overlap(nodes,events):
+    """Compare the next scheduled starts with recent completed HEVC durations."""
+    worker = nodes.get("task:"+HEVC_TASK,{})
+    update = nodes.get("task:"+WUD_TASK,{})
+    if update.get("state")!="Ready" or worker.get("state") not in ("Ready","Running"):
+        return
+    try:
+        start = datetime.fromisoformat(worker["nextRun"]).timestamp()
+        check = datetime.fromisoformat(update["nextRun"]).timestamp()
+    except (KeyError,TypeError,ValueError,OverflowError,OSError):
+        return
+    now = time.time()
+    if not now<start<=check:
+        return
+    runs = [r for r in events.get("runs",{}).get(HEVC_TASK,[]) if r.get("durationMs",0)>0
+            and now-7*86400<=r["start"]/1000<r["end"]/1000<=now]
+    overlaps = [r for r in runs if start+r["durationMs"]/1000>check]
+    if overlaps:
+        longest = max(overlaps,key=lambda r:r["durationMs"])
+        return dict(start=start,update=check,completed=len(runs),overlaps=len(overlaps),
+                    longestMs=longest["durationMs"],sampleStart=longest["start"]/1000)
+
+
 def cleanup_history(nodes,events):
     window = nodes.get("task:"+VHDX_TASK,{}).get("cleanupWindow",{})
     slots = window.pop("slots",[])

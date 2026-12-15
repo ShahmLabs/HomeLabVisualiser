@@ -428,9 +428,15 @@ def coordinator_runs(current, old, events):
                 continue
             holds = [h["category"] for r in runs for h in r.get("holds",[]) if start <= h["at"] <= end]
             prior = matches.get(name,{})
-            if (len(runs),len(holds)) > (prior.get("runs",0),prior.get("holds",0)):
+            if (len(runs),len(holds),True) > (prior.get("runs",0),prior.get("holds",0),"coveredMs" in prior):
+                # Count concurrent scheduler instances only once, clipped to this report.
+                cursor,covered = start,0
+                for run in sorted(runs,key=lambda r:r["start"]):
+                    stop = min(end,run["end"])
+                    covered += max(0,stop-max(cursor,run["start"]))
+                    cursor = max(cursor,stop)
                 matches[name] = dict(runs=len(runs),holds=len(holds),categories=sorted(set(holds)),
-                                     observed=events["observed"])
+                                     coveredMs=round(covered),observed=events["observed"])
 
 
 def task_failure(run):

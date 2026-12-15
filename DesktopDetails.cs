@@ -523,6 +523,12 @@ partial class Dashboard {
         string schedule=UpdateSchedule(node);
         if(schedule!="") {
             show("Schedule",schedule);
+            var risk=node.Map("hevcRisk");
+            if(schedule.StartsWith("Next ") && Fresh("Events") && risk.Num("start")>DateTimeOffset.Now.ToUnixTimeSeconds()) {
+                string start=DateTimeOffset.FromUnixTimeSeconds((long)risk.Num("start")).LocalDateTime.ToString("HH:mm");
+                show("Possible overlap","HEVC starts at "+start+". "+risk.Str("overlaps")+" of "+risk.Str("completed")+
+                    " recent runs lasted long enough to overlap this update.");
+            }
             action("Open task",100,()=>{
                 board.SelectedItem="Scheduled tasks";
                 Navigate("Operations",selectId:node.Str("taskUid"));
@@ -538,13 +544,18 @@ partial class Dashboard {
         if(node.Yes("timeout")) WaitCheckPage(f,node);
         if(node.Items("waitingFor").Contains("Custom - AWAC - WhisperSubs Kuma Maintenance")) SyncCheckPage(f);
         var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
-        table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=170;
+        table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=122; table.Columns[3].FillWeight=169;
         foreach(var report in reports) {
             var overlap=report.Map("overlaps");
             string detail=String.Join("\n",overlap.Select(p=>{
                 var match=(Obj)p.Value;
                 string count=match.Str("runs")+(match.Num("runs")==1?" run":" runs");
-                return DisplayName(p.Key).Replace("Custom - ","")+" · "+count+
+                if(match.ContainsKey("coveredMs")) {
+                    double seconds=report.Num("finished")-report.Num("started");
+                    count+=" · "+(Math.Abs(match.Num("coveredMs")-seconds*1000)<1?"full attempt":
+                        (match.Num("coveredMs")/1000).ToString("0.#")+" of "+seconds.ToString("0.#")+" s");
+                }
+                return WaitName(p.Key)+" · "+count+
                     (match.Num("holds")>0?" · "+match.Str("holds")+(match.Num("holds")==1?" hold":" holds")+" · "+Val(match.Get("categories")):"");
             }));
             table.Rows.Add(When(report.Get("finished")),report.Str("state"),WaitNames(report),
@@ -553,9 +564,10 @@ partial class Dashboard {
         if(node.Items("waitingFor").Length>0 && reports[0].Map("overlaps").Count==0)
             show("Task overlap","No retained run confirms a match during the last attempt.");
         var tasks=node.Items("waitingFor").OfType<string>().Select(s=>"execution:\\"+s.ToLowerInvariant()).Where(nodes.ContainsKey).ToArray();
-        if(tasks.Length==1) action("Wait task",103,()=>{
+        string selected=tasks.Length==1?tasks[0]:tasks.FirstOrDefault(id=>id==@"execution:\custom - media - hevc unattended coordinator");
+        if(selected!=null) action(tasks.Length==1?"Wait task":"HEVC runs",108,()=>{
             board.SelectedItem="Task verification";
-            Navigate("Operations",selectId:tasks[0]);
+            Navigate("Operations",selectId:selected);
         });
     }
     static string WorkerReading(Obj log,double at) {

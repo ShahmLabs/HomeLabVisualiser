@@ -888,7 +888,7 @@ def homelab_check_media_backup(app: Literal["sonarr","radarr","lidarr","prowlarr
 
 @mcp.tool(annotations=READ)
 def homelab_update_reports() -> dict[str,Any]:
-    """Last eight automatic WUD reports. Times are Unix seconds. schedule identifies the current Windows coordinator task separately from historical runs. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. Wait overlap cannot prove a cause."""
+    """Last eight automatic WUD reports. Times are Unix seconds. schedule identifies the current Windows coordinator task separately from historical runs. scheduler is a unique enclosing run by time only. Pass its componentId and runId to homelab_task_runs when available. coveredMs measures completed task time inside the report without double counting. hevcRisk counts recent HEVC durations that would reach the next update if repeated at the next scheduled start. Neither proves a cause."""
     snap = api("topology")
     source = snap["sources"].get("WUD",{})
     events = snap["sources"].get("Events",{})
@@ -904,7 +904,7 @@ def homelab_update_reports() -> dict[str,Any]:
             if uid in events.get("nodes",{}):
                 wait["componentId"] = reference(uid)
             if name in report.get("overlaps",{}):
-                wait["overlap"] = fields(report["overlaps"][name],"observed runs holds categories")
+                wait["overlap"] = fields(report["overlaps"][name],"observed runs holds categories coveredMs")
             row["waits"].append(wait)
         rows.append(row)
     windows = snap["sources"].get("Windows",{})
@@ -921,6 +921,10 @@ def homelab_update_reports() -> dict[str,Any]:
                     continue
                 if key=="lastRun" or task["state"]=="Ready" and at>time.time():
                     schedule[key] = at
+    risk = source.get("nodes",{}).get("coordinator:wud-v19",{}).get("hevcRisk")
+    if (risk and risk["update"]==schedule.get("nextRun") and risk["start"]>time.time()
+            and freshness(snap,"Events")=="Current" and freshness(snap,"WUD")=="Current"):
+        schedule["hevcRisk"] = risk
     return dict(rows=rows,schedule=schedule,registryModified=source.get("reported"),events=freshness(snap,"Events"),
                 collector=freshness(snap,"WUD"),observed=source.get("observed"),
                 reportsUnavailable=bool(source.get("automaticUnavailable") or source.get("error") or not source))

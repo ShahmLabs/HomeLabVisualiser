@@ -1562,21 +1562,36 @@ class InventoryTests(unittest.TestCase):
         events.extend(run("concurrent",10))
         self.assertNotIn("scheduler",json.loads(scan(self.db,probes))["sources"]["WUD"]["automatic"][0])
 
+    def test_wud_overlap_counts_only_completed_runs_and_future_starts(self):
+        import discovery
+        from datetime import datetime
+        now = discovery.time.time()
+        worker = dict(state="Running",nextRun=datetime.fromtimestamp(now+300).isoformat())
+        update = dict(state="Ready",nextRun=datetime.fromtimestamp(now+900).isoformat())
+        nodes = {"task:"+discovery.HEVC_TASK:worker,"task:"+discovery.WUD_TASK:update}
+        runs = [dict(start=(now-1800)*1000,end=(now-900)*1000,durationMs=900000),
+                dict(start=(now-600)*1000,end=(now-500)*1000,durationMs=100000),dict(start=now*1000)]
+        events = dict(runs={discovery.HEVC_TASK:runs})
+        risk = discovery.wud_hevc_overlap(nodes,events)
+        self.assertEqual((risk["overlaps"],risk["completed"]),(1,2))
+        worker["nextRun"] = datetime.fromtimestamp(now-300).isoformat()
+        self.assertIsNone(discovery.wud_hevc_overlap(nodes,events))
+
     def test_wait_evidence_is_bound_to_report_window_and_survives_event_rotation(self):
         import time
         name = "Custom - AWAC - WhisperSubs Kuma Maintenance"
         report = dict(started=10,finished=20,state="Preflight blocked",timeout=True,waitingFor=[name],sha256="a")
         def event(record,run,at,code):
             return dict(task="\\"+name,run=run,event=code,at=at,record=record,result="1")
-        events = [event(1,"a",9000,100),event(2,"a",11000,102),event(3,"b",20001,100),
-                  event(4,"b",21000,201),event(5,"b",22000,102)]
+        events = [event(1,"a",9000,100),event(2,"c",10500,100),event(3,"a",11000,102),
+                  event(4,"c",12300,102),event(5,"b",20001,100),event(6,"b",21000,201),event(7,"b",22000,102)]
         probes = {"WUD":lambda:(time.time(),[dict(Container="db",Status="Unknown",Mode="LocalSource")],[report.copy()]),
                   "Events":lambda:dict(events=events,syncRecords=[dict(at=at,category="Pipe busy") for at in (9900,10100)])}
         snap = json.loads(scan(self.db,probes))
         match = snap["sources"]["WUD"]["automatic"][0]["overlaps"][name]
-        self.assertEqual((match["runs"],match["holds"]),(1,1))
+        self.assertEqual((match["runs"],match["holds"],match["coveredMs"]),(2,1,2300))
         self.assertEqual({r["source"]:r["evidenceAt"] for r in snap["incidents"]},{"WUD":20,"Events":22})
-        events[:] = [event(1,"c",25000,100)]
+        events[:] = [event(1,"d",25000,100)]
         rotated = json.loads(scan(self.db,probes))
         self.assertEqual(rotated["sources"]["WUD"]["automatic"][0]["overlaps"][name],match)
         missing = json.loads(scan(self.db,{"WUD":lambda:(time.time(),probes["WUD"]()[1],None)}))

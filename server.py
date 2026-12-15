@@ -30,7 +30,7 @@ import registry
 import seerr
 import settings
 import verification
-from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, admission, container_logs, graph, kuma, task_events
+from discovery import DOCKER, PROBES, WUD_TASK, TaskSignal, cleanup_history, wud_hevc_overlap, admission, container_logs, graph, kuma, task_events
 from environment import profiles, save_profile
 from probe import CollectorMeter, observe
 from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_activity, docker_event, docker_notice, docker_resume, history, incident_context, initialize, record, task_runs, trend
@@ -284,6 +284,13 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     scheduler = sources.get("Events",{})
     cleanup_history(sources.get("Windows",{}).get("nodes",{}),
                     scheduler if network.fresh(snapshot,scheduler) else None)
+    windows = sources.get("Windows",{})
+    if coordinator:
+        coordinator.pop("hevcRisk",None)
+    if coordinator and network.fresh(snapshot,windows) and network.fresh(snapshot,scheduler):
+        overlap = wud_hevc_overlap(windows["nodes"],scheduler)
+        if overlap:
+            coordinator["hevcRisk"] = overlap
     incident_context(snapshot)
     return json.dumps(snapshot, separators=(",", ":")).encode()
 

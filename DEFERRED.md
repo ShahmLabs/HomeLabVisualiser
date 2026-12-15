@@ -1,10 +1,12 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.217 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 06:13 Amman time, 79 were up. Monitors 89 and 94 both reported the same failed monthly Docker task. The host collector configuration confirmed the shared target.
+Handoff for 0.218 on December 15, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. At 06:13 Amman time, 79 were up. Monitors 89 and 94 both reported the same failed monthly Docker task. The host collector configuration confirmed the shared target.
 
 The installed release passed package integrity, shortcut and MCP checks. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
 ## Remaining verification
+
+- Check native scrollbar behavior in an interactive Windows session. The offscreen WinForms test stalled in SetScrollInfo with an overflowing settings grid on both 0.217 and 0.218. Selection and scrolling passed with scrollbars hidden in the test only. The installed app still uses standard WinForms scrollbars.
 
 - Verify relinking after an approved Seerr key rotation and removing a configured local connection through MCP. Version checks, failed replacement and offline disconnect passed isolated tests. Live media access remains disconnected.
 

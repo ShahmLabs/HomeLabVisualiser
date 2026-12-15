@@ -513,6 +513,8 @@ def restore_preview(db,request,docker):
         return deployment.restart_preview(db,dict(uid=plan["identity"]["uid"],policy=plan["before"]),plan)
     if route=="deploy":
         return deployment.preview(db,dict(restore=plan["name"]))
+    if route=="guard":
+        return verification.guard_preview(db,{},restore=True)
     if route=="vhdx":
         return verification.vhdx_preview(db,{},restore=True)
     if route=="winget":
@@ -642,6 +644,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/memory/preview", "/api/memory/apply",
                              "/api/config/preview", "/api/config/apply",
                              "/api/compose/check-save", "/api/compose/save-backup", "/api/deploy/backup",
+                             "/api/guard/preview", "/api/guard/apply",
                              "/api/vhdx/preview", "/api/vhdx/apply",
                              "/api/winget/preview", "/api/winget/apply",
                              "/api/wsl/preview", "/api/wsl/apply",
@@ -740,6 +743,10 @@ class Handler(BaseHTTPRequestHandler):
                     if request != {"run":True}:
                         raise ValueError("Expected a Compose review request")
                     result = compose.survey(db,PROBES["Docker"])
+                elif self.path == "/api/guard/preview":
+                    result = verification.guard_preview(db,request)
+                elif self.path == "/api/guard/apply":
+                    result = verification.apply_config(db,request,"guard",verification.GUARD_SCRIPT)
                 elif self.path == "/api/vhdx/preview":
                     result = verification.vhdx_preview(db,request)
                 elif self.path == "/api/vhdx/apply":
@@ -889,7 +896,7 @@ class Handler(BaseHTTPRequestHandler):
                     if self.path == "/api/backups":
                         return self.respond(json.dumps(verification.archives(db,ROOT)).encode())
                     if self.path == "/api/deploy":
-                        return self.respond(json.dumps(deployment.projects(db)).encode())
+                        return self.respond(json.dumps(dict(deployment.projects(db),networkGuard=verification.guard_status())).encode())
                     if self.path == "/api/maintenance":
                         return self.respond(json.dumps(maintenance.saved(db)).encode())
                     if self.path == "/api/compose":

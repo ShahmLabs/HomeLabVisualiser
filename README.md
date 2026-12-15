@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.263
+# Homelab Visualizer 0.264
 
 For WinGet error 0x8A15007D, open the Updates incident and choose **Review repair**, or use `homelab_preview_winget_repair`. Check the file hashes and type **Updates** to confirm. Only the reviewed SHAHM worker and launcher are supported. Future runs drop elevation for user-only portable upgrades through gsudo. The task schedule and machine upgrades stay unchanged. History can restore the worker file. Check package versions after the next run.
 
@@ -564,6 +564,8 @@ services:
     healthcheck:
       test: ["CMD", "redis-cli", "-e", "-h", "127.0.0.1", "ping"]
 ```
+
+If Kuma reports that an isolated stack is missing from local-ai-network, open **Compose → Deploy → Saved stacks → Review Kuma network guard**. MCP offers `homelab_preview_network_guard`. The repair updates only the reviewed collector script. It checks Docker's project and owner labels, network members, single-network attachment and loopback-only publishing. Without published ports, the network must be internal. These checks compare Docker metadata and do not authenticate the labels against History. The existing checks for AWAC, WhisperSubs and ordinary containers stay in place. History can restore the original collector. Verify the next scheduled heartbeat.
 
 For PostgreSQL use `["CMD","pg_isready","-h","127.0.0.1"]`. For HTTP use `["CMD","curl","-q","-fsS","-o","/dev/null","--noproxy","*","http://127.0.0.1:8080/health"]`. Choose the internal port and one of `/`, `/health`, `/healthz`, `/ready`, `/readyz`, `/status`, `/api/health` or `/api/v1/status/appdata`. The base health check also accepts supported timings. The same arrays work in saved JSON and MCP.
 

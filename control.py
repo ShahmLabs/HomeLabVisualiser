@@ -695,6 +695,7 @@ def receipts(db, target=None, receipt_id=None):
                                                     WHEN 'user' THEN 'windows' WHEN 'machine' THEN 'windows'
                                                     WHEN 'startup' THEN 'startup'
                                                     WHEN 'winget' THEN 'winget'
+                                                    WHEN 'guard' THEN 'guard'
                                                     WHEN 'vhdx' THEN 'vhdx'
                                                     WHEN 'wsl' THEN 'wsl'
                                                     WHEN 'taskage' THEN 'taskage'

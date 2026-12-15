@@ -1177,9 +1177,112 @@ TASK_AGE_LIMITS = {
 COLLECTOR_SHA256 = "7cc7db2d868f3ebe9958dc42eec84b880d6e4812b8497cb789e1cea31431a8f1"
 
 
+GUARD_SHA256 = "cacf00a1ec227c062a97d3adbf1f737de3ed22931dab8c52bccd2997c7fb2e46"
+GUARD_SCRIPT = discovery.PUSH_CONFIG.with_name("Collect-KumaHealth.ps1")
+GUARD_BLOCK = r"""
+# A Visualizer network must be owned by the same Compose project as every member.
+$hvLabels = $c.Config.Labels
+$hvOwner = $hvLabels.'io.homelab.visualizer.owner'
+$hvProject = $hvLabels.'com.docker.compose.project'
+if ($null -ne $hvOwner -or $hvProject -clike 'hv-*') {
+    $verifiedContainerCount++
+    try {
+        $hvService = $hvLabels.'com.docker.compose.service'
+        $hvName = $hvProject + '_default'
+        $hvNetworks = @($c.NetworkSettings.Networks.PSObject.Properties)
+        if ([string]$hvOwner -cnotmatch '^[a-f0-9]{32}$' -or $hvProject -cnotmatch '^hv-[a-z][a-z0-9-]{0,31}$' -or
+            [string]$hvService -cnotmatch '^[a-z][a-z0-9-]{0,31}$' -or $wudKuma91ContainerName -cne "$hvProject-$hvService-1" -or
+            $hvNetworks.Count -ne 1 -or $hvNetworks[0].Name -cne $hvName -or
+            $c.HostConfig.NetworkMode -cne $hvName -or $c.HostConfig.Privileged -ne $false -or
+            $c.HostConfig.ReadonlyRootfs -ne $true -or 'ALL' -notin $c.HostConfig.CapDrop -or
+            $c.Config.Image -cne $c.Image -or $c.Image -cnotmatch '^sha256:[0-9a-f]{64}$') { throw 'Container drift' }
+        $hvId = $hvNetworks[0].Value.NetworkID
+        if ([string]$hvId -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid network ID' }
+        if (-not $hvInspected.ContainsKey($hvId)) {
+            $hvJson = docker network inspect $hvId 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Network unavailable' }
+            $hvInspected[$hvId] = @((($hvJson -join "`n") | ConvertFrom-Json))[0]
+        }
+        $hvNet = $hvInspected[$hvId]
+        if ($hvNet.Id -cne $hvId -or $hvNet.Name -cne $hvName -or $hvNet.Driver -cne 'bridge' -or
+            $hvNet.Labels.'io.homelab.visualizer.owner' -cne $hvOwner -or
+            $hvNet.Labels.'com.docker.compose.project' -cne $hvProject -or
+            $hvNet.Labels.'com.docker.compose.network' -cne 'default' -or
+            $c.Id -cnotin $hvNet.Containers.PSObject.Properties.Name) { throw 'Network drift' }
+        $hvPublished = $false
+        foreach ($hvMember in $hvNet.Containers.PSObject.Properties) {
+            $hvPeer = $containers[$hvMember.Value.Name]
+            if ($hvPeer.Id -cne $hvMember.Name -or $hvPeer.Config.Labels.'io.homelab.visualizer.owner' -cne $hvOwner -or
+                $hvPeer.Config.Labels.'com.docker.compose.project' -cne $hvProject) { throw 'Unexpected member' }
+        }
+        foreach ($hvPeer in $containers.Values) {
+            if ($hvPeer.Config.Labels.'com.docker.compose.project' -cne $hvProject) { continue }
+            if ($hvPeer.Config.Labels.'io.homelab.visualizer.owner' -cne $hvOwner) { throw 'Foreign project member' }
+            foreach ($hvPort in $hvPeer.HostConfig.PortBindings.PSObject.Properties) {
+                foreach ($hvBinding in $hvPort.Value) {
+                    if ($hvBinding.HostIp -cne '127.0.0.1') { throw 'Unexpected binding' }
+                    $hvPublished = $true
+                }
+            }
+        }
+        if ($hvNet.Internal -ne (-not $hvPublished)) { throw 'Isolation changed' }
+    } catch {
+        $missing += "$wudKuma91ContainerName (Visualizer network drift)"
+    }
+    continue
+}
+"""
+
+
+def guard_candidate(text):
+    marker = " "*36+"# AWAC disposable context benchmark:"
+    init = " "*32+"$verifiedContainerCount = 0\n"
+    block = "".join(" "*36+line+"\n" for line in GUARD_BLOCK.strip().splitlines())
+    return text.replace(init,init+" "*32+"$hvInspected = @{}\n").replace(marker,block+marker).encode()
+
+
+def guard_status():
+    try:
+        stamp = network.read_config(GUARD_SCRIPT)[1]
+    except (OSError,ValueError):
+        return "Unavailable"
+    return {COLLECTOR_SHA256:"Shared only",GUARD_SHA256:"Stack isolation"}.get(stamp,"Changed")
+
+
+def guard_plan(db,restore=False):
+    target = "maintenance/guard"
+    last = control.latest(db,target)
+    control.check_recovery(last,"set")
+    text,stamp = network.read_config(GUARD_SCRIPT)
+    before,after = (GUARD_SHA256,COLLECTOR_SHA256) if restore else (COLLECTOR_SHA256,GUARD_SHA256)
+    if stamp!=before or GUARD_SCRIPT.stat().st_nlink!=1:
+        raise ValueError("Check the collector version. Only the reviewed Shared Network Guard can be changed.")
+    if restore:
+        if not last or last[2]!="Verified":
+            raise ValueError("The original collector backup is unavailable.")
+        candidate = zlib.decompress(bytes.fromhex(control.protect_token(json.loads(last[1])["recovery"],decrypt=True)))
+    else:
+        candidate = guard_candidate(text)
+    if hashlib.sha256(candidate).hexdigest()!=after:
+        raise ValueError("Collector verification failed.")
+    modes = ("Shared network required","Verify managed stack isolation")
+    plan = dict(scope="guard",target=target,name="Network guard",action="restore" if restore else "set",
+                key="Managed stacks",before=modes[int(restore)],after=modes[int(not restore)],
+                sha256=before,proposedSha256=after,version=last[0] if last else 0)
+    return plan,text.encode(),candidate
+
+
+def guard_preview(db,request,restore=False):
+    if request!={}:
+        raise ValueError("The network guard repair has no editable inputs.")
+    plan = guard_plan(db,restore)[0]
+    plan.update(expires=int(time.time())+300,nonce=secrets.token_hex(12))
+    return dict(plan=plan,fingerprint=settings.sign({"guard":plan}))
+
+
 def taskage_layout():
     path = discovery.PUSH_CONFIG
-    if network.read_config(path.with_name("Collect-KumaHealth.ps1"))[1]!=COLLECTOR_SHA256:
+    if network.read_config(path.with_name("Collect-KumaHealth.ps1"))[1] not in (COLLECTOR_SHA256,GUARD_SHA256):
         raise ValueError("Kuma collector changed.")
     text,stamp = network.read_config(path)
     data = json.loads(text)
@@ -1350,7 +1453,11 @@ def apply_config(db,request,scope,path):
         raise ValueError("Another change is being verified")
     try:
         draft = dict(version=plan["version"],sha256=plan["sha256"],values=plan["after"],action=plan["action"])
-        if scope=="vhdx":
+        if scope=="guard":
+            if request.get("confirm")!="Network guard":
+                raise ValueError("Confirm the Shared Network Guard change.")
+            checked,original,candidate = guard_plan(db,plan["action"]=="restore")
+        elif scope=="vhdx":
             if request.get("confirm")!="Docker cleanup":
                 raise ValueError("Confirm the Docker cleanup coordinator change.")
             checked,original,candidate = vhdx_plan(db,plan["action"]=="restore")
@@ -1361,9 +1468,11 @@ def apply_config(db,request,scope,path):
         if dict(checked,expires=plan["expires"],nonce=plan["nonce"])!=plan:
             raise ValueError("Configuration changed. Preview again.")
         receipt = plan
-        if scope in ("wsl","vhdx") and plan["action"]=="set":
-            sealed = control.protect_token(original.hex())
-            if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=original:
+        if scope in ("wsl","vhdx","guard") and plan["action"]=="set":
+            # The collector's hex encoding exceeds the SecureString length limit.
+            backup = zlib.compress(original) if scope=="guard" else original
+            sealed = control.protect_token(backup.hex())
+            if bytes.fromhex(control.protect_token(sealed,decrypt=True))!=backup:
                 raise ValueError("Configuration backup verification failed.")
             receipt = dict(plan,recovery=sealed)
         # Collector receipts retain only the reversible scalar and hashes, never push tokens.
@@ -1380,7 +1489,7 @@ def apply_config(db,request,scope,path):
             network.commit_config(path,plan["sha256"],candidate)
             text,stamp = network.read_config(path)
             if stamp==plan["proposedSha256"]:
-                if scope=="vhdx":
+                if scope in ("vhdx","guard"):
                     outcome = "Verified"
                 elif scope=="wsl":
                     if wsl_layout(text)[0]==plan["after"]:

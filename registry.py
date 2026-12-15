@@ -94,19 +94,35 @@ def managed_environment(db, containers):
 
 def candidate_chain(name, references):
     """Follow project input names only. A shell override can break a file cycle."""
-    path,seen = [],set()
-    while name in references:
-        if name in seen:
-            return "Possible cycle",path+[name]
+    if name not in references:
+        return "",[]
+    pending = [(name,[])]
+    branch = limit = None
+    for _ in range(256):
+        if not pending:
+            break
+        key,path = pending.pop()
+        if key in path:
+            return "Possible cycle",path+[key]
+        if key not in references:
+            continue
         if len(path)>=16:
-            return "Depth limit",path
-        path.append(name)
-        seen.add(name)
-        nested = references[name]
+            limit = path
+            continue
+        path = path+[key]
+        nested = references[key]
         if isinstance(nested,list):
-            return "Multiple inputs",path+nested[:16]
-        name = nested
-    return ("Indirect",[*path,name]) if path else ("",[])
+            branch = branch or path
+            if len(nested)>16:
+                limit = path
+            pending.extend((child,path) for child in reversed(nested[:16]))
+        else:
+            pending.append((nested,path))
+    if pending or limit:
+        return "Depth limit",limit or pending[-1][1]
+    if branch:
+        return "Multiple inputs",branch
+    return "Indirect",path+[key]
 
 
 def input_preview(link,operator):
@@ -213,6 +229,8 @@ def environment(snapshot, index, managed=None):
                             dependency,path = candidate_chain(name,dependencies)
                             if path:
                                 inputs[-1].update(dependency=dependency,inputChain=path)
+                                if dependency=="Multiple inputs":
+                                    inputs[-1]["branches"] = dependencies[path[-1]][:16]
                 chain.setdefault(key,[]).append(declaration)
         for key in sorted(runtime | chain.keys() | (image or {}).keys() | saved.keys()):
             entries = chain.get(key,[])
@@ -344,8 +362,8 @@ def environment(snapshot, index, managed=None):
         link["review"] = (link["preview"] in ("Possible cycle","Depth limit","Required input missing") or
                           link["coverage"]!="Observed" or link["rank"]=="Highest observed" and
                           (link["containerValue"] in ("Absent","Unknown") or
-                           link["rule"]=="Must be nonempty" and link["candidate"]!="Listed" or
-                           link["rule"]=="Must be set" and link["candidate"] not in ("Listed","Empty")))
+                           link["rule"] in ("Must be nonempty","Must be set") and
+                           link["preview"] not in ("Windows session","Project .env","Empty in Windows session","Empty in Project .env")))
     supported = set()
     for item in index["rows"]:
         if item["adapter"]!="windows":

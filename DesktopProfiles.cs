@@ -120,7 +120,8 @@ partial class Dashboard {
                 var item=links[table.CurrentRow.Index];
                 status.Text="New session estimate    "+item.Str("preview","Unknown")+"      ·      Container value    "+
                     item.Str("containerValue","Unknown")+"      ·      "+(item.Str("scope")=="environment"?"Compose":"Env file")+"    ·    "+item.Str("rank")+
-                    (item.ContainsKey("inputChain")?"    ·    "+String.Join(" → ",item.Items("inputChain")):"");
+                    (item.ContainsKey("inputChain")?"    ·    "+String.Join(" → ",item.Items("inputChain")):"")+
+                    (item.ContainsKey("branches")?" → {"+String.Join(", ",item.Items("branches"))+"}":"");
                 status.AutoEllipsis=true;
                 candidate.Visible=item.Str("input")!=item.Str("key") && item.Str("candidate")!="No entry" && item.Str("candidate")!="Unknown";
                 checkFile.Enabled=save.Enabled=item.Str("rank")=="Highest observed" && item.Str("coverage")=="Observed" && Fresh("Docker");

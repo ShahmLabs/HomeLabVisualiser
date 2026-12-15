@@ -650,6 +650,16 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual((links[0]["windowsSession"],links[0]["containerValue"]),("Present","Empty"))
         self.assertEqual((links[1]["windowsSession"],links[1]["containerValue"],links[1]["review"]),("Absent","Absent",True))
         self.assertEqual([r["preview"] for r in links[:4]],["Windows session","Required input missing","Unset","Use default"])
+        node["environment"].append("TOKEN")
+        index["session"]={"ACCESS":"Present"}
+        self.assertFalse(registry.environment(snapshot,index)["inputs"][1]["review"])
+        index["session"]={"ACCESS":"Empty"}
+        self.assertTrue(registry.environment(snapshot,index)["inputs"][1]["review"])
+        entries[-1]["references"]={"ZONE":["LEFT","RIGHT"],"RIGHT":"ZONE"}
+        self.assertEqual(registry.environment(snapshot,index)["inputs"][0]["inputChain"],["ZONE","RIGHT","ZONE"])
+        del entries[-1]["references"]["RIGHT"]
+        branch = registry.environment(snapshot,index)["inputs"][0]
+        self.assertEqual((branch["inputChain"],branch["branches"]),(["ZONE"],["LEFT","RIGHT"]))
         entries[-1]["references"]={"ZONE":"BASE","BASE":"ZONE"}
         index["session"]={"ZONE":"Empty"}
         self.assertEqual(registry.environment(snapshot,index)["inputs"][0]["preview"],"Use default")

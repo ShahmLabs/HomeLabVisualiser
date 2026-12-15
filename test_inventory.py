@@ -1450,7 +1450,9 @@ class InventoryTests(unittest.TestCase):
                           result=code if event==201 else None)
                      for i,event in enumerate([107,100,200,201,102],1 if correlation=="a" else 6)]
             windows = dict(resources=dict(total=100,free=50,cpu=0),
-                           task=[dict(Name="Example",triggers=[trigger],registration=registration)])
+                           scripts={"example.vbs":dict(sha256="a"*64,workerResult="Does not wait")},
+                           task=[dict(Name="Example",triggers=[trigger],registration=registration,
+                                      actionTypes=["ExecAction"],actions=[dict(program="wscript.exe",script="example.vbs")])])
             return json.loads(scan(self.db, {"Windows":lambda:windows,"Events":lambda:dict(events=batch)}))
 
         failed = collect("a","2147942402","Daily")
@@ -1470,7 +1472,9 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(recovered["incidents"][0]["outcome"],"Recovered")
         self.assertNotIn("taskFailure",recovered["incidents"][0])
         self.assertEqual(current["binding"],"Matched at observation")
+        self.assertEqual(current["workerResult"],"Does not wait")
         changed = collect("b","0","Hourly","replacement")
+        self.assertNotIn("workerResult",changed["sources"]["Events"]["nodes"]["execution:example"])
         self.assertEqual(changed["sources"]["Events"]["nodes"]["execution:example"]["binding"],"Changed since observation")
         self.assertEqual([(e["uid"],e["change"]) for e in changed["events"] if e["change"]=="task definition changed"],
                          [("task:Example","task definition changed")])

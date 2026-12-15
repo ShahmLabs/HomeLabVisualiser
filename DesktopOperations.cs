@@ -303,6 +303,7 @@ partial class Dashboard {
                 var latest=Sources.Map("Events").Map("runs").Rows(n.Str("name")).FirstOrDefault();
                 var log=latest==null?null:latest.Map("hevc");
                 bool worker=log!=null && log.Count>0 && !n.Yes("review");
+                if(n.Str("state")=="Action returned zero" && n.Str("workerResult")=="Does not wait") state="Worker result unknown";
                 Row(p.id,n,name,worker?log.Str("label"):state,n.Str("retainedRuns"),n.Str("failedRuns"),
                     worker?When(log.Num("at")/1000):When(n.Get("lastEvent")),status);
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {
@@ -318,7 +319,7 @@ partial class Dashboard {
             } else if(Board=="Scripts" && kind=="script") {
                 string analysis=n.Str("analysis","—").Replace("VBScript literal paths","VBScript paths").Replace("Outside allowed roots","Outside scope");
                 Row(p.id,n,name,Fresh(source)?analysis:"Stale",n.Str("directTasks","—"),n.Str("mentionedBy","—"),
-                    n.Str("commandCount","—"),n.Items("operations").Length>0?Val(n.Get("operations")):"—");
+                    n.Str("commandCount","—"),n.Items("operations").Length>0?Val(n.Get("operations")):n.Str("workerResult","—"));
             } else if(Board=="Storage and backups" && kind=="vhdx") {
                 Row(p.id,n,name,"VHDX · "+n.Str("hostVolume"),Capacity(n.Get("allocatedBytes")),"—",state,"—");
             } else if(Board=="Storage and backups" && kind=="volume" && n.Str("state")!="Referenced") {
@@ -527,6 +528,7 @@ partial class Dashboard {
         var runs=source.Map("runs").Rows(n.Str("name")).ToArray();
         var packages=page!="Incidents" && page!="Overview" && runs.Any(r=>r.Items("upgradeFailures").Length>0 || r.Items("upgradeChecks").Length>0)?UpgradeTable(f):null;
         add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
+        if(n.Get("workerResult")!=null) add("Launcher script",n.Str("workerResult"));
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
         var latestLog=runs[0].Map("hevc");

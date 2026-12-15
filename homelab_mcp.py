@@ -441,7 +441,7 @@ def inventory(snap):
                     rows[uid]["memory"] = fields(n["memoryCounters"],
                         "availableBytes physicalBytes committedBytes commitLimit commitPercent pagesInPerSecond intervalSeconds lowMemorySamples")
             if n["kind"]=="script":
-                rows[uid].update(fields(n,"analysis sha256 commandCount tryBlocks operations directTasks mentionedBy"))
+                rows[uid].update(fields(n,"analysis workerResult sha256 commandCount tryBlocks operations directTasks mentionedBy"))
                 rows[uid]["matchingFiles"] = len(n.get("identicalScripts",[]))
             if n["kind"]=="firewall":
                 rows[uid].update(fields(n,"active blockAll inbound outbound allowRules blockRules"))
@@ -765,7 +765,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
     uid = "execution:" + task.casefold()
     check = events.get("nodes",{}).get(uid,{})
     result = dict(name=task_label(task),freshness=freshness(snap,"Events"),**fields(events,"observed gap"),
-                  check=fields(check,"state binding lastEvent retainedRuns failedRuns"))
+                  check=fields(check,"state binding workerResult lastEvent retainedRuns failedRuns"))
     windows = snap["sources"].get("Windows",{})
     definition = next(((key,n) for key,n in windows.get("nodes",{}).items() if n["kind"]=="task"
                        and n["name"].casefold()==task.casefold()),None)

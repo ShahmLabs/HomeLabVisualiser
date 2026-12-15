@@ -1,5 +1,6 @@
 import hashlib
 import json
+import ntpath
 import time
 import re
 from collections import defaultdict
@@ -1432,6 +1433,12 @@ def execution_evidence(current, old, windows):
             failedRuns=sum(bool(r.get("holds")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
             retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
             binding == "Changed since observation")
+        if binding == "Matched at observation" and windows["nodes"][task].get("actionTypes") == ["ExecAction"]:
+            targets = [windows["nodes"][target] for index,target,_ in actions[task] if index == 1]
+            scripts = [n for n in targets if n["kind"] == "script" and n.get("workerResult")]
+            if len(scripts) == 1 and any(n["kind"] == "program" and ntpath.basename(n["name"]).lower()
+                                         in ("wscript","wscript.exe","cscript","cscript.exe") for n in targets):
+                current["nodes"][uid]["workerResult"] = scripts[0]["workerResult"]
         if failures:=run.get("upgradeFailures"):
             count = len(failures)
             issue = f"WinGet · {count} failed upgrade"+("s" if count!=1 else "")

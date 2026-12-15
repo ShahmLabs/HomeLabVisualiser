@@ -593,6 +593,7 @@ partial class Dashboard {
                 break;
             case "script":
                 show("Analysis",node.Str("analysis"));
+                if(node.Get("workerResult")!=null) show("Launcher script",node.Str("workerResult"));
                 show("Direct tasks",node.Str("directTasks"));
                 show("Mentioned by scripts",node.Str("mentionedBy"));
                 show(node.Str("analysis")=="Python AST"?"Calls":"Commands",node.Str("commandCount"));

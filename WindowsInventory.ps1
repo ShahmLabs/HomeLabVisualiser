@@ -70,7 +70,27 @@ print(json.dumps(dict(analysis="Python AST",commandCount=len(calls),
     if ($file.Extension -in '.vbs','.ps1') {
         $result.references = @([regex]::Matches($text, '(?i)(?:D:\\(?:Docker\\(?:Maintenance|Automation|Compose)|Scripts)|C:\\Program Files\\AWAC)\\[\w .()\\-]{1,220}\.(?:ps1|pyw?|cmd|bat|vbs)(?=["''\s]|$)') |
             ForEach-Object Value | Where-Object { !$_.Contains('..') -and $_ -ne $full } | Sort-Object -Unique | Select-Object -First 4)
-        if ($file.Extension -eq '.vbs') { $result.analysis = 'VBScript literal paths'; return $result }
+        if ($file.Extension -eq '.vbs') {
+            $result.analysis = 'VBScript literal paths'
+            # Only describe a single literal WScript.Shell dispatch. Never retain arguments.
+            $lines = @(foreach ($line in $text -split '\r?\n') {
+                $code = (($line -replace '"[^"]*"', 'literal') -split "'",2)[0].Trim()
+                if (!$code -or $code -match '^Rem\b') { continue }
+                if ($line -match '^\s*Set\s+(\w+)\s*=\s*(?:WScript\.)?CreateObject\(\s*"WScript\.Shell"\s*\)\s*(?:''.*)?$') {
+                    "shell:$($Matches[1])"
+                } else { $code }
+            })
+            $calls = @($lines -match '\.\s*(Run|Exec)\b')
+            if ($calls.Count -ne 1 -or $calls[0] -notmatch '^(?:(WScript\.Quit)\s+|(\w+)\s*=\s*|Call\s+)?(\w+)\.Run(?:\s+|\().*,\s*(True|False)\s*\)?$') { return $result }
+            $quit,$variable,$shell,$wait = $Matches[1],$Matches[2],$Matches[3],$Matches[4]
+            $index = [array]::IndexOf($lines,$calls[0])
+            if (!$index -or $lines[0..($index-1)] -notcontains "shell:$shell" -or
+                $lines -match "^(?:Set\s+)?$shell\s*=" -or $calls[0].Contains(':')) { return $result }
+            $result.workerResult = if ($wait -eq 'False') { 'Does not wait' }
+                elseif ($quit -or ($variable -and $index+1 -lt $lines.Count -and $lines[$index+1] -match "^WScript\.Quit\s+$variable$")) { 'Returns child exit' }
+                else { 'Waits for child' }
+            return $result
+        }
     }
     if ($file.Extension -ne '.ps1') { return $result }
     if ($text -match '(?im)^\s*using\s+(module|assembly)\b') { return $result }

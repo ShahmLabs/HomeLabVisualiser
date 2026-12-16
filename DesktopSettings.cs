@@ -2283,7 +2283,7 @@ partial class Dashboard {
         string kind=proxy?"proxy":"kuma";
         int number=create?0:Int32.Parse(id.Split(':')[1].Split('.')[0]);
         string title=proxy?"Edit proxy route":create?"New HTTP monitor":"Edit monitor";
-        string hint=proxy?"This changes the upstream for every domain on this proxy host. Nginx reloads the configuration.":
+        string hint=proxy?"All listed domains will reload. If Nginx reports the host offline, the previous online route is restored when unchanged.":
             create?"Enter a public or internal HTTP(S) address without secrets. GET checks accept 2xx, with no redirects or notifications.":
             "Kuma restarts active checks after editing. The destination and notification assignments stay the same.";
         var form=Sheet(title,502,explain:()=>hint+" Sign in to the local management API. Credentials are never saved.");
@@ -2328,7 +2328,7 @@ partial class Dashboard {
                 var result=await PopupRead(status,apply?"Applying and checking the saved values…":"Checking sign-in and current settings…",apply?"management/apply":"management/preview",body);
                 if(apply) {
                     review=null;
-                    status.Text="Receipt "+result.Str("id")+"  ·  "+result.Str("outcome")+(result.Str("resourceId")!=""?"  ·  ID "+result.Str("resourceId"):"  ·  Inspect the service before retrying.");
+                    status.Text="Receipt "+result.Str("id")+"  ·  "+result.Str("outcome")+(result.Str("outcome")=="Rolled back"?"  ·  Previous route verified.":result.Str("resourceId")!=""?"  ·  ID "+result.Str("resourceId"):"  ·  Inspect the service before retrying.");
                     submit.Visible=false; close.Text="Close"; return;
                 }
                 review=result;
@@ -3278,7 +3278,7 @@ partial class Dashboard {
                 if(!form.Enabled || selected!=index) return;
                 var old=status.Text;
                 try {
-                    var issue=await PopupRead(status,"Checking syntax…","deploy/syntax",new {text,kind=index==2?"inputs":"compose"});
+                    var issue=await PopupRead(status,"Checking syntax…","deploy/syntax",new {text,kind=index==2?"inputs":index==3?"existing":index==1?"override":"compose"});
                     if(form.IsDisposed || !form.Enabled || selected!=index || box.Text!=text || status.Text!=old) return;
                     if(issue.ContainsKey("error")) {
                         status.ForeColor=Amber;

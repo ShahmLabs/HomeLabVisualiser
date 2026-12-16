@@ -141,6 +141,24 @@ def changes(kind,uid,old,values):
     return before
 
 
+def route_result(api,uid,old,before,values,current):
+    # NPM can accept a PUT and mark the host offline after nginx -t fails.
+    def stable(row):
+        return {k:v for k,v in row.items() if k not in ("modified_on","meta")}
+
+    if stable(current)!=dict(stable(old),**values):
+        return "Recovery required"
+    if current["meta"].get("nginx_online") is True:
+        return "Verified"
+    if (current["meta"].get("nginx_online") is False and old["meta"].get("nginx_online") is True
+            and api.read(uid)==current):
+        api.write(uid,current,before)
+        restored = api.read(uid)
+        if stable(restored)==stable(old) and restored["meta"].get("nginx_online") is True:
+            return "Rolled back"
+    return "Recovery required"
+
+
 def manage(db,body,apply):
     kind,uid = body.get("kind"),body.get("id")
     if kind not in ("kuma","proxy") or type(uid) is not int or uid<0 or kind=="proxy" and not uid:
@@ -187,7 +205,9 @@ def manage(db,body,apply):
             try:
                 saved = api.write(uid,old,values)
                 current = api.read(saved)
-                if all(current.get(k)==v for k,v in values.items()) and (not proxy or current["meta"].get("nginx_online") is True):
+                if proxy:
+                    outcome = route_result(api,uid,old,before,values,current)
+                elif all(current.get(k)==v for k,v in values.items()):
                     outcome = "Verified"
             except Exception:
                 pass  # An interrupted API call may already have committed. Do not repeat it.

@@ -40,6 +40,14 @@ class NetworkTests(unittest.TestCase):
             with self.assertRaises(management.Refused):
                 management.manage(db,dict(request,**review),True)
             client.write.assert_not_called()
+            offline = dict(old,meta={"nginx_online":False},**values)
+            before = {k:old[k] for k in values}
+            client.read.side_effect = [dict(offline,advanced_config="changed")]
+            self.assertEqual(management.route_result(client,7,old,before,values,offline),"Recovery required")
+            client.write.assert_not_called()
+            client.read.side_effect = [offline,old]
+            self.assertEqual(management.route_result(client,7,old,before,values,offline),"Rolled back")
+            client.write.assert_called_once_with(7,offline,before)
             client.read.side_effect = [old,dict(old,**values)]
             client.write.return_value = 7
             self.assertEqual(management.manage(db,dict(request,**review),True)["outcome"],"Verified")

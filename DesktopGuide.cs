@@ -281,6 +281,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 var row=RectangleToClient(grid.RectangleToScreen(grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false)));
                 if(y<row.Bottom && y+h>row.Top && row.Bottom+D(12)+h<=Height) y=row.Bottom+D(12);
             }
+            if(target==alerts) { x=Math.Max(D(12),Math.Min(focus.Left-D(12),Width-D(300))-w); y=focus.Top; }
             if(inspection) y=Math.Min(Height-h-D(10),Math.Max(focus.Bottom,RectangleToClient(editBox.RectangleToScreen(editBox.ClientRectangle)).Bottom)+D(12));
             else if(PracticeRoute=="admin" || PracticeRoute=="media") y=focus.Bottom+D(12);
             else if(editor!=null && page!="History" && PracticeRoute!="brief") { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }

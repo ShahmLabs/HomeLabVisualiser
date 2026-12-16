@@ -1888,10 +1888,10 @@ partial class Dashboard {
             if(training) {
                 key.Enabled=forget.Visible=cancel.Visible=false; form.CancelButton=null;
                 preview.Click+=delegate {
-                    if(days.Value!=0) { tourHint.Text="Set days to 0 before choosing Review relink."; days.Focus(); PositionCoach(); return; }
+                    if(days.Value!=0) { tourHint.Text="Set days to 0 before choosing Review relink."; days.Focus(); days.Select(0,days.Text.Length); PositionCoach(); return; }
                     form.Dispose(); TourAction();
                 };
-                form.Shown+=delegate { days.Focus(); };
+                form.Shown+=delegate { days.Focus(); days.Select(0,days.Text.Length); };
                 return form;
             }
             Func<bool> shorter=()=>days.Value>0 && (current.Yes("noExpiry") || Now+(int)days.Value*86400<current.Num("deadline"));
@@ -3461,17 +3461,21 @@ partial class Dashboard {
             foreach(var b in new[]{open,managed,insert,profile,fromService,replace,useInputs}) b.Enabled=false;
             foreach(var tab in tabs.Skip(1)) tab.Enabled=false;
             status.Text="Sample data    ·    Port 6380 is already in use. Change the host port to 6381.";
-            editors[0].Select(editors[0].Text.IndexOf("6380",StringComparison.Ordinal),4);
+            Action focusHostPort=delegate {
+                editors[0].Focus();
+                int port=editors[0].Text.IndexOf("6380",StringComparison.Ordinal);
+                if(port>=0) editors[0].Select(port,4);
+            };
             preview.Click+=delegate {
                 if(editors[0].Text.Trim()!=seed.Replace("\r","").Replace("6380","6381")) {
                     tourHint.Text=status.Text="Change only the host port between 127.0.0.1 and 6379 to 6381. Then choose Review deployment.";
-                    editors[0].Focus(); return;
+                    focusHostPort(); return;
                 }
                 form.Dispose(); TourAction();
             };
             var leave=Command(form,"Back",584,458,116);
             leave.Click+=delegate { StartLesson(lessonIndex); };
-            form.Shown+=delegate { editors[0].Focus(); };
+            form.Shown+=delegate { focusHostPort(); };
             return form;
         }
         profile.Click+=async delegate {

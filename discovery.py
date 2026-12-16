@@ -928,6 +928,11 @@ WUD_TASK = r"\Custom - WUD - Automatic Update Coordinator V19"
 WUD_WAITS = ("AWAC-Mobile-Web",SYNC_TASK[1:],HEVC_TASK[1:])
 WUD_STATES = {
     "RegistryCheckFailed": "Registry check failed",
+    "CheckFailed": "Check failed",
+    "LocalDigestUnavailable": "Local digest unavailable",
+    "SourceInputsUnresolved": "Source inputs unresolved",
+    "SourceBaselineRequired": "Source baseline required",
+    "Unresolved": "Unresolved",
     "DigestChangedReview": "Digest changed",
     "ObservedSourceChanged": "Source changed",
     "UpstreamUnchanged": "Upstream unchanged",

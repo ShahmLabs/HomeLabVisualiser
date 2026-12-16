@@ -222,6 +222,7 @@ partial class Dashboard : Form {
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
                         case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
                         case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
+                        case "local digest unavailable": case "source inputs unresolved": case "source baseline required":
                         case "auto updates off": case "task definition changed": case "configuration changed": case "state changed": case "removed":
                         case "inspect override →": case "duplicates": case "overridden": case "docker only": case "differs from stack": case "no probe": case "offline":
                         case "missing or linked path": case "stream interrupted": case "checkpoint outside replay window": case "shutting down":

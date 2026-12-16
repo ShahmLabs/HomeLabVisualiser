@@ -1,5 +1,16 @@
 # Homelab Visualizer follow-up
 
+## 0.382.7 · December 16 acceptance status at 18:21 Amman
+
+This section supersedes the older restart and maintenance notes below.
+
+- The 17:53 boot exposed a guard fingerprint mismatch that blocked AWAC. Restoring the original guard let the controller start at 18:02. A real inference check reached Kuma at 18:03. The next three checks took 230, 280 and 220 ms. All 81 monitors and 30 groups were up at 18:21. The Windows Update watcher reported no drift. The Visualizer collector started at sign-in with a delay of about four minutes from boot.
+- Docker cache reclamation ran under the signed-in account. At 17:56 the Docker cgroup dropped from 7,651,196,928 to 6,845,960,192 bytes during a 768 MiB request. This measures guest memory. Verify Windows working set separately. The low-memory controller pause and retry still need a natural pressure event.
+- The 18:00 HEVC run returned zero. After HEVC exited, the guard and three linked AWAC records were updated together. The live network audit passed. The WUD idle check rejected the new plan on the first attempt and rollback verified. The corrected four-file package passed locked readiness at 18:16. Check WUD at 22:32:30, PhotoPrism at 00:35 and WinGet at 01:00. Confirm the first managed PhotoPrism rotation and an actual Gyan upgrade when eligible.
+- The installed release is 9FF6805C83F3B7C2. An isolated 0.382.6 install, upgrade, rollback and re-upgrade verified the shortcuts, collector paths, settings and backup APIs and SQLite integrity. Production kept PID 11312 throughout. At 96 DPI all 33 initial lesson prompts cleared their targets. The only connected display was 1920 × 1080. High-DPI and gaming frame-time comparisons need a matching display or workload.
+- At the next normal AWAC desktop launch verify GPU samples without repeated NVIDIA CLI processes. Visualizer samples already use NVML. Confirm AWAC starts with the coordinated records on the next natural reboot. Verify whether the shutdown popup, firewall 2042 and DNS 1012 recur. All three firewall profiles were enabled and six hosts entries resolved after startup.
+- Dots 0.5.39 answered the local pipe after the bind failure. TCP 47821 was still inside the Windows exclusion 47761–47860. Remote access remains unverified and unavailable on that port. Preserve the existing Tailscale and loopback binding restrictions.
+
 ## 0.382.5 · December 16 restart baseline
 
 - The 17:08 boot preceded the low-memory fix. Kuma inference returned HTTP 502 at 17:13 and 17:18. Five consecutive one-token checks passed from 17:23 through 17:43 with a 220 ms median. At 17:45 five sequential 64-token generations on the resident qwen3.5:4b-q4_K_M through the loopback gateway took 892, 566, 577, 593 and 569 ms end to end. Median throughput was 110.7 tokens/s including request overhead. These measurements cover a warm model outside gaming.

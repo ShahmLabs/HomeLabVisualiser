@@ -3183,7 +3183,11 @@ partial class Dashboard {
             if(restore!=null) restore.Enabled=editing;
             if(trial!=null) trial.Enabled=editing;
             foreach(var c in controls.Values) c.Enabled=editing;
-            note.Text=editing || desired?impact:option=="external"?
+            bool busyStartup=route=="startup" && !n.Yes("idle") && !n.Yes("sourceChanged") && access=="Tracking only";
+            note.Text=editing || desired?impact:busyStartup?
+                (n.Str("setting")=="laterSchedule"?"WUD needs 20 minutes clear of both schedules.":"Startup is busy. Refresh when idle to edit.")+
+                (option=="external"?" Stop tracking leaves startup unchanged.":" Adopting saves only the observed value in HomeLab."):
+                option=="external"?
                 "Remove this target’s desired state. The application and its settings stay unchanged.":
                 (access=="Adopt only"?"Recovery required. Check History first. ":n.Yes("sourceChanged")?"Tracked source changed. ":!canSet?"Editing unavailable. ":"")+"Track the observed values below. Only the local registry changes.";
             error.Text="";

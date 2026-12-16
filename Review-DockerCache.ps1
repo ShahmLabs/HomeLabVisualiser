@@ -14,13 +14,42 @@ if ($Run) {
     if (!$vm -or $vm.WorkingSet64 -lt 6GB) { return }
     $available=[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1024)
     $reserve=if ($available -lt 8192) { 768 } else { 1536 }
+    # The root GET is Kuma. Any other activity, missing history or startup skips WebUI.
+    $idle='skip'
+    $docker='C:\Program Files\Docker\Docker\resources\bin\docker.exe'
+    $web=& $docker --context desktop-linux inspect --format '{{.Id}} {{index .Config.Labels "com.docker.compose.project"}} {{.State.Health.Status}} {{.State.StartedAt}}' open-webui 2>$null
+    if ($LASTEXITCODE -eq 0 -and $web -match '^([a-f0-9]{64}) local-webui healthy (\S+)$' -and
+        [datetimeoffset]::Parse($Matches[2]) -lt [datetimeoffset]::UtcNow.AddMinutes(-15)) {
+        $cid=$Matches[1]
+        $history=@(& $docker --context desktop-linux logs --since 15m --tail 64 $cid 2>&1)
+        if ($LASTEXITCODE -eq 0 -and $history.Count -ge 12 -and $history.Count -lt 64 -and
+            !($history -notmatch ' - "GET / HTTP/1\.[01]" 200\s*$')) { $idle=$cid }
+    }
     $command=@'
 set -eu
 cd /sys/fs/cgroup/docker
 test -w memory.reclaim
-# Limit each request to estimated clean file cache. No forced swap or global cache flush.
+# Report smaller free blocks to Windows even when the guest is fragmented.
+order=/sys/module/page_reporting/parameters/page_reporting_order
+if test -w "$order" && test "$(cat "$order")" = 5; then echo 2 > "$order"; fi
 mib=1048576
-cache=$(awk '$1=="file"{f=$2} $1=="shmem" || $1=="file_dirty" || $1=="file_writeback"{keep+=$2} END{print int((f-keep)/1048576)}' memory.stat)
+if test "$2" != skip && test -d "$2"; then
+    (
+        cd "$2"
+        pid=$(head -1 cgroup.procs)
+        test -n "$pid" && test "$(cat /proc/$pid/comm)" = python3 || exit 0
+        awk '$4=="01" {busy=1} END{exit busy}' /proc/$pid/net/tcp /proc/$pid/net/tcp6 || exit 0
+        anon=$(awk '$1=="anon"{print int($2/1048576)}' memory.stat)
+        swap=$(cat memory.swap.current)
+        free=$(awk '$1=="SwapFree:"{print $2}' /proc/meminfo)
+        if test "$anon" -ge 448 && test "$swap" -le $((256*mib)) && test "$free" -ge 1048576; then
+            echo "$((128*mib)) swappiness=max" > memory.reclaim || echo "webui reclaim incomplete"
+            echo "webui idle swap before $swap after $(cat memory.swap.current)"
+        fi
+    )
+fi
+# Avoid repeatedly targeting mapped binaries and shared memory across active services.
+cache=$(awk '$1=="file"{f=$2} $1=="file_mapped" || $1=="shmem"{if($2>mapped)mapped=$2} $1=="file_dirty" || $1=="file_writeback"{keep+=$2} END{print int((f-mapped-keep)/1048576)}' memory.stat)
 amount=$((cache-$1))
 if test "$amount" -lt 256; then echo "idle $cache"; exit 0; fi
 test "$amount" -le 768 || amount=768
@@ -28,7 +57,7 @@ before=$(cat memory.current)
 echo "$((amount*mib)) swappiness=0" >memory.reclaim
 echo "requested $amount cache $cache before $before after $(cat memory.current)"
 '@
-    $result=& $wsl -d docker-desktop --exec /bin/sh -c ($command.Replace("`r",'')) sh $reserve
+    $result=& $wsl -d docker-desktop --exec /bin/sh -c ($command.Replace("`r",'')) sh $reserve $idle
     if ($LASTEXITCODE -ne 0) { throw 'Docker cache request failed' }
     "$([datetimeoffset]::Now.ToString('o')) availableMiB=$available $result" | Set-Content -LiteralPath "$folder\docker-cache-status.txt"
     return
@@ -46,7 +75,14 @@ if ($current) {
     $oldHash='0AA9647A3B3C1978A4C859516012C5FA1402933AF5B7628263531C69D12395A4'
     $oldScript=Join-Path $folder 'DockerCache-0AA9647A3B3C.ps1'
     $oldArguments='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "'+$oldScript+'" -Run'
-    if ($current.Actions.Count -ne 1 -or $current.Actions[0].Execute -ne $pwsh -or $current.Actions[0].Arguments -cne $oldArguments -or
+    $oldExe=$pwsh
+    if ($current.Actions[0].Execute -eq $exe) {
+        $oldExe=$exe
+        $oldHash='D7D4A832847B7A1D5E034096A1F70213769B47979553146134ADD4B3352643A3'
+        $oldScript=Join-Path $folder 'DockerCache-D7D4A832847B.ps1'
+        $oldArguments=$arguments.Replace($script,$oldScript)
+    }
+    if ($current.Actions.Count -ne 1 -or $current.Actions[0].Execute -ne $oldExe -or $current.Actions[0].Arguments -cne $oldArguments -or
         $current.Principal.RunLevel -ne 'Limited' -or $current.Principal.LogonType -ne 'Interactive' -or
         $current.Principal.UserId -notin $owner,$env:USERNAME -or $current.Triggers[0].Repetition.Interval -ne 'PT2M' -or
         (Get-FileHash -LiteralPath $oldScript).Hash -cne $oldHash) {throw 'Existing task is not the reviewed legacy cache job'}

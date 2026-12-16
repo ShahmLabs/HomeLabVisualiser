@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import nullcontext
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -1693,11 +1694,38 @@ class SearchPath(unittest.TestCase):
         settings.initialize_settings(self.db)
         self.machine = r"C:\Tools"
         self.user = self.original = r"C:\Tools;D:\Private;C:\Tools;C:\tools;D:\Private;C:\Tools"
-        self.enterContext(patch.object(control,"path_values",side_effect=lambda:(self.machine,self.user)))
-        self.write = self.enterContext(patch.object(control,"write_user",side_effect=lambda k,v:setattr(self,"user",v)))
-        self.fresh = self.enterContext(patch.object(control,"fresh_environment",side_effect=lambda **kw:self.machine+";"+self.user))
+        self.kind = control.winreg.REG_SZ
+        handles = self.enterContext(patch.object(control.winreg,"OpenKey"))
+        handles.side_effect = lambda *scope: nullcontext(scope)
+        self.enterContext(patch.object(control.winreg,"QueryValueEx",side_effect=lambda scope,key:
+            (self.user,self.kind) if scope==control.SCOPES["user"] else (self.machine,control.winreg.REG_SZ)))
+        def write(key,value,kind):
+            self.user,self.kind = value,kind
+        self.write = self.enterContext(patch.object(control,"write_user",side_effect=write))
+        self.fresh = self.enterContext(patch.object(control,"fresh_environment",side_effect=lambda **kw:self.machine+";"+self.user.removesuffix(";")))
         report = control.path_report(self.db,inspect=False)
         self.draft = dict(target="user/PATH",version=0,user=report["user"],machine=report["machine"],action="set")
+
+    def test_literal_expandable_path_preserves_type_and_delimiter(self):
+        self.kind = control.winreg.REG_EXPAND_SZ
+        self.user += ";"
+        report = control.path_report(self.db,inspect=False)
+        self.assertEqual(report["user"]["count"],6)
+        request = control.preview(self.db,dict(self.draft,user=report["user"]))
+        self.kind = control.winreg.REG_SZ
+        with self.assertRaises(ValueError):
+            control.apply(self.db,request)
+        self.write.assert_not_called()
+        self.kind = control.winreg.REG_EXPAND_SZ
+        result = control.apply(self.db,request)
+        self.assertEqual(self.user,r"C:\Tools;D:\Private;C:\tools;")
+        self.assertEqual(self.kind,control.winreg.REG_EXPAND_SZ)
+        reverse = restore_preview(self.db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+        self.assertEqual(control.apply(self.db,reverse)["outcome"],"Verified")
+        self.assertEqual(self.user,self.original+";")
+        for suffix in (";;",";%USERPROFILE%"):
+            self.user = self.original+suffix
+            self.assertEqual(control.path_report(self.db,inspect=False)["status"],"Unavailable")
 
     def test_append_folder_and_restore_without_touching_duplicates(self):
         state = self.enterContext(patch.object(control,"path_folder",return_value="Folder"))

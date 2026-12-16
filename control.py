@@ -217,8 +217,12 @@ def observe(key, effective):
                 effective=effective.get(key), process=safe_value(key, os.getenv(key)))
 
 
-def path_identity(value):
-    return dict(count=len(value.split(";")),digest=hashlib.sha256(value.encode("utf-16-le")).hexdigest())
+def path_identity(value,storage=(winreg.REG_SZ,"")):
+    kind,suffix = storage
+    raw = value+suffix
+    if kind==winreg.REG_EXPAND_SZ:
+        raw = "REG_EXPAND_SZ\0"+raw
+    return dict(count=len(value.split(";")),digest=hashlib.sha256(raw.encode("utf-16-le")).hexdigest())
 
 
 def plain_folder(p):
@@ -231,11 +235,17 @@ def path_values():
     for scope in ("machine","user"):
         with winreg.OpenKey(*SCOPES[scope]) as handle:
             value,kind = winreg.QueryValueEx(handle,"Path")
-        if (kind!=winreg.REG_SZ or not value or len(value)>16384 or value.count(";")>=128 or
+        if (not isinstance(value,str) or len(value)>16384 or
+                not (kind==winreg.REG_SZ or scope=="user" and kind==winreg.REG_EXPAND_SZ)):
+            raise ValueError("Unsupported PATH registry value.")
+        if scope=="user":
+            storage = (kind,";" if value.endswith(";") else "")
+            value = value.removesuffix(";")
+        if (not value or value.count(";")>=128 or
                 not all(plain_folder(p) for p in value.split(";"))):
             raise ValueError("PATH requires plain, absolute local folders in both registry scopes.")
         values.append(value)
-    return tuple(values)
+    return (*values,storage)
 
 
 def path_folder(folder):
@@ -286,11 +296,11 @@ def path_report(db, *, inspect=True, tools=False):
     last = latest(db,"user/PATH")
     result = dict(target="user/PATH",version=last[0] if last else 0,observed=time.time(),rows=[],duplicates=[],missingPositions=[])
     try:
-        machine,user = path_values()
+        machine,user,storage = path_values()
         matches = fresh_environment(path_only=True)==machine+";"+user
     except (OSError,ValueError):
         return dict(result,status="Unavailable")
-    result.update(machine=path_identity(machine),user=path_identity(user),matches=matches)
+    result.update(machine=path_identity(machine),user=path_identity(user,storage),matches=matches)
     names = [p.rstrip("\\").casefold() for p in (machine+";"+user).split(";")]
     for scope,raw in (("machine",machine),("user",user)):
         seen = {}
@@ -339,7 +349,7 @@ def edit_path(raw,positions,restore,missing=None):
     return ";".join(parts)
 
 
-def removed_entry(raw,positions,prior=None,existing=False):
+def removed_entry(raw,positions,prior,existing,storage):
     position = positions[0]["position"]
     parts = raw.split(";")
     if prior is None:
@@ -354,7 +364,7 @@ def removed_entry(raw,positions,prior=None,existing=False):
                     or not isinstance(folder,str) or ";" in folder):
                 raise ValueError
             revised = edit_path(raw,positions,True,folder)
-            if path_identity(revised)!=prior["before"]:
+            if path_identity(revised,storage)!=prior["before"]:
                 raise ValueError
         except (OSError,subprocess.SubprocessError,KeyError,ValueError,TypeError):
             raise ValueError("The protected PATH rollback could not be verified.") from None
@@ -436,12 +446,12 @@ def path_preview(db,draft,prior=None):
             positions = [dict(position=position)]+(report["duplicates"] if draft.get("removeDuplicates") else [])
     if not adopting and not moving and not positions:
         raise ValueError("No exact duplicates in the user PATH.")
-    machine,user = path_values()
-    if path_identity(machine)!=report["machine"] or path_identity(user)!=report["user"]:
+    machine,user,storage = path_values()
+    if path_identity(machine)!=report["machine"] or path_identity(user,storage)!=report["user"]:
         raise ValueError("PATH changed. Refresh and review again.")
     if adding:
         folder = draft["addFolder"]
-        if not plain_folder(folder) or position>128 or len(user)+1+len(folder)>16384:
+        if not plain_folder(folder) or position>128 or len(user)+len(storage[1])+1+len(folder)>16384:
             raise ValueError("Choose a plain absolute folder within the user PATH limits.")
         if any(p.rstrip("\\").casefold()==folder.rstrip("\\").casefold() for p in (machine+";"+user).split(";")):
             raise ValueError("This folder is already on PATH.")
@@ -452,13 +462,13 @@ def path_preview(db,draft,prior=None):
         source,destination = (prior["moveTo"],prior["moveFrom"]) if prior else (draft["moveFrom"],draft["moveTo"])
         revised,tools = move_path(user,source,destination)
     elif existing or missing:
-        revised,folder = removed_entry(user,positions,prior if restore else None,existing)
+        revised,folder = removed_entry(user,positions,prior if restore else None,existing,storage)
     else:
         revised = edit_path(user,positions,restore)
-    if prior and path_identity(revised)!=prior["before"]:
+    if prior and path_identity(revised,storage)!=prior["before"]:
         raise ValueError("Could not reconstruct the previous PATH.")
     plan = dict(target="user/PATH",scope="path",action=action,key="Path",path=r"HKCU\Environment",
-                version=report["version"],machine=report["machine"],before=report["user"],after=path_identity(revised),
+                version=report["version"],machine=report["machine"],before=report["user"],after=path_identity(revised,storage),
                 positions=positions,restoreEntries=restore,expires=int(time.time())+300,nonce=secrets.token_hex(12))
     if moving:
         plan.update(moveFrom=source,moveTo=destination,userTools=tools)
@@ -997,12 +1007,12 @@ def preference_plan(db, draft, rows):
     return plan
 
 
-def write_user(key, value):
+def write_user(key, value, kind=winreg.REG_SZ):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as handle:
         if value is None:
             winreg.DeleteValue(handle, key)
         else:
-            winreg.SetValueEx(handle, key, 0, winreg.REG_SZ, value)
+            winreg.SetValueEx(handle, key, 0, kind, value)
 
 
 def startup_state(everything=False):
@@ -1129,8 +1139,8 @@ def verify(plan, value, require_broker=False):
     if plan.get("emptyOverride"):
         return override_scopes(key)==dict(plan["source"],user=value) and key not in fresh_environment()
     if scope=="path":
-        machine,user = path_values()
-        return (path_identity(machine)==plan["machine"] and path_identity(user)==value and
+        machine,user,storage = path_values()
+        return (path_identity(machine)==plan["machine"] and path_identity(user,storage)==value and
                 fresh_environment(path_only=True)==machine+";"+user)
     if scope == "startup":
         state = startup_state()
@@ -1160,7 +1170,7 @@ def apply_user(db, plan, fingerprint):
     path_edit = plan["scope"]=="path"
     sealed = None
     if path_edit:
-        machine,user = path_values()
+        machine,user,storage = path_values()
         if "moveFrom" in plan:
             revised,tools = move_path(user,plan["moveFrom"],plan["moveTo"])
             if tools!=plan["userTools"]:
@@ -1179,7 +1189,7 @@ def apply_user(db, plan, fingerprint):
                     raise ValueError("PATH receipt changed. Review again.")
                 prior = json.loads(last[1])
             existing = "folderPosition" in plan
-            revised,folder = removed_entry(user,plan["positions"],prior,existing)
+            revised,folder = removed_entry(user,plan["positions"],prior,existing,storage)
             if existing and folder_tools(folder)!=plan["folderTools"]:
                 raise ValueError("Folder tools changed. Review PATH again.")
             if prior is None:
@@ -1189,8 +1199,8 @@ def apply_user(db, plan, fingerprint):
                     raise ValueError("Could not protect the PATH rollback.")
         else:
             revised = edit_path(user,plan["positions"],plan["restoreEntries"])
-        if (path_identity(machine)!=plan["machine"] or path_identity(user)!=plan["before"]
-                or path_identity(revised)!=plan["after"]):
+        if (path_identity(machine)!=plan["machine"] or path_identity(user,storage)!=plan["before"]
+                or path_identity(revised,storage)!=plan["after"]):
             raise ValueError("PATH changed. Review again.")
     receipts = []
     with db:
@@ -1227,7 +1237,10 @@ def apply_user(db, plan, fingerprint):
             value = revised if path_edit else item["after"]
             if item.get("emptyOverride"):
                 value = "" if item["after"]=="Empty" else None
-            write_user(item["key"],value)
+            if path_edit:
+                write_user(item["key"],value+storage[1],storage[0])
+            else:
+                write_user(item["key"],value)
             written.add(item["key"])
             if not verify(item,item["after"]):
                 raise ValueError("Windows did not verify the new setting")
@@ -1248,10 +1261,10 @@ def apply_user(db, plan, fingerprint):
             receipt["outcome"] = "Recovery required"
             try:
                 key = item["key"]
-                if (path_edit and key in written and path_values()==(machine,revised)
+                if (path_edit and key in written and path_values()==(machine,revised,storage)
                         and (not item.get("missingEntry") or item["restoreEntries"] or path_folder(folder)=="Missing")
                         and ("folderPosition" not in item or item["restoreEntries"] or path_folder(folder)=="Folder")):
-                    write_user(key,user)
+                    write_user(key,user+storage[1],storage[0])
                 elif item.get("emptyOverride"):
                     if key in written and override_scopes(key)==dict(item["source"],user=item["after"]):
                         write_user(key,"" if item["before"]=="Empty" else None)

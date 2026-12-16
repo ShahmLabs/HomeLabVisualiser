@@ -518,7 +518,10 @@ partial class Dashboard {
                 if(node.Get("acceptsStop")!=null) show("Accepts stop",node.Yes("acceptsStop")?"Yes":"No");
                 break;
             case "wsl":
-                show("WSL version",node.Str("version"));
+                show("WSL version",node.Str("version")+(node.Yes("defaultDistribution")?"    ·    Default distribution":""));
+                if(node.ContainsKey("flavor") || node.ContainsKey("osVersion"))
+                    show("Registered OS",(node.Str("flavor")+" "+node.Str("osVersion")).Trim());
+                if(node.ContainsKey("defaultUid")) show("Default user ID",node.Str("defaultUid")+(node.Num("defaultUid")==0?"    ·    root":""));
                 foreach(var e in Sources.Map("WSL").Rows("edges").Where(e=>e.Str("a")==id && e.Str("b").StartsWith("vhdx:"))) {
                     var disk=nodes.Map(e.Str("b"));
                     show(Sentence(e.Str("relation")),disk.Str("hostVolume")+"    ·    "+Capacity(disk.Get("allocatedBytes"))+" on disk");
@@ -1336,6 +1339,11 @@ partial class Dashboard {
                     var saved=guest.Map("configured");
                     show("Evidence",n.Str("detail"));
                     show("Guest boot",When(guest.Get("boot")));
+                    if(guest.ContainsKey("kernel")) show("Kernel",guest.Str("kernel"));
+                    if(guest.ContainsKey("loadAverage")) {
+                        show("Load · 1 / 5 / 15 min",String.Join("    ·    ",guest.Items("loadAverage").Select(v=>Convert.ToDouble(v).ToString("0.00"))));
+                        show("Linux tasks",guest.Str("runnable")+" runnable of "+guest.Str("tasks")+(guest.ContainsKey("blocked")?"    ·    "+guest.Str("blocked")+" waiting on I/O":""));
+                    }
                     show("Usable memory",Capacity(guest.Get("memoryBytes"))+"    ·    "+Capacity(guest.Get("availableBytes"))+" available");
                     if(guest.ContainsKey("processors")) show("Logical processors",guest.Str("processors"));
                     if(guest.ContainsKey("engineBytes")) show("Docker memory",Capacity(guest.Get("engineBytes")));
@@ -1779,6 +1787,10 @@ partial class Dashboard {
                     };
                 }
                 if(kind=="container" && page!="Containers") action("Charts",80,()=>Navigate("Containers",selectId:id));
+                if(kind=="wsl" && !incident) {
+                    action("WSL settings",136,()=>Navigate("Settings",ownerId:"wsl"));
+                    if(node.Num("version")==2 && node.Str("state")=="Running") action("Guest checks",134,()=>Navigate("Verification",selectId:id));
+                }
                 if(kind=="dns" && !incident && node.Num("ttl")<=Int32.MaxValue) action("Review TTL",118,()=>{
                     using(var sheet=DnsTtlSheet(id,node)) sheet.ShowDialog(this);
                 });

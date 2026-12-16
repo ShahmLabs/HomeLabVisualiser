@@ -863,12 +863,26 @@ def wsl():
     names = {line.strip().casefold() for line in running.lstrip("\ufeff").splitlines()}
     rows = []
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Lxss") as base:
+        try:
+            default = winreg.QueryValueEx(base,"DefaultDistribution")[0]
+        except OSError:
+            default = None
         for index in range(winreg.QueryInfoKey(base)[0]):
             key = winreg.EnumKey(base, index)
             with winreg.OpenKey(base, key) as item:
                 name = winreg.QueryValueEx(item, "DistributionName")[0]
                 row = dict(name=name,key=key,version=winreg.QueryValueEx(item,"Version")[0],
                            state="Running" if name.casefold() in names else "Stopped")
+                if isinstance(default,str) and default:
+                    row["defaultDistribution"] = key.casefold()==default.casefold()
+                for field,label in (("Flavor","flavor"),("OsVersion","osVersion"),("DefaultUid","defaultUid")):
+                    try:
+                        value = winreg.QueryValueEx(item,field)[0]
+                    except OSError:
+                        continue
+                    if (field=="DefaultUid" and type(value) is int and 0<=value<2**32-1 or
+                            field!="DefaultUid" and isinstance(value,str) and re.fullmatch(r"[A-Za-z0-9._+ -]{1,80}",value)):
+                        row[label] = value
                 rows.append(row)
                 if row["version"]!=2:
                     continue

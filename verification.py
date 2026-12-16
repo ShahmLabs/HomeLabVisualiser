@@ -2062,7 +2062,7 @@ def wsl_resources(snapshot):
             if not still_running():
                 raise ValueError
             reading = probe.run(r"C:\Windows\System32\wsl.exe","-d",name,"--user","nobody","--exec",
-                                "/bin/cat","/proc/meminfo","/proc/stat",timeout=5)
+                                "/bin/cat","/proc/meminfo","/proc/stat","/proc/sys/kernel/osrelease","/proc/loadavg",timeout=5)
             memory = {k:int(v)*1024 for k,v in re.findall(r"(?m)^(MemTotal|MemAvailable|SwapTotal|SwapFree):\s+(\d+) kB$",reading)}
             processors = len(re.findall(r"(?m)^cpu\d+\s",reading))
             boot, = re.findall(r"(?m)^btime (\d+)$",reading)
@@ -2073,6 +2073,15 @@ def wsl_resources(snapshot):
             row.update(guest=dict(memoryBytes=memory["MemTotal"],availableBytes=memory["MemAvailable"],
                                   swapBytes=memory["SwapTotal"],freeSwapBytes=memory["SwapFree"],boot=int(boot),
                                   processors=processors,configured=saved))
+            release = re.search(r"(?m)^(\d+\.\d+\.[a-zA-Z0-9._+-]{1,100})$",reading)
+            if release:
+                row["guest"]["kernel"] = release[1]
+            load = re.search(r"(?m)^(\d+\.\d+) (\d+\.\d+) (\d+\.\d+) (\d+)/(\d+) \d+$",reading)
+            if load:
+                row["guest"].update(loadAverage=[float(v) for v in load.groups()[:3]],runnable=int(load[4]),tasks=int(load[5]))
+            blocked = re.search(r"(?m)^procs_blocked (\d+)$",reading)
+            if blocked:
+                row["guest"]["blocked"] = int(blocked[1])
             if docker:
                 row["guest"].update(engineBytes=int(total),engineProcessors=int(cpus))
             if docker and int(cpus)!=processors:

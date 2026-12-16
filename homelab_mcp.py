@@ -463,7 +463,7 @@ def inventory(snap):
             if n["kind"]=="peer":
                 rows[uid]["connection"] = n.get("connection","Unknown")
             if n["kind"]=="wsl":
-                rows[uid].update(fields(n,"version diskStatus dataStatus"))
+                rows[uid].update(fields(n,"version defaultDistribution defaultUid flavor osVersion diskStatus dataStatus"))
             if n["kind"]=="backup":
                 rows[uid].update(fields(n,"snapshotName location modified originals namedAt coverage sections keep rank peerCopy copyDisks sqlBytes integrity verifiedFiles verifiedLocalTime restoreTest sharedDrive"))
             if n["kind"]=="volume":

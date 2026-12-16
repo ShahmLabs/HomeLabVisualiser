@@ -67,7 +67,7 @@ class InventoryTests(unittest.TestCase):
         rows[-1]["state"] = "Stopped"
         source = discovery.graph("WSL",rows)
         source["observed"] = time.time()
-        reading = "MemTotal: 42 kB\nMemAvailable: 23 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\ncpu0 1\nbtime 120\n"
+        reading = "MemTotal: 42 kB\nMemAvailable: 23 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\ncpu0 1\nbtime 120\n6.6.1-WSL2\n0.10 0.20 0.30 2/123 456\n"
         with patch("discovery.wsl",return_value=[rows[0],dict(rows[1],key="other")]), \
              patch("network.read_config",side_effect=FileNotFoundError), \
              patch("probe.run",return_value=reading) as run:
@@ -75,6 +75,8 @@ class InventoryTests(unittest.TestCase):
         run.assert_called_once()
         self.assertEqual(run.call_args.args[2:5],("example","--user","nobody"))
         self.assertEqual(checks["wsl:example"]["guest"]["processors"],1)
+        self.assertEqual(checks["wsl:example"]["guest"]["loadAverage"],[0.1,0.2,0.3])
+        self.assertEqual(checks["wsl:example"]["guest"]["kernel"],"6.6.1-WSL2")
         self.assertNotIn("engineBytes",checks["wsl:example"]["guest"])
         self.assertEqual(checks["wsl:changed"]["status"],"Unknown")
         self.assertNotIn("wsl:stopped",checks)

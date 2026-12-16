@@ -1706,7 +1706,10 @@ partial class Dashboard {
             };
             foreach(var report in row.record.Rows("health")) {
                 string checkName=report.Str("check");
-                health.Rows.Add(checkName,Sentence(report.Str("level")),
+                bool identified=report.Get("indexerId")!=null;
+                health.Rows.Add(identified?"Indexer #"+report.Str("indexerId"):checkName,Sentence(report.Str("level")),
+                    identified && false.Equals(report.Get("cooldownListed"))?"No cooldown listed. Check again after the next run.":
+                    identified?"Reported unavailable. Review recent connection failures.":
                     checkName.StartsWith("Indexer")?"Check indexer availability and recent connection failures.":
                     checkName.StartsWith("Download")?"Check the download client connection.":"Review the application’s local logs.");
             }

@@ -110,8 +110,9 @@ def request(app, binding, resource, body=None):
         accepted = response.status == 200 or (body is not None and response.status == 202)
         if not accepted or response.headers.get_content_type() != "application/json":
             raise ValueError("Application refused request")
-        raw = response.read(131073)
-        if len(raw) > 131072:
+        limit = 524288 if resource=="indexer" and body is None else 131072
+        raw = response.read(limit+1)
+        if len(raw) > limit:
             raise ValueError("Application response over size limit")
         return json.loads(raw)
     finally:
@@ -255,7 +256,29 @@ def release_limits(rss,config):
     return dict(row,values=values,supported=rss["supported"] and values.keys()==rules.keys())
 
 
-def health(app,binding):
+def indexer_evidence(app,binding,message):
+    prefix = "Indexers unavailable due to failures: "
+    if not isinstance(message,str) or not message.startswith(prefix):
+        return {}
+    result = {}
+    try:
+        # Only an exact, unambiguous match may cross the API boundary as a local ID.
+        indexes = request(app,binding,"indexer")
+        matches = [i["id"] for i in indexes if i["name"] and prefix+i["name"]==message]
+        if len(matches)!=1 or type(matches[0]) is not int or not 0<matches[0]<2**31:
+            return {}
+        result["indexerId"] = matches[0]
+        if app=="prowlarr":
+            statuses = request(app,binding,"indexerstatus")
+            if isinstance(statuses,list) and all(type(row["indexerId"]) is int for row in statuses):
+                if not any(row["indexerId"]==matches[0] for row in statuses):
+                    result["cooldownListed"] = False
+    except (OSError,http.client.HTTPException,ValueError,TypeError,KeyError):
+        pass
+    return result
+
+
+def health(app,binding,*,details=False):
     # Messages, URLs and unrecognized source names may contain private configuration.
     checks = {"IndexerStatusCheck":"Indexer status","IndexerCheck":"Indexers",
               "DownloadClientCheck":"Download client","DownloadClientStatusCheck":"Download client status",
@@ -266,10 +289,15 @@ def health(app,binding):
         if not isinstance(rows,list) or len(rows)>64:
             raise ValueError
         result = []
+        checked_indexer = False
         for row in rows:
             if row["type"] not in levels or not isinstance(row["source"],str) or not row["source"]:
                 raise ValueError
-            result.append(dict(level=row["type"],check=checks.get(row["source"],"Other check")))
+            item = dict(level=row["type"],check=checks.get(row["source"],"Other check"))
+            if details and row["source"]=="IndexerStatusCheck" and not checked_indexer:
+                checked_indexer = True
+                item.update(indexer_evidence(app,binding,row.get("message")))
+            result.append(item)
         return sorted(result,key=lambda r:(levels.index(r["level"]),r["check"]))
     except Exception:
         raise ValueError("Application health unavailable. Refresh Media apps before editing.") from None
@@ -332,7 +360,7 @@ def read(app, rows, details=False):
         except Exception:
             pass
         try:
-            row["health"] = health(app,binding)
+            row["health"] = health(app,binding,details=supported)
             row["reports"] = len(row["health"])
         except ValueError:
             row["health"] = None

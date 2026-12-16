@@ -1987,11 +1987,12 @@ def media_checks(rows):
                 health["detail"] = item["detail"] = "Unsupported application version"
                 continue
             try:
-                reports = media.health(app,binding)
+                reports = media.health(app,binding,details=True)
                 if reports:
                     first = reports[0]
+                    label = f"Indexer #{first['indexerId']}" if "indexerId" in first else first["check"]
                     health.update(status="Failed" if first["level"]=="error" else "Review",
-                                  detail=first["check"]+" · "+first["level"]+(f" (+{len(reports)-1})" if len(reports)>1 else ""))
+                                  detail=label+" · "+first["level"]+(f" (+{len(reports)-1})" if len(reports)>1 else ""))
                 else:
                     health.update(status="Passed",detail="No issues reported")
             except ValueError:

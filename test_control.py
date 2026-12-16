@@ -3390,6 +3390,16 @@ class MediaSettings(unittest.TestCase):
             self.media.endpoint("sonarr",self.docker())
         self.assertFalse(self.writes)
 
+    def test_indexer_warning_exposes_only_an_exact_id_and_separate_cooldown_evidence(self):
+        health = [dict(type="warning",source="IndexerStatusCheck",message="Indexers unavailable due to failures: private")]
+        index = dict(id=7,name="private",fields=["secret"])
+        basic = dict(level="warning",check="Indexer status")
+        with patch.object(media,"request",side_effect=[health,[index],[],health,[index,index],health,[index],OSError,health]):
+            self.assertEqual(media.health("prowlarr",{},details=True),[dict(basic,indexerId=7,cooldownListed=False)])
+            self.assertEqual(media.health("prowlarr",{},details=True),[basic])
+            self.assertEqual(media.health("prowlarr",{},details=True),[dict(basic,indexerId=7)])
+            self.assertEqual(media.health("prowlarr",{}),[basic])
+
     def test_health_is_redacted_and_bound_to_approval(self):
         self.health = [dict(type="warning",source="IndexerStatusCheck",message="private",wikiUrl="private"),
                        dict(type="notice",source="private")]

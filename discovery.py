@@ -67,6 +67,33 @@ _task_definitions = []
 _update_history = {}
 
 
+def sample_gpu(resources):
+    # The driver exposes the same counters without starting a child during logoff.
+    nvml = ctypes.CDLL("nvml.dll", winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+    if nvml.nvmlInit_v2():
+        return
+    try:
+        device = ctypes.c_void_p()
+        if nvml.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(device)):
+            return
+        activity = resources["activity"]
+        rates = (ctypes.c_uint * 2)()
+        memory = (ctypes.c_uint64 * 3)()
+        value = ctypes.c_uint()
+        if not nvml.nvmlDeviceGetUtilizationRates(device, rates):
+            activity.update(gpu=rates[0], memoryBusy=rates[1])
+        if not nvml.nvmlDeviceGetMemoryInfo(device, memory):
+            activity["vram"] = memory[2] / 1048576
+        if not nvml.nvmlDeviceGetTemperature(device, 0, ctypes.byref(value)):
+            activity["gpuTemp"] = value.value
+        if not nvml.nvmlDeviceGetPowerUsage(device, ctypes.byref(value)):
+            activity["gpuPower"] = value.value / 1000
+        if not nvml.nvmlDeviceGetPerformanceState(device, ctypes.byref(value)) and value.value < 16:
+            resources["gpuState"] = f"P{value.value}"
+    finally:
+        nvml.nvmlShutdown()
+
+
 def windows():
     global _script_analysis, _task_definitions, _update_history
     rows = json.loads(run(PS, "-NoProfile", "-File", ROOT / "WindowsInventory.ps1", "-ReuseAnalysis",
@@ -77,16 +104,8 @@ def windows():
     # SM_SHUTTINGDOWN is set while Windows tears down the user session.
     if resources.pop("awake",False) and not ctypes.windll.user32.GetSystemMetrics(0x2000):
         try:
-            fields = "utilization.gpu,temperature.gpu,memory.used,power.draw,utilization.memory,pstate"
-            values = run(r"C:\Windows\System32\nvidia-smi.exe","--query-gpu="+fields,
-                         "--format=csv,noheader,nounits",timeout=2).strip().split(", ")
-            if len(values)==6:
-                if re.fullmatch(r"P\d+",values[-1]):
-                    resources["gpuState"] = values[-1]
-                for label,value in zip(("gpu","gpuTemp","vram","gpuPower","memoryBusy"),values):
-                    if re.fullmatch(r"\d+(?:\.\d+)?",value):
-                        resources["activity"][label] = float(value)
-        except (OSError,SubprocessError,UnicodeError,RuntimeError):
+            sample_gpu(resources)
+        except (OSError, AttributeError):
             pass
     live = {"state","lastResult","missed","lastRun","nextRun","runDetails"}
     _task_definitions = [{k:v for k,v in task.items() if k not in live} for task in rows["task"]]

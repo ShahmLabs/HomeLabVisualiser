@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.382.1
+# Homelab Visualizer 0.382.2
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.382.2 maintenance checks
+
+The sync operator review recognizes the December 16 AWAC compact controller with its matching production host. Maintenance recognizes both WUD V19 packages only when the runner, readiness script and package manifest match as a set.
+
+Run `./Review-WudResume.ps1 -RefreshMobilePins` to preview the four reviewed identity changes in both WUD checks. Keep the switch for application and rollback. Installation does not apply the repair. The standard account can validate files. Applying needs elevated access to both scheduled tasks, an approved fingerprint, idle maintenance locks and an open WUD window. The repair leaves HEVC requests, AWAC and update policy unchanged. It restores the prior package on failed readiness. Later scheduled runs may update Open WebUI.
 
 ## 0.382.1 hotfix
 

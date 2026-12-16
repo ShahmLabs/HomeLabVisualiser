@@ -2281,9 +2281,10 @@ partial class Dashboard {
     Form TextDraft(string caption,Obj current,Dictionary<string,object[]> options,
                    Dictionary<string,int[]> bounds,Action<Obj> load) {
         var form=Sheet(caption+" · Text editor",480,explain:()=>
-            "Edit the listed keys, one per line. Blank lines and # comments are ignored. Apply draft returns to the form for preview. Other file contents stay unchanged.");
-        var description=Caption("One KEY=value per line. Only listed settings can be changed.",TextFont,Hint);
-        description.SetBounds(D(20),D(10),D(550),D(34));
+            "Use KEY=value lines or a flat JSON or YAML mapping. Keep each listed key once. Apply draft returns to the form for preview. Other file contents stay unchanged.");
+        var description=Caption("Use KEY=value lines or a flat JSON or YAML object.",TextFont,Hint);
+        description.SetBounds(D(20),D(10),D(452),D(34));
+        var format=Command(form,"JSON",477,10,93);
         var box=new DraftBox {MaxLength=65536,AccessibleName="Settings draft",
             Text=String.Join("\r\n",current.Select(p=>p.Key+"="+Convert.ToString(p.Value)))};
         box.SetBounds(D(20),D(49),D(550),D(315));
@@ -2297,11 +2298,26 @@ partial class Dashboard {
         form.CancelButton=cancel; cancel.DialogResult=DialogResult.Cancel;
         var apply=Command(form,"Apply draft",428,425,142);
         Accent(apply);
-        apply.Click+=delegate {
+        Func<bool,Task> parse=async convert=>{
             var result=new Obj();
             status.ForeColor=Amber;
             int number=0;
-            foreach(var raw in box.Lines) {
+            var lines=box.Lines;
+            var first=lines.Select(l=>l.Trim()).FirstOrDefault(l=>l!="" && !l.StartsWith("#"))??"";
+            if(first.StartsWith("{") || System.Text.RegularExpressions.Regex.IsMatch(first,@"^[^=]+:")) {
+                if(box.TextLength>16384) { status.Text="Keep JSON or YAML within 16,384 characters."; return; }
+                Obj parsed;
+                box.ReadOnly=true; apply.Enabled=format.Enabled=reset.Enabled=false;
+                try { parsed=await PopupRead(status,"Checking settings…","deploy/syntax",new {kind="settings",text=box.Text}); }
+                catch(Exception) { status.Text="Could not validate the settings. Check the collector."; return; }
+                finally { if(!form.IsDisposed) { box.ReadOnly=false; apply.Enabled=format.Enabled=reset.Enabled=true; } }
+                if(form.IsDisposed) return;
+                if(parsed.ContainsKey("error")) { status.Text=parsed.Str("error"); return; }
+                var values=parsed.Map("values");
+                if(values.Keys.Any(k=>!current.ContainsKey(k))) { status.Text="Keep only the listed keys."; return; }
+                lines=values.Select(p=>p.Key+"="+Convert.ToString(p.Value)).ToArray();
+            }
+            foreach(var raw in lines) {
                 number++;
                 string line=raw.Trim();
                 if(line=="" || line.StartsWith("#")) continue;
@@ -2334,9 +2350,15 @@ partial class Dashboard {
                 status.Text="Missing "+current.Keys.First(k=>!result.ContainsKey(k))+". Keep each key once.";
                 return;
             }
+            if(convert) {
+                box.Text="{\r\n  "+String.Join(",\r\n  ",result.Select(p=>Json.Encode(p.Key)+": "+Json.Encode(p.Value)))+"\r\n}";
+                status.ForeColor=Hint; status.Text="Converted to JSON. Reset restores the original draft."; return;
+            }
             load(result);
             form.DialogResult=DialogResult.OK;
         };
+        format.Click+=async delegate { await parse(true); };
+        apply.Click+=async delegate { await parse(false); };
         form.Shown+=delegate { box.Select(0,0); box.Focus(); };
         return form;
     }

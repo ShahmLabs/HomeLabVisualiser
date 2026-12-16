@@ -428,6 +428,15 @@ def environment_entries(fields):
 def draft_syntax(request):
     """Report locations only. Parser messages may contain credentials or file content."""
     text,kind = request.get("text"),request.get("kind")
+    if kind=="settings" and isinstance(text,str) and len(text)<=16384:
+        try:
+            values = compose_document(text)
+        except (ValueError,TypeError,RecursionError,OverflowError):
+            return dict(error="Check JSON or YAML syntax and duplicate keys.")
+        if not isinstance(values,dict) or not all(isinstance(k,str) and type(v) in (str,int,bool) and
+                not any(c in str(v) for c in "\r\n") for k,v in values.items()):
+            return dict(error="Use a flat mapping with text, whole numbers or booleans.")
+        return dict(values=values)
     if not isinstance(text,str) or len(text)>16384 or kind not in ("compose","inputs"):
         raise ValueError("Use one Compose or input document up to 16 KiB.")
     if kind=="inputs":
@@ -498,10 +507,13 @@ def parse(text,override="",inputs="",*,profile=None,consumers=None,origins=None,
         import_limits(patch)
         common = {"image","environment","env_file","restart","mem_limit","memswap_limit","cpus"}
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,31}",name) or not isinstance(spec,dict) or not isinstance(patch,dict)
-                or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck","x-homelab-init"} or set(patch)-common):
-            raise ValueError("Use image, environment, env_file, restart, mem_limit, memswap_limit and cpus. Put volumes, ports, depends_on, user and healthcheck in the base.")
+                or set(spec)-common-{"ports","depends_on","volumes","user","healthcheck","x-homelab-init"} or set(patch)-common-{"ports","healthcheck","depends_on"}):
+            raise ValueError("Use image, environment, env_file, restart, mem_limit, memswap_limit and cpus. Keep volumes and user in the base. Add ports, dependencies or a health check in one layer only.")
         if "user" in spec and (not isinstance(spec["user"],str) or not re.fullmatch(r"[1-9][0-9]{0,5}:[1-9][0-9]{0,5}",spec["user"])):
             raise ValueError('Use a quoted non-root UID:GID such as "999:999".')
+        for field in ("ports","healthcheck","depends_on"):
+            if field in patch and field in spec:
+                raise ValueError(f"Declare {field} in only one layer to avoid ambiguous merges.")
         paths = set()
         if not isinstance(spec.get("volumes",[]),list):
             raise ValueError("List mounts as volume:/data.")
@@ -2754,6 +2766,7 @@ def existing_override(request,services):
         if not isinstance(name,str):
             raise ValueError("Use a registered service name.")
         item = services.get(f"compose/{doc['name']}/{name}",{})
+        import_limits(spec)
         groups = [spec]
         if item.get("mappedPolicy") and isinstance(spec,dict) and spec:
             if recreate or not spec.keys()<={"restart","healthcheck","environment",*MEMORY_KEYS}:

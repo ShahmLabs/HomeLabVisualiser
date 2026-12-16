@@ -980,6 +980,12 @@ class ComposeDeployment(unittest.TestCase):
         text = json.dumps(source)
         with patch.object(deployment,"image_id",return_value="local"):
             name,specs = deployment.parse(text)
+            patch_ports = '{"services":{"cache":{"ports":["16383:6379"]}}}'
+            with self.assertRaisesRegex(ValueError,"only one layer"):
+                deployment.parse(text,patch_ports)
+            base = json.loads(text)
+            del base["services"]["cache"]["ports"]
+            self.assertEqual(deployment.parse(json.dumps(base),patch_ports)[1]["cache"]["ports"],["127.0.0.1:16383:6379"])
             self.assertEqual(name,"hv-cache")
             self.assertEqual((specs["cache"]["mem_limit"],specs["cache"]["cpus"]),("1024m",0.75))
             with self.assertRaisesRegex(ValueError,"Only deploy"):

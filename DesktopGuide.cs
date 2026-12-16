@@ -505,7 +505,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 }
                 practiceEditor.CancelButton=null;
                 target.Click+=delegate {
-                    target.Enabled=false;
+                    if(lessonStep==2) { ((Table)target.Tag).Focus(); return; }
                     if(page=="Verification" || page=="Backups") { practiceEditor.Dispose(); TourAction(); }
                     else { lessonStep=2; TourPrompt(); }
                 };

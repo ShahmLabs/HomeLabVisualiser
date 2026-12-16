@@ -34,6 +34,9 @@ partial class Dashboard {
         return Sources.Map("Events").Map("runs").Rows(node.Str("name"))
             .FirstOrDefault(r=>r.Str("correlation")==node.Str("correlation"));
     }
+    static string ScriptAnalysis(Obj node) {
+        return node.Str("analysis","—").Replace("VBScript literal paths","VBScript paths").Replace("Outside allowed roots","Outside scope");
+    }
     static string UpdatePolicy(string mode) {
         int suffix=mode.IndexOf(" · ",StringComparison.Ordinal);
         if(suffix>0) return UpdatePolicy(mode.Substring(0,suffix))+mode.Substring(suffix);
@@ -349,7 +352,7 @@ partial class Dashboard {
                 }
                 Row(p.id,n,name,state,UpdatePolicy(n.Str("policy","—")),docker,Fresh("WUD")?n.Str("apiUpdate","—"):"Stale");
             } else if(Board=="Scripts" && kind=="script") {
-                string analysis=n.Str("analysis","—").Replace("VBScript literal paths","VBScript paths").Replace("Outside allowed roots","Outside scope");
+                string analysis=ScriptAnalysis(n);
                 Row(p.id,n,name,Fresh(source)?analysis:"Stale",n.Str("directTasks","—"),n.Str("mentionedBy","—"),
                     n.Str("commandCount","—"),n.Items("operations").Length>0?Val(n.Get("operations")):n.Str("workerResult","—"));
             } else if(Board=="Storage and backups" && kind=="vhdx") {
@@ -555,7 +558,8 @@ partial class Dashboard {
             "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","quantization","device","context",
             "transition","workloads","availability","training","availableForBrief","residency","gates",
             "policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
-            if(n.Get(key)!=null) add(key=="runLevel"?"Run level":LabelFor(key),key=="policy"?UpdatePolicy(n.Str(key)):Val(n.Get(key)));
+            if(n.Get(key)!=null) add(key=="runLevel"?"Run level":LabelFor(key),key=="policy"?UpdatePolicy(n.Str(key)):
+                key=="analysis"?ScriptAnalysis(n):Val(n.Get(key)));
         if(n.Get("allocatedVRAM")!=null) add("Allocated VRAM",Capacity(n.Get("allocatedVRAM")));
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var source=Sources.Map("Events");

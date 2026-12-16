@@ -2226,6 +2226,10 @@ partial class Dashboard {
             case "latencyAlert":return "Latency alert";
             case "threshold":return "RAM threshold";
             case "required":return "Consecutive samples";
+            case "sha256":return "SHA-256";
+            case "availableForBrief":return "Available for brief";
+            case "logonType":return "Logon type";
+            case "checkVersion":return "Check version";
             case "oomKilled":return "Out of memory kill";
             case "pollSeconds":return "Seconds between scans";
             case "networkMinutes":return "Network minimum gap (min)";

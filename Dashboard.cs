@@ -96,7 +96,44 @@ partial class Dashboard : Form {
         public static Color ValueColor(string column,string text) {
             string value=(text??"").Trim().ToLowerInvariant();
             if(value=="—" || value=="not applicable") return Hint;
+            if(column=="Change") {
+                if(value.StartsWith("opened · ")) return Amber;
+                if(value.StartsWith("acknowledged · ")) return Blue;
+                if(value.StartsWith("recovered · ")) return Sea;
+                if(value.StartsWith("evidence expired · ") || value.StartsWith("no longer observed · ") ||
+                   value.StartsWith("skipped · recent scan · ")) return Hint;
+                if(value.Contains(" (inferred)")) return Amber;
+            }
             if(value=="" || value.Length>160) return Color.Empty;
+            if(column=="Check" && (value=="http" || value=="port" || value=="dns" || value=="push" || value=="group")) return Blue;
+            if(column=="Current Docker check") return value=="healthy match"?Sea:Amber;
+            if(column=="Privileged" || column=="Privileged mode" || column=="Out of memory kill")
+                return value=="off"?Hint:value=="on" && column=="Out of memory kill"?ValueColor("Status","Failed"):Amber;
+            if(column=="Scheduler") {
+                int suffix=value.IndexOf("    ·",StringComparison.Ordinal);
+                return suffix>0?ValueColor("Result",value.Substring(0,suffix)):Hint;
+            }
+            if(column=="Task observation") return value.StartsWith("no matching task")?Amber:Blue;
+            if(column=="Retention" && value.StartsWith("rank ")) return Blue;
+            if(column=="Trial cleanup") return value=="stage removed"?Sea:Amber;
+            if(column=="Open WebUI" && value.StartsWith("no deployment ·")) return Hint;
+            if(column=="Open WebUI" && value=="healthy receipt matched the candidate image") return Sea;
+            if(column=="Task overlap" || column=="Reported wait") return Amber;
+            if(column=="Current checks" && value=="docker inventory stale") return Amber;
+            if(column=="If already running") return value=="unknown" || value=="stop existing run"?Amber:Blue;
+            if(column=="Missed start" || column=="Logon type" || column=="Protocol" || column=="Device") return Blue;
+            if(column=="Transition" && value.StartsWith("committed ")) return Sea;
+            if(column=="Training" && value=="none recorded") return Hint;
+            if(column=="Residency" && value=="loaded") return Sea;
+            if(column=="Connection") {
+                if(value=="no active connection reported") return Hint;
+                if(value=="direct" || value=="peer relay" || value=="derp relay") return Blue;
+            }
+            if(column=="Analysis") {
+                if(value=="powershell parse error") return ValueColor("Status","Failed");
+                if(value=="linked directory" || value=="missing or linked path" || value=="analysis unavailable" ||
+                   value=="over size limit" || value=="fingerprint only") return Amber;
+            }
             if(column=="Relationship") {
                 if(value=="input candidate" || value=="possible use") return Amber;
                 if(value=="same env file") return Blue;
@@ -153,7 +190,7 @@ partial class Dashboard : Form {
             if(column=="Queue") return value.EndsWith("· review")?Amber:value=="0"?Hint:Blue;
             if(column=="Scopes") return Blue;
             if(column=="Review" && value=="outside scan folders") return Amber;
-            if(column=="Review" && value.All(Char.IsDigit)) return value=="0"?Hint:Amber;
+            if((column=="Review" || column=="Need review" || column=="Missed") && value.All(Char.IsDigit)) return value=="0"?Hint:Amber;
             if(column=="When" && (value=="next boot" || value.StartsWith("sign-in"))) return Blue;
             if(column=="Event") {
                 if(value.StartsWith("enabled ") || value.StartsWith("disabled ")) return value.StartsWith("enabled ")?Blue:Hint;
@@ -218,6 +255,7 @@ partial class Dashboard : Form {
                 case "service state": case "worker": case "sonarr log": case "task result": case "task state":
                 case "effective": case "tracking status": case "last check": case "finding": case "verification":
                 case "winget result": case "result": case "last outcome": case "scheduler result": case "last task result":
+                case "runner": case "availability": case "available for brief":
                 case "enabled": case "active": case "readiness": case "definition": case "restore test":
                 case "comparison": case "staged": case "access": case "alert": case "tracking": case "outcome": case "evidence status":
                 case "state": case "status": case "last result": case "stored": case "desired":

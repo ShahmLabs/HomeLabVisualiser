@@ -261,9 +261,13 @@ partial class Dashboard {
         };
     }
 
-    static void Fact(Table table,string field,string value) {
+    static void Fact(Table table,string field,string value,Color color=default(Color)) {
         if(String.IsNullOrWhiteSpace(value) || value=="—") return;
-        table.Rows.Add(field,value);
+        int index=table.Rows.Add(field,value);
+        if(!color.IsEmpty) {
+            var style=table.Rows[index].Cells[1].Style;
+            style.ForeColor=style.SelectionForeColor=color;
+        }
     }
 
     static string MaintenanceRule(Obj rule) {
@@ -398,7 +402,8 @@ partial class Dashboard {
                 if(endpoint.Count>0) show(endpoint.Str("source")+" endpoint",
                     Fresh("Docker") && Fresh(endpoint.Str("source"))?endpoint.Str("detail"):"Stale");
                 var readiness=endpoint.Map("samples");
-                if(readiness.Count>0) show("Readiness",readiness.Str("passed")+" of "+readiness.Str("total")+" scans passed since "+When(readiness.Get("since")));
+                if(readiness.Count>0) Fact(summary,"Readiness",readiness.Str("passed")+" of "+readiness.Str("total")+" scans passed since "+When(readiness.Get("since")),
+                    Table.ValueColor("Readiness",readiness.Str("passed")+"/"+readiness.Str("total")));
                 if(node.ContainsKey("gpuRequest") && (node.Str("gpuRequest")!="None" || node.Str("name")=="ollama-cpu"))
                     show("Docker GPU request",Fresh("Docker")?node.Str("gpuRequest"):"Stale");
                 var sample=Stats.Map("samples").Map(id);
@@ -660,7 +665,7 @@ partial class Dashboard {
                 break;
             case "script":
                 show("Path",node.Str("name"));
-                show("Analysis",node.Str("analysis"));
+                show("Analysis",ScriptAnalysis(node));
                 if(node.Get("workerResult")!=null) show("Launcher script",node.Str("workerResult"));
                 show("Direct tasks",node.Str("directTasks"));
                 show("Mentioned by scripts",node.Str("mentionedBy"));
@@ -726,7 +731,8 @@ partial class Dashboard {
             Fact(table,label.Value+" · Result","Issued "+When(r.Get("issued"))+" for "+When(r.Get("target"))+
                 "\nPredicted "+value(r.Num("estimate"))+"    ·    Observed "+value(r.Num("actual"))+" ("+r.Str("samples")+" samples)"+
                 "\nAbsolute error "+(r.Str("unit")=="percent"?r.Str("error")+" percentage points":value(r.Num("error")))+
-                "    ·    "+(r.Yes("withinInterval")?"Inside":"Outside")+" "+value(r.Num("lower"))+" – "+value(r.Num("upper")));
+                "    ·    "+(r.Yes("withinInterval")?"Inside":"Outside")+" "+value(r.Num("lower"))+" – "+value(r.Num("upper")),
+                r.Yes("withinInterval")?Sea:Amber);
         }
     }
 
@@ -748,7 +754,7 @@ partial class Dashboard {
                 e.ContainsKey("before") && (e.Map("before").Str("peer")==id || e.Map("after").Str("peer")==id))
             .Select(e=>new {at=e.Num("observed"),text=ActivityChange(e,id),source=e.Str("source")});
         var incidents=snapshot.Rows("incidents").Where(e=>e.Str("uid")==id).ToArray();
-        var activity=changes.Concat(incidents.Select(e=>new {at=e.Num("opened"),text=e.Str("symptom"),source=e.Str("source")}))
+        var activity=changes.Concat(incidents.Select(e=>new {at=e.Num("opened"),text="Opened · "+e.Str("symptom"),source=e.Str("source")}))
             .Concat(incidents.Where(e=>e.Get("acknowledged")!=null)
                 .Select(e=>new {at=e.Num("acknowledged"),text="Acknowledged · "+e.Str("symptom"),source=e.Str("source")}))
             .Concat(incidents.Where(e=>e.Get("ended")!=null)
@@ -1041,8 +1047,9 @@ partial class Dashboard {
         var finding=incident.Map("finding");
         if(finding.Count>0) {
             var evidence=DetailPage(f,"First finding");
-            Fact(evidence,finding.Str("confidence"),finding.Str("candidate"));
-            Fact(evidence,"Evidence",finding.Str("basis")+"\n"+When(finding.Get("at")));
+            var confidence=finding.Str("confidence")=="Reported"?Blue:Amber;
+            Fact(evidence,finding.Str("confidence"),finding.Str("candidate"),confidence);
+            Fact(evidence,"Evidence",finding.Str("basis")+"\n"+When(finding.Get("at")),confidence);
             if(finding.Get("route")!=null) Fact(evidence,"Route",finding.Str("route"));
             if(finding.Get("contradiction")!=null) Fact(evidence,"Also observed",finding.Str("contradiction"));
             Fact(evidence,"Check",finding.Str("check"));

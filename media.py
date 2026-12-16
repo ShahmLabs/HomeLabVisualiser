@@ -559,6 +559,14 @@ def service_status(name):
     return control.startup_state(True) if name=="Everything" else control.startup_state()
 
 
+def connected_jellyfin(db,item):
+    binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
+    item["connection"] = connections.connection(db,Jellyfin,binding)
+    if item["connection"]["state"]!="Configured":
+        raise ValueError
+    jellyfin_live(db,item)
+
+
 def service_preview(db,request):
     if not isinstance(request,dict):
         raise ValueError("Choose a Windows service and action.")
@@ -582,11 +590,7 @@ def service_preview(db,request):
     if restart and name=="JellyfinServer":
         try:
             item = jellyfin_row()
-            binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
-            item["connection"] = connections.connection(db,Jellyfin,binding)
-            if item["connection"]["state"]!="Configured":
-                raise ValueError
-            jellyfin_live(db,item)
+            connected_jellyfin(db,item)
         except Exception:
             raise ValueError("Connect Jellyfin in Media apps to verify playback before restarting.") from None
         if item["playback"] or item["runtime"]!=item["stored"]:
@@ -620,12 +624,24 @@ def service_apply(db,approval):
                 try:
                     jellyfin = plan["name"]=="JellyfinServer"
                     item = jellyfin_row() if jellyfin else {}
-                    if not jellyfin or item["source"]==plan.get("source",item["source"]):
-                        state = service_status(plan["name"])
-                        service = next(r for r in state["rows"] if r.get("name")==plan["name"])
-                        if (service["state"]=="Running" and service["pid"] and service["pid"]!=plan["before"]
-                                and service["binding"]==plan["binding"]):
-                            outcome = "Verified"
+                    if jellyfin and plan["action"]=="restart":
+                        if item["source"]!=plan["source"]:
+                            break
+                        connected_jellyfin(db,item)
+                        if item["connection"]["version"]!=plan["connectionVersion"] or item["runtime"]!=item["stored"]:
+                            break
+                    state = service_status(plan["name"])
+                    service = next(r for r in state["rows"] if r.get("name")==plan["name"])
+                    if service["binding"]!=plan["binding"]:
+                        break
+                    if service["state"]=="Running" and service["pid"] and service["pid"]!=plan["before"]:
+                        if plan["name"]=="Everything":
+                            # A service can report Running and immediately exit during initialization.
+                            time.sleep(1)
+                            second = service_status(plan["name"])
+                            if service!=next(r for r in second["rows"] if r.get("name")==plan["name"]):
+                                break
+                        outcome = "Verified"
                         break
                 except Exception:
                     pass

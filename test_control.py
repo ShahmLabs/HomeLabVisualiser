@@ -2774,6 +2774,24 @@ class NativeMediaRequest(unittest.TestCase):
                 media.service_apply(db,approval)
             write.assert_called_once()
 
+    def test_jellyfin_restart_rechecks_authenticated_preferences_after_start(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        control.initialize(db)
+        service = dict(name="JellyfinServer",state="Running",pid=123,binding="build")
+        item = dict(source="source",binding={},stored={},runtime={},playback=0)
+        def restart(*args):
+            service.update(pid=124)
+            item.update(runtime={"MinResumePct":5})
+        with patch.object(control,"startup_state",return_value=dict(rows=[service],jellyfinBroker=True)), \
+                patch.object(control,"write_machine",side_effect=restart) as write, \
+                patch.object(media,"jellyfin_row",return_value=item), patch.object(media,"jellyfin_live") as live, \
+                patch.object(connections,"connection",return_value=dict(state="Configured",version=4)):
+            approval = media.service_preview(db,{"action":"restart"})
+            self.assertEqual(media.service_apply(db,approval)["outcome"],"Recovery required")
+            self.assertEqual(live.call_count,3)
+            write.assert_called_once()
+
     def test_jellyfin_start_needs_both_windows_and_public_server_verification(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

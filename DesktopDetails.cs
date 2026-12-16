@@ -323,7 +323,7 @@ partial class Dashboard {
         foreach(string uid in ids) {
             var process=owners.Map(uid);
             var counts=process.Map("sockets");
-            int i=list.Rows.Add(ComponentName(process)+"  ·  "+process.Str("pid"),counts.Str("Established"),
+            int i=list.Rows.Add(ComponentName(process),counts.Str("Established"),
                 counts.Str("loopback","0"),counts.Str("CloseWait","0"),counts.Str("Listen","0"));
             list.Rows[i].Tag=uid;
             list.Rows[i].Cells[0].ToolTipText="Double-click or press Enter to locate this process in the topology.";

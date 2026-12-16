@@ -1097,6 +1097,7 @@ def read(db, docker, snapshot, variables_only=False):
         index.update(session=report.get("session"),sessionAt=report.get("observed"),collectorComparison=report.get("collectorComparison",{}))
         result = environment(snapshot,index,managed_environment(db,containers) if containers else None)
         sources = {s["uid"] for s in result["files"]}
-        result["deployment"] = [item for item in compose.source_layers(containers or []) if item["uid"] in sources]
+        result["mappedFiles"] = {}
+        result["deployment"] = [item for item in compose.source_layers(containers or [],result["mappedFiles"]) if item["uid"] in sources]
         return result
     return index

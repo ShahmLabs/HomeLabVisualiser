@@ -231,8 +231,7 @@ partial class Dashboard {
             var table=active();
             return table==null || table.CurrentRow==null?null:table.CurrentRow.Cells[2].Tag as string;
         };
-        edit.Click+=delegate {
-            string path=selectedPath();
+        Action<string> openFile=delegate(string path) {
             if(training || disconnected || !Fresh("Docker") || !EditableSource(path)) {
                 form.Controls["Context"].Text="Refresh Docker and check the selected file."; return;
             }
@@ -242,6 +241,7 @@ partial class Dashboard {
                 form.Controls["Context"].Text="Refresh after saving. File changes do not restart containers.";
             } catch(System.ComponentModel.Win32Exception) { form.Controls["Context"].Text="Could not open the file in Notepad."; }
         };
+        edit.Click+=delegate { openFile(selectedPath()); };
         Action navigate=delegate {
             var table=active();
             if(table==null || table.CurrentRow==null) return;
@@ -278,7 +278,8 @@ partial class Dashboard {
                 if(table.CurrentRow!=null) table.CurrentRow.Selected=true;
             };
         }
-        if(deployment.Length>0) DeploymentMap(form,deployment,navigate,owner);
+        if(deployment.Length>0) DeploymentMap(form,deployment,navigate,owner,
+            training || state=="Stale"?new Obj():inventory.Map("mappedFiles"),openFile);
         if(!training && state!="Stale") {
             EventHandler updateEdit=delegate { edit.Visible=EditableSource(selectedPath()); };
             foreach(var table in form.Controls.OfType<Table>()) {
@@ -312,7 +313,7 @@ partial class Dashboard {
         };
         return form;
     }
-    void DeploymentMap(Form form,Obj[] owners,Action navigate,string ownerId) {
+    void DeploymentMap(Form form,Obj[] owners,Action navigate,string ownerId,Obj mappedFiles,Action<string> openFile) {
         var table=DetailPage(form,"Deployment map","Container","First change","Docker files","Map files","Result");
         table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
         var compare=Command(form,"Compare layers",188,463,155);
@@ -351,6 +352,11 @@ partial class Dashboard {
                         if(layer.Str("status")!="Same path") table.Rows[i].Cells[4].Style.ForeColor=Amber;
                         table.Rows[i].Cells[2].ToolTipText=docker.Str("name")+"\n"+docker.Str("fileId");
                         table.Rows[i].Cells[3].ToolTipText=mapped.Str("name")+"\n"+mapped.Str("fileId");
+                        string path=mappedFiles.Str(mapped.Str("fileId"));
+                        if(EditableSource(path)) table.Rows[i].Cells[3]=new DataGridViewLinkCell {
+                            Value=mapped.Str("name"),Tag=path,LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,
+                            ToolTipText="Edit the deployment file in Notepad\n"+path
+                        };
                     }
                 }
             }
@@ -378,11 +384,21 @@ partial class Dashboard {
         compare.Click+=delegate { toggle(); };
         table.VisibleChanged+=delegate { compare.Visible=table.Visible && !scoped; update(); };
         table.CurrentCellChanged+=delegate { update(); };
+        table.CellContentClick+=delegate(object sender,DataGridViewCellEventArgs e) {
+            if(e.RowIndex>=0 && e.ColumnIndex==3 && table[3,e.RowIndex] is DataGridViewLinkCell)
+                openFile((string)table[3,e.RowIndex].Tag);
+        };
         table.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
-            if(e.RowIndex>=0) { if(selected=="") toggle(); else navigate(); }
+            if(e.RowIndex>=0 && !(e.ColumnIndex==3 && table[3,e.RowIndex] is DataGridViewLinkCell)) {
+                if(selected=="") toggle(); else navigate();
+            }
         };
         table.KeyDown+=delegate(object sender,KeyEventArgs e) {
-            if(e.KeyCode==Keys.Enter) { e.SuppressKeyPress=true; if(selected=="") toggle(); else navigate(); }
+            if(e.KeyCode!=Keys.Enter) return;
+            e.SuppressKeyPress=true;
+            if(table.CurrentCell is DataGridViewLinkCell) openFile((string)table.CurrentCell.Tag);
+            else if(selected=="") toggle();
+            else navigate();
         };
     }
     void EnvironmentFiles() {

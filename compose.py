@@ -146,7 +146,7 @@ def external_override(row, paths):
                 ("ollama-dynamic-router","ollama-cpu","/ollama-cpu","health.ollama-cpu.yaml")))
 
 
-def source_layers(rows):
+def source_layers(rows, mapped_files=None):
     """Compare ordered references only. Never open an extra file or infer deployment from a map."""
     projects = deployment_map()
     observed = time.time()
@@ -178,6 +178,8 @@ def source_layers(rows):
                         layer["docker"] = file_identity(paths[i])
                     if i<len(mapped):
                         layer["mapped"] = file_identity(mapped[i])
+                        if mapped_files is not None and "name" in layer["mapped"]:
+                            mapped_files[layer["mapped"]["fileId"]] = str(mapped[i])
                     layer["status"] = ("Map only" if i>=len(paths) else "Docker only" if i>=len(mapped) else
                                        "Same path" if paths[i]==mapped[i] else "Different")
                     owner["layers"].append(layer)

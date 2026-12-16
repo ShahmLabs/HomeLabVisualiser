@@ -74,7 +74,8 @@ def windows():
                                                      history=_update_history,python=sys.executable))))
     _update_history = rows.get('updateWatch',{}).get('packageHistory',{})
     resources = rows["resources"]
-    if resources.pop("awake",False):
+    # SM_SHUTTINGDOWN is set while Windows tears down the user session.
+    if resources.pop("awake",False) and not ctypes.windll.user32.GetSystemMetrics(0x2000):
         try:
             fields = "utilization.gpu,temperature.gpu,memory.used,power.draw,utilization.memory,pstate"
             values = run(r"C:\Windows\System32\nvidia-smi.exe","--query-gpu="+fields,

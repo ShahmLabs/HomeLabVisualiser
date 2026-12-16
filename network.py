@@ -183,7 +183,7 @@ def ttl_patch(text, digest, uid, ttl, *, include_bytes=False):
         patch="".join(difflib.unified_diff(lines,changed,"a/Corefile","b/Corefile",n=1)))
 
 
-def local_dns_answer(template, protocol):
+def local_dns_answer(template, protocol, *, loopback_port=None):
     """Check one authoritative A answer on this host only, without using the system resolver."""
     address = template["address"]
     labels = ("hv-check." + template["name"][2:]).split(".")
@@ -196,8 +196,9 @@ def local_dns_answer(template, protocol):
     tcp = protocol=="TCP"
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM) as sock:
         sock.settimeout(0.6)
-        sock.bind((address,0))
-        sock.connect((address,53))
+        host = address if loopback_port is None else "127.0.0.1"
+        sock.bind((host,0))
+        sock.connect((host,53 if loopback_port is None else loopback_port))
         if tcp:
             deadline = time.monotonic()+0.6
             def read(size):

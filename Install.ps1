@@ -41,8 +41,14 @@ $python = (Get-Command python.exe).Source
 $pythonw = Join-Path (Split-Path $python) 'pythonw.exe'
 if (!(Test-Path -LiteralPath $pythonw)) { throw 'Python for Windows with pythonw.exe is required.' }
 if (!(Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) { throw 'PowerShell 7 is required.' }
-& $python -I -c 'import sys; sys.exit(sys.version_info < (3, 13))'
-if ($LASTEXITCODE) { throw 'Python 3.13 or later is required.' }
+$check = [Diagnostics.ProcessStartInfo]::new($python, '-I -c "import sys; sys.exit(sys.version_info < (3, 13))"')
+$check.UseShellExecute = $false
+$check.CreateNoWindow = $true
+$versionCheck = [Diagnostics.Process]::Start($check)
+try {
+    $versionCheck.WaitForExit()
+    if ($versionCheck.ExitCode) { throw 'Python 3.13 or later is required.' }
+} finally { $versionCheck.Dispose() }
 
 $programs = if ($Portable) { $root } else { [Environment]::GetFolderPath('Programs') }
 $shortcut = Join-Path $programs 'Homelab Visualizer.lnk'

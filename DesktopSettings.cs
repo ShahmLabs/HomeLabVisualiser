@@ -45,7 +45,7 @@ partial class Dashboard {
         return ServiceName(field.Str("owner"));
     }
     void SettingOwners(Obj[] entries) {
-        Columns("By owner","Owner","Fields","Settings","Access","Review");
+        Columns("By owner","Owner","Fields","Scopes","Access","Review");
         grid.Columns[0].FillWeight=150; grid.Columns[1].FillWeight=50;
         grid.Columns[2].FillWeight=205; grid.Columns[3].MinimumWidth=D(154); grid.Columns[4].FillWeight=110;
         var groups=entries.GroupBy(SettingOwner).Where(g=>g.Key=="latency" || g.Any(n=>n.Str("status")!="Default"))

@@ -151,6 +151,8 @@ partial class Dashboard : Form {
             if(column=="Access" && Regex.IsMatch(value,@"^(\d+ (editable|controls?|preview|edit · \d+ preview)|stage \d+ keys?|app · \d+ px)$")) return Blue;
             if(column=="Staged" && Regex.IsMatch(value,@"^\d+ keys?$")) return Blue;
             if(column=="Queue") return value.EndsWith("· review")?Amber:value=="0"?Hint:Blue;
+            if(column=="Scopes") return Blue;
+            if(column=="Review" && value=="outside scan folders") return Amber;
             if(column=="Review" && value.All(Char.IsDigit)) return value=="0"?Hint:Amber;
             if(column=="When" && (value=="next boot" || value.StartsWith("sign-in"))) return Blue;
             if(column=="Event") {
@@ -159,6 +161,7 @@ partial class Dashboard : Form {
             }
             if((column=="Policy" || column=="Evidence") && value.Contains(" · excluded")) return Hint;
             if(column=="Status" && value.StartsWith("open  ·")) return Amber;
+            if(column=="State" && value.StartsWith("cached · ")) return Hint;
             if(column=="State" && value.EndsWith("· slow i/o")) return Amber;
             if(column=="Exit code") return value=="0"?Sea:Amber;
             if(column=="Result" || column=="Last result" || column=="Task result" || column=="Last task result" || column=="Scheduler result" || column=="Result code") {
@@ -181,6 +184,10 @@ partial class Dashboard : Form {
                     if(value.StartsWith("no probe") || value.StartsWith("no docker health probe")) return Amber;
                     switch(value) {
                         case "candidate": case "partial": return Amber;
+                        case "health check": case "application": case "compose limits": case "ram alert": case "release limits":
+                        case "kuma collector": case "monitoring": case "failed downloads": case "imports": case "history":
+                        case "queue": case "resources": case "resume": case "library": case "rss": case "photoprism options":
+                        case "daily updates": return Blue;
                         case "overridden": return Hint;
                         case "highest observed": case "catalog and residency apis responded": return Sea;
                         case "docker and deployment map": case "docker and image defaults": case "docker inspect":
@@ -239,7 +246,7 @@ partial class Dashboard : Form {
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
                         case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
-                        case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
                         case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
                         case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
@@ -2106,6 +2113,7 @@ partial class Dashboard : Form {
         string source=owners.Str(id);
         if(!Fresh(source)) return "Stale";
         string state=n.Str("state",n.Str("health","—"));
+        if(source=="Network" && state=="Listen") state="Listening";
         return source=="Network" && Sources.Map(source).Yes("reused")?"Cached · "+state:state;
     }
     static string Val(object v) {
@@ -2205,7 +2213,7 @@ partial class Dashboard : Form {
             string key=n.Str("key"),adapter=n.Str("adapter"),owner=n.Str("owner");
             if(adapter=="windows" || adapter=="path") owner+=" · "+n.Str("scope");
             if(adapter=="compose") owner=ServiceName(owner.Split('/').Last())+" · Compose";
-            if(adapter=="ram") owner=ServiceName(owner);
+            if(adapter=="ram" || adapter=="config" || adapter=="restart" || adapter=="ollama") owner=ServiceName(owner);
             if(variableOwner!="" && variableOwner!="startup") owner=adapter=="ram"?"RAM alert":n.Str("scope");
             if(adapter=="media" && variableOwner=="") owner=AppName(owner);
             string field=adapter=="windows"?"stored":n.ContainsKey("effective")?"effective":n.ContainsKey("stored")?"stored":"";

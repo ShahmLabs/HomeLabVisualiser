@@ -34,6 +34,18 @@ partial class Dashboard {
         return Sources.Map("Events").Map("runs").Rows(node.Str("name"))
             .FirstOrDefault(r=>r.Str("correlation")==node.Str("correlation"));
     }
+    static string UpdatePolicy(string mode) {
+        int suffix=mode.IndexOf(" · ",StringComparison.Ordinal);
+        if(suffix>0) return UpdatePolicy(mode.Substring(0,suffix))+mode.Substring(suffix);
+        switch(mode) {
+            case "AutomaticRequestedNotEnabled": return "Auto updates off";
+            case "CustomSourcePending": return "Source pending";
+            case "CustomUpstream": return "Custom upstream";
+            case "ManualRegistry": return "Manual registry";
+            case "LocalSource": return "Local source";
+            default: return Words(mode);
+        }
+    }
     static string SchedulerResult(Obj task,bool details=false) {
         string raw=task.Str("lastResult","—"),label;
         switch(raw) {
@@ -52,12 +64,14 @@ partial class Dashboard {
             case "0x80040154": label="Unregistered"; break;
             case "0x80040111": label="COM unavailable"; break;
             case "0x800710E0": label="Refused"; break;
+            case "0x8007042B": label="Process terminated"; break;
+            case "0x8007045B": label="Shutting down"; break;
             default:
                 uint code;
                 if(!raw.StartsWith("0x") || !UInt32.TryParse(raw.Substring(2),System.Globalization.NumberStyles.HexNumber,
                         System.Globalization.CultureInfo.InvariantCulture,out code)) return raw;
                 label=code<=255?"Exit "+code:"Other result";
-                if(!details && code>255) return raw;
+                if(!details && code>255) return "Code "+raw;
                 if(details && (code & 0xffff0000)==0x80070000)
                     label=new System.ComponentModel.Win32Exception((int)(code & 65535)).Message;
                 break;
@@ -258,7 +272,7 @@ partial class Dashboard {
                 Row("busy/"+n.Str("name"),n,DisplayName(n.Str("name")),n.Str("state"),"Busy task",stamp);
             }
             foreach(var n in extra.Rows("rows")) Row("policy/"+n.Str("name"),n,nodes.ContainsKey(n.Str("uid"))?ComponentName(nodes.Map(n.Str("uid"))):n.Str("name"),
-                Sentence(n.Str("state")),Words(n.Str("policy")),stamp);
+                Sentence(n.Str("state")),UpdatePolicy(n.Str("policy")),stamp);
             return;
         }
         bool updates=Board=="WUD updates";
@@ -333,7 +347,7 @@ partial class Dashboard {
                     docker=Sentence(nodes.Map(match.Str("b")).Str("health","running"));
                     if(match.Yes("startedAfterReport") && (docker=="Running" || docker=="Healthy")) docker="Started later";
                 }
-                Row(p.id,n,name,state,Words(n.Str("policy","—")),docker,Fresh("WUD")?n.Str("apiUpdate","—"):"Stale");
+                Row(p.id,n,name,state,UpdatePolicy(n.Str("policy","—")),docker,Fresh("WUD")?n.Str("apiUpdate","—"):"Stale");
             } else if(Board=="Scripts" && kind=="script") {
                 string analysis=n.Str("analysis","—").Replace("VBScript literal paths","VBScript paths").Replace("Outside allowed roots","Outside scope");
                 Row(p.id,n,name,Fresh(source)?analysis:"Stale",n.Str("directTasks","—"),n.Str("mentionedBy","—"),
@@ -365,7 +379,7 @@ partial class Dashboard {
                 var prefs=checks.Map("preferences");
                 string access=checks.Yes("privileged")?"Privileged":checks.Yes("dockerSocket")?"Socket":
                     checks.Get("privileged")==null?"—":"2 clear";
-                string config=prefs.Num("differs")>0?"Drift":prefs.Num("matches")>0?prefs.Str("matches")+" match":"—";
+                string config=prefs.Num("differs")>0?"Drift":prefs.Num("matches")>0?prefs.Str("matches")+(prefs.Num("matches")==1?" match":" matches"):"—";
                 var backup=ServiceCheck(checks,"backup");
                 var sql=ServiceCheck(checks,"sqlPair");
                 string copy=backup.Count>0?backup.Str("status"):sql.Count>0?"SQL "+sql.Str("status"):"—";
@@ -539,7 +553,7 @@ partial class Dashboard {
             "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","quantization","device","context",
             "transition","workloads","availability","training","availableForBrief","residency","gates",
             "policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
-            if(n.Get(key)!=null) add(LabelFor(key),Val(n.Get(key)));
+            if(n.Get(key)!=null) add(key=="runLevel"?"Run level":LabelFor(key),key=="policy"?UpdatePolicy(n.Str(key)):Val(n.Get(key)));
         if(n.Get("allocatedVRAM")!=null) add("Allocated VRAM",Capacity(n.Get("allocatedVRAM")));
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var source=Sources.Map("Events");

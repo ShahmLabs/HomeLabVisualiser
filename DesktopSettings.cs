@@ -2740,7 +2740,7 @@ partial class Dashboard {
             }
             draft["target"]=r.id; draft["version"]=n.Get("version")??0; draft["source"]=n.Str("source");
             if(n.ContainsKey("trackingVersion")) draft["trackingVersion"]=n.Get("trackingVersion");
-            impact="Local staging only. No file or running container changes. WUD · "+Words(n.Str("policy"))+" · "+n.Str("baseline");
+            impact="Local staging only. No file or running container changes. WUD · "+UpdatePolicy(n.Str("policy"))+" · "+n.Str("baseline");
             if(r.id=="compose/wud/wud") {
                 caption="WUD · Registry limits";
                 impact="Local draft only. More simultaneous requests can trigger rate limits. Update schedules and triggers stay unchanged.";
@@ -4127,7 +4127,7 @@ partial class Dashboard {
                     }
                 }
                 Fact(owner,"Target",report.Str("target"));
-                Fact(owner,"Policy",Words(report.Str("policy"))+"    ·    "+report.Str("baseline"));
+                Fact(owner,"Policy",UpdatePolicy(report.Str("policy"))+"    ·    "+report.Str("baseline"));
                 if(history.Count>0) Fact(owner,"Earlier hash match",EarlierFields(history));
                 Fact(owner,"Earlier snapshot",history.Str("snapshot"));
                 Fact(owner,"Maintenance",last.Count==0?"No recent review":When(last.Get("checked"))+"    ·    "+last.Str("busy")+
@@ -4778,7 +4778,7 @@ partial class Dashboard {
             changes.Columns[0].FillWeight=200;
             foreach(var item in plan.ContainsKey("changes")?plan.Rows("changes"):new[]{plan}) {
                 string service=item.Str("target").Substring(8);
-                Fact(exact,service,Words(item.Str("policy"))+"    ·    "+item.Str("baseline")+"\n"+item.Str("fileChain"));
+                Fact(exact,service,UpdatePolicy(item.Str("policy"))+"    ·    "+item.Str("baseline")+"\n"+item.Str("fileChain"));
                 int count=changes.RowCount;
                 foreach(string key in item.Map("before").Keys.Union(item.Map("after").Keys)) {
                     string oldValue=item.Map("before").Str(key,"Inherit"),newValue=item.Map("after").Str(key,"Inherit");

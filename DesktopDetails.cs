@@ -1916,7 +1916,7 @@ partial class Dashboard {
                 else add("Exact name",data.Str("name"));
                 if(component) add("Observed",When(Sources.Map(source).Get("observed")));
                 foreach(string key in new[]{"image","address","port","protocol","mapping","restartPolicy","oomKilled","privileged","path","publisher","description"})
-                    if(data.Get(key)!=null) add(LabelFor(key),Val(data.Get(key)));
+                    if(data.Get(key)!=null) add(LabelFor(key),key=="restartPolicy"?PolicyName(data.Str(key)):Val(data.Get(key)));
                 if(kind=="container" && Fresh("Stats")) {
                     var sample=Stats.Map("samples").Map(id);
                     add("Processes",sample.Str("pids"));

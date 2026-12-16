@@ -95,17 +95,62 @@ partial class Dashboard : Form {
 
         public static Color ValueColor(string column,string text) {
             string value=(text??"").Trim().ToLowerInvariant();
-            if(column=="Result" || column=="Last result" || column=="Task result" || column=="Scheduler result") {
+            if(value=="—" || value=="not applicable") return Hint;
+            if(value=="" || value.Length>160) return Color.Empty;
+            if(column=="Relationship") {
+                if(value.StartsWith("←")) return Blue;
+                if(value.StartsWith("→")) return Sea;
+                if(value.StartsWith("↔")) return Amber;
+            }
+            if(column=="Running" || column=="Readiness" || column=="Passed / total") {
+                string[] counts=value.Split('/');
+                int passed,total;
+                if(counts.Length==2 && Int32.TryParse(counts[0],out passed) && Int32.TryParse(counts[1],out total))
+                    return total==0?Hint:passed==total?Sea:Amber;
+            }
+            if(column=="Config" && Regex.IsMatch(value,@"^\d+ match(es)?$")) return Sea;
+            if(column=="Access" && Regex.IsMatch(value,@"^(\d+ (editable|controls?|preview|edit · \d+ preview)|stage \d+ keys?|app · \d+ px)$")) return Blue;
+            if(column=="Staged" && Regex.IsMatch(value,@"^\d+ keys?$")) return Blue;
+            if(column=="Queue") return value.EndsWith("· review")?Amber:value=="0"?Hint:Blue;
+            if(column=="Review" && value.All(Char.IsDigit)) return value=="0"?Hint:Amber;
+            if(column=="When" && (value=="next boot" || value.StartsWith("sign-in"))) return Blue;
+            if(column=="Event") {
+                if(value.StartsWith("enabled ") || value.StartsWith("disabled ")) return value.StartsWith("enabled ")?Blue:Hint;
+                value=Regex.Replace(value,@"\s+×\d+$","");
+            }
+            if((column=="Policy" || column=="Evidence") && value.Contains(" · excluded")) return Hint;
+            if(column=="Status" && value.StartsWith("open  ·")) return Amber;
+            if(column=="State" && value.EndsWith("· slow i/o")) return Amber;
+            if(column=="Exit code") return value=="0"?Sea:Amber;
+            if(column=="Result" || column=="Last result" || column=="Task result" || column=="Last task result" || column=="Scheduler result" || column=="Result code") {
                 int suffix=value.IndexOf("    ·",StringComparison.Ordinal);
                 if(suffix>0) value=value.Substring(0,suffix);
-                if(value=="0") return Sea;
+                if(value=="0" || value=="0x00000000") return Sea;
+                if(value.StartsWith("code 0x",StringComparison.Ordinal)) value=value.Substring(5);
                 if(value.StartsWith("0x8007",StringComparison.Ordinal)) return Color.FromArgb(255,132,132);
+                if(value.StartsWith("0x",StringComparison.Ordinal)) return Amber;
                 if(value.StartsWith("exit ",StringComparison.Ordinal) && value!="exit 0") return Amber;
             }
             Color color;
             switch(column.ToLowerInvariant()) {
-                case "scope": case "source": case "owner / scope":
+                case "kind": case "component type":
+                    return value=="unknown"?Hint:Blue;
+                case "default in": case "default out":
+                    return value=="block"?Blue:value=="allow"?Sea:Hint;
+                case "scope": case "source": case "owner / scope": case "basis": case "evidence": case "collector":
+                    if(value.EndsWith("· stale") || value.StartsWith("wud wait in ")) return Amber;
+                    if(value.StartsWith("no probe") || value.StartsWith("no docker health probe")) return Amber;
                     switch(value) {
+                        case "observed": case "0 unresolved attempts": case "kuma heartbeat · up": case "docker probe · healthy":
+                        case "http responder online": case "no issues reported": case "read access at check": return Sea;
+                        case "busy task": case "auto updates off": case "source pending": case "no matching policy": return Amber;
+                        case "0 active": case "standard user · no elevation": return Hint;
+                        case "docker desktop settings": case "wsl registration": case "manual registry": case "custom upstream": case "native aio":
+                        case "inferred": case "mixed": case "differs": case "empty entry": case "session only": case "collector only": case "all local addresses": return Amber;
+                        case "configured": case "current": case "matches": case "effective": case "watcher on": return Sea;
+                        case "both absent": case "default": case "stale": case "inherited": return Hint;
+                        case "tailscale": case "cached": case "stored": case "loopback": case "specific address":
+                        case "probe process": case ".env candidate": case "env file": case "image key": case "saved stack":
                         case "user": case "session": case "windows": case "local": case "broker":
                         case "kuma": case "dns": case "network": case "proxy": color=Blue; break;
                         case "machine": case "system": case "docker": case "compose": case "awac": case "ollama":
@@ -114,6 +159,9 @@ partial class Dashboard : Form {
                         default: return Color.Empty;
                     }
                     break;
+                case "binding": case "trigger": case "run level": case "recorded result": case "restart policy": case "recovery":
+                case "privileged mode": case "windows disk health": case "color vision accessibility":
+                case "event": case "change": case "analysis": case "policy": case "saved file": case "startup": case "review":
                 case "docker health": case "settings": case "db startup": case "firewall": case "backup": case "config": case "integrity": case "connection": case "local access":
                 case "service state": case "worker": case "sonarr log": case "task result": case "task state":
                 case "effective": case "tracking status": case "last check": case "finding": case "verification":
@@ -123,14 +171,33 @@ partial class Dashboard : Form {
                 case "state": case "status": case "last result": case "stored": case "desired":
                 case "new session": case "probe": case "docker now": case "wud update": case "health":
                     switch(value) {
+                        case "previous image matched": case "job reported sha256 match": case "maintenance verified by sync log":
+                        case "matched at observation": case "api ok": case "http ok": case "probe healthy": case "within validity dates": case "online":
+                        case "upstream unchanged": case "matches v19 baseline": case "map matches": case "matches stack":
+                        case "configured": case "ready flag set": case "run complete": case "adopted": case "saved": case "readable":
                         case "scan completed": case "reported up": case "sql passed": case "verified": case "recovered":
                         case "connected": case "present": case "protected": case "2 clear": case "scheduler completed":
                         case "ready": case "healthy": case "passed": case "up": case "enabled":
                         case "exit 0": case "ok": case "on": case "true": case "yes": color=Sea; break;
                         case "matches": case "matches file": case "matches image": case "matched": case "current":
                         case "action returned zero": case "target matched": case "restored": case "clear": case "resolved": color=Sea; break;
+                        case "added": case "created": case "started": case "restarted": case "resumed": case "renamed": case "installed": case "resident": case "referenced":
+                        case "automatic": case "delayed auto": case "manual": case "boot": case "system": case "reported": case "saved override":
+                        case "manual registry": case "custom upstream": case "native aio": case "local source": case "started later":
+                        case "always": case "unless stopped": case "on failure": case "limited": case "docker health probe": case "independent endpoint check":
+                        case "scan started":
+                        case "time trigger": case "user launch": case "action started": case "action finished":
+                        case "powershell ast": case "python ast": case "vbscript paths": case "editable": case "preview": case "edit draft":
+                        case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
+                        case "added at creation": case "project .env": case "candidate": case "busy":
                         case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
                         case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
+                        case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
+                        case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
+                        case "auto updates off": case "task definition changed": case "configuration changed": case "state changed": case "removed":
+                        case "inspect override →": case "duplicates": case "overridden": case "docker only": case "differs from stack": case "no probe": case "offline":
+                        case "missing or linked path": case "stream interrupted": case "checkpoint outside replay window": case "shutting down":
                         case "privileged": case "socket": case "open": case "blocked": case "unlinked": case "missing":
                         case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
                         case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
@@ -139,8 +206,12 @@ partial class Dashboard : Form {
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
                         case "no sample": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
+                        case "never": case "inherit": case "inherited": case "unchanged": case "not compared": case "no draft": case "untracked":
+                        case "name only": case "external": case "default": case "tracking only": case "track only": case "inspect only":
+                        case "no longer observed": case "skipped · recent scan": case "no deployment performed": case "evidence expired": case "unattached": case "not present": case "outside scope":
                         case "read only": case "disconnected": case "unset": case "inactive": case "exited": case "expired":
                         case "never run": case "stopped": case "paused": case "idle": case "stale": case "not in report": case "unlisted": case "none reported": case "absent": color=Hint; break;
+                        case "out of memory": case "registry check failed": case "check failed": case "probe unhealthy": case "process terminated":
                         case "unregistered": case "com unavailable": case "path missing": case "unsupported": case "already exists":
                         case "access denied": case "start failed": case "terminated": case "reported down": case "scan stale (>35 min)":
                         case "sql failed": case "action needs review": case "shared aliases": case "removal failed": case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
@@ -798,7 +869,7 @@ partial class Dashboard : Form {
             if(e.ColumnIndex==1) e.ToolTipText=Val(row.record.Get("observed"));
             if(e.ColumnIndex==2) e.ToolTipText=Val(row.record.Get("fileValues"));
             if(e.ColumnIndex==3) e.ToolTipText=Val(row.record.Get("desired"));
-            if(e.ColumnIndex==4) e.ToolTipText=Words(row.record.Str("policy"));
+            if(e.ColumnIndex==4) e.ToolTipText=UpdatePolicy(row.record.Str("policy"));
         };
         grid.CellValueNeeded+=delegate(object s, DataGridViewCellValueEventArgs e) {
             if(e.RowIndex<visible.Count && e.ColumnIndex<visible[e.RowIndex].cells.Length) e.Value=visible[e.RowIndex].cells[e.ColumnIndex];
@@ -2256,7 +2327,7 @@ partial class Dashboard : Form {
                 Row(p.Key,n,group.Count()==1?group.Key:ComposeName(p.Key),values==""?"—":values,
                     saved==0?"—":n.Items("fileDifferences").Length>0?"Differs":saved==n.Map("observed").Count?"Matches":"Partial",
                     n.Yes("sourceChanged")?"Review":count==0?"Inherit":count==1?"1 key":count+" keys",
-                    policy=="AutomaticRequestedNotEnabled"?"Auto off":policy=="CustomSourcePending"?"Source pending":Words(policy),
+                    UpdatePolicy(policy),
                     n.Str("trackingStatus",n.ContainsKey("uid")?"Track":"Unavailable"));
             }
         } else if(page=="Media apps") {

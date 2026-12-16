@@ -927,6 +927,7 @@ WUD_GUARD = r"\Custom - WUD - Scan Staleness Monitor"
 WUD_TASK = r"\Custom - WUD - Automatic Update Coordinator V19"
 WUD_WAITS = ("AWAC-Mobile-Web",SYNC_TASK[1:],HEVC_TASK[1:])
 WUD_STATES = {
+    "RegistryCheckFailed": "Registry check failed",
     "DigestChangedReview": "Digest changed",
     "ObservedSourceChanged": "Source changed",
     "UpstreamUnchanged": "Upstream unchanged",

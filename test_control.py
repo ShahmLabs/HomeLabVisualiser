@@ -1407,6 +1407,7 @@ class ComposeOverrides(unittest.TestCase):
         self.assertIs(result["checks"]["Probe interval"],True)
         self.assertIsNone(result["checks"]["Probe start period"])
         self.assertIs(result["checks"]["Probe retries"],False)
+        self.assertIn("Docker reports 2048 MiB for RAM and swap combined",result["reason"])
         for key in ("Compose hash","Published ports","Memory limits"):
             self.assertIsNone(result["checks"][key])
         self.assertNotIn("PRIVATE",json.dumps(result))

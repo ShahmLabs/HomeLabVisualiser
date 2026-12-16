@@ -270,6 +270,14 @@ def brief(snapshot, uid):
             f"{int(sockets.get('CloseWait',0))} in close wait, {int(sockets.get('UDP',0))} UDP bindings.",
             "Check process identity and shared service hosting. Socket counts alone cannot establish traffic volume or a fault.",
             "Network","resources",sockets["observed"])
+        if sockets.get("Established"):
+            bound = sum(int(i["established"]) for i in sockets.get("interfaces",[]))
+            add(f"TCP peers: {int(sockets.get('loopback',0))} loopback, {int(sockets.get('hostAddress',0))} host address, "
+                f"{int(sockets.get('globalAddress',0))} global, {int(sockets.get('linkLocal',0))} link-local, "
+                f"{int(sockets.get('otherAddress',0))} other. Local interface identified for {bound}. "
+                f"Linked services: {int(sockets.get('hostedServices',0))}.",
+                "Review Sockets for interface bindings. A shared process cannot attribute individual connections to one service.",
+                "Network","resources",sockets["observed"])
     if kind == "monitor" and key == "Kuma" and available:
         reason = node.get("failureReason")
         stamp = node.get("heartbeat")
@@ -425,6 +433,19 @@ def brief(snapshot, uid):
                 if parts:
                     add(", ".join(parts),check,key,"resources")
         if kind == "container" and key == "Docker" and available and node.get("state") == "running":
+            rates = sample.get("ioRates",{})
+            transfers = [f"{k} {rates[k]:.1f}" for k in ("receive","send","read","write")
+                         if type(rates.get(k)) in (int,float) and math.isfinite(rates[k]) and rates[k]>=0]
+            if transfers:
+                add("Container bytes/s: "+", ".join(transfers)+".",
+                    "Compare network and block I/O with workload timing. One interval cannot establish saturation.",
+                    "Stats","resources",rates.get("at"))
+            losses = [f"{k} {rates[k]}" for k in ("rxDropped","txDropped","rxErrors","txErrors")
+                      if type(rates.get(k)) is int and rates[k]>0]
+            if losses:
+                add("Container network changes in one interval: "+", ".join(losses)+".",
+                    "Compare dropped packets and errors with host counters and monitor latency before assigning a cause.",
+                    "Stats","resources",rates.get("at"))
             usage = [v for _, _, v in snapshot.get("trends", {}).get(uid, [])
                      if type(v) in (float, int) and math.isfinite(v) and v >= 0]
             cap = node.get("limits", {}).get("memory")
@@ -469,6 +490,16 @@ def brief(snapshot, uid):
     incidents = [i for i in snapshot["incidents"] if i["uid"] == uid]
     onset = max((i["opened"] for i in incidents if i["ended"] is None), default=None)
     if onset is not None:
+        leads = {"Container failure","Container restart alert","Container RAM alert","Container memory pressure",
+                 "Readiness timeout","Dependency failure"}
+        for incident in incidents:
+            finding = incident.get("finding",{})
+            candidate = finding.get("candidate")
+            if incident["ended"] is None and candidate in leads:
+                conflict = " Docker also reported a healthy probe at capture." if finding.get("contradiction") else ""
+                add(f"Open incident first finding: {candidate}.{conflict}",
+                    "Compare the original evidence with current checks. The first finding does not prove causation.",
+                    "Incident journal","health",finding.get("captured"))
         prior = max((i.get("priorOpenings",0) for i in incidents if i["ended"] is None),default=0)
         if type(prior) is int and 0 < prior <= 200:
             add(f"Prior openings for the same check in the 24 hours before onset: {prior}.",

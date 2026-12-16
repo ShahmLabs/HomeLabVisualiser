@@ -93,11 +93,15 @@ class BriefTests(unittest.TestCase):
             Proxy=dict(observed=now, nodes={"p":dict(kind="proxy")},
                        edges=[dict(a="p", b="c", relation="proxies to")]),
             Docker=dict(observed=now, nodes={"c":dict(kind="container", health="healthy", name="private")}, edges=[]))
-        self.snapshot["incidents"] = [dict(uid="m", opened=now, ended=None)]
+        finding = dict(candidate="Container RAM alert",basis="private",contradiction="private",captured=now-1)
+        self.snapshot["incidents"] = [dict(uid="m", opened=now, ended=None,finding=finding),
+                                      dict(uid="m", opened=now-30, ended=now-20,finding=dict(candidate="Dependency failure"))]
         self.snapshot["events"] = [dict(uid=uid, observed=now-offset, change="configuration changed")
                                    for uid,offset in [("m", 901), ("m", -1), ("c", 1), ("m", 42)]]
         context = ai.brief(self.snapshot, "m")
         self.assertIn("Possible target through a proxy. Docker probe healthy", str(context["facts"]))
+        self.assertIn("Container RAM alert. Docker also reported a healthy probe",str(context["facts"]))
+        self.assertNotIn("Dependency failure",str(context["facts"]))
         check = self.snapshot["sources"]["Kuma"]["nodes"]["m"]
         check.update(heartbeat=now,intervalSeconds=30,failureReason="HTTP 503")
         self.assertIn("HTTP 503",str(ai.brief(self.snapshot,"m")["facts"]))

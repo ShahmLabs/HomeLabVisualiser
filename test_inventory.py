@@ -2192,9 +2192,25 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             acknowledge(self.db, incident)
         monitor["status"] = 3
-        self.assertTrue(json.loads(scan(self.db, probes))["incidents"][0]["acknowledged"])
+        import server
+        from unittest.mock import patch
+        prior = scan(self.db, probes)
+        reviewed = json.loads(prior)["incidents"][0]
+        self.assertTrue(reviewed["acknowledged"])
+        with patch.object(server,"latest",prior), patch.object(server,"pending_reviews",{}):
+            server.review_incident(self.db,reviewed,undo=True)
+            self.assertIsNone(json.loads(server.latest)["incidents"][0]["acknowledged"])
+            server.publish(prior)
+            self.assertIsNone(json.loads(server.latest)["incidents"][0]["acknowledged"])
+            with self.assertRaises(ValueError):
+                acknowledge(self.db,reviewed,undo=True)
+            new = dict(incident,**acknowledge(self.db,incident))
+            with self.assertRaises(ValueError):
+                acknowledge(self.db,reviewed,undo=True)
         monitor["status"] = 1
         recovered = json.loads(scan(self.db, probes))
+        with self.assertRaises(ValueError):
+            acknowledge(self.db,new,undo=True)
         self.assertEqual(recovered["summaries"]["monitor:4"]["checks"], 2)
         self.assertEqual(recovered["summaries"]["monitor:4"]["passing"], 1)
         self.assertEqual(recovered["events"][0]["uid"], "monitor:4")

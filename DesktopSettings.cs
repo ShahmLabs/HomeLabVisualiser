@@ -380,6 +380,11 @@ partial class Dashboard {
         f.Controls.Add(button);
         return button;
     }
+    void ReviewIncident(Obj incident) {
+        if(incident.Get("ended")!=null || training) return;
+        var stamp=incident.Get("acknowledged");
+        Run(stamp==null?"acknowledge":"unacknowledge",new {id=incident.Get("id"),opened=incident.Get("opened"),acknowledged=stamp});
+    }
     bool backupBusy;
     async void Run(string path, object request) {
         if(path=="backups") {
@@ -388,12 +393,12 @@ partial class Dashboard {
         }
         int id=generation;
         primary.Enabled=secondary.Enabled=false;
-        var progress=BeginRead(path=="acknowledge"?
+        var progress=BeginRead(path=="unacknowledge"?"Removing acknowledgment…":path=="acknowledge"?
             "Recording incident acknowledgement…":request is Obj && ((Obj)request).Str("action")=="verify"?"Checking archive "+((Obj)request).Str("name")+"…":"Creating encrypted backup…");
         try {
             var result=await Api(path,request);
             if(id!=generation || IsDisposed) return;
-            if(path=="acknowledge") Reload(true);
+            if(path=="acknowledge" || path=="unacknowledge") Reload(true);
             else if(path=="backups") Navigate("Backups",ownerId:variableOwner,selectId:result.Str("name"));
         } catch(Exception ex) {
             if(id==generation && !IsDisposed) footer.Text=ex is ApiError?ex.Message:"Request failed. Refresh to verify the outcome.";
@@ -444,7 +449,7 @@ partial class Dashboard {
                 } else FocusMap(r.id);
                 break;
             case "Settings": Inspect(r); break;
-            case "Incidents": Run("acknowledge",new { id=r.record.Get("id"),opened=r.record.Get("opened") }); break;
+            case "Incidents": ReviewIncident(r.record); break;
             case "Inventory": FocusMap(r.id); break;
             case "Topology map": Inspect(r); break;
             case "Compose": BulkCompose(); break;

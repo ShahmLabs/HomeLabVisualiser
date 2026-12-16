@@ -2146,15 +2146,17 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
 
 
 @mcp.tool(annotations=WRITE)
-async def homelab_acknowledge(id: int, opened: float, ctx: Context) -> dict[str,Any]:
-    """Request confirmation to acknowledge one open incident. This does not resolve it."""
+async def homelab_acknowledge(id: int, opened: float, ctx: Context, undo: bool=False) -> dict[str,Any]:
+    """Acknowledge one open incident or use undo=true to remove its current acknowledgment. Neither resolves the incident."""
     incident = next((i for i in api("topology").get("incidents",[]) if i["id"]==id and i["opened"]==opened
-                     and not i.get("ended") and not i.get("acknowledged")),None)
+                     and not i.get("ended") and bool(i.get("acknowledged"))==undo),None)
     if not incident:
         raise ToolError("Refresh open incidents.")
-    if not await confirm(ctx,"Acknowledge this incident?",fields(incident,"id source name symptom opened")):
-        return {"acknowledged":False}
-    return fields(api("acknowledge",dict(id=id,opened=opened)),"acknowledged")
+    prompt = "Remove this acknowledgment?" if undo else "Acknowledge this incident?"
+    if not await confirm(ctx,prompt,fields(incident,"id source name symptom opened acknowledged")):
+        return {"acknowledged":incident["acknowledged"] if undo else False}
+    request = fields(incident,"id opened acknowledged")
+    return fields(api("unacknowledge" if undo else "acknowledge",request),"acknowledged")
 
 
 if __name__=="__main__":

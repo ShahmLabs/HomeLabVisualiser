@@ -440,8 +440,34 @@ def watch_docker():
         stopping.wait(15)
 
 
+incident_lock = threading.Lock()
+pending_reviews = {}
+
+
+def review_incident(db, request, *, undo=False):
+    with incident_lock:
+        result = acknowledge(db,request,undo=undo)
+        pending_reviews[request["id"],request["opened"]] = result["acknowledged"]
+        publish_locked(latest)
+        return result
+
+
 def publish(body):
+    with incident_lock:
+        publish_locked(body)
+        # A scan already in progress may have read the previous acknowledgment.
+        pending_reviews.clear()
+
+
+def publish_locked(body):
     global latest
+    if pending_reviews:
+        snapshot = json.loads(body)
+        for row in snapshot.get("incidents",[]):
+            key = row["id"],row["opened"]
+            if key in pending_reviews:
+                row["acknowledged"] = pending_reviews[key]
+        body = json.dumps(snapshot,separators=(",",":")).encode()
     latest = body
     # The notification carries no inventory or credentials. The client still authenticates every read.
     name = "Local\\HomelabData-"+hashlib.sha256(str(DATA).upper().encode()).hexdigest()[:24]
@@ -734,7 +760,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/assistant/preview", "/api/assistant/apply",
-                             "/api/acknowledge", "/api/stop", "/api/notes", "/api/views", "/api/profiles", "/api/verification",
+                             "/api/acknowledge", "/api/unacknowledge", "/api/stop", "/api/notes", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/syntax", "/api/deploy/profiles", "/api/deploy/preview", "/api/deploy/apply",
                              "/api/power/preview", "/api/power/apply",
@@ -947,8 +973,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = save_view(db, request)
                 elif self.path == "/api/profiles":
                     result = dict(profiles=save_profile(db,request))
-                elif self.path == "/api/acknowledge":
-                    result = acknowledge(db, request)
+                elif self.path in ("/api/acknowledge","/api/unacknowledge"):
+                    result = review_incident(db,request,undo=self.path=="/api/unacknowledge")
                 elif self.path.endswith("/preview"):
                     result = settings.preview(db, request)
                 else:

@@ -1249,8 +1249,8 @@ partial class Dashboard {
                 if(until>Now) show("Notifications","Check muted until "+When(until));
                 if(n.Get("acknowledged")!=null) show("Acknowledged",When(n.Get("acknowledged")));
                 if(n.Get("ended")!=null) show("Closed",When(n.Get("ended")));
-                if(n.Get("ended")==null && n.Get("acknowledged")==null)
-                    action("Acknowledge",132,()=>Run("acknowledge",new {id=n.Get("id"),opened=n.Get("opened")}));
+                if(n.Get("ended")==null)
+                    action(n.Get("acknowledged")==null?"Acknowledge":"Unacknowledge",152,()=>ReviewIncident(n));
                 IncidentEvidence(f,n,show,action);
                 if(n.Str("source")=="Connections" && id.StartsWith("connection/")) {
                     show("Scope","Local API access for this Windows account. The server key is managed separately.");

@@ -988,10 +988,22 @@ def incident_context(snapshot,db=None):
                 row["related"] = [other["id"] for other in members[:9] if other is not row][:8]
 
 
-def acknowledge(db, request):
+def acknowledge(db, request, *, undo=False):
     incident, opened = request.get("id"), request.get("opened")
     if type(incident) is not int or type(opened) not in (int, float) or not 0 < incident < 2**63:
         raise ValueError("Choose an open incident")
+    if undo:
+        stamp = request.get("acknowledged")
+        if type(stamp) not in (int,float):
+            raise ValueError("Choose an acknowledged incident")
+        with db:
+            result = db.execute("""DELETE FROM acknowledgments
+                WHERE incident=? AND opened=? AND acknowledged=? AND EXISTS
+                (SELECT 1 FROM incidents WHERE id=incident AND opened=acknowledgments.opened AND ended IS NULL)""",
+                (incident, opened, stamp))
+            if result.rowcount != 1:
+                raise ValueError("Incident closed or acknowledgment changed. Refresh and try again.")
+        return dict(acknowledged=None)
     now = time.time()
     with db:
         result = db.execute("""INSERT OR IGNORE INTO acknowledgments

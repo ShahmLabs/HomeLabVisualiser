@@ -2271,7 +2271,7 @@ partial class Dashboard : Form {
             (r!=null && r.record.ContainsKey("connection")?ConnectionAction(r.record):"Health & jobs"):
             page=="Verification" && r!=null && r.record.Str("source")=="Media" && r.id.Contains(":")?"Media apps":
             page=="Startup" || page=="Windows"?"Admin session":
-            page=="Inventory"?"Topology map":page=="Incidents"?"Acknowledge":page=="Backups"?"Check archive":
+            page=="Inventory"?"Topology map":page=="Incidents"?(r!=null && r.record.Get("acknowledged")!=null?"Unacknowledge":"Acknowledge"):page=="Backups"?"Check archive":
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"Manage ▾":page=="Monitors"?"Latency alert":"";
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="awac") {
             primary.Text="Inspect";
@@ -2304,7 +2304,7 @@ partial class Dashboard : Form {
             }
             Arrange();
         }
-        secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || (r.record.Get("ended")==null && r.record.Get("acknowledged")==null));
+        secondary.Enabled=page=="Overview" || page=="Windows" || page=="Startup" || r!=null && (page!="Incidents" || r.record.Get("ended")==null);
         if(page=="Containers") Arrange();
         if(page=="Backups") {
             secondary.Visible=secondary.Enabled;

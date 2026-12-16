@@ -1,4 +1,5 @@
 """Opt-in live rollback rehearsal. Only a new, disposable Docker project is modified."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import time
 
 import deployment
 import network
+import verification
 from discovery import DOCKER
 
 
@@ -82,6 +84,49 @@ def rehearse(root):
         compose("down","-v","--timeout","5")
 
 
+def postgres():
+    # Keep the trial database and its Unix socket inside this networkless container.
+    args = [DOCKER,"--context","desktop-linux"]
+    script = """
+set -eu
+initdb -D "$PGDATA" --auth-local=peer --auth-host=reject >/dev/null
+pg_ctl -w -s -o "-h '' -k /tmp" start
+psql -v ON_ERROR_STOP=1 -h /tmp -d postgres -c "CREATE TABLE rehearsal AS SELECT i,repeat(md5(i::text),32) FROM generate_series(1,80000) i"
+touch /tmp/ready
+sleep 360
+"""
+    cid = subprocess.check_output(args+["run","-d","--network=none","--pull=never","--read-only",
+        "--memory=768m","--cpus=1","--user","999:999","--cap-drop=ALL","--security-opt=no-new-privileges",
+        "--tmpfs","/tmp:size=16m,uid=999,gid=999","--tmpfs","/var/lib/postgresql:size=448m,uid=999,gid=999",
+        "--entrypoint","sh",deployment.POSTGRES19,"-c",script],text=True,timeout=20).strip()
+    try:
+        for _ in range(45):
+            if not subprocess.run(args+["exec",cid,"test","-f","/tmp/ready"],timeout=5).returncode:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Trial database did not become ready")
+        archive = subprocess.check_output(args+["exec",cid,"pg_basebackup","-h","/tmp","-D","-","-Ft",
+                                               "-X","fetch","--checkpoint=fast","--no-manifest"],timeout=80)
+    finally:
+        subprocess.run(args+["rm","-vf",cid],check=True,timeout=20)
+    require(len(archive)>96*1024**2,"Trial did not exceed the old recovery limit")
+    roots = {"pgdata":"/var/lib/postgresql"}
+    info,archive = verification.volume_archive(roots,archive=archive,postgres=True)
+    protected = verification.workload_crypt(archive,stack=True)
+    del archive
+    restored = verification.workload_crypt(protected,decrypt=True,stack=True)
+    require(hashlib.sha256(restored).hexdigest()==info["manifest"],"Backup digest changed")
+    verification.volume_archive(roots,archive=restored)
+    verification.postgres_startup(restored)
+    print("Verified isolated PostgreSQL startup and checksums",len(restored),"bytes")
+
+
 if __name__=="__main__":
-    with tempfile.TemporaryDirectory(prefix="hv-rollback-") as folder:
-        rehearse(Path(folder).resolve())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--postgres",action="store_true",help="Rehearse a disposable PostgreSQL 19 cluster above 96 MiB")
+    if parser.parse_args().postgres:
+        postgres()
+    else:
+        with tempfile.TemporaryDirectory(prefix="hv-rollback-") as folder:
+            rehearse(Path(folder).resolve())

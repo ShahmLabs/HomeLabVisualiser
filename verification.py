@@ -353,13 +353,13 @@ def check_archive_digest(path, expected):
 VOLUME_ARCHIVE = r"""
 import hashlib,io,json,os,shutil,signal,stat,sys,tarfile
 from pathlib import Path
-signal.alarm(35)
+signal.alarm(75)
 roots=json.loads(sys.argv[1])
 restore=sys.argv[2] not in ("save","seerr")
 persistent=sys.argv[2]=="restore"
 postgres=sys.argv[2]=="postgres"
 base=Path("/work") if restore else Path("/")
-limit=96*1024**2
+limit=192*1024**2
 files=total=count=0
 if restore:
     raw=sys.stdin.buffer.read(limit+1)
@@ -442,7 +442,7 @@ else:
 
 
 def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False,seerr_logs=False):
-    args = compose.isolated_checker()+["--cap-add=DAC_OVERRIDE"]
+    args = compose.isolated_checker(memory=1024)+["--cap-add=DAC_OVERRIDE"]
     if uid:
         args += ["--volumes-from",uid+":ro"]
     else:
@@ -452,7 +452,7 @@ def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False
             args += ["--mount",f"type=volume,volume-nocopy,src={destination}_{key},dst=/work/{key}"]
     args += [compose.CHECK_IMAGE,"python","-IB","-c",VOLUME_ARCHIVE,json.dumps(roots),
              ("seerr" if seerr_logs else "save") if uid else "restore" if destination else "postgres" if postgres else "check"]
-    run = subprocess.run(args,input=archive or b"",capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
+    run = subprocess.run(args,input=archive or b"",capture_output=True,timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode:
         raise ValueError("Volume check failed. Check size, file types and Docker availability.")
     if not uid and not postgres:
@@ -461,8 +461,8 @@ def volume_archive(roots,*,uid=None,archive=None,destination=None,postgres=False
         return
     header,_,data = run.stdout.partition(b"\n")
     files,size = map(int,header.split())
-    if not files or not data or len(data)>96*1024**2:
-        raise ValueError("The volumes are empty or exceed the 96 MiB archive limit.")
+    if not files or not data or len(data)>192*1024**2:
+        raise ValueError("The volumes are empty or exceed the 192 MiB archive limit.")
     return dict(files=files,bytes=size,manifest=hashlib.sha256(data).hexdigest()),data
 
 
@@ -496,7 +496,7 @@ for i in $(seq 1 60); do
 done
 exit 1
 """
-    args = compose.isolated_checker()+["--user","999:999","--tmpfs","/data:rw,noexec,nosuid,nodev,size=128m,uid=999,gid=999",
+    args = compose.isolated_checker()+["--user","999:999","--tmpfs","/data:rw,noexec,nosuid,nodev,size=256m,uid=999,gid=999",
                                       "--entrypoint","sh",REDIS_IMAGE,"-c",script]
     run = subprocess.run(args,input=rdb,capture_output=True,timeout=22,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode or run.stdout.strip()!=b"Verified":
@@ -540,7 +540,7 @@ wait "$pid" || true
 echo Verified
 """
     args = compose.isolated_checker()+["--user","1000:1000",
-        "--tmpfs","/app/config:rw,noexec,nosuid,nodev,size=128m,uid=1000,gid=1000",
+        "--tmpfs","/app/config:rw,noexec,nosuid,nodev,size=256m,uid=1000,gid=1000",
         "--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=32m,uid=1000,gid=1000",
         "--entrypoint","sh",seerr.LOCAL_IMAGE,"-ec",script]
     run = subprocess.run(args,input=archive,capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -567,7 +567,7 @@ pg_checksums --check -D "$PGDATA" >/dev/null
 echo Verified
 """
     args = compose.isolated_checker()+["--user","999:999","--tmpfs","/tmp:rw,noexec,nosuid,nodev,size=8m,uid=999,gid=999",
-            "--tmpfs","/var/lib/postgresql:rw,noexec,nosuid,nodev,size=192m,uid=999,gid=999",
+            "--tmpfs","/var/lib/postgresql:rw,noexec,nosuid,nodev,size=320m,uid=999,gid=999",
             "--entrypoint","sh",deployment.POSTGRES19,"-c",script]
     run = subprocess.run(args,input=archive,capture_output=True,timeout=45,creationflags=subprocess.CREATE_NO_WINDOW)
     if run.returncode or run.stdout.strip()!=b"Verified":
@@ -581,13 +581,13 @@ test "$(ls -A /var/lib/postgresql)" = 19
 test "$(ls -A /var/lib/postgresql/19)" = docker
 test -z "$(ls -A "$PGDATA/pg_tblspc")"
 IFS= read -r password
-PGPASSWORD="$password" timeout 55 pg_basebackup -w -h 127.0.0.1 -U postgres -D - -Ft -X fetch --checkpoint=fast --no-manifest | head -c 100663297
+PGPASSWORD="$password" timeout 55 pg_basebackup -w -h 127.0.0.1 -U postgres -D - -Ft -X fetch --checkpoint=fast --no-manifest | head -c 201326593
 """
     args = [deployment.DOCKER,"--context","desktop-linux","exec","-i","--user","999:999",cid,
             "bash","-eo","pipefail","-c",script]
     run = subprocess.run(args,input=password.encode()+b"\n",capture_output=True,timeout=65,creationflags=subprocess.CREATE_NO_WINDOW)
-    if run.returncode or not 0<len(run.stdout)<=96*1024**2:
-        raise ValueError("PostgreSQL online backup failed. Check credentials, replication access and the 96 MiB limit.")
+    if run.returncode or not 0<len(run.stdout)<=192*1024**2:
+        raise ValueError("PostgreSQL online backup failed. Check credentials, replication access and the 192 MiB limit.")
     return volume_archive(roots,archive=run.stdout,postgres=True)
 
 
@@ -606,7 +606,7 @@ def stack_snapshot(db,project,service):
             and spec.get("x-homelab-init")=="postgres" and list(roots.values())==["/var/lib/postgresql"]):
         target = f"HomelabVisualizer/{project}/{service}/{next(iter(roots))}"
         written,_ = deployment.postgres_credential(target)
-        return dict(info,online="pg_basebackup",credential=target,credentialVersion=written,maxBytes=96*1024**2),None
+        return dict(info,online="pg_basebackup",credential=target,credentialVersion=written,maxBytes=192*1024**2),None
     if row[4]!="exited" or deployment.cli("inspect","--type","container","--format",
             "{{.State.ExitCode}} {{.State.OOMKilled}}",cid)!="0 false":
         raise ValueError("Stop the service cleanly before backing up its volumes.")

@@ -769,11 +769,11 @@ POCKET_PROBE = ["node","-e",
     ".catch(()=>process.exit(1))"]
 
 
-def isolated_checker(*,create=False):
+def isolated_checker(*,create=False,memory=512):
     return [DOCKER,"--context","desktop-linux",*(["create"] if create else ["run","--rm"]),
                "-i","--pull=never","--network=none",
                "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--pids-limit=40",
-               "--memory=512m","--memory-swap=512m","--cpus=0.5","--log-driver=none",
+               f"--memory={memory}m",f"--memory-swap={memory}m","--cpus=0.5","--log-driver=none",
                "--tmpfs","/work:rw,noexec,nosuid,nodev,size=256m"]
 
 

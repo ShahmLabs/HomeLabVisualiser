@@ -1274,6 +1274,10 @@ def remember(adapter, approval):
             view["impact"] = ("Preserve local-ollama-cpu for future deployments. Original health file unverified. No restart."
                               if plan["after"]["cpuAlias"]=="Included" else
                               "Future deployments may break clients using local-ollama-cpu. Docker keeps the current alias.")
+        elif "kavitaAlias" in plan["after"]:
+            view["impact"] = ("Keep local-kavita on local-ai-network for future deployments. No live network change."
+                              if plan["after"]["kavitaAlias"]=="Included" else
+                              "Future deployments may break clients using local-kavita. Docker keeps the current alias.")
         elif "flareAlias" in plan["after"]:
             view["impact"] = ("Keep local-flaresolverr on local-ai-network for future deployments. No live network change."
                               if plan["after"]["flareAlias"]=="Included" else
@@ -1637,6 +1641,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
     alignment = {
         "compose/local-proxy/nginx-proxy-manager": ("portOverride","Published ports"),
         "compose/standalone-migration/flaresolverr": ("flareAlias","Network aliases"),
+        "compose/unowned-services/kavita": ("kavitaAlias","Network aliases"),
     }.get(target)
     if alignment and values is None and not report.get("values"):
         key,check = alignment
@@ -2051,7 +2056,7 @@ def homelab_preview_existing_service(override: str, recreate: bool=False) -> dic
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
-    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. To activate a saved PocketRisu probe pass the same value with recreate=true and the saved_receipt from compose review. Close all clients first. For compose/ollama-dynamic-router/ollama-cpu use {"cpuAlias":"Included"} when aliasEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment and/or timings, a restart policy alone, or a memory pair alone in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
+    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. To activate a saved PocketRisu probe pass the same value with recreate=true and the saved_receipt from compose review. Close all clients first. For compose/ollama-dynamic-router/ollama-cpu use {"cpuAlias":"Included"} when aliasEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/unowned-services/kavita use {"kavitaAlias":"Included"} to preserve local-kavita. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment and/or timings, a restart policy alone, or a memory pair alone in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
     if target=="compose/ollama-dynamic-router/ollama-cpu":
         editor = api("compose/review",dict(target=target,inspect=True))
         if not editor.get("aliasEditable") or recreate or saved_receipt is not None or values!={"cpuAlias":"Included"}:

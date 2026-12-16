@@ -441,6 +441,19 @@ class ComposeDeployment(unittest.TestCase):
         with self.assertRaises(ValueError):
             deployment.patch_preferences(document({"local-ai-network":{"aliases":["custom"]}}),"flaresolverr",values)
 
+    def test_kavita_alias_restores_empty_network_options_and_rejects_other_services(self):
+        original = {"services":{"kavita":{"networks":{"local-ai-network":{}}},"other":{"image":"unchanged"}}}
+        raw = json.dumps(original,indent=2).replace("\n","\r\n").encode()
+        values = {"kavitaAlias":"Included"}
+        before,after = deployment.patch_preferences(raw,"kavita",values)
+        original["services"]["kavita"]["networks"]["local-ai-network"]["aliases"] = ["local-kavita"]
+        self.assertEqual(json.loads(after),original)
+        self.assertEqual(deployment.patch_preferences(after,"kavita",before)[1],raw)
+        with self.assertRaises(ValueError):
+            deployment.patch_preferences(raw,"other",values)
+        with self.assertRaises(ValueError):
+            deployment.patch_preferences(raw,"kavita",{"flareAlias":"Included"})
+
     def test_compose_restart_policy_is_separate_from_environment_and_reversible(self):
         spec = dict(restart="unless-stopped",environment={"restart":"unchanged","TZ":"UTC"})
         raw = json.dumps(dict(services=dict(web=spec,other=spec)),indent=2).replace("\n","\r\n").encode()

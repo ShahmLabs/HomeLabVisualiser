@@ -1207,15 +1207,16 @@ partial class Dashboard {
                     if(details!=this) details.Close();
                     DeploySaved(target,editor);
                 }));
-            bool alias=editor.Str("flareAlias")=="Omitted";
+            string aliasKey=editor.Str("kavitaAlias")=="Omitted"?"kavitaAlias":"flareAlias";
+            bool alias=editor.Str(aliasKey)=="Omitted";
             if(alias || editor.Str("portOverride")=="Omitted")
-                file.DropDownItems.Insert(1,new ToolStripMenuItem(alias?"Preserve local-flaresolverr…":"Review port mismatch…",null,async delegate {
+                file.DropDownItems.Insert(1,new ToolStripMenuItem(alias?"Preserve "+LabelFor(aliasKey)+"…":"Review port mismatch…",null,async delegate {
                     if(details!=this) details.Close();
                     try {
-                        var values=new Obj{{alias?"flareAlias":"portOverride","Included"}};
+                        var values=new Obj{{alias?aliasKey:"portOverride","Included"}};
                         var draft=new {target,source=editor.Str("source"),version=editor.Get("version")??0,values};
                         var approval=await Api("config/preview",draft);
-                        if(!IsDisposed && await Confirm(this,alias?"FlareSolverr network alias":"Proxy deployment map","config",approval,"")) Navigate("History");
+                        if(!IsDisposed && await Confirm(this,alias?LabelFor(aliasKey)+" network alias":"Proxy deployment map","config",approval,"")) Navigate("History");
                     } catch(Exception ex) {
                         if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Cannot verify the Compose configuration.";
                     }
@@ -2185,6 +2186,7 @@ partial class Dashboard {
             case "modelDigest":return "Model digest";
             case "httpProbe":return "HTTP check · 60 s";
             case "cpuAlias":return "local-ollama-cpu";
+            case "kavitaAlias":return "local-kavita";
             case "flareAlias":return "local-flaresolverr";
             case "portOverride":return "Port override";
             case "TZ":return "Time zone";
@@ -4413,7 +4415,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
+                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("kavitaAlias") || plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
         if(plan.ContainsKey("members")) {
             int count=plan.Rows("members").Select(m=>m.Str("serviceTarget")).Distinct().Count();
@@ -4574,6 +4576,8 @@ partial class Dashboard {
                 plan.Map("after").Str("httpProbe")=="Absent"?"Restore the file without the HTTP check. The running container stays unchanged.":
                 plan.Map("after").Str("cpuAlias")=="Included"?"Keep local-ollama-cpu for future deployments. The original health file remains unverified. No restart.":
                 plan.Map("after").Str("cpuAlias")=="Omitted"?"Future deployments may break clients using local-ollama-cpu. Docker keeps its current alias.":
+                plan.Map("after").Str("kavitaAlias")=="Included"?"Keep local-kavita on local-ai-network for future deployments. No restart or live network change.":
+                plan.Map("after").Str("kavitaAlias")=="Omitted"?"Future deployments may break clients using local-kavita. Docker keeps the current alias.":
                 plan.Map("after").Str("flareAlias")=="Included"?"Keep local-flaresolverr on local-ai-network for future deployments. No restart or live network change.":
                 plan.Map("after").Str("flareAlias")=="Omitted"?"Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.":
                 plan.Map("after").Str("portOverride")=="Included"?"Future deployments use Docker's restricted bindings. "+

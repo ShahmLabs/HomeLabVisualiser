@@ -1628,9 +1628,13 @@ def set_probe(check,values,options=PROBE_CHOICES):
 FLARE_NETWORKS = {"Omitted":["local-ai-network"],"Included":{"local-ai-network":{"aliases":["local-flaresolverr"]}}}
 
 
+KAVITA_NETWORKS = {"Omitted":{"local-ai-network":{}},"Included":{"local-ai-network":{"aliases":["local-kavita"]}}}
+FILE_ALIASES = {"flaresolverr":("flareAlias",FLARE_NETWORKS),"kavita":("kavitaAlias",KAVITA_NETWORKS)}
+
+
 def running_alias(row,rows):
-    cpu = row[7]=="ollama-cpu"
-    alias = "local-ollama-cpu" if cpu else "local-flaresolverr"
+    alias = "local-"+row[7]
+    key = "cpuAlias" if row[7]=="ollama-cpu" else FILE_ALIASES[row[7]][0]
     for peer in rows:
         net = peer[9].get("local-ai-network",{})
         if peer[0]!=row[0] and any(a.lower()==alias for a in
@@ -1638,7 +1642,7 @@ def running_alias(row,rows):
             raise ValueError(f"Another container uses {alias}.")
     if alias not in (row[9].get("local-ai-network",{}).get("Aliases") or []):
         raise ValueError(f"Docker no longer has the {alias} alias.")
-    return {"cpuAlias" if cpu else "flareAlias":"Included"}
+    return {key:"Included"}
 
 
 MEDIA_ENV = {"TZ","S6_VERBOSITY"}
@@ -1665,13 +1669,14 @@ def patch_preferences(original,service,values):
     if encode()!=original:
         raise ValueError("The file format changed. Refusing to rewrite unrelated text.")
     spec = data["services"][service]
-    if values.keys()=={"flareAlias"}:
-        after = values["flareAlias"]
+    if values.keys() in ({"flareAlias"},{"kavitaAlias"}):
+        key,networks = FILE_ALIASES.get(service,(None,{}))
+        after = values.get(key)
         before = "Omitted" if after=="Included" else "Included"
-        if service!="flaresolverr" or after not in FLARE_NETWORKS or spec.get("networks")!=FLARE_NETWORKS[before]:
-            raise ValueError("Check the FlareSolverr network configuration.")
-        spec["networks"] = FLARE_NETWORKS[after]
-        return {"flareAlias":before},encode()
+        if after not in networks or spec.get("networks")!=networks[before]:
+            raise ValueError("Check the service network configuration.")
+        spec["networks"] = networks[after]
+        return {key:before},encode()
     if values.keys() & PROBE_CHOICES.keys():
         check = spec["healthcheck"]
         before = probe_values(check)
@@ -2088,10 +2093,11 @@ def compose_settings(db,rows):
             row = runtime.get(item.get("uid"))
             if not row or row[5]!="healthy" or row[17]:
                 continue
-            if item["owner"]["state"]=="Reviewed migration":
-                for state,networks in FLARE_NETWORKS.items():
+            if item["owner"]["state"]=="Reviewed migration" or target=="compose/unowned-services/kavita":
+                alias_key,options = FILE_ALIASES[service]
+                for state,networks in options.items():
                     if spec.get("networks")==networks:
-                        item["flareAlias"] = state
+                        item[alias_key] = state
             if target in pending:
                 receipt,plan,current = pending[target]
                 running = (current_probe(row,item,plan["after"].keys()) if "interval" in plan["after"] else
@@ -2987,13 +2993,16 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
     memory = isinstance(draft.get("values"),dict) and draft["values"].keys()==set(MEMORY_KEYS)
     probe = isinstance(draft.get("values"),dict) and "interval" in draft["values"]
     port_map = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"portOverride"}
-    alias = isinstance(draft.get("values"),dict) and draft["values"].keys()=={"flareAlias"}
+    alias = isinstance(draft.get("values"),dict) and draft["values"].keys() in ({"flareAlias"},{"kavitaAlias"})
     target,values,item = mapping.checked_service(dict(draft,values={}) if policy or memory or probe or port_map or alias else draft,services)
     if alias:
         values = draft["values"]
-        if (target!="compose/standalone-migration/flaresolverr" or item["owner"]["state"]!="Reviewed migration"
-                or draft.get("recreate") or values!=dict(flareAlias="Omitted" if restore else "Included")):
-            raise ValueError("Only the verified FlareSolverr alias can be saved. Use History to restore it.")
+        alias_key = next(iter(values))
+        if (target not in ("compose/standalone-migration/flaresolverr","compose/unowned-services/kavita")
+                or target.endswith("/flaresolverr") and item["owner"]["state"]!="Reviewed migration"
+                or alias_key!=FILE_ALIASES[target.split("/")[-1]][0] or draft.get("recreate")
+                or values[alias_key]!=("Omitted" if restore else "Included")):
+            raise ValueError("Only the reviewed live alias can be saved. Use History to restore it.")
     if port_map:
         if target!=PROXY or not item.get("portOverride"):
             raise ValueError("The reviewed proxy map is unavailable.")
@@ -3116,12 +3125,15 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
                 return compose_probe(probe_part(entries))
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory and not mapped_memory_edit else entries
         if alias:
-            networks = {"Omitted":{"local-ai-network":None},"Included":FLARE_NETWORKS["Included"]}
-            if unresolved or spec["networks"]!=networks[before["flareAlias"]]:
+            networks = KAVITA_NETWORKS if service=="kavita" else {"Omitted":{"local-ai-network":None},"Included":FLARE_NETWORKS["Included"]}
+            if unresolved or spec["networks"]!=networks[before[alias_key]]:
                 raise ValueError
-            if not restore and not mapping.alias_draft(row,model,paths,mapping.alias_changes(row,model)):
-                raise ValueError
-            spec["networks"] = networks[values["flareAlias"]]
+            if not restore:
+                changes = mapping.alias_changes(row,model)
+                if (changes!=[dict(network="local-ai-network",alias="local-"+service,side="Docker only")]
+                        or not mapping.alias_draft(row,model,paths,changes)):
+                    raise ValueError
+            spec["networks"] = networks[values[alias_key]]
         else:
             if (unresolved and not mapped_edit) or any(settings.get(k)!=v for k,v in normalized(before).items()):
                 raise ValueError
@@ -3291,7 +3303,7 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
     running = ({k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
-               {"httpProbe":"Enabled" if row[5]=="healthy" else "Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias"} else
+               {"httpProbe":"Enabled" if row[5]=="healthy" else "Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias","kavitaAlias"} else
                current_probe(row,item,keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
                {"restart":row[22]} if "restart" in keys else {"portOverride":"Included"} if "portOverride" in keys else
@@ -3348,7 +3360,7 @@ def recheck_file(db,plan):
         draft["savedReceipt"] = plan["savedReceipt"]
     rollback = None
     if (plan["serviceTarget"]==mapping.POCKET_TARGET and "recreate" in plan and "savedReceipt" not in plan or
-            plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted"
+            plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted" or plan["after"].get("kavitaAlias")=="Omitted"
             or plan["after"].get("httpProbe")=="Absent"):
         last = control.latest(db,plan["target"])
         if not last or last[0]!=plan["version"]:

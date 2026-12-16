@@ -1110,6 +1110,22 @@ For a manually entered key, the connections table stores its encrypted copy, bin
 
 Configured means a current local reference matches this binding. Edits require a fresh authenticated check. An approved settings change posts only changed booleans to the fixed main settings route. Verification compares authenticated values with the public settings seen by clients. On disagreement, check History before retrying. The previous selections are available for a new approved rollback when the source is still supported. Neither connecting nor reading the public settings authorizes a change.
 
+## PhotoPrism recovery
+
+Use PowerShell from the extracted release. The installed MCP Python environment includes the pinned cryptography dependency. The first command checks coverage without retaining files. The second creates an encrypted set on the private recovery disk, rehearses isolated startup, then offers to keep it. Review the destination and enter the displayed fingerprint within five minutes. Press Enter to discard the temporary set.
+
+```powershell
+$python = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\mcp-runtime\Scripts\python.exe'
+& $python -B .\Test-PhotoRecovery.py
+& $python -B .\Test-PhotoRecovery.py --application --retain
+```
+
+Use `--restore auto-YYYYMMDD-HHMMSS.hvmedia` with the actual retained filename to test again without the source files or original SQL backup. Use the same Windows account, the original recovery disk and the two local images pinned in the script. Keep the Windows profile and its DPAPI recovery material protected separately. This is a one-time copy. The scheduled Photos job still covers only its subfolder.
+
+The tool compares local and external SQL hashes, imports the dump in a temporary MariaDB instance and checks its tables. It matches every active, nonmissing original under the indexed root by size and PhotoPrism SHA-1, including secondary videos. It falls back to matching Nextcloud versions when files change. The archive uses a random AES-GCM media key protected by Windows DPAPI and includes encrypted SQL, sidecars and user assets. It excludes unindexed files and deployment credentials. The preliminary 0.380 primary-only format is incompatible with this expanded set.
+
+During the drill, decrypted media occupies a temporary Docker volume mounted read-only by PhotoPrism. The isolated server uses temporary credentials and no published ports. The script verifies media hashes, checks one video when available, exercises thumbnail generation for Photos and compares catalog counts. Login, external clients and production cutover remain separate checks.
+
 ## PocketRisu recovery
 
 Select PocketRisu in Containers, choose **Test probe**, then **Save data**. Use **Back up to disk** for a signed preview or **Verify saved backup** to start the latest verified archive offline. Initialize the private folder with a visualizer recovery copy in Backups first. The destination must be separate from the visualizer and Docker Desktop's configured WSL data disk.

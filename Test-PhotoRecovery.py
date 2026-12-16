@@ -3,23 +3,26 @@ from contextlib import contextmanager
 import argparse
 import ctypes
 import hashlib
-import tempfile
 import io
-import tarfile
-import settings
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import secrets
 import subprocess
+import sys
+import tarfile
+import tempfile
 import time
 
 import discovery
+import settings
 import verification
 
 RECOVERY = Path('F:/HomelabVisualizer-Recovery')
 CHUNK = 4*1024**2
 
+APP_IMAGE = "sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719"
 DB_IMAGE = "sha256:f4054da26e3a9dd6c8b5cc97363e544408b15c0fb369d7359c25dc04826eb6e1"
 ORIGINALS = Path("D:/Nextcloud/Data/Shahm/files")
 COPIES = Path("F:/Backups/Nextcloud-Originals")
@@ -67,6 +70,8 @@ def database(data):
         else:
             raise ValueError("Database not ready")
         sql(data)
+        tables = docker("exec",cid,"mariadb-check","--check","photoprism").splitlines()
+        require(tables and all(line.rstrip().endswith(b" OK") for line in tables),"Restored database check failed")
         yield cid,sql
     finally:
         docker("rm","-vf",cid)
@@ -74,7 +79,7 @@ def database(data):
 
 def indexed(sql):
     rows = sql(b"""SELECT HEX(file_name),file_size,HEX(file_hash) FROM files
-          WHERE file_primary=1 AND file_missing=0 AND file_root='/' AND deleted_at IS NULL
+          WHERE file_missing=0 AND file_root='/' AND deleted_at IS NULL
           ORDER BY id LIMIT 50001""").splitlines()
     require(0<len(rows)<=50000,"Unexpected file count")
     files = {}
@@ -106,6 +111,27 @@ def matches(path,expected):
         return False
 
 
+def matching_sources(files):
+    selected = {p:ORIGINALS/p for p,v in files.items() if matches(ORIGINALS/p,v)}
+    missing = {p:v for p,v in files.items() if p not in selected}
+    sizes = {v[0] for v in missing.values()}
+    versions = ORIGINALS.parent/"files_versions"
+    if sizes and versions.is_dir() and versions.resolve()==versions:
+        for candidate in versions.rglob("*"):
+            if (not candidate.is_file() or candidate.stat().st_size not in sizes or
+                    candidate.resolve()!=candidate or candidate.stat().st_nlink!=1):
+                continue
+            with candidate.open("rb") as f:
+                actual = (candidate.stat().st_size,hashlib.file_digest(f,"sha1").hexdigest())
+            for p,expected in missing.items():
+                if actual==expected:
+                    selected[p] = candidate
+            if len(selected)==len(files):
+                break
+    print("Current matches",len(files)-len(missing),"version matches",len(selected)-len(files)+len(missing),flush=True)
+    return selected
+
+
 def latest(root,pattern):
     return max(p for p in root.iterdir() if re.fullmatch(pattern,p.name) and p.is_dir() and p.resolve()==p)
 
@@ -128,27 +154,40 @@ def crypt(data,context,read=False):
         ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(result.pointer))
 
 
-def media_chunks(stream,files,identity,*,write=False):
+def media_chunks(stream,files,identity,*,sources=None):
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    write = sources is not None
+    context = ("HV-Photo-Media-2/"+identity).encode()
+    if write:
+        key = AESGCM.generate_key(bit_length=256)
+        protected = crypt(key,context)
+        stream.write(len(protected).to_bytes(4,"little"))
+        stream.write(protected)
+    else:
+        length = int.from_bytes(stream.read(4),"little")
+        require(0<length<=4096,"Invalid media key header")
+        key = crypt(stream.read(length),context,True)
+    cipher = AESGCM(key)
     for index,(path,(size,checksum)) in enumerate(files.items()):
         digest = hashlib.sha1()
         source = None
         if write:
-            live = ORIGINALS/path
+            live = sources[path]
             require(live.resolve(strict=True)==live and live.is_file() and live.stat().st_nlink==1,"Original changed")
             source = live.open("rb")
         try:
             for offset in range(0,max(size,1),CHUNK):
                 count = min(CHUNK,size-offset)
-                context = f"HV-Photo-1/{identity}/{index}/{offset}".encode()
+                nonce = index.to_bytes(4,"big")+offset.to_bytes(8,"big")
                 if write:
                     data = source.read(count)
-                    sealed = crypt(data,context)
-                    stream.write(len(sealed).to_bytes(4,"little"))
-                    stream.write(sealed)
+                    stream.write(cipher.encrypt(nonce,data,context))
                 else:
-                    length = int.from_bytes(stream.read(4),"little")
-                    require(0<length<=CHUNK+4096,"Invalid media record")
-                    data = crypt(stream.read(length),context,True)
+                    try:
+                        data = cipher.decrypt(nonce,stream.read(count+16),context)
+                    except InvalidTag:
+                        raise ValueError("Media authentication failed") from None
                 require(len(data)==count,"Media length changed")
                 digest.update(data)
                 yield path,size,data
@@ -216,22 +255,140 @@ def identity(parts):
     return hashlib.sha256(b"".join(hashlib.sha256(data).digest() for data in parts)).hexdigest()
 
 
+@contextmanager
+def isolated(*options):
+    cid = docker("run","-d","--pull=never","--read-only","--cpus=2","--memory=1536m",
+                 "--security-opt=no-new-privileges","--tmpfs","/tmp:size=128m",*options,
+                 "--entrypoint","sleep",APP_IMAGE,"1800").decode()
+    try:
+        yield cid
+    finally:
+        docker("rm","-vf",cid)
+
+
+def fill_volume(cid,chunks):
+    # Stream verified records to an anonymous Docker volume without extracting on the host.
+    with subprocess.Popen([discovery.DOCKER,"--context","desktop-linux","exec","-i",cid,
+                           "tar","-xf","-","-C","/photoprism/originals"],
+                          stdin=subprocess.PIPE,stderr=subprocess.DEVNULL) as upload:
+        remaining = 0
+        for path,size,block in chunks:
+            if not remaining:
+                info = tarfile.TarInfo(path.as_posix())
+                info.size = remaining = size
+                info.mode = 0o444
+                upload.stdin.write(info.tobuf())
+            upload.stdin.write(block)
+            remaining -= len(block)
+            if not remaining:
+                upload.stdin.write(bytes(-size%512))
+        upload.stdin.write(bytes(1024))
+        upload.stdin.close()
+        require(upload.wait(timeout=60)==0,"Docker originals import failed")
+
+
+def check_originals(volume,files):
+    listing = "".join(f"{checksum}  {path.as_posix()}\n" for path,(_,checksum) in files.items())
+    docker("exec","-i","-w","/photoprism/originals",volume,"sha1sum","--check","--status","-",
+           data=listing.encode(),timeout=180)
+    if any(p.suffix.lower() in (".mov",".mp4") for p in files):
+        docker("exec",volume,"sh","-c",
+               "video=$(find /photoprism/originals -type f \\( -iname '*.mp4' -o -iname '*.mov' \\) -print -quit); "
+               'ffmpeg -v error -nostdin -threads 1 -i "$video" -frames:v 1 -f null -')
+        print("Decoded a restored video frame",flush=True)
+
+
+def start_app(db,sql,volume,storage):
+    counts = b"SELECT (SELECT COUNT(*) FROM photos),(SELECT COUNT(*) FROM files),(SELECT COUNT(*) FROM auth_users)"
+    baseline = sql(counts)
+    require(all(int(n)>0 for n in baseline.split()),"Empty restored catalog")
+    password = secrets.token_hex(24)
+    sql(f"CREATE USER 'rehearsal'@'127.0.0.1' IDENTIFIED BY '{password}'; GRANT ALL ON photoprism.* TO 'rehearsal'@'127.0.0.1';".encode())
+    with isolated("--network=container:"+db,"--volumes-from",volume+":ro",
+                  "--tmpfs","/photoprism/storage:size=512m") as app:
+        with tarfile.open(fileobj=io.BytesIO(storage)) as tar:
+            for member in tar:
+                require(member.isfile() and member.name.startswith(("users/","sidecar/")) and
+                        ".." not in member.name.split("/"),"Unexpected storage entry")
+        docker("exec","-i",app,"tar","-xf","-","-C","/photoprism/storage",data=storage)
+        mounts = json.loads(docker("inspect",app,"--format","{{json .Mounts}}"))
+        require(any(m["Destination"]=="/photoprism/originals" and not m["RW"] for m in mounts),
+                "Originals volume is writable")
+        command = ("read -r PHOTOPRISM_DATABASE_PASSWORD; export PHOTOPRISM_DATABASE_PASSWORD; "
+                   "exec photoprism --database-driver mysql --database-server 127.0.0.1:3306 "
+                   "--database-name photoprism --database-user rehearsal --read-only --disable-webdav "
+                   "--disable-backups --disable-faces --disable-tls --http-host 127.0.0.1 --workers 1 start")
+        if docker("exec",app,"sh","-c","test -d /photoprism/originals/Photos && echo yes || echo no")==b"yes":
+            docker("exec","-i",app,"sh","-c",command.removesuffix("start")+"thumbs --originals Photos",
+                   data=(password+"\n").encode(),timeout=120)
+            generated = docker("exec",app,"find","/photoprism/storage/cache/thumbnails","-type","f","-print","-quit")
+            require(generated,"No thumbnails generated")
+            print("Generated a thumbnail from restored Photos",flush=True)
+        proc = subprocess.Popen([discovery.DOCKER,"--context","desktop-linux","exec","-i",app,"sh","-c",command],
+                                stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            proc.stdin.write((password+"\n").encode())
+            proc.stdin.close()
+            for _ in range(50):
+                require(proc.poll() is None,"PhotoPrism exited before readiness")
+                try:
+                    status = json.loads(docker("exec",app,"curl","-fsS","--max-time","2","http://127.0.0.1:2342/api/v1/status"))
+                    if status.get("status")=="operational":
+                        break
+                except ValueError:
+                    pass
+                time.sleep(1)
+            else:
+                raise ValueError("PhotoPrism did not become operational")
+            require(sql(counts)==baseline,"Restored catalog counts changed")
+            print("PhotoPrism operational · photos, files, users",*baseline.decode().split(),flush=True)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=10)
+
+
+def restore(stream):
+    started = time.monotonic()
+    parts = header(stream)
+    with database(parts[0]) as (db,sql):
+        files = indexed(sql)
+        with isolated("--network=none","-v","/photoprism/originals") as volume:
+            fill_volume(volume,media_chunks(stream,files,identity(parts)))
+            check_originals(volume,files)
+            print("Restored indexed originals",len(files),flush=True)
+            start_app(db,sql,volume,parts[1])
+    print("Detached recovery seconds",round(time.monotonic()-started,1))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rehearse",action="store_true",help="Create, decrypt and discard a temporary protected copy")
     parser.add_argument("--retain",action="store_true",help="Review permanent retention of a verified copy")
+    parser.add_argument("--restore",help="Rehearse from a retained auto-YYYYMMDD-HHMMSS.hvmedia file")
+    parser.add_argument("--application",action="store_true",help="Start an isolated PhotoPrism from the new set")
     args = parser.parse_args()
+    if args.restore:
+        require(not (args.application or args.retain or args.rehearse) and
+                re.fullmatch(r"auto-\d{8}-\d{6}\.hvmedia",args.restore),"Choose a retained recovery filename")
+        path = RECOVERY/args.restore
+        require(path.resolve(strict=True)==path and path.stat().st_nlink==1,"Invalid recovery file")
+        with path.open("rb") as stream:
+            restore(stream)
+        return
     folder = latest(discovery.PHOTO_EXTERNAL,r"auto-\d{8}-\d{6}")
     copy = latest(COPIES,r"photos-\d{8}-\d{6}")
     data = dump(folder)
     with database(data) as (_,sql):
         files = indexed(sql)
     scoped = {p:v for p,v in files.items() if p.parts[0].casefold()=="photos"}
+    sources = matching_sources(files)
     print(json.dumps(dict(snapshot=folder.name,originalsSnapshot=copy.name,indexed=len(files),
         bytes=sum(v[0] for v in files.values()),outsidePhotos=len(files)-len(scoped),
         backupMatches=sum(matches(copy/p.relative_to("Photos"),v) for p,v in scoped.items()),
-        sourceMatches=sum(matches(ORIGINALS/p,v) for p,v in files.items()))),flush=True)
-    if args.rehearse or args.retain:
+        sourceMatches=len(sources))),flush=True)
+    if args.rehearse or args.retain or args.application:
+        require(len(sources)==len(files),"Some indexed content cannot be located")
         parts = [data,storage_copy(folder)]
         binding = identity(parts)
         disk = recovery_disk()
@@ -240,14 +397,19 @@ def main():
             path = Path(temp)/"media.hvmedia"
             with path.open("xb") as stream:
                 header(stream,parts)
-                for _ in media_chunks(stream,files,binding,write=True):
+                for _ in media_chunks(stream,files,binding,sources=sources):
                     pass
                 stream.flush()
                 os.fsync(stream.fileno())
+            print("Encrypted set staged. Reading from the separate disk.",flush=True)
+            verified = path.stat()
             with path.open("rb") as stream:
-                require(identity(header(stream))==binding,"Header verification failed")
-                for _ in media_chunks(stream,files,binding):
-                    pass
+                if args.application:
+                    restore(stream)
+                else:
+                    require(identity(header(stream))==binding,"Header verification failed")
+                    for _ in media_chunks(stream,files,binding):
+                        pass
                 print("Verified encrypted recovery bytes",stream.tell(),flush=True)
             if args.retain:
                 target = RECOVERY/(folder.name+".hvmedia")
@@ -258,9 +420,16 @@ def main():
                 print(json.dumps(plan),fp,flush=True)
                 if input("Enter the fingerprint to keep this copy, or press Enter to discard: ").strip()==fp:
                     require(recovery_disk()["id"]==disk["id"] and time.time()<plan["expires"],"Disk changed or plan expired")
+                    current = path.stat()
+                    require(current.st_ino==verified.st_ino and current.st_nlink==1 and
+                            current.st_size==verified.st_size and current.st_mtime_ns==verified.st_mtime_ns and
+                            path.resolve()==path,"Staged recovery set changed")
                     path.rename(target)
                     print("Saved verified copy",target)
 
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except (ValueError,OSError,subprocess.SubprocessError,tarfile.TarError) as error:
+        sys.exit(str(error) if type(error) is ValueError else "Recovery check failed: "+type(error).__name__)

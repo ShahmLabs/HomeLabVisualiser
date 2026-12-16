@@ -164,7 +164,7 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("D35E5654CB1F2CDDBDE65E7C053E29C889D33E0B06EBCC50B6BD01140A060B23",
+BROKER_HASHES = ("0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0",
                  "5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872",
                  "1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63",
                  "4670DC454EC2F663AD834357AEC4F4DFA1CEE7CD748C3DA88C28C9009654CA29",
@@ -200,9 +200,11 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     """Check the active Windows broker and the reviewed launcher separately. No UAC. Optionally list protected maintenance schedules while online. A missing row is unknown. Use a componentId with homelab_task_runs for execution history when available."""
     state = api("startup")
     broker = reviewed_broker()
+    wud = next((r for r in state["rows"] if r["key"]=="wudLater" and not r.get("unavailable")),None)
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
                   canRequest=bool(broker and broker[1] in BROKER_HASHES[:6] and not state["broker"]),
-                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:5]),
+                  wudScheduleOnline=state.get("wudBroker",False),
+                  wudScheduleInstalled=bool(broker and wud and broker[1] in BROKER_HASHES[:1 if wud.get("requiresRunner27") else 5]),
                   jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:4]),
                   everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:3]),
                   searchServiceOnline=state.get("searchBroker",False),searchServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:2]),

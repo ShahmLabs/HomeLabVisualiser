@@ -1173,6 +1173,8 @@ def startup_preview(db, draft, state=None):
         plan["times"] = {"early":["07:12","19:12"],"late":["10:32:30","22:32:30"],"offset":"+03:00"}
     if action == "set" and not row["brokerReady"]:
         plan["previewOnly"] = True
+        if row.get("requiresRunner27"):
+            plan["requiresRunner27"] = True
     plan.update(scope="startup", action=action, before=before, after=after,
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     review_tracking(db,plan,last,row.get("sourceChanged",False))

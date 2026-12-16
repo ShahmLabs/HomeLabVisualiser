@@ -2377,13 +2377,14 @@ class WindowsPreferences(unittest.TestCase):
 
     def test_wud_times_need_schedule_broker_and_verified_next_start(self):
         settings.initialize_settings(self.db)
-        task = dict(key="wudLater",name="WUD",publisher="V19",path="runner",delay="07:12 / 19:12",
+        task = dict(key="wudLater",name="WUD",publisher="V19",path="runner",delay="07:12 / 19:12",requiresRunner27=True,
                     idle=True,nextMatches=True,binding="A"*64,enabled=False)
         state = dict(rows=[task],broker=True,serviceBroker=True)
         self.enterContext(patch.object(control,"startup_state",return_value=state))
         draft = dict(target="startup/wudLater",version=0,action="set",observed=False,value=True,binding=task["binding"])
         offline = control.startup_preview(self.db,draft)
         self.assertTrue(offline["plan"]["previewOnly"])
+        self.assertTrue(offline["plan"]["requiresRunner27"])
         state["wudBroker"] = True
         reviewed = control.startup_preview(self.db,draft)
         self.assertEqual(reviewed["plan"]["times"]["late"],["10:32:30","22:32:30"])

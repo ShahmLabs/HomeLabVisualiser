@@ -1478,12 +1478,16 @@ class InventoryTests(unittest.TestCase):
         with patch.object(maintenance,"read_config",return_value=('{"operators":["S-1-5-18"]}',"changed")):
             check = maintenance.sync_operator_check(collect()["runs"][task])
         self.assertEqual(check["state"],"Policy unverified")
+        self.assertIn("Controller launcher",check["unreviewed"])
+        self.assertIn("production_host_acceptance.py",check["unreviewed"])
         self.assertEqual(check["timedOutRuns"],1)
         self.assertNotIn("S-1-5",str(check))
         events.append(dict(events[2],run="partial",record=7,result="1"))
         with patch.object(discovery,"run",return_value="{}"),patch.object(discovery,"sync_records",return_value=records):
             evidence = maintenance.sync_check(dict(sources={"Events":collect()}))
         self.assertEqual([evidence["task"][k] for k in ("retained","timed","timeouts")],[2,1,1])
+        self.assertEqual(evidence["task"]["holdRuns"],1)
+        self.assertEqual(evidence["task"]["holdCategories"],{"Other hold":1,"Pipe read timeout":1})
         self.assertEqual((evidence["task"]["passRuns"],evidence["task"]["lastPass"]),(1,2.5))
         self.assertFalse(evidence["kuma"]["current"])
         self.assertEqual(evidence["history"]["entries"],3)

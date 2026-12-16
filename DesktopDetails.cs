@@ -902,20 +902,25 @@ partial class Dashboard {
                 Fact(table,"GPU maintenance",scope.Str("state","Unavailable")+"    ·    Kuma "+active+"    ·    Expected "+expected);
                 if(scope.Get("active")!=null) Fact(table,"Covered checks","GPU Worker Health and Chunk Proxy Health    ·    "+When(scope.Get("observed")));
                 Fact(table,"Windows task",task.Yes("current")?task.Str("outcome")+"    ·    "+When(task.Get("lastEvent")):"No current task evidence");
+                if(history.Num("entries")>0)
+                    Fact(table,history.Yes("newerThanTask")?"Newer sync log":"Latest sync log",history.Str("lastResult")+"    ·    "+When(history.Get("latest")));
+                if(task.Yes("current") && task.Yes("logAvailable") && task.Num("timed")>0) {
+                    string counts=String.Join("    ·    ",task.Map("holdCategories").OrderByDescending(p=>Convert.ToInt32(p.Value)).Select(p=>p.Key+" × "+p.Value));
+                    Fact(table,"Runs with holds",task.Str("holdRuns")+" of "+task.Str("timed")+" timed runs"+(counts==""?"":"    ·    "+counts));
+                }
                 var account=task.Map("operatorCheck");
                 if(account.ContainsKey("account")) {
-                    Fact(table,"Task account",account.Str("account")+"    ·    Last start "+When(account.Get("started"))+"    ·    Timeouts "+account.Str("timedOutRuns"));
+                    Fact(table,"Task account",account.Str("account")+"    ·    Last start "+When(account.Get("started"))+"    ·    Read timeouts "+account.Str("timedOutRuns"));
                     Fact(table,"AWAC operators",account.Str("state")=="Operator mismatch"?
                         "Task account missing from the on-disk list":account.Str("state"));
+                    if(account.Items("unreviewed").Length>0)
+                        Fact(table,"Unreviewed versions",String.Join(", ",account.Items("unreviewed").Select(Convert.ToString)));
                 }
                 if(task.Yes("current") && task.ContainsKey("passRuns") && task.Num("timed")>0)
                     Fact(table,"Sync log",task.Num("passRuns")==0?"No matching pass in the sampled log":
                         "Pass recorded in "+task.Str("passRuns")+" of "+task.Str("timed")+" timed runs    ·    Last "+When(task.Get("lastPass")));
-                Fact(table,"Timeout overlap",!task.Yes("current") || !task.Yes("logAvailable") || task.Num("timed")==0?"Unknown":
-                    task.Str("timeouts")+" of "+task.Str("timed")+" timed runs    ·    "+task.Str("retained")+" retained");
                 if(history.Num("entries")>0) {
                     Fact(table,"Last logged pass",history.ContainsKey("lastPass")?When(history.Get("lastPass")):"None in available logs");
-                    Fact(table,"Latest log entry",history.Str("lastResult")+"    ·    "+When(history.Get("latest")));
                     Fact(table,"Log history",history.Num("timeouts").ToString("N0")+" timeouts in "+history.Num("entries").ToString("N0")+
                         " entries    ·    "+history.Str("filesRead")+" of 2 files since "+When(history.Get("first")));
                     if(history.ContainsKey("reportedWaits")) {

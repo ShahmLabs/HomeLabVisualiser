@@ -482,20 +482,24 @@ def sync_operator_check(runs):
         sid = "S-1-5-18" if flag=="syncSystem" else discovery.collector_identity()[1]
         result["listedOnDisk"] = sid in operators
         # Only interpret operator membership for reviewed versions of both ends of the sync.
+        changed = []
         launcher = read_config(root/"Start-AWACController.ps1")[1]
         if launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
             if (read_config(root/"monitoring_production.py")[1]!="094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f" or
                     read_config(root/"state/monitoring_ollama.py")[1]!="a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34"):
-                return result
+                changed.append("Monitoring overlay")
         elif launcher!="f09c2f1b8c142fd5720099cccd96d3f1fff266cb4dcb5002ede943f1f95bcf72":
-            return result
+            changed.append("Controller launcher")
         for path,expected in (
             (root/"state/production_host_acceptance.py","e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),
             (root/"production_host.py","b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036"),
             (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7"),
             (discovery.SYNC_LOG.parent/"KumaSync.py","e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a")):
             if read_config(path)[1]!=expected:
-                return result
+                changed.append(path.name)
+        if changed:
+            result["unreviewed"] = changed
+            return result
         result["state"] = "Listed on disk" if result["listedOnDisk"] else "Operator mismatch"
     except (*READ_ERRORS,subprocess.SubprocessError):
         pass
@@ -523,7 +527,13 @@ def sync_check(snapshot):
                 outcome=node.get("state","Unknown"),binding=node.get("binding","Unavailable"),retained=len(runs),timed=len(timed),
                 gap=events.get("gap"),logAvailable="syncLog" in events)
     if task["logAvailable"]:
-        task["timeouts"] = sum(any(h["category"]=="Pipe read timeout" for h in r.get("holds",[])) for r in timed)
+        by_reason = {}
+        for run in timed:
+            for reason in {h["category"] for h in run.get("holds",[])}:
+                by_reason[reason] = by_reason.get(reason,0)+1
+        task["holdRuns"] = sum(bool(r.get("holds")) for r in timed)
+        task["holdCategories"] = by_reason
+        task["timeouts"] = by_reason.get("Pipe read timeout",0)
         if "passes" in events["syncLog"]:
             passed = [r for r in timed if r.get("syncPasses")]
             task["passRuns"] = len(passed)
@@ -536,6 +546,8 @@ def sync_check(snapshot):
                      state=n["state"],heartbeat=n.get("heartbeat"))
                 for n in kuma.get("nodes",{}).values() if n["kind"]=="monitor" and n["name"].startswith("WhisperSubs | ")]
     history = sync_history(sources.get("WUD",{}))
+    if task["lastEvent"] and history.get("latest"):
+        history["newerThanTask"] = history["latest"]>task["lastEvent"]
     return dict(checked=time.time(),reads=checks,task=task,maintenance=scope,history=history,
                 kuma=dict(current=fresh(snapshot,kuma),observed=kuma.get("observed"),total=len(monitors),
                           up=sum(m["state"]=="up" for m in monitors),rows=sorted(monitors,key=lambda m:m["state"]=="up")[:20]))

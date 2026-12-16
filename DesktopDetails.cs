@@ -1648,6 +1648,13 @@ partial class Dashboard {
                 if(page=="Media apps") {
                     if(n.ContainsKey("connection")) {
                         show("Access",ConnectionAccess(n));
+                        var link=n.Map("connection");
+                        if(link.ContainsKey("deadline")) {
+                            show("Credential",(link.Yes("containerKey")?"Container reference":"Windows protected key")+"    ·    v"+link.Str("version"));
+                            show("Local expiry",link.Yes("noExpiry")?"No expiry":ArchiveTime(link.Get("deadline")));
+                            if(link.ContainsKey("linkedAt")) show("Linked",ArchiveTime(link.Get("linkedAt")));
+                            if(link.Num("changedAt")>link.Num("linkedAt")) show("Lifetime changed",ArchiveTime(link.Get("changedAt")));
+                        }
                         if(n.ContainsKey("observed")) show("Values", (n.ContainsKey("stored")?"Stored configuration":"Public settings")+"    ·    "+When(n.Get("observed")));
                         if(!n.Yes("unavailable") || n.Map("connection").ContainsKey("deadline"))
                             action(ConnectionAction(n),130,()=>Connection(n));

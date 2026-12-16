@@ -2606,6 +2606,14 @@ class SeerrSettings(unittest.TestCase):
             self.assertTrue(connections.connection(self.db,seerr)["noExpiry"])
             with self.assertRaises(ValueError):
                 connections.preview(self.db,seerr,dict(action="renew",version=2,days=90),self.docker)
+        limit = connections.preview(self.db,seerr,dict(action="limit",version=2,days=7),self.docker)
+        connections.apply(self.db,seerr,limit,self.docker)
+        saved = connections.connection(self.db,seerr)
+        self.assertEqual(saved["deadline"],limit["plan"]["deadline"])
+        self.assertLessEqual(saved["linkedAt"],saved["changedAt"])
+        with self.assertRaises(ValueError):
+            connections.preview(self.db,seerr,dict(action="connect",version=3,key="invalid-replacement",days=7),self.docker)
+        self.assertEqual(saved,connections.connection(self.db,seerr))
         self.assertNotIn(self.key.encode(),self.db.serialize())
 
     def test_seerr_reference_only_opens_after_approval_and_stays_bound(self):

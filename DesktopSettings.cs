@@ -1859,8 +1859,8 @@ partial class Dashboard {
                 current.Str("state")=="Binding changed"?"The local instance changed. Review its new identity before approving a replacement key.":
                 item.Yes("unverified")?"The saved connection could not be verified. Check the application and its key before reconnecting.":
                 current.Yes("containerKey")?"Container linking is unavailable for this instance. Check the image and local binding.":
-                current.Yes("noExpiry")?"Access continues until disconnected or invalidated. Enter a replacement key to change the connection.":
-                current.Str("state")=="Configured"?"Leave the key blank to extend access, or enter a replacement key to review a new connection.":
+                current.Yes("noExpiry")?"Set days to limit local access, or enter a new application key to verify and replace the saved copy.":
+                current.Str("state")=="Configured"?"Leave the key blank to change its local expiry. A replacement is tested before changing the saved copy.":
                 "Use an existing "+AppName(app)+" API key for local port "+(app=="jellyfin"?"8096":item.Map("binding").Str("port"))+". Windows protects the stored copy for this user.",TextFont,Hint);
             note.SetBounds(D(22),D(48),D(540),D(55));
             var label=Caption(local?"API key (optional)":exists?"Replacement key":"API key",TextFont,Ink);
@@ -1869,7 +1869,7 @@ partial class Dashboard {
             key.SetBounds(D(188),D(112),D(376),D(28));
             var expiry=Caption("Days (0 = no expiry)",TextFont,Ink);
             expiry.SetBounds(D(22),D(154),D(160),D(27));
-            bool canExtend=connected && !current.Yes("noExpiry");
+            bool canExtend=connected;
             int initialDays=current.Yes("noExpiry")?0:canExtend && current.Num("deadline")>=Now+90*86400?365:90;
             var days=new NumericUpDown{Minimum=0,Maximum=365,Value=initialDays,AccessibleName="Lifetime in days",Enabled=key.Enabled};
             days.SetBounds(D(188),D(155),D(120),D(27));
@@ -1894,14 +1894,17 @@ partial class Dashboard {
                 form.Shown+=delegate { days.Focus(); };
                 return form;
             }
+            Func<bool> shorter=()=>days.Value>0 && (current.Yes("noExpiry") || Now+(int)days.Value*86400<current.Num("deadline"));
             Action updateAccess=delegate {
                 bool extend=canExtend && key.TextLength==0;
                 double until=Now+(int)days.Value*86400;
-                bool later=days.Value==0 || until>current.Num("deadline");
-                renew.Enabled=extend && later;
+                renew.Text=shorter()?"Limit local access":"Extend local access";
+                renew.Enabled=extend && !(current.Yes("noExpiry") && days.Value==0);
+                if(exists && key.TextLength>0) preview.Text="Verify replacement";
+                else if(!relink) preview.Text="Review connection";
                 preview.Enabled=key.Enabled && (local || key.TextLength>0);
-                error.ForeColor=extend && !later?Amber:Hint;
-                error.Text=!extend?"":!later?"Choose a later expiry or enter 0 for no expiry.":
+                error.ForeColor=Hint;
+                error.Text=key.TextLength>0 && exists?"This replaces the saved copy. Revoke the old key in the application after verification.":!extend?"":
                     days.Value==0?"Access continues until disconnected or invalidated.":"New expiry    "+ArchiveTime(until);
             };
             key.TextChanged+=delegate { updateAccess(); };
@@ -1911,7 +1914,7 @@ partial class Dashboard {
                 bool remove=sender==forget,extend=sender==renew;
                 bool inside=local && !remove && !extend && key.TextLength==0;
                 if(!inside && !remove && !extend && key.TextLength==0) { error.Text="Enter the application key."; return; }
-                var draft=new Obj{{"action",remove?"disconnect":extend?"renew":inside?(relink?"relink":"local"):"connect"},{"version",current.Get("version")}};
+                var draft=new Obj{{"action",remove?"disconnect":extend?(shorter()?"limit":"renew"):inside?(relink?"relink":"local"):"connect"},{"version",current.Get("version")}};
                 if(!remove) draft["days"]=(int)days.Value;
                 if(!inside && !remove && !extend) draft["key"]=key.Text;
                 key.Clear(); key.Enabled=preview.Enabled=days.Enabled=forget.Enabled=renew.Enabled=false;
@@ -1926,7 +1929,8 @@ partial class Dashboard {
                     if(await Confirm(form,app,app,approval,inside && relink?"Replace the local reference after verifying Seerr’s current key. The server key stays unchanged.":
                         inside?"Use the key inside Seerr to verify access. Windows stores a protected reference. Changes to preferences require a separate review.":
                         remove?"Forget the local key. The application key remains valid.":
-                        extend?"Recheck this application and extend local access. The server key stays unchanged.":
+                        extend?"Recheck this application and change the local expiry. The server key stays unchanged.":
+                        exists?"The replacement passed authentication. Apply verifies it again before replacing local access. Revoke the old key separately.":
                         "Verify the key with the bound application and store it for this Windows account.")) {
                         form.Close(); Reload(true);
                     }
@@ -4665,7 +4669,7 @@ partial class Dashboard {
                 string next=b.ContainsKey(key)?LimitValue(key,b.Get(key)):"—";
                 changes.Rows.Add(LabelFor(key),prior,next);
             }
-        } else if(connection && (plan.Str("action")=="renew" || plan.Str("action")=="relink")) {
+        } else if(connection && plan.ContainsKey("previousDeadline")) {
             changes.Rows.Add("Local access expires",plan.Num("previousDeadline")==-1?"No expiry":ArchiveTime(plan.Get("previousDeadline")),plan.Yes("noExpiry")?"No expiry":ArchiveTime(plan.Get("deadline")));
             changes.Rows.Add(plan.Yes("containerKey")?"Key source":"Stored copy",Val(before),Val(after));
         } else if(!userGroup) changes.Rows.Add(connection?"Local key":plan.Str("key",heading),Val(before),Val(after));

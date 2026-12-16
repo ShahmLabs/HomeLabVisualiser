@@ -1006,7 +1006,7 @@ def homelab_media(backup_app: Literal["","sonarr","radarr","lidarr","prowlarr"]=
         copies = (fields(b,"time size id") for b in row["backups"])
         return dict(page(copies,"",offset,20),**fields(row,"app version observed"))
     return {"apps":[dict(fields(row,"app version supported unavailable health queued queueWarning observed tasks runtime sessions playback checked"),
-                    **({"connection":fields(row["connection"],"state deadline version containerKey noExpiry"),**fields(row,"unverified localAvailable")} if "connection" in row else {}),
+                    **({"connection":fields(row["connection"],"state deadline version containerKey noExpiry linkedAt changedAt"),**fields(row,"unverified localAvailable")} if "connection" in row else {}),
                     **({"imports":fields(row["imports"],"supported values leastFreeBytes observed")} if "imports" in row else {}),
                     backups=len(row["backups"]) if "backups" in row else None) for row in apps]}
 
@@ -1397,7 +1397,7 @@ def remember(adapter, approval):
     if plan.get("action")=="disconnect":
         view.update(impact="Forget this Windows user’s local access. The server credential and encrypted backups stay unchanged.",
                     rollback="Reconnect in Media apps with a new approval.")
-    if plan.get("action")=="renew":
+    if plan.get("action") in ("renew","limit"):
         view.update(fields(plan,"deadline previousDeadline"),rollback="Disconnect or replace the key in Media apps to revoke local use.")
     if adapter=="seerr" and plan.get("containerKey"):
         view.update(deadline=plan["deadline"],componentId=reference(plan["binding"]["uid"]),
@@ -1406,6 +1406,8 @@ def remember(adapter, approval):
         if plan["action"]=="relink":
             view.update(previousDeadline=plan["previousDeadline"],
                         impact="Replace the stored Seerr reference only after verifying the current container key. No server key or preference changes.")
+    if plan.get("action")=="limit":
+        view["impact"] = "Shorten local access after rechecking the existing key. Server credentials stay unchanged."
     if plan.get("noExpiry"):
         view.update(noExpiry=True,deadline=None)
         view["impact"] = view.get("impact","Extend local access.") + " No expiry. A changed binding or rotated key requires another review."
@@ -1790,13 +1792,13 @@ def homelab_preview_disconnect(app: Literal["qbittorrent","seerr","jellyfin"], v
 
 
 @mcp.tool(annotations=READ)
-def homelab_preview_renewal(app: Literal["qbittorrent","seerr","jellyfin"], days: int) -> dict[str,Any]:
-    """Preview extending a valid local API connection to 1–365 days from now or 0 for no expiry. No key input. Approval rechecks identity, expiry and authentication."""
+def homelab_preview_renewal(app: Literal["qbittorrent","seerr","jellyfin"], days: int, shorten: StrictBool=False) -> dict[str,Any]:
+    """Preview extending a valid local API connection to 1–365 days from now or 0 for no expiry. Set shorten=true to limit active access, including permanent access, to a shorter positive duration. No key input. Approval rechecks identity, expiry and authentication."""
     row = next((r for r in api("media")["apps"] if r["app"]==app),{})
     current = row.get("connection",{})
     if current.get("state")!="Configured" or row.get("unverified"):
         raise ToolError("Verify or reconnect in the native Media apps form.")
-    return remember(app,api(app+"/preview",dict(action="renew",version=current["version"],days=days)))
+    return remember(app,api(app+"/preview",dict(action="limit" if shorten else "renew",version=current["version"],days=days)))
 
 
 @mcp.tool(annotations=READ)

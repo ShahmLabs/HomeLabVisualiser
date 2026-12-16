@@ -34,6 +34,18 @@ The routine sample met the proposed 2% mean CPU and 500 MB backend RAM targets. 
 
 Five fresh offscreen processes loaded the installed dashboard at 960 × 675 with a running collector and 1,899 nodes. From test entry through rendering Overview the median was 753 ms (733–787 ms). Opening grouped topology took a median 172 ms (168–214 ms) and expanding all nodes took 98 ms (89–110 ms). The measurement includes rendering to a bitmap and excludes initial collector startup, first-run training, shortcut launch and physical display latency.
 
+## First measured forecast results
+
+The installed 0.350 collector scored the 02:00–03:00 Amman hour on December 16 after it closed. All 37 estimates were issued at 21:09:52 the previous day. Each observed mean used 54 samples. A separate read of the hourly totals reproduced every result, including the original estimate, error and interval decision. Raw memory samples also reproduced the 33 memory means.
+
+| Metric | Inside estimated interval | Mean absolute error in percentage points |
+|---|---:|---:|
+| Container memory | 22 of 32 | 1.36 |
+| Host memory | 0 of 1 | 11.43 |
+| Disk use | 3 of 4 | 0.49 |
+
+Host memory averaged 84.18% against a forecast of 72.75% and an interval of 65.51–79.99%. MCP and the local AI evidence agreed. Drive O showed 0.45% predicted and observed, zero error and an in-range result in the native Forecast tab. One hour across related workloads cannot establish 95% coverage. Compare subsequent hours before relying on these bounds for capacity decisions.
+
 ## Remaining verification
 
 - Verify **Inventory → Inspect → Read wear** after accepting UAC. Two physical SSDs matched the Windows inventory. The USB device and virtual disk had no wear action. The unprivileged reader reached the Windows storage method and was denied. Neither a successful elevated query nor a reported percentage is confirmed.

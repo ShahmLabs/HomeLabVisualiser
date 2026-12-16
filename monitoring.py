@@ -290,7 +290,7 @@ def process_activity(current,old,settings):
             node[rate] = round(value,2)
             node["intervalSeconds"] = round(elapsed,2)
     # A point-in-time queue alone does not establish sustained CPU pressure.
-    if "readyThreads" in machine:
+    if "readyThreads" in machine and sample["cpu"] is not None:
         pressure = machine["readyThreads"]>0 and sample["cpu"]>=90 and busy>=2
         machine["busyProcesses"] = busy if continuous else None
         machine["queuedSamples"] = (1+(prior.get("queuedSamples",0) if continuous else 0)) if pressure else 0
@@ -337,6 +337,10 @@ def host_alerts(db, current, old, settings, observations):
             changed = True
         if not threshold:
             continue
+        if sample[metric] is None:
+            if same:
+                pressure[metric] = dict(prior,count=0)
+            continue
         state = pressure_state(sample[metric],threshold,required,prior if same and uid in old["nodes"] else {},contiguous)
         pressure[metric] = state
         if state["alert"]:
@@ -344,6 +348,10 @@ def host_alerts(db, current, old, settings, observations):
     if changed:
         db.execute("""UPDATE incidents SET ended=?, outcome='Closed after threshold change'
                       WHERE source='Windows' AND uid=? AND ended IS NULL""",(now,uid))
+    if sample["cpu"] is None and pressure.get("cpu",{}).get("alert"):
+        if not active and not changed:
+            return
+        active.append("CPU alert awaiting a reading")
     observations[uid] = (current["nodes"][uid]["name"], " · ".join(active) or None)
 
 

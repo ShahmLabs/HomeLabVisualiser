@@ -235,17 +235,17 @@ while ($paths.Count) {
     }
     catch { $scripts[$path] = @{analysis='Analysis unavailable'} }
 }
-$cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'"
+$cpu = try { Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -OperationTimeoutSec 2 } catch { $null }
 $activity = @{}
 try {
-    $interfaces = @(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface)
+    $interfaces = @(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface -OperationTimeoutSec 2)
     if ($interfaces.Count) {
         $activity.download = ($interfaces | Measure-Object BytesReceivedPersec -Sum).Sum
         $activity.upload = ($interfaces | Measure-Object BytesSentPersec -Sum).Sum
     }
 } catch {}
 try {
-    foreach ($disk in Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk) {
+    foreach ($disk in Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -OperationTimeoutSec 2) {
         if ($disk.Name -match '^(\d+)(?: [A-Za-z]:)*$') {
             $activity["read $($disk.Name)"] = $disk.DiskReadBytesPersec
             $activity["write $($disk.Name)"] = $disk.DiskWriteBytesPersec
@@ -294,7 +294,7 @@ $gpuObserved = [datetime]::UtcNow
 if ($awake) {
     # WDDM exposes per-process allocations and individual engine counters. Engines overlap.
     try {
-        foreach ($m in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -Property Name,DedicatedUsage) {
+        foreach ($m in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -OperationTimeoutSec 2 -Property Name,DedicatedUsage) {
             if ($m.Name -match '^pid_(\d+)_luid_' -and $null -ne $m.DedicatedUsage) {
                 $ownerId = [uint32]$Matches[1]
                 $gpuOwners[$ownerId] ??= @{}
@@ -303,7 +303,7 @@ if ($awake) {
         }
     } catch {}
     try {
-        foreach ($engine in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name,UtilizationPercentage) {
+        foreach ($engine in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -OperationTimeoutSec 2 -Property Name,UtilizationPercentage) {
             if ($engine.Name -match '^pid_(\d+)_luid_(0x\w+_0x\w+_phys_\d+)_eng_(\d+)_engtype_(\w+)$' -and
                 $null -ne $engine.UtilizationPercentage -and $engine.UtilizationPercentage -le 100) {
                 $ownerId = [uint32]$Matches[1]
@@ -321,14 +321,14 @@ if ($awake) {
     } catch {}
 }
 $memory = try {
-    $counters = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -Property AvailableBytes,CommittedBytes,CommitLimit,PagesInputPerSec,Timestamp_Sys100NS -ErrorAction Stop
+    $counters = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -OperationTimeoutSec 2 -Property AvailableBytes,CommittedBytes,CommitLimit,PagesInputPerSec,Timestamp_Sys100NS -ErrorAction Stop
     @{availableBytes=$counters.AvailableBytes; committedBytes=$counters.CommittedBytes; commitLimit=$counters.CommitLimit
       pagesIn=$counters.PagesInputPerSec; clock=$counters.Timestamp_Sys100NS}
 } catch { $null }
-$readyThreads = try { (Get-CimInstance Win32_PerfFormattedData_PerfOS_System -Property ProcessorQueueLength).ProcessorQueueLength } catch { $null }
+$readyThreads = try { (Get-CimInstance Win32_PerfFormattedData_PerfOS_System -OperationTimeoutSec 2 -Property ProcessorQueueLength).ProcessorQueueLength } catch { $null }
 $diskHealth = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Disk -Property Number,SerialNumber,HealthStatus } catch { $null }
 $ssds = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk -Filter 'MediaType=4 AND BusType<>15 AND BusType<>16' -Property DeviceId,SerialNumber } catch { $null }
-$timers = try { Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk } catch { $null }
+$timers = try { Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk -OperationTimeoutSec 2 } catch { $null }
 $storage = try {
     @{
         drives = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {
@@ -350,8 +350,10 @@ $storage = try {
         volumes = @(Get-CimInstance Win32_LogicalDiskToPartition | ForEach-Object {
             @{disk=$_.Dependent.DeviceID; partition=$_.Antecedent.DeviceID}
         })
-        counters = @(Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk |
-            Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec)
+        counters = @(try {
+            Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk -OperationTimeoutSec 2 |
+                Select-Object Name,DiskReadBytesPersec,DiskWriteBytesPersec
+        } catch {})
     }
 } catch { $null }
 $serviceLinks = $null

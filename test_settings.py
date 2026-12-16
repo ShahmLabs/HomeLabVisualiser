@@ -201,7 +201,12 @@ class SettingsTests(unittest.TestCase):
         self.assertFalse(poll())
         scan(self.db, {"Windows":lambda: {}})
         self.assertFalse(poll())
-        self.assertIn("CPU",poll()[0]["symptom"])
+        incident = poll()[0]
+        self.assertIn("CPU",incident["symptom"])
+        resources["cpu"] = None
+        resources.update(logicalCpus=2,readyThreads=1)
+        self.assertEqual(poll()[0]["last_seen"],incident["last_seen"])
+        self.assertEqual(self.db.execute("SELECT cpu,memory FROM samples ORDER BY observed DESC LIMIT 1").fetchone(),(None,60))
         resources["cpu"] = 86
         self.assertTrue(poll())
         resources["cpu"] = 84

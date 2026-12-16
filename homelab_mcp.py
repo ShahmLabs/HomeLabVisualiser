@@ -857,13 +857,20 @@ def homelab_local_review(id: str, model_id: str="",
 @mcp.tool(annotations=READ)
 def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limit: int=20,
                      target: str="", component_id: str="", managed_only: bool=False) -> dict[str,Any]:
-    """Search typed settings and last applied evidence. Use homelab_preview for options/ targets. dockerDefault is the underlying environment value. connectionAction shows how to enable supported media settings. Connect through connectionRoute and refresh before editing. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
+    """Search typed settings and last applied evidence. Match sourceFiles and fileId to environment layers without exposing parent directories. Use homelab_preview for options/ targets. dockerDefault is the underlying environment value. connectionAction shows how to enable supported media settings. Connect through connectionRoute and refresh before editing. Filter by exact target or a container or monitor ID from homelab_components. Target awac/residency compares the controller profile with gateway devices, contexts and model identities. RP policy is reported even when inactive."""
     index = api("registry")
     rows = []
     for r in index["rows"]:
         if (review_only and not r["review"]) or (target and target!=r["target"]) or (managed_only and r["access"]=="Read only"):
             continue
-        row = fields(r,"adapter target savedReceipt savedValues owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
+        row = fields(r,"adapter target savedReceipt savedValues owner key label scope status review access stored effective desired tracked trackingStatus replaced lastApplied appliedAt basePolicy default choices min max limit impact observedAt effectiveSource runtimeSource precedence retained brokerReady busy serviceState modelDigest duplicates sessionEntries")
+        source = r.get("source")
+        if isinstance(source,list):
+            row["sourceFiles"] = [dict(name=Path(path).name,fileId=reference(path)) for path in source]
+        elif source and (r["adapter"] in ("config","dns") or Path(source).drive):
+            row.update(source=Path(source).name,fileId=reference(source))
+        elif source:
+            row["source"] = source
         if "fileValue" in r:
             row.update(fields(r,"fileValue fileDiffers canRecreate"),fileTarget=r["target"])
         if r["target"].startswith("options/"):
@@ -879,7 +886,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
                                       (link["connection"].get("containerKey") or r["connectionState"]=="Disconnected") else
                                       "Native Media apps")
         if r["adapter"]=="awac":
-            row.update(fields(r,"source expected modelName identityMatches quantization controllerAt"))
+            row.update(fields(r,"expected modelName identityMatches quantization controllerAt"))
         if r["adapter"]=="ollama":
             row.update(fields(r,"creation mapped mappedFile fileChain mapStatus imageDefault imageComparison"))
         if r["adapter"]=="dns":
@@ -897,7 +904,7 @@ def homelab_settings(query: str="", review_only: bool=False, offset: int=0, limi
 @mcp.tool(annotations=READ)
 def homelab_environment(query: str="", view: Literal["variables","managed","inputs","review","layers","files","gaps","deployment","windows","path","tools"]="variables",
                         offset: int=0, limit: int=20, key: str="", component_id: str="") -> dict[str,Any]:
-    """Find masked variables, Compose inputs and declaration layers. stackOrigin records the winning input at deployment. A removed profile does not change deployed values. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. collectorComparison compares the running collector with a new session, independently of the inventory probe. Only typed settings show values. applicationOverride is saved application configuration, not proof of running state. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
+    """Find masked variables, Compose inputs and declaration layers. stackOrigin records the winning input at deployment. A removed profile does not change deployed values. Use gaps to group missing Compose sources by container with comparison counts and available homelab_compose_review targets. Image or map comparisons do not prove deployment provenance. Files lists per-container source coverage, gaps first. Deployment compares ordered Docker label paths with the current deployment map, without verifying contents or runtime use. Match highestObservedFileId to fileId in layers. configurationAvailable points to other settings for this component. Search a fileId across deployment, files and layers. In windows, compare machine, user, new session and inventory probe by case-insensitive key. collectorComparison compares the running collector with a new session, independently of the inventory probe. Only typed settings show values. applicationOverride is saved application configuration, not proof of running state. In inputs, key selects the input name. In path, review Windows PATH order, folder status and duplicate positions without folder names. In tools, hits are regular files in stored PATH order. Skipped positions are unknown. No shell or executable is run."""
     if view=="tools":
         if key or component_id:
             raise ToolError("Search Windows PATH tools by name using query.")
@@ -978,7 +985,11 @@ def homelab_environment(query: str="", view: Literal["variables","managed","inpu
                 rows.append(dict(fields(r,"key owner observedAt status gaps"),**identity,
                                  fileId=reference(declaration["path"]),**fields(declaration,"scope rank value inputs")))
         elif view!="review" or r["review"]:
-            rows.append(dict(fields(r,"key owner source observedAt status comparison access editGuidance inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion stackOrigin"),**identity))
+            row = dict(fields(r,"key owner source effectiveSource precedence observedAt status comparison access editGuidance configurationAvailable inputs imageDefault imageComparison declared observed fileValue fileDiffers canRecreate savedReceipt savedValues desired tracked trackingStatus replaced target gaps mapped mappedFile mapStatus fileChain comparisonAt applicationOverride stack stackService stackVersion stackOrigin"),**identity)
+            top = next((d for d in r.get("declarations",[]) if d["rank"]=="Highest observed"),None)
+            if top:
+                row["highestObservedFileId"] = reference(top["path"])
+            rows.append(row)
     return dict(page(rows,query,offset,limit),missing=index["missing"])
 
 

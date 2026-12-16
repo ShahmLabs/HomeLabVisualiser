@@ -161,6 +161,7 @@ def environment(snapshot, index, managed=None):
               if r["adapter"]=="compose" and r["access"]=="Draft"}
     photo = index["editors"].get("options/"+deployment.PHOTO_SERVICE[8:],{})
     photo_fields = {env:key for key,env in deployment.PHOTO_FIELDS.items()}
+    configurable = {r["containerUid"] for r in index["rows"] if r.get("containerUid") and r["access"]!="Read only"}
     ollama = {(r["containerUid"],r["key"]):r for r in index["rows"] if r["adapter"]=="ollama"}
     for name in ("Docker","Windows"):
         source = sources.get(name,{})
@@ -344,6 +345,8 @@ def environment(snapshot, index, managed=None):
                 else:
                     reason = "No verified edit target. Check the service definition and current deployment owner."
                 row["editGuidance"] = reason
+                if uid in configurable:
+                    row["configurationAvailable"] = True
             rows.append(row)
 
     windows = sources.get("Windows",{})

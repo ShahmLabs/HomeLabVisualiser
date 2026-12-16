@@ -1439,6 +1439,8 @@ partial class Dashboard {
                     bool container=n.ContainsKey("uid");
                     if(n.ContainsKey("editGuidance")) show("Editing",n.Str("editGuidance"));
                     if(container) {
+                        var declaration=n.Rows("declarations").FirstOrDefault(d=>d.Str("rank")=="Highest observed");
+                        if(declaration!=null) show("Highest observed",declaration.Str("scope")+"    ·    "+declaration.Str("path"));
                         var uses=extra.Rows("inputs").Where(link=>link.Str("uid")==n.Str("uid") && link.Str("rank")=="Highest observed").ToArray();
                         foreach(var link in uses.Where(link=>link.Str("key")==n.Str("key")))
                             show("Input",link.Str("input")+"    ·    "+link.Str("rule")+"\nProject .env    "+link.Str("candidate"));
@@ -1514,6 +1516,9 @@ partial class Dashboard {
                     }
                     if(n.Str("adapter")=="latency" && n.Get("stored")!=null && n.Get("consecutive")!=null)
                         show("Consecutive highs",n.Str("consecutive")+" of "+n.Map("stored").Str("required"));
+                    if(n.Str("adapter")!="awac" && n.Get("source")!=null)
+                        show(n.Str("adapter")=="compose"?"Compose files":"Source",Val(n.Get("source")));
+                    if(n.Str("runtimeSource")!="") show("Runtime API",n.Str("runtimeSource"));
                     if(n.Str("adapter")=="windows") show("Precedence",n.Str("precedence"));
                     foreach(var count in n.Map("retained")) show(HistoryLabel(count.Key),Convert.ToInt32(count.Value).ToString("N0")+" stored");
                     show("Effect",n.Str("impact"));
@@ -1545,6 +1550,8 @@ partial class Dashboard {
                 else if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)
                     action(n.Str("adapter")=="ollama"?"Compare":n.Yes("trackingOnly")?"Review values":n.Str("access")=="Draft"?"Edit draft":"Open setting",n.ContainsKey("fileValue")?103:135,()=>OpenEntry(row));
                 if(env) {
+                    if(n.Yes("configurationAvailable"))
+                        action("Configuration",136,()=>Navigate("Settings",ownerId:n.Str("uid")));
                     action("Same key",100,()=>FilterVariables("="+n.Str("key")));
                     if(variableOwner=="") action("Same owner",116,()=>FilterVariables("",ownerId:n.Str("uid","windows")));
                 } else if(n.Str("adapter")=="windows" || n.Str("adapter")=="compose" || n.Str("adapter")=="ollama")
@@ -1554,6 +1561,8 @@ partial class Dashboard {
                 if(n.Str("adapter")=="awac") {
                     if(n.ContainsKey("modelDigest")) action("Model",96,()=>Navigate("Inventory",selectId:"model:"+n.Str("modelName")));
                     action("Controller",120,()=>Navigate("Inventory",selectId:"controller:AWAC"));
+                    if(extra.Rows("rows").Any(r=>r.Str("adapter")=="assistant"))
+                        action("Local AI",105,()=>Navigate("Settings",ownerId:"assistant"));
                 } else if(n.Str("target")!="") action("History",100,()=>Navigate("History",ownerId:n.Str("target")));
                 if(n.Items("declarations").Length>0) {
                     var files=DetailPage(f,"Declarations","File","Priority","Value");

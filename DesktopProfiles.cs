@@ -189,6 +189,19 @@ partial class Dashboard {
     void ShowEnvironmentSources(string uid=null) {
         using(var form=EnvironmentSources(uid??variableOwner)) if(form!=null) form.ShowDialog(this);
     }
+    static bool EditableSource(string path) {
+        if(String.IsNullOrEmpty(path) || path.Length<3 || path.IndexOfAny(Path.GetInvalidPathChars())>=0 ||
+           path.IndexOf(':',2)>=0 || !new[]{@"D:\Docker\Compose\",@"D:\Docker\private-dns\",@"D:\Docker\rustdesk\",
+           @"D:\Docker\Maintenance\WUD-Custom-Updates\",@"D:\Docker\Maintenance\Container-Renames\overrides\"}
+           .Any(root=>path.StartsWith(root,StringComparison.OrdinalIgnoreCase))) return false;
+        try {
+            if(!File.Exists(path) || Path.GetFullPath(path)!=path) return false;
+            for(string part=path;part!=null;part=Path.GetDirectoryName(part))
+                if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return false;
+            return true;
+        } catch(IOException) { return false; }
+        catch(UnauthorizedAccessException) { return false; }
+    }
     Form EnvironmentSources(string owner) {
         var files=extra.Rows("files").Where(n=>owner=="" || n.Str("uid")==owner)
             .OrderBy(EnvironmentOwner).ToArray();
@@ -200,6 +213,23 @@ partial class Dashboard {
         var open=Command(form,"Show variables",22,463,154);
         open.BringToFront();
         Func<Table> active=()=>form.Controls.OfType<Table>().FirstOrDefault(t=>t.Visible);
+        var edit=Command(form,"Edit file",188,463,155);
+        edit.Visible=false; edit.BringToFront();
+        Func<string> selectedPath=delegate {
+            var table=active();
+            return table==null || table.CurrentRow==null?null:table.CurrentRow.Cells[2].Tag as string;
+        };
+        edit.Click+=delegate {
+            string path=selectedPath();
+            if(training || disconnected || !Fresh("Docker") || !EditableSource(path)) {
+                form.Controls["Context"].Text="Refresh Docker and check the selected file."; return;
+            }
+            try {
+                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+path+"\""){UseShellExecute=false})) {}
+                form.Controls["Context"].Text="Refresh after saving. File changes do not restart containers.";
+            } catch(System.ComponentModel.Win32Exception) { form.Controls["Context"].Text="Could not open the file in Notepad."; }
+        };
         Action navigate=delegate {
             var table=active();
             if(table==null || table.CurrentRow==null) return;
@@ -222,6 +252,7 @@ partial class Dashboard {
                 string result=SourceStatus(item.Str("status"));
                 int i=table.Rows.Add(EnvironmentOwner(item),item.Str("role"),name,item.Str("keys","—"),result);
                 table.Rows[i].Tag=item.Str("uid");
+                if(item.Str("status")=="Read") table.Rows[i].Cells[2].Tag=item.Str("path");
                 if(item.Yes("review")) table.Rows[i].Cells[4].Style.ForeColor=Amber;
             }
             table.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) { if(e.RowIndex>=0) navigate(); };
@@ -235,6 +266,14 @@ partial class Dashboard {
             };
         }
         if(deployment.Length>0) DeploymentMap(form,deployment,navigate,owner);
+        if(!training && state!="Stale") {
+            EventHandler updateEdit=delegate { edit.Visible=EditableSource(selectedPath()); };
+            foreach(var table in form.Controls.OfType<Table>()) {
+                table.CurrentCellChanged+=updateEdit;
+                table.VisibleChanged+=updateEdit;
+            }
+            form.Shown+=updateEdit;
+        }
         if(state!="Stale" && deployment.Any(d=>d.ContainsKey("reviewTarget"))) {
             var inspect=Command(form,"Inspect project",355,463,165);
             inspect.Visible=false; inspect.BringToFront();

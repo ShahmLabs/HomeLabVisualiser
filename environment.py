@@ -303,6 +303,8 @@ def compose_inventory(rows):
             item.update(file_identity(path))
         if keys is not None:
             item["keys"] = len(keys)
+            if "name" in item:
+                item["path"] = str(path)
         if count>1:
             item["count"] = count
         sources.append(item)

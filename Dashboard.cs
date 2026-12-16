@@ -133,7 +133,7 @@ partial class Dashboard : Form {
             }
             Color color;
             switch(column.ToLowerInvariant()) {
-                case "kind": case "component type":
+                case "kind": case "component type": case "layer": case "first change":
                     return value=="unknown"?Hint:Blue;
                 case "default in": case "default out":
                     return value=="block"?Blue:value=="allow"?Sea:Hint;
@@ -177,6 +177,7 @@ partial class Dashboard : Form {
                         case "configured": case "ready flag set": case "run complete": case "adopted": case "saved": case "readable":
                         case "scan completed": case "reported up": case "sql passed": case "verified": case "recovered":
                         case "connected": case "present": case "protected": case "2 clear": case "scheduler completed":
+                        case "read": case "same path": case "same paths":
                         case "ready": case "healthy": case "passed": case "up": case "enabled":
                         case "exit 0": case "ok": case "on": case "true": case "yes": color=Sea; break;
                         case "matches": case "matches file": case "matches image": case "matched": case "current":
@@ -188,6 +189,7 @@ partial class Dashboard : Form {
                         case "scan started":
                         case "time trigger": case "user launch": case "action started": case "action finished":
                         case "powershell ast": case "python ast": case "vbscript paths": case "editable": case "preview": case "edit draft":
+                        case "source files": case "optional file absent":
                         case "edit as admin": case "edit in windows": case "edit defaults":
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":

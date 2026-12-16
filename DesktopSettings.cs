@@ -176,7 +176,8 @@ partial class Dashboard {
                     declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status,
                     n.ContainsKey("applicationOverride")?"App · "+n.Map("applicationOverride").Str("stored")+" px":
                     IsWindowsPath(n)?"Review PATH":n.ContainsKey("savedReceipt")?"Deploy saved":n.ContainsKey("fileValue")?"Edit file":
-                    n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":NativeEnvironmentAction(n)??SettingAccess(n));
+                    n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":
+                    HasVariableSources(n)?"Source files":NativeEnvironmentAction(n)??SettingAccess(n));
             }
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";
@@ -1999,6 +2000,7 @@ partial class Dashboard {
             if(Fresh("Docker") && !disconnected) DeploySaved(entry.record.Str("target"),entry.record);
             else footer.Text="Refresh Docker before deploying a saved change.";
         } else if(entry.record.ContainsKey("fileValue")) EditSavedVariable(entry.record);
+        else if(page=="Environment" && HasVariableSources(entry.record)) ShowEnvironmentSources(entry.record.Str("uid"));
         else OpenEntry(entry,true);
     }
     void OpenRow() { OpenEntry(Selected); }

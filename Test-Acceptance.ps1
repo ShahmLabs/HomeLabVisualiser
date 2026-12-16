@@ -98,8 +98,15 @@ try {
         if ($null -eq $app.health) { Write-Warning "Health unavailable for $($app.app)"; continue }
         if ($app.health.Count -ne $app.reports) { throw 'Media health report count disagrees' }
         foreach ($report in $app.health) {
+            $keys = $report.psobject.Properties.Name
+            $hasId = 'indexerId' -cin $keys
             if ($report.level -notin 'error','warning','notice' -or !$report.check -or
-                @($report.psobject.Properties.Name | Where-Object { $_ -notin 'level','check' }).Count) {
+                @($keys | Where-Object { $_ -cnotin 'level','check','indexerId','cooldownListed' }).Count -or
+                ($hasId -and ($report.check -cne 'Indexer status' -or
+                    ($report.indexerId -isnot [int] -and $report.indexerId -isnot [long]) -or
+                    $report.indexerId -lt 1 -or $report.indexerId -gt [int]::MaxValue)) -or
+                ('cooldownListed' -cin $keys -and (!$hasId -or $app.app -cne 'prowlarr' -or
+                    $report.cooldownListed -isnot [bool] -or $report.cooldownListed))) {
                 throw 'Unexpected media health report'
             }
         }

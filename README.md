@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.381.1
+# Homelab Visualizer 0.382
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -1120,7 +1120,13 @@ $python = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\mcp-runtime\Scripts\pyt
 & $python -B .\Test-PhotoRecovery.py --application --retain
 ```
 
-Use `--restore auto-YYYYMMDD-HHMMSS.hvmedia` with the actual retained filename to test again without the source files or original SQL backup. Use the same Windows account, the original recovery disk and the two local images pinned in the script. Keep the Windows profile and its DPAPI recovery material protected separately. This is a one-time copy. The scheduled Photos job still covers only its subfolder.
+Use `--restore auto-YYYYMMDD-HHMMSS.hvmedia` with the actual retained filename to test again without the source files or original SQL backup. Use the same Windows account, the original recovery disk and the two local images pinned in the script. Keep the Windows profile and its DPAPI recovery material protected separately. The original Photos job covers only its subfolder.
+
+For full indexed coverage, run `./Review-PhotoSchedule.ps1` from the extracted release after installation. Review the account, release, disk and retention terms. Run it again with `-Approve <fingerprint>` to register **Homelab Visualizer - PhotoPrism Recovery** and start the first backup. This optional task uses the signed-in account and Docker Desktop at 00:35 local time, with missed starts enabled. A missing original, snapshot older than 24 hours or changed disk stops the job. Check Last Run Result for zero and verify the filename date.
+
+The task keeps three `nightly-auto-*.hvmedia` copies. Allow space for four during rotation. It deletes only the oldest managed copy after reading back and verifying the new one. A protected NTFS stream identifies managed files. Manual copies stay separate. Rehearse with `--restore` and the complete filename. The isolated app uses a short-lived photos-only API client to match a result against the restored database. This does not test production sign-in or routing.
+
+The schedule stays pinned to its approved release. To retire it, remove only that task in Task Scheduler when idle. Archives remain. Review a new schedule after changing the pinned release or disk.
 
 The tool compares local and external SQL hashes, imports the dump in a temporary MariaDB instance and checks its tables. It matches every active, nonmissing original under the indexed root by size and PhotoPrism SHA-1, including secondary videos. It falls back to matching Nextcloud versions when files change. The archive uses a random AES-GCM media key protected by Windows DPAPI and includes encrypted SQL, sidecars and user assets. It excludes unindexed files and deployment credentials. The preliminary 0.380 primary-only format is incompatible with this expanded set.
 

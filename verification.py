@@ -55,7 +55,7 @@ def installed(root):
         for name in files:
             path = root/name
             size_limit = 2**21 if name == "HomelabVisualizer.exe" else 2**20
-            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
+            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Test-PhotoRecovery\.py|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
                     or path.resolve(strict=True) != path or path.stat().st_size > size_limit):
                 raise ValueError
             actual[name] = hashlib.sha256(path.read_bytes()).hexdigest().upper()

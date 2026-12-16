@@ -298,6 +298,24 @@ def check_originals(volume,files):
         print("Decoded a restored video frame",flush=True)
 
 
+def check_client(app,command,password,sql):
+    # The CLI creates a temporary client only in the detached database.
+    output = docker("exec","-i",app,"sh","-c",command.removesuffix("start")+
+                    "auth add --name hv-recovery --scope photos --expires 300",data=(password+"\n").encode())
+    tokens = re.findall(rb"(?<!\S)[a-zA-Z0-9_-]{48}(?!\S)",output)
+    require(len(tokens)==1,"Could not issue a detached client token")
+    response = docker("exec","-i",app,"curl","-fsS","--max-time","8","-K","-",
+                      "http://127.0.0.1:2342/api/v1/photos?count=1",
+                      data=b'header = "Authorization: Bearer '+tokens[0]+b'"\n')
+    photos = json.loads(response)
+    require(isinstance(photos,list) and len(photos)==1,"No restored photos returned")
+    uid = photos[0].get("UID","")
+    require(re.fullmatch("[a-z0-9]{16}",uid) and
+            sql(f"SELECT COUNT(*) FROM photos WHERE photo_uid='{uid}'".encode())==b"1",
+            "Restored client result differs from the catalog")
+    print("Authenticated client matched a restored catalog entry",flush=True)
+
+
 def start_app(db,sql,volume,storage):
     counts = b"SELECT (SELECT COUNT(*) FROM photos),(SELECT COUNT(*) FROM files),(SELECT COUNT(*) FROM auth_users)"
     baseline = sql(counts)
@@ -340,6 +358,7 @@ def start_app(db,sql,volume,storage):
                 time.sleep(1)
             else:
                 raise ValueError("PhotoPrism did not become operational")
+            check_client(app,command,password,sql)
             require(sql(counts)==baseline,"Restored catalog counts changed")
             print("PhotoPrism operational · photos, files, users",*baseline.decode().split(),flush=True)
         finally:
@@ -353,12 +372,49 @@ def restore(stream):
     parts = header(stream)
     with database(parts[0]) as (db,sql):
         files = indexed(sql)
+        catalog = time.monotonic()
+        print("Catalog restore seconds",round(catalog-started,1),flush=True)
         with isolated("--network=none","-v","/photoprism/originals") as volume:
             fill_volume(volume,media_chunks(stream,files,identity(parts)))
             check_originals(volume,files)
-            print("Restored indexed originals",len(files),flush=True)
+            imported = time.monotonic()
+            print("Restored indexed originals",len(files),"in seconds",round(imported-catalog,1),flush=True)
             start_app(db,sql,volume,parts[1])
+            print("Application and client check seconds",round(time.monotonic()-imported,1),flush=True)
     print("Detached recovery seconds",round(time.monotonic()-started,1))
+
+
+NIGHTLY = "nightly-auto-????????-??????.hvmedia"
+
+
+def nightly_receipt(path,disk):
+    info = path.stat()
+    require(path.resolve(strict=True)==path and path.is_file() and info.st_nlink==1,"Invalid nightly archive")
+    return json.dumps([disk,path.name,info.st_ino,info.st_size]).encode()
+
+
+def check_nightly(path,disk):
+    expected = nightly_receipt(path,disk)
+    with open(str(path)+":HVReceipt","rb") as stream:
+        receipt = stream.read(4097)
+    require(len(receipt)<=4096 and crypt(receipt,b"HVNightly1",True)==expected,"Unrecognized nightly archive")
+
+
+def publish_nightly(path,target,disk,keep):
+    copies = sorted(RECOVERY.glob(NIGHTLY))
+    require(len(copies)<=keep and all(p.name<target.name for p in copies),"Review existing nightly copies")
+    for old in copies:
+        check_nightly(old,disk)
+    path.rename(target)
+    with open(str(target)+":HVReceipt","xb") as stream:
+        stream.write(crypt(nightly_receipt(target,disk),b"HVNightly1"))
+        stream.flush()
+        os.fsync(stream.fileno())
+    check_nightly(target,disk)
+    if len(copies)==keep:
+        require(recovery_disk()["id"]==disk,"Recovery disk changed")
+        check_nightly(copies[0],disk)
+        copies[0].unlink()
 
 
 def main():
@@ -367,27 +423,45 @@ def main():
     parser.add_argument("--retain",action="store_true",help="Review permanent retention of a verified copy")
     parser.add_argument("--restore",help="Rehearse from a retained auto-YYYYMMDD-HHMMSS.hvmedia file")
     parser.add_argument("--application",action="store_true",help="Start an isolated PhotoPrism from the new set")
+    parser.add_argument("--nightly",metavar="DISK_ID",help="Run the approved nightly three-copy rotation")
     args = parser.parse_args()
+    started = time.monotonic()
+    if args.nightly is not None:
+        require(not (args.application or args.retain or args.rehearse or args.restore) and
+                args.nightly==recovery_disk()["id"],"Unexpected nightly job or recovery disk")
     if args.restore:
         require(not (args.application or args.retain or args.rehearse) and
-                re.fullmatch(r"auto-\d{8}-\d{6}\.hvmedia",args.restore),"Choose a retained recovery filename")
+                re.fullmatch(r"(?:nightly-)?auto-\d{8}-\d{6}\.hvmedia",args.restore),"Choose a retained recovery filename")
         path = RECOVERY/args.restore
         require(path.resolve(strict=True)==path and path.stat().st_nlink==1,"Invalid recovery file")
         with path.open("rb") as stream:
             restore(stream)
         return
     folder = latest(discovery.PHOTO_EXTERNAL,r"auto-\d{8}-\d{6}")
-    copy = latest(COPIES,r"photos-\d{8}-\d{6}")
+    copy = None if args.nightly else latest(COPIES,r"photos-\d{8}-\d{6}")
+    if args.nightly:
+        target = RECOVERY/("nightly-"+folder.name+".hvmedia")
+        age = time.time()-time.mktime(time.strptime(folder.name,"auto-%Y%m%d-%H%M%S"))
+        require(0<=age<24*3600,"No recent PhotoPrism snapshot")
     data = dump(folder)
     with database(data) as (_,sql):
         files = indexed(sql)
+    if args.nightly and target.exists():
+        check_nightly(target,args.nightly)
+        with target.open("rb") as stream:
+            parts = header(stream)
+            require(parts[0]==data,"Snapshot SQL changed")
+            for _ in media_chunks(stream,files,identity(parts)):
+                pass
+        print("Existing nightly snapshot verified")
+        return
     scoped = {p:v for p,v in files.items() if p.parts[0].casefold()=="photos"}
     sources = matching_sources(files)
-    print(json.dumps(dict(snapshot=folder.name,originalsSnapshot=copy.name,indexed=len(files),
+    print(json.dumps(dict(snapshot=folder.name,originalsSnapshot=copy.name if copy else None,indexed=len(files),
         bytes=sum(v[0] for v in files.values()),outsidePhotos=len(files)-len(scoped),
-        backupMatches=sum(matches(copy/p.relative_to("Photos"),v) for p,v in scoped.items()),
+        backupMatches=sum(matches(copy/p.relative_to("Photos"),v) for p,v in scoped.items()) if copy else None,
         sourceMatches=len(sources))),flush=True)
-    if args.rehearse or args.retain or args.application:
+    if args.rehearse or args.retain or args.application or args.nightly:
         require(len(sources)==len(files),"Some indexed content cannot be located")
         parts = [data,storage_copy(folder)]
         binding = identity(parts)
@@ -411,6 +485,13 @@ def main():
                     for _ in media_chunks(stream,files,binding):
                         pass
                 print("Verified encrypted recovery bytes",stream.tell(),flush=True)
+            if args.nightly:
+                current = path.stat()
+                require(recovery_disk()["id"]==args.nightly and current.st_ino==verified.st_ino and
+                        current.st_nlink==1 and current.st_size==verified.st_size and
+                        current.st_mtime_ns==verified.st_mtime_ns and path.resolve()==path,"Staged archive changed")
+                publish_nightly(path,target,args.nightly,3)
+                print("Nightly verification and rotation seconds",round(time.monotonic()-started,1))
             if args.retain:
                 target = RECOVERY/(folder.name+".hvmedia")
                 require(not target.exists(),"A recovery set already exists")

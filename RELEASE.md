@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.382.7
+# Homelab Visualizer 0.382.8
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.382.8 startup and idle memory
+
+The collector recognizes the reviewed AWAC launcher that retries full startup checks when the gateway starts listening. The launcher and both WUD checks passed locked readiness together on December 16 at 19:05 Amman. The next cold start still needs verification.
+
+The optional Docker cache task uses a windowless launcher. It can report smaller blocks of free memory to Windows and request 128 MiB of Open WebUI memory reclamation per idle pass. It requires healthy uptime, 15 minutes of logs showing only root checks, no established TCP connections and at least 1 GiB of free swap. Requests can take longer as pages return to RAM. Installing the Visualizer alone does not enable these changes or update AWAC Desktop.
 
 ## 0.382.7 network guard and maintenance
 

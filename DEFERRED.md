@@ -1,5 +1,14 @@
 # Homelab Visualizer follow-up
 
+## 0.382 and 0.382.1 · December 16
+
+- The limited, interactive PhotoPrism Recovery task started at 16:16:13 and exited with result 0. The approved task stays pinned to release-42722DD4BB34F5F7. It runs at 00:35 with catch-up. Check the next automatic run and the first real three-copy rotation. The manual approval expired. The retained nightly archive on F: contains 9,084,184,972 encrypted bytes. The original Photos-only job remains unchanged.
+- Restoring just that nightly archive to temporary network-isolated containers took 565.9 seconds including cleanup. The catalog took 17.9 seconds, 3,577 originals took 517.5 seconds, and application startup plus client verification took 29.9 seconds. A video frame decoded, a thumbnail was generated and an authenticated photos request matched the restored database. The application reported 3,583 photos, 4,609 file records and three users. A separate full rehearsal took 595.6 seconds. Production traffic, user sign-in, profile loss and client routing remain untested. Do not switch a live service to this older snapshot without reconciling new data.
+- An isolated profile passed installation of 0.381.1, upgrade to 0.382, rollback and re-upgrade. The backup API succeeded after each transition. Release acceptance passed 282 Python and ten JavaScript checks, 69 MCP tools and 76 checksums. The installed 0.382.1 hotfix passed diagnostics and a live verification refresh. All 36 containers ran, 81 monitors and 30 groups were up. The AWAC health probe and watcher after boot remain unknown. WUD, WinGet and USO_UxBroker findings remain open.
+- During recovery, six loopback AWAC controller health reviews using the resident 4B model took a median 0.731 seconds uncached and 0.133 seconds cached. Peaks were 2.053 and 0.156 seconds. These are end-to-end client timings under concurrent load. Gaming, controlled inference resource comparisons, GPU sleep and notification delivery to the desktop remain unverified.
+- For 487 Docker events from December 15 at 18:25:26 through December 16 at 16:08:34, collector receipt delay had median 0.95 ms, P95 1.51 ms and maximum 237.44 ms. This sample cannot establish uninterrupted coverage.
+- Forecasts issued before their target hours were compared with closed hourly means from 02:00 to 16:00. Memory fell within bounds in 330 of 455 cases with mean absolute error 1.73 percentage points. Disk use had 43 of 56 with error 1.45 points. Allocated bytes had 16 of 18 across six hours with mean absolute error about 720 MiB. These observations cover less than one day.
+
 ## 0.379–0.381 verification follow-up
 
 - The Windows Application log holds signed journal checkpoints independently of SQLite. Retention is limited by Windows. Protecting evidence from a compromised administrator still requires a separate trust boundary.
@@ -21,7 +30,7 @@
 - On December 16 both original task definitions were backed up under Program Files. Monthly cleanup moved to 04:20 and morning HEVC to 06:30. The reversal preview verified the task definitions and permissions. WUD and other HEVC triggers stayed unchanged. Check the next natural runs for overlap. Review-CleanupSchedule.ps1 -Restore previews reversal.
 - After a natural restart, run verification to check watcher activity and policy values. A successful check cannot identify which trigger launched it.
 
-Handoff for 0.381.1 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.382.1 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 
@@ -172,7 +181,7 @@ Image IDs observed during the drill were `sha256:f4054da26e3a9dd6c8b5cc97363e544
 
 ## Final acceptance after forecasting
 
-- Use PC control to complete the installed first-launch tour and Settings replay. Check each real interaction, spotlight, navigation, error recovery, sample isolation and return to live data. Repair any logic gaps and repeat the full tour on the final build. See plan §25.
+- Completed the 33-section first-launch walkthrough using Windows controls on isolated 0.382 and 0.382.1 profiles. Fixed the Compose host-port selection, Seerr lifetime replacement and alerts menu overlap, then repeated all sections. Verified invalid-port recovery, keyboard input, mouse interaction, Back, Skip, Pause, Resume, Exit, full-tour launch and a single Settings lesson replay. Finish returned to live data. The sample broker action left the real session running until expiry. The live receipt count stayed at 22. Repeat at high DPI on a suitable display.
 
 ## Optional work
 

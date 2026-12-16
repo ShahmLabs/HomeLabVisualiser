@@ -1956,7 +1956,7 @@ partial class Dashboard : Form {
             string textFilter=term;
             if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
                 query=query.Where(r=>r.record.Str("access","Read only")!="Read only" || r.record.ContainsKey("connectionAction") ||
-                    page=="Settings" && r.record.Str("adapter")=="awac" ||
+                    page=="Settings" && HasProfileAction(r.record) ||
                     page=="Environment" && (NativeEnvironmentAction(r.record)!=null || r.record.Yes("aioConsole") || HasVariableSources(r.record)));
                 textFilter=term.Substring(7);
             }

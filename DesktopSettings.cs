@@ -58,8 +58,11 @@ partial class Dashboard {
                 group.Count().ToString(),String.Join(", ",scopes),group.Key=="awac"?"Model profile":OwnerAccess(group),issues.Length>0?String.Join(", ",issues):"—");
         }
     }
+    static bool HasProfileAction(Obj n) {
+        return n.Str("adapter")=="awac" && n.Str("scope")=="Placement";
+    }
     static string SettingAccess(Obj n) {
-        if(n.Str("adapter")=="awac") return "Model profile";
+        if(HasProfileAction(n)) return "Model profile";
         if(n.Yes("aioConsole")) return "AIO console";
         if(n.ContainsKey("connectionAction")) return n.Str("connectionAction");
         if(n.ContainsKey("savedReceipt")) return "Deploy saved";
@@ -2068,7 +2071,7 @@ partial class Dashboard {
         else FilterVariables(owner.cells[3]=="Read only" || owner.id=="awac"?"":":manage",ownerId:owner.id);
     }
     void OpenAccess(Entry entry) {
-        if(page=="Settings" && entry.record.Str("adapter")=="awac") { ModelProfile(); return; }
+        if(page=="Settings" && HasProfileAction(entry.record)) { ModelProfile(); return; }
         if(page=="Environment" && entry.record.Yes("aioConsole")) { OpenAioConsole(); return; }
         if(page=="Environment" && NativeEnvironmentAction(entry.record)!=null) OpenWindowsEnvironment(entry.record);
         else if(entry.record.ContainsKey("applicationOverride")) {

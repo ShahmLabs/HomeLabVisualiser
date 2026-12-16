@@ -92,7 +92,7 @@ Run .\Export-Diagnostics.ps1 -OutputPath .\report.json with a new output filenam
 
 Through MCP, use homelab_recovery_disks() and pass the F: disk id to homelab_backups. Use homelab_create_backup() for a new copy when no rotation is needed. Check both created and failed in the response.
 
-**Backups → Open F: backups** opens F:\Backups\HomelabVisualizer on a separate fixed NTFS disk. Choose **Create backup** and review the destination. The private folder is restricted to the current Windows user. **Data folder** still lists older archives for verification and restore.
+**Backups** opens the recovery disk automatically when exactly one is available. Choose **Create backup** and review the destination. The private folder on F: is restricted to the current Windows user. **Data folder** lists older local archives for verification and restore.
 
 **Review rotation** lists the oldest checked copies to replace. Named releases and files without integrity receipts stay in place. The app checks decryption, database startup, settings and hashes before removing any listed file.
 

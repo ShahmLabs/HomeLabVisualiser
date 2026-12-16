@@ -1241,6 +1241,7 @@ partial class Dashboard : Form {
         {"Media apps","media"},{"History","history"},{"Verification","verification"},{"Backups","backups"}
     };
     void Navigate(string key,string filter="",Obj view=null,string ownerId="",string selectId="",bool files=false,bool direct=false) {
+        bool openingBackups=key=="Backups" && page!=key && ownerId=="";
         if(loading!=null) { loading.Dispose(); loading=null; }
         // Move focus off the toolbar before any selected button is hidden.
         search.Focus();
@@ -1294,7 +1295,7 @@ partial class Dashboard : Form {
         if(Board=="Service reliability") ReadOperation("verification");
         else if(Board=="Maintenance review") ReadOperation("maintenance");
         else if(Board=="Docker activity") ReadOperation("activity");
-        else if(endpoints.ContainsKey(page)) LoadSection(reuse:true);
+        else if(endpoints.ContainsKey(page)) LoadSection(reuse:true,preferRecovery:openingBackups);
         else if(snapshot.Count!=0) Populate();
         else Reload(true);
     }
@@ -1383,7 +1384,7 @@ partial class Dashboard : Form {
         }
         return false;
     }
-    async void LoadSection(bool verify=false,bool reuse=false) {
+    async void LoadSection(bool verify=false,bool reuse=false,bool preferRecovery=false) {
         if(verify && verificationRun!=null && !verificationRun.IsCompleted) return;
         int id=++generation;
         string route=endpoints[page];
@@ -1404,6 +1405,11 @@ partial class Dashboard : Form {
             page=="Compose"?"Reading Compose projects…":page=="Media apps"?"Checking local media connections…":"Reading "+page+"…");
         try {
             object request=page=="History" && variableOwner!=""?new {target=variableOwner}:null;
+            if(preferRecovery) {
+                var disks=(await Api("backups",new {action="disks"})).Rows("disks").ToArray();
+                if(id!=generation || IsDisposed) return;
+                if(disks.Length==1) variableOwner=disks[0].Str("id");
+            }
             if(page=="Backups" && variableOwner!="") request=new {action="list",disk=variableOwner};
             if(verify) {
                 lastVerificationAttempt=Now;
@@ -2370,7 +2376,7 @@ partial class Dashboard : Form {
             grid.Columns[1].FillWeight=grid.Columns[5].FillWeight=129;
             foreach(var n in extra.Rows("rows")) {
                 string name=Path.GetFileNameWithoutExtension(n.Str("name"));
-                string type=name.StartsWith("homelab-")?"Local":name.Replace("pre-release-","Before ").Replace("verified-","Release ").Replace("-rev"," · r");
+                string type=name.StartsWith("homelab-")?(disk.Count==0?"Local":"Recovery copy"):name.Replace("pre-release-","Before ").Replace("verified-","Release ").Replace("-rev"," · r");
                 var coverage=n.Map("coverage");
                 bool failed=n.Map("result").Yes("failed"),checkedFile=n.Get("result")!=null;
                 string state=!checkedFile || failed?"—":coverage.Count==0?"Recheck":

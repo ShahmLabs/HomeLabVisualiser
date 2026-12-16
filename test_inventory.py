@@ -1845,8 +1845,6 @@ class InventoryTests(unittest.TestCase):
         from unittest.mock import patch
         with TemporaryDirectory() as folder, patch("verification.installed",return_value=("Passed","",None)):
             root = Path(folder).resolve()/"release"
-            for i in range(49):
-                (root.parent/f"verified-1.{i}.dpapi").touch()
             old = root.parent/"homelab-20260101T000000Z.dpapi"
             old.write_bytes(b"old")
             marks = settings.recovery_marks(self.db)
@@ -1861,6 +1859,9 @@ class InventoryTests(unittest.TestCase):
             disk = dict(id="A"*64,folder=str(root.parent),disk=1,sourceDisk=0)
             with patch("verification.recovery_disks",return_value=[disk]), patch("verification.subprocess.run",side_effect=snapshot):
                 verification.backup(self.db,root,dict(action="verify",name=old.name,disk=disk["id"]))
+                self.assertEqual(verification.backup(self.db,root,dict(action="plan",disk=disk["id"]))["plan"]["replace"],[])
+                for i in range(49):
+                    (root.parent/f"verified-1.{i}.dpapi").touch()
                 approval = verification.backup(self.db,root,dict(action="plan",disk=disk["id"]))
                 self.assertEqual([r["name"] for r in approval["plan"]["replace"]],[old.name])
                 request = dict(action="store",disk=disk["id"],**approval)

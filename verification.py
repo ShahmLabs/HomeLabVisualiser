@@ -270,16 +270,16 @@ def archives(db,root,disk=None,*,additional=1,check_latest=True):
                 for key in ("result","preferences","coverage"):
                     row.pop(key,None)
     space = archive_capacity(db,folder,config,[r["size"] for r in rows],disk,additional=additional)
-    replace = rotation_candidates(space,rows,disk)
+    replace = rotation_candidates(space,rows)
     if replace:
         space["replace"] = replace
     space["limits"] = dict(revision=config["revision"],schema=settings.BACKUPS,values=space["limits"])
     return dict(folder=str(folder),rows=rows[:ARCHIVE_MAX],**space)
 
 
-def rotation_candidates(space,rows,disk=None):
+def rotation_candidates(space,rows):
     replace = []
-    if (disk or space["blocked"]) and space["blocked"] in (None,"Backup count limit reached.","Next backup exceeds the storage limit."):
+    if space["blocked"] in ("Backup count limit reached.","Next backup exceeds the storage limit."):
         # Keep named release snapshots and files without an integrity receipt.
         size = space["size"] + space["estimatedBytes"]
         for row in reversed(rows):

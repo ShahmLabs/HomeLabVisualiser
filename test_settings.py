@@ -44,6 +44,27 @@ class SettingsTests(unittest.TestCase):
                 self.assertEqual(verification.rehearse(copy),dict(status="Failed",stage="Recovery journal"))
                 db.backup(copy)
 
+    def test_event_checkpoint_rejects_a_valid_older_database(self):
+        audit = control.ReceiptAudit(self.db)
+        audit.writer(self.db)
+        older = sqlite3.connect(":memory:")
+        self.addCleanup(older.close)
+        self.db.backup(older)
+        settings.apply(self.db,settings.preview(self.db,self.draft))
+        events = []
+        with patch.object(control.ReceiptAudit,"read_anchor",side_effect=lambda:events[-1] if events else ""), \
+                patch.object(control.ReceiptAudit,"log_anchor",side_effect=events.append):
+            audit.checkpoint_history(self.db)
+            audit.checkpoint_history(self.db,refresh=True)
+            self.assertEqual(audit.checkpoint,"Verified")
+            recovered = control.ReceiptAudit(older)
+            self.assertTrue(recovered.valid(older))
+            recovered.checkpoint_history(older)
+            self.assertEqual(recovered.checkpoint,"Rollback detected")
+            with self.assertRaises(ValueError):
+                recovered.writer(older)
+            self.assertEqual(len(events),1)
+
     def test_reject_invalid_expired_modified_and_replayed_plans(self):
         for value in [True, 30.5, "30", 29, 601]:
             with self.assertRaises(ValueError):

@@ -1132,7 +1132,7 @@ def homelab_history(target: str="", offset: int=0) -> dict[str,Any]:
     """Recent change receipts, including exact IDs and fingerprints for reversible changes."""
     data = api("history",{"target":target} if target else None)
     result = page((fields(r,"id target targetKey fingerprint approved finished outcome restore recover before after tracking monitorName batchSize approval archive missingPosition folderPosition moveFrom moveTo") for r in data["receipts"]),"",offset,25)
-    return dict(result,**fields(data,"integrity warning"))
+    return dict(result,**fields(data,"integrity warning checkpoint"))
 
 def archive_summary(row, *, details=False):
     result = row.get("result",{})

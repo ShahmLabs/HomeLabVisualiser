@@ -513,6 +513,7 @@ def collect():
                     flare_idle.tick(db)
                     publish(scan(db,routine=routine,meter=meter,task_signal=tasks,
                                  on_failure=publish_failure if meter.previous else None))
+                    audit.checkpoint_history(db)
                     deadline = time.monotonic() + settings.read(db)["values"]["pollSeconds"]
                     while not stopping.is_set() and time.monotonic() < deadline:
                         if reload_settings.wait(min(0.5, max(0, deadline-time.monotonic()))):
@@ -832,6 +833,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/verification":
                     if request != {"run": True}:
                         raise ValueError("Expected a verification request")
+                    audit.checkpoint_history(db,refresh=True)
                     verification.run(db,ROOT,json.loads(latest),PROBES)
                     result = verification.report(db,ROOT,json.loads(latest))
                 elif self.path == "/api/maintenance":
@@ -988,6 +990,8 @@ class Handler(BaseHTTPRequestHandler):
                     finally:
                         control.LOCK.release()
                     reload_settings.set()
+                if self.path.endswith(('/apply','/backup','/save-backup')):
+                    audit.checkpoint_history(db)
         except (ValueError, RecursionError) as exc:
             return self.respond(json.dumps({"error": str(exc)}).encode(), status=400)
         except (sqlite3.Error, OSError, subprocess.SubprocessError):
@@ -1119,9 +1123,11 @@ def serve(session, background):
             initialize(db)
             global audit
             audit = control.ReceiptAudit(db)
+            audit.checkpoint_history(db,refresh=True)
             if audit.valid(db):
                 audit.writer(db)
                 control.reconcile(db)
+                audit.checkpoint_history(db)
         watcher = threading.Thread(target=watch_docker, daemon=True)
         watcher.start()
         worker = threading.Thread(target=collect, daemon=True)

@@ -78,6 +78,10 @@ class ReceiptAudit:
     warning = "History integrity check failed. Changes are disabled. Verify an encrypted backup before recovery."
 
     def __init__(self,db):
+        self.instance = None
+        self.checkpoint = None
+        self.anchor = None
+        self.audit_lock = threading.Lock()
         self.key = self.protected = None
         try:
             with db:
@@ -111,8 +115,79 @@ class ReceiptAudit:
                 mac.update(json.dumps(row,separators=(",",":")).encode())
         return mac.hexdigest()
 
+    def read_anchor(self):
+        # Read raw event strings. No message DLL or machine-wide source installation is needed.
+        script = r"""
+        $ErrorActionPreference='Stop'
+        $query=[Diagnostics.Eventing.Reader.EventLogQuery]::new('Application','LogName',
+            "*[System[Provider[@Name='HomelabVisualizer'] and EventID=379] and EventData[Data='INSTANCE']]")
+        $query.ReverseDirection=$true
+        $reader=[Diagnostics.Eventing.Reader.EventLogReader]::new($query)
+        try {
+            $event=$reader.ReadEvent()
+            if ($event) { $event.Properties[1].Value }
+        } finally { $reader.Dispose() }
+        """.replace("INSTANCE",self.instance)
+        return subprocess.check_output([PS,"-NoProfile","-NonInteractive","-Command",script],
+            timeout=8,creationflags=subprocess.CREATE_NO_WINDOW,stderr=subprocess.DEVNULL,text=True).strip()
+
+    def log_anchor(self,body):
+        api = ctypes.WinDLL("advapi32",use_last_error=True)
+        api.RegisterEventSourceW.restype = wintypes.HANDLE
+        handle = wintypes.HANDLE(api.RegisterEventSourceW(None,"HomelabVisualizer"))
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            strings = (wintypes.LPCWSTR*2)(self.instance,body)
+            if not api.ReportEventW(handle,4,0,379,None,2,0,strings,None):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            api.DeregisterEventSource(handle)
+
+    def checkpoint_history(self,db,*,refresh=False):
+        if not self.key or self.checkpoint=="Rollback detected":
+            return
+        with self.audit_lock:
+            try:
+                if self.instance is None:
+                    self.instance = hashlib.sha256(self.key).hexdigest()
+                if refresh or self.anchor is None:
+                    latest = self.read_anchor()
+                    if self.anchor and not latest:
+                        self.checkpoint = "Event missing"
+                        return
+                    self.anchor = latest
+                db.execute("SAVEPOINT audit_checkpoint")
+                try:
+                    if not self.valid(db):
+                        self.checkpoint = "Invalid journal"
+                        return
+                    seal = db.execute("SELECT seal FROM receipt_audit WHERE id=1").fetchone()[0]
+                    # Append-only rows and one Pending -> final transition per control receipt.
+                    revision = sum(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in self.tables)
+                    revision += db.execute("SELECT count(*) FROM control_changes WHERE outcome!='Pending'").fetchone()[0]
+                finally:
+                    db.execute("RELEASE audit_checkpoint")
+                def signed(value):
+                    return value+"."+hmac.new(self.key,("checkpoint."+value).encode(),"sha256").hexdigest()
+                body = signed(f"{revision}.{seal}")
+                if self.anchor and self.anchor!=body:
+                    if (not re.fullmatch(r"[0-9]{1,18}\.[0-9a-f]{64}\.[0-9a-f]{64}",self.anchor)
+                            or not hmac.compare_digest(signed(self.anchor.rsplit(".",1)[0]),self.anchor)):
+                        self.checkpoint = "Unverified event"
+                        return
+                    if int(self.anchor.split(".")[0])>=revision:
+                        self.checkpoint = "Rollback detected"
+                        return
+                if self.anchor!=body:
+                    self.log_anchor(body)
+                    self.anchor = self.read_anchor()
+                self.checkpoint = "Verified" if self.anchor==body else "Readback failed"
+            except (OSError,subprocess.SubprocessError,sqlite3.Error,ValueError):
+                self.checkpoint = "Unavailable"
+
     def valid(self,db):
-        if not self.key:
+        if not self.key or self.checkpoint=="Rollback detected":
             return False
         try:
             own = not db.in_transaction
@@ -153,8 +228,8 @@ class ReceiptAudit:
         db.execute("SAVEPOINT audit_history")
         try:
             if not self.valid(db):
-                return dict(integrity="Failed",warning=self.warning,receipts=[])
-            return dict(integrity="Verified",receipts=receipts(db,target=target))
+                return dict(integrity="Failed",warning=self.warning,checkpoint=self.checkpoint,receipts=[])
+            return dict(integrity="Verified",checkpoint=self.checkpoint,receipts=receipts(db,target=target))
         finally:
             db.execute("RELEASE audit_history")
 

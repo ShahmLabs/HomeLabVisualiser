@@ -1,5 +1,10 @@
 # Homelab Visualizer follow-up
 
+## 0.382.3 · December 16
+
+- Installed release 1B3652CBBA64FF8A. The startup shortcut targets this collector in background mode. Before restart, the update watcher was enabled with zero drift and Windows reported a pending restart. Confirm collector startup and watcher activity after the next sign-in.
+- History receipts 23 and 24 verified the Jellyfin and qBittorrent renewals. Both and Seerr reported version 2, configured without local expiry. The journal and checkpoint verified. External key rotation or an instance change still requires relinking.
+
 ## 0.382.2 · December 16
 
 - The isolated Windows install used the packaged 0.382.1 and 0.382.2 ZIPs. Install, upgrade, rollback and re-upgrade each verified the shortcut target, running collector path, backup API, installed files and SQLite integrity. The 65-second preference survived at revision 1 throughout. The isolated collector stopped. Production kept its PID and 60-second interval during the exercise. Journal and checkpoint verified and Kuma stayed up at final readback.

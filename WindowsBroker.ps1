@@ -504,8 +504,8 @@ $limit = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($remai
 try {
     "Waiting for local preference approvals for up to $Minutes minutes."
     while (!$limit.IsCancellationRequested) {
+        $server.WaitForConnectionAsync($limit.Token).GetAwaiter().GetResult() | Out-Null
         try {
-            $server.WaitForConnectionAsync($limit.Token).GetAwaiter().GetResult() | Out-Null
             $message = Read-BrokerMessage $server 3000
             try { $result = Invoke-MachinePreference $message }
             finally {
@@ -516,7 +516,10 @@ try {
         } catch {
             if (!$limit.IsCancellationRequested) { Write-Warning 'Preference request failed or timed out.' }
         } finally {
-            if ($server.IsConnected) { $server.Disconnect() }
+            # A broken pipe reports IsConnected=false but still needs Disconnect before reuse.
+            $server.Disconnect()
         }
     }
+} catch [OperationCanceledException] {
+    if (!$limit.IsCancellationRequested) { throw }
 } finally { $server.Dispose(); $limit.Dispose() }

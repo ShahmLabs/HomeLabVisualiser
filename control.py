@@ -1187,6 +1187,8 @@ class BrokerUncertain(ValueError):
 
 def write_machine(plan, fingerprint):
     payload = {k: plan[k] for k in ("key", "before", "after", "expires")}
+    # A Windows confirmation can outlive its dialog timeout. Reject late acceptance before the pipe closes.
+    payload["expires"] = min(payload["expires"], int(time.time()) + 60)
     if plan["scope"] in ("startup","service"):
         payload["binding"] = plan["binding"]
     if plan["scope"]=="service":

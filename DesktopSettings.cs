@@ -472,7 +472,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
-    const string SearchBrokerHash="6BD7029A7000C87CD072D4C93887A7F42DF34020CEC7DEAE3876B102A0833988";
+    const string SearchBrokerHash="5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872";
     const string EverythingBrokerHash="1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63";
     const string ServiceBrokerHash="4670DC454EC2F663AD834357AEC4F4DFA1CEE7CD748C3DA88C28C9009654CA29";
     const string ScheduleBrokerHash="027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5";

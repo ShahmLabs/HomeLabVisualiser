@@ -1784,6 +1784,8 @@ partial class Dashboard {
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="host" && Sources.Map("Windows").Map("nodes").ContainsKey(id))
                     action("Processes",102,()=>Navigate("Inventory",view:new Obj{{"name","Processes"},{"kind","process"},{"provider","Windows"}}));
+                if(kind=="disk" && !incident && !training && !disconnected && Fresh("Windows"))
+                    action("Duplicates…",134,()=>FindDuplicates(node.Str("name")));
                 if(kind=="drive" && (node.Yes("physical") || node.Yes("ssd")) && !incident && !training && !disconnected && Fresh("Windows")) {
                     var read=Command(f,"Read SMART…",left,463,139);
                     left+=149; read.BringToFront();

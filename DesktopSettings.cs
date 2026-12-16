@@ -2284,6 +2284,127 @@ partial class Dashboard {
             @"(?m)(?<comment>(?<!\S)#[^\r\n]*)|(?<key>(?<![\w.-])(?:[\w.-]+|""[^""\r\n]*"")(?=[ \t]*(?:=(?!=)|:(?:\s|$))))|""(?:\\.|[^""\\\r\n])*""|'[^'\r\n]*'|\$\{[^}\r\n]*\}|(?<number>\b(?:true|false|null|\d+(?:\.\d+)?)\b)");
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit,Size=52)]
+    struct FileLinks {
+        [System.Runtime.InteropServices.FieldOffset(40)] public uint Count;
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file,out FileLinks info);
+
+    static List<string[]> DuplicateFiles(string folder,System.Threading.CancellationToken stop,IProgress<string> progress) {
+        const FileAttributes skip=FileAttributes.ReparsePoint|FileAttributes.Offline|FileAttributes.System;
+        var root=new DirectoryInfo(folder);
+        if(root.Parent==null || root.FullName.StartsWith(@"\\") || new DriveInfo(root.Root.FullName).DriveType!=DriveType.Fixed)
+            throw new IOException();
+        for(var part=root;part.Parent!=null;part=part.Parent)
+            if((part.Attributes & skip)!=0) throw new IOException();
+        var queue=new Queue<DirectoryInfo>();
+        var files=new List<FileInfo>();
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        int visited=0,skipped=0,hashed=0;
+        long bytes=0;
+        bool partial=false;
+        queue.Enqueue(root);
+        while(queue.Count>0 && !partial) {
+            var dir=queue.Dequeue();
+            try {
+                if((File.GetAttributes(dir.FullName)&skip)!=0) { skipped++; continue; }
+                foreach(var item in dir.EnumerateFileSystemInfos()) {
+                    stop.ThrowIfCancellationRequested();
+                    if(++visited>10000 || clock.Elapsed.TotalSeconds>15) { partial=true; break; }
+                    if(visited%500==0) progress.Report("Checking file sizes    ·    "+visited.ToString("N0")+" entries");
+                    if((item.Attributes & skip)!=0) { skipped++; continue; }
+                    var file=item as FileInfo;
+                    if(file==null) queue.Enqueue((DirectoryInfo)item);
+                    else if(file.Length>0 && file.Length<=16*1024*1024) files.Add(file);
+                    else skipped++;
+                }
+            } catch(IOException) { skipped++; }
+              catch(UnauthorizedAccessException) { skipped++; }
+        }
+        var matches=new List<string[]>();
+        int group=0;
+        bool stopHashing=false;
+        using(var sha=System.Security.Cryptography.SHA256.Create()) {
+            foreach(var size in files.GroupBy(p=>p.Length).Where(g=>g.Count()>1).OrderByDescending(g=>g.Key)) {
+                var hashes=new Dictionary<string,List<string>>();
+                foreach(var file in size) {
+                    stop.ThrowIfCancellationRequested();
+                    if(bytes+size.Key>256L*1024*1024 || clock.Elapsed.TotalSeconds>30) { stopHashing=true; break; }
+                    try {
+                        if((File.GetAttributes(file.FullName)&skip)!=0) { skipped++; continue; }
+                        using(var stream=new FileStream(file.FullName,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan)) {
+                            FileLinks links;
+                            if(stream.Length!=size.Key || !GetFileInformationByHandle(stream.SafeFileHandle,out links) || links.Count!=1) {
+                                skipped++; continue;
+                            }
+                            bytes+=stream.Length;
+                            string hash=BitConverter.ToString(sha.ComputeHash(stream));
+                            if(!hashes.ContainsKey(hash)) hashes[hash]=new List<string>();
+                            hashes[hash].Add(file.FullName);
+                            if(++hashed%25==0 || size.Key>=1048576) progress.Report("Comparing content    ·    "+hashed+" files    ·    "+Capacity(bytes));
+                        }
+                    } catch(IOException) { skipped++; }
+                      catch(UnauthorizedAccessException) { skipped++; }
+                }
+                foreach(var paths in hashes.Values.Where(p=>p.Count>1)) {
+                    if(matches.Count+paths.Count>500) { stopHashing=true; break; }
+                    group++;
+                    foreach(string path in paths) matches.Add(new[]{group.ToString(),Capacity(size.Key),path});
+                }
+                if(stopHashing) { partial=true; break; }
+            }
+        }
+        progress.Report((partial?"Partial scan    ·    ":"")+group+" groups    ·    "+hashed+" files hashed    ·    "+skipped+" skipped");
+        return matches;
+    }
+
+    Form DuplicateSheet(string path) {
+        var f=Details("Duplicate files","Matching files","Starting size comparison…","Scanning",explanation:
+            "Matches share a size and SHA-256 at scan time. Excludes empty files, links, offline and system entries and files above 16 MiB. Limits are 10,000 entries, 256 MiB of reads, 500 results and 30 seconds. No files are removed.");
+        var table=DetailPage(f,"Matches","Group","Size","Address");
+        table.Columns[2].HeaderText="File and relative folder";
+        table.Address=i=>(string)table.Rows[i].Tag;
+        table.Columns[0].FillWeight=43; table.Columns[1].FillWeight=65; table.Columns[2].FillWeight=300;
+        var cancel=new System.Threading.CancellationTokenSource();
+        var status=f.Controls["Context"];
+        var state=f.Controls["State"];
+        var close=(Button)f.CancelButton; close.Text="Cancel";
+        f.FormClosing+=delegate {cancel.Cancel();};
+        f.Shown+=async delegate {
+            var progress=new Progress<string>(s=>{if(!f.IsDisposed) status.Text=s;});
+            try {
+                List<string[]> results;
+                using(var busy=new BusyLine(table,"Comparing local files up to 16 MiB…",D(42))) {
+                    results=await Task.Factory.StartNew(()=>{
+                        System.Threading.Thread.CurrentThread.Priority=System.Threading.ThreadPriority.BelowNormal;
+                        return DuplicateFiles(path,cancel.Token,progress);
+                    },cancel.Token,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                }
+                if(f.IsDisposed || cancel.IsCancellationRequested) return;
+                foreach(var row in results) {
+                    var folder=Path.GetDirectoryName(row[2]).Substring(path.TrimEnd('\\').Length).TrimStart('\\');
+                    int index=table.Rows.Add(row[0],row[1],Path.GetFileName(row[2])+"\n"+(folder==""?"Selected folder":folder));
+                    table.Rows[index].Tag=row[2];
+                    table.Rows[index].Cells[2].ToolTipText=row[2];
+                }
+                state.Text=results.Count+" matches";
+            } catch(OperationCanceledException) {
+            } catch(Exception) {
+                if(!f.IsDisposed) {state.Text="Unavailable";status.Text="Select a readable local folder without links or system directories.";}
+            } finally { if(!f.IsDisposed) close.Text="Close"; }
+        };
+        f.Disposed+=delegate {cancel.Dispose();};
+        return f;
+    }
+
+    void FindDuplicates(string drive) {
+        using(var picker=new FolderBrowserDialog {Description="Choose a local folder to compare. Files over 16 MiB are skipped.",ShowNewFolderButton=false,SelectedPath=drive+@"\"}) {
+            if(picker.ShowDialog(this)!=DialogResult.OK) return;
+            using(var f=DuplicateSheet(picker.SelectedPath)) f.ShowDialog(this);
+        }
+    }
+
     Form ManagementSheet(string id,Obj node) {
         bool proxy=id.StartsWith("proxy:"),create=id=="";
         string kind=proxy?"proxy":"kuma";

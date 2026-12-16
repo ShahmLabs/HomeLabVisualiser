@@ -129,7 +129,8 @@ function Get-WudSchedule {
     $runner = 'D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\Invoke-WUDV19Automatic.ps1'
     if ($digest -cne '59296F1E2BAE2266A9BB12787B8C84F4D4FC96F74D2E5C76651F35BE02364B02' -or
         $task.Path -cne ('\'+$title) -or ([xml]$xml).Task.Principals.Principal.UserId -cne $identity.User.Value -or
-        (Get-FileHash -LiteralPath $runner).Hash -cne 'B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27') {
+        (Get-FileHash -LiteralPath $runner).Hash -cnotin @('B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27',
+            '3154ABC86DB4A9638D608FF8FAF7AFFD7217574B10B74AE48A2C3F6CD3327774')) {
         throw 'Unrecognized WUD schedule or runner.'
     }
     $times = $shifted ? $late : $early

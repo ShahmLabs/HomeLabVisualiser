@@ -164,7 +164,8 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872",
+BROKER_HASHES = ("D35E5654CB1F2CDDBDE65E7C053E29C889D33E0B06EBCC50B6BD01140A060B23",
+                 "5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872",
                  "1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63",
                  "4670DC454EC2F663AD834357AEC4F4DFA1CEE7CD748C3DA88C28C9009654CA29",
                  "027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5",
@@ -201,11 +202,11 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     broker = reviewed_broker()
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
                   canRequest=bool(broker and not state["broker"]),
-                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:4]),
-                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:3]),
-                  everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:2]),
-                  searchServiceOnline=state.get("searchBroker",False),searchServiceInstalled=bool(broker and broker[1]==BROKER_HASHES[0]),
-                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:5] else "Legacy")
+                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:5]),
+                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:4]),
+                  everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:3]),
+                  searchServiceOnline=state.get("searchBroker",False),searchServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:2]),
+                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:6] else "Legacy")
     if broker:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):

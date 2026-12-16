@@ -472,6 +472,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
+    const string Schedule27BrokerHash="D35E5654CB1F2CDDBDE65E7C053E29C889D33E0B06EBCC50B6BD01140A060B23";
     const string SearchBrokerHash="5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872";
     const string EverythingBrokerHash="1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63";
     const string ServiceBrokerHash="4670DC454EC2F663AD834357AEC4F4DFA1CEE7CD748C3DA88C28C9009654CA29";
@@ -535,10 +536,11 @@ partial class Dashboard {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
-        return broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+        return broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
     }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(SearchBrokerHash))?SearchBrokerHash:
+        string hash=File.Exists(BrokerPath(Schedule27BrokerHash))?Schedule27BrokerHash:
+            File.Exists(BrokerPath(SearchBrokerHash))?SearchBrokerHash:
             File.Exists(BrokerPath(EverythingBrokerHash))?EverythingBrokerHash:
             File.Exists(BrokerPath(ServiceBrokerHash))?ServiceBrokerHash:
             File.Exists(BrokerPath(ScheduleBrokerHash))?ScheduleBrokerHash:
@@ -4855,7 +4857,7 @@ partial class Dashboard {
                 var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
                 bool wud=plan.Str("setting")=="laterSchedule";
                 var installed=ReviewedBroker();
-                admin.Enabled=installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
+                admin.Enabled=installed==BrokerPath(Schedule27BrokerHash) || installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
                     (installed==BrokerPath(ServiceBrokerHash) && (route!="service" || plan.Str("key")=="jellyfinService")) ||
                     (route!="service" && (!wud || installed==BrokerPath(ScheduleBrokerHash)));
                 once.Enabled=admin.Enabled && SessionBroker(installed);

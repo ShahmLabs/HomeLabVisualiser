@@ -592,6 +592,9 @@ def compare_model(row,model,observed,hashes):
         "Restart policy":spec.get("restart","no") == row[22],
         "Compose hash":hashes[service] == row[19] if row[19] and service in hashes else None,
     }
+    if spec.get("env_file"):
+        # Compose leaves env_file unread. Only missing explicit keys prove a difference.
+        checks["Environment keys"] = False if env.keys()-set(keys) else None
     return checks,inherited,port_changes,changes
 
 
@@ -1009,7 +1012,7 @@ def compare_project(row,item,values,cache=None):
             cache[paths] = read_project(project,paths)
         base,hashes,unresolved = cache[paths]
     relay = None
-    if (cache is None and service=="awac-gateway" and item["owner"]["state"]=="Project only"
+    if (service=="awac-gateway" and item["owner"]["state"]=="Project only"
             and not unresolved and not values and (not row[5] or row[2]==RELAY_PROBED) and row[4]=="running"):
         try:
             relay = relay_model(row,paths[:2])
@@ -1089,7 +1092,7 @@ def compare_project(row,item,values,cache=None):
     notes = []
     if relay:
         result["relayHashReproduced"] = True
-        if row[2]==RELAY_BASE and all(v is True for v in checks.values()):
+        if cache is None and row[2]==RELAY_BASE and all(v is True for v in checks.values()):
             test = ("import json,sys,http.client as h;"
                     "c=h.HTTPConnection('127.0.0.1',11434,timeout=3);c.request('GET','/api/tags');"
                     "r=c.getresponse();body=r.read(1048577);"
@@ -1113,6 +1116,8 @@ def compare_project(row,item,values,cache=None):
                 result["backupStorage"] = pocketrisu_backups(row)
             if checks["Mounted scripts"]:
                 check_probe(result,row,base,paths,POCKET_PROBE)
+    if services[service].get("env_file") and checks["Environment keys"] is None:
+        notes.append("Environment files were not read. Their keys cannot be compared.")
     if unresolved and not hashes:
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:

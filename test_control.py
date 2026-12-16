@@ -1451,6 +1451,15 @@ class ComposeOverrides(unittest.TestCase):
         self.row[15] = str(path.with_name("other.yaml"))
         self.assertNotEqual(compose.bindings(self.docker(),review=True)[target]["owner"]["state"],"Runtime file only")
 
+    def test_unread_env_file_cannot_confirm_extra_keys_or_hide_missing_explicit_keys(self):
+        self.row.extend(["hash",0,0,"no"])
+        spec = dict(image="tag",environment={"TZ":"UTC"},env_file=["unread.env"])
+        model = dict(services={"web":spec})
+        checks = compose.compare_model(self.row,model,{},{})[0]
+        self.assertIsNone(checks["Environment keys"])
+        spec["environment"]["REQUIRED"] = "yes"
+        self.assertFalse(compose.compare_model(self.row,model,{},{})[0]["Environment keys"])
+
     def test_gateway_project_comparison_never_reads_or_approves_external_override(self):
         base = compose.REVIEW_PROJECTS["local-ai"]
         external = compose.Path("C:/Private/compose.native-relay-image.yaml")
@@ -1476,6 +1485,20 @@ class ComposeOverrides(unittest.TestCase):
             compose.review(self.db,dict(target=target,inspect=True,uid="container:other"),self.docker)
         with self.assertRaises(ValueError):
             compose.preview(self.db,dict(target=target,source=report["source"],version=0,values={"TZ":"UTC"}),self.docker)
+        self.row[2] = self.row[3] = compose.RELAY_BASE
+        item = compose.bindings(self.docker(),review=True)[target]
+        cache = {(base,):(model,{},0)}
+        reconstructed = dict(model,services={"awac-gateway":dict(image=compose.RELAY_BASE,container_name="awac-gateway")})
+        self.row[12] = [None]
+        self.run.return_value = SimpleNamespace(returncode=0,stdout=compose.RELAY_BASE)
+        with (patch("compose.relay_model",return_value=reconstructed) as relay,
+              patch("compose.check_probe") as probe):
+            bulk = compose.safe_comparison(self.row,item,{},cache)
+        relay.assert_called_once()
+        probe.assert_not_called()
+        self.assertTrue(bulk["relayHashReproduced"])
+        self.assertTrue(all(bulk["checks"].values()))
+        self.assertIs(cache[(base,)][0],model)
         self.row[15] = str(base)+",C:/Private/unknown.yaml"
         self.assertNotIn(target,compose.bindings(self.docker(),review=True))
 

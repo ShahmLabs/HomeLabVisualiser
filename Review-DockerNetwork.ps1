@@ -31,6 +31,12 @@ if ($Approve -and $Approve -cne $proof) {throw 'Plan changed'}
 $result=& ([scriptblock]::Create($script.TrimStart([char]0xFEFF))) -Audit 6>&1
 $result
 if ("$result" -notmatch 'Missing=0\b' -or "$result" -notmatch 'PASS: Network Guard completed') {throw 'Audit failed or incomplete'}
+$activation='C:\Program Files\AWAC\state\activation-plan.json'
+$plan=Get-Content -LiteralPath $activation -Raw | ConvertFrom-Json
+$pin=@($plan.docker_files | Where-Object { $_.path -eq $path })
+if ($pin.Count -ne 1 -or $pin[0].candidate -cne $after) {
+    throw 'AWAC requires a coordinated activation plan for the new guard. No files changed.'
+}
 if (!$Approve) {return $proof}
 if ((Get-FileHash $path).Hash -cne $before) {throw 'Concurrent edit'}
 $tmp=$path+'.'+[guid]::NewGuid()

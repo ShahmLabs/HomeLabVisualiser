@@ -1537,7 +1537,7 @@ def graph(source, rows):
         cpu = resources.get("cpu")
         sample = dict(cpu=cpu if type(cpu) is int and 0<=cpu<=100 else None, memory=round(100 * (total-free) / total, 2),
                       usage=f"{(total-free)/2**20:.2f} / {total/2**20:.2f} GiB")
-        nodes[host].update({k:resources[k] for k in ("logicalCpus","readyThreads","gpuState") if resources.get(k) is not None})
+        nodes[host].update({k:resources[k] for k in ("logicalCpus","readyThreads","gpuState","cpuTempSource","cpuPowerSource") if resources.get(k) is not None})
         memory = resources.get("memoryCounters")
         if memory and all(type(memory.get(k)) is int and memory[k]>=0
                           for k in ("availableBytes","committedBytes","commitLimit","pagesIn","clock")) and memory["commitLimit"]:

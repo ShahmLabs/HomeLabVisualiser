@@ -439,6 +439,9 @@ partial class Dashboard {
                         if(machine.Num("queuedSamples")>=2)
                             show("Possible contention",machine.Str("queuedSamples")+" consecutive high CPU samples with waiting threads and multiple busy processes");
                     }
+                    var activity=Sources.Map("Windows").Map("activity");
+                    if(activity.Get("cpuTemp")!=null) show("CPU temperature",activity.Num("cpuTemp").ToString("0.#")+" °C    ·    "+machine.Str("cpuTempSource"));
+                    if(activity.Get("cpuPower")!=null) show("CPU power",activity.Num("cpuPower").ToString("0.##")+" W    ·    "+machine.Str("cpuPowerSource"));
                     if(machine.Get("gpuState")!=null) show("NVIDIA power state",machine.Str("gpuState"));
                 }
                 show("Storage mapping",node.Str("storageMapping"));

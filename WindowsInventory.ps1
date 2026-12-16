@@ -252,13 +252,27 @@ try {
         }
     }
 } catch {}
-try {
-    foreach ($sensor in Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -Filter "Name='CPU Package'") {
-        if ($null -eq $sensor.Value) { continue }
-        if ($sensor.SensorType -eq 'Temperature') { $activity.cpuTemp = $sensor.Value }
-        if ($sensor.SensorType -eq 'Power') { $activity.cpuPower = $sensor.Value }
-    }
-} catch {}
+$tempSource = $powerSource = $null
+foreach ($provider in 'LibreHardwareMonitor','OpenHardwareMonitor') {
+    if ($activity.cpuTemp -and $activity.cpuPower) { break }
+    try {
+        $package = @(Get-CimInstance -Namespace "root/$provider" -ClassName Sensor -Filter "Name='CPU Package'" -OperationTimeoutSec 2)
+        $temps = @($package.Where({$_.SensorType -eq 'Temperature' -and $_.Value -gt 0 -and $_.Value -lt 150}))
+        $powers = @($package.Where({$_.SensorType -eq 'Power' -and $_.Value -gt 0 -and $_.Value -lt 1500}))
+        if (!$activity.cpuTemp -and $temps.Count -eq 1) { $activity.cpuTemp = $temps[0].Value; $tempSource = $provider }
+        if (!$activity.cpuPower -and $powers.Count -eq 1) { $activity.cpuPower = $powers[0].Value; $powerSource = $provider }
+    } catch {}
+}
+if (!$activity.cpuPower) {
+    try {
+        $meters = @(Get-CimInstance Win32_PerfFormattedData_PowerMeterCounter_EnergyMeter -OperationTimeoutSec 2 |
+            Where-Object Name -Match '^RAPL_Package[0-9]+_PKG$')
+        if ($meters.Count -eq 1 -and $meters[0].Power -gt 0 -and $meters[0].Power -lt 1500000) {
+            $activity.cpuPower = $meters[0].Power / 1000
+            $powerSource = 'Windows RAPL'
+        }
+    } catch {}
+}
 if (!$activity.cpuTemp -or !$activity.cpuPower) {
     $cpuMap = $cpuView = $null
     try {
@@ -270,8 +284,8 @@ if (!$activity.cpuTemp -or !$activity.cpuPower) {
         $watts = $cpuView.ReadDouble(16)
         $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$stamp
         if ($age -ge 0 -and $age -le 20 -and $stamp -eq $cpuView.ReadInt64(0)) {
-            if (!$activity.cpuTemp -and $temp -gt 0 -and $temp -lt 150) { $activity.cpuTemp = $temp }
-            if (!$activity.cpuPower -and $watts -gt 0 -and $watts -lt 1500) { $activity.cpuPower = $watts }
+            if (!$activity.cpuTemp -and $temp -gt 0 -and $temp -lt 150) { $activity.cpuTemp = $temp; $tempSource = 'CPU reader' }
+            if (!$activity.cpuPower -and $watts -gt 0 -and $watts -lt 1500) { $activity.cpuPower = $watts; $powerSource = 'CPU reader' }
         }
     } catch {} finally {
         if ($cpuView) { $cpuView.Dispose() }
@@ -442,7 +456,7 @@ if ($os.LastBootUpTime -gt (Get-Date).AddDays(-1)) {
 @{
     updateWatch = $watch
     storage = $storage
-    resources = @{offline=$offline; memoryCounters=$memory; logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
+    resources = @{offline=$offline; cpuTempSource=$tempSource; cpuPowerSource=$powerSource; memoryCounters=$memory; logicalCpus=[Environment]::ProcessorCount; readyThreads=$readyThreads; activity=$activity; awake=$awake; cpu=$cpu.PercentProcessorTime; total=$os.TotalVisibleMemorySize; free=$os.FreePhysicalMemory}
     serviceObserved = [datetime]::UtcNow.ToString('o')
     serviceLinks = $serviceLinks
     driver = @(if ($serviceLinks -and $linkedDrivers.Count) {

@@ -274,7 +274,8 @@ partial class Dashboard {
             double end=data.Num("end");
             status.Text=(io?"Container I/O":"Windows host")+"    ·    "+(rows.Length==0?
                 (io?"No paired Docker samples in this range":"Waiting for a Windows scan"):"Last sample "+When(rows.Last().Get("at")));
-            if(!io) sensorMissing= (rows.Length==0 || rows.Last().Get("cpuTemp")==null || rows.Last().Get("cpuPower")==null);
+            if(!io) sensorMissing=(!display.Yes("hideTemps") && (rows.Length==0 || rows.Last().Get("cpuTemp")==null)) ||
+                (!display.Yes("hidePower") && (rows.Length==0 || rows.Last().Get("cpuPower")==null));
             DisposeActivityPlots(plots);
             var cursors=new System.Collections.Generic.List<Action<Obj>>();
             Action<string,string,string[]> add=(name,unit,keys)=>{

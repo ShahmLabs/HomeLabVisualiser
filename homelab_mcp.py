@@ -449,7 +449,7 @@ def inventory(snap):
             if n["kind"]=="process" and status=="Current":
                 rows[uid].update(fields(n,"pid created handles workingSet privateBytes privateDelta cpuPercent readBps writeBps intervalSeconds gpu"))
             if n["kind"]=="host" and status=="Current":
-                rows[uid].update(fields(n,"logicalCpus readyThreads busyProcesses queuedSamples gpuState"))
+                rows[uid].update(fields(n,"logicalCpus readyThreads busyProcesses queuedSamples gpuState cpuTempSource cpuPowerSource"))
                 if n.get("memoryCounters"):
                     rows[uid]["memory"] = fields(n["memoryCounters"],
                         "availableBytes physicalBytes committedBytes commitLimit commitPercent pagesInPerSecond intervalSeconds lowMemorySamples")

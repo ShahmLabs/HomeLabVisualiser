@@ -256,7 +256,7 @@ Use **Incidents → Alerts off** to opt into Windows notifications for the curre
 
 Choose **Test notification** and reopen the alerts menu to check delivery. Requested counts attempts, Shown counts Windows display callbacks and Errors counts local notification exceptions. Windows can suppress a request without reporting an error. A display callback does not confirm anyone read the message. Counts reset on a source change or when the alert session ends.
 
-Closing the dashboard releases the window and leaves an icon in the Windows notification area. Click it to reopen Overview or right-click for Incidents and **Exit dashboard**. Updates ask an idle tray icon to exit automatically. For older versions or active tray alerts, choose **Exit dashboard** before updating. The collector keeps running independently.
+Homelab Visualizer starts in the Windows notification area at sign-in. Its icon stays available when the dashboard opens and after the window closes, even with alerts off. Click to open the dashboard or right-click for Incidents and **Exit dashboard**. The collector keeps running independently.
 
 The tray icon stays idle by default. To keep notifications active, enable alerts and select **Keep alerts in tray on close**. This preserves the alert source, mutes and cooldowns until exit or sign-out. Right-click the icon to mute or resume alerts.
 
@@ -487,7 +487,7 @@ When the NVIDIA adapter reports D0, Windows GPU counters show dedicated allocati
 
 **Operations → Storage and backups** lists PhotoPrism snapshots in F:\Backups\PhotoPrism. The volume must match the configured volume ID. Review retention rank, SQL size and the historical checksum count. The job publishes each automatic snapshot after checking its files against the source.
 
-The **Originals** rows describe the separate Nextcloud originals job. The date comes from the snapshot name because the copy process preserves folder timestamps. **Partial** means the job currently targets only a subfolder of the PhotoPrism originals mount. This compares paths, leaving historical content and coverage by other jobs unverified. Discovery never enumerates the photos.
+The Nextcloud job copies the complete account files directory at 23:55. It publishes a files-YYYYMMDD-HHMMSS folder under F:\Backups\Nextcloud-Originals after SHA-256 verification. Windows preserves the original modification dates. The snapshot name records the backup time.
 
 Run **Verification** to compare the three newest SQL dumps with their saved SHA-256 checksums. This detects changes to the dumps. The full archive job also imports the latest dump in an isolated MariaDB container.
 
@@ -1120,15 +1120,15 @@ $python = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\mcp-runtime\Scripts\pyt
 & $python -B .\Test-PhotoRecovery.py --application --retain
 ```
 
-Use `--restore auto-YYYYMMDD-HHMMSS.hvmedia` with the actual retained filename to test again without the source files or original SQL backup. Use the same Windows account, the original recovery disk and the two local images pinned in the script. Keep the Windows profile and its DPAPI recovery material protected separately. The original Photos job covers only its subfolder.
+Use --restore with the exact retained filename. A nightly archive requires the matching Nextcloud files folder named after the double hyphen in the filename. Keep both directories, their NTFS streams, the Windows profile and its DPAPI keys. Manual --retain archives include all indexed originals.
 
 For full indexed coverage, run `./Review-PhotoSchedule.ps1` from the extracted release after installation. Review the account, release, disk and retention terms. Run it again with `-Approve <fingerprint>` to register **Homelab Visualizer - PhotoPrism Recovery** and start the first backup. This optional task uses the signed-in account and Docker Desktop at 00:35 local time, with missed starts enabled. A missing original, snapshot older than 24 hours or changed disk stops the job. Check Last Run Result for zero and verify the filename date.
 
-The task keeps one nightly archive in F:\Backups\PhotoPrism\Full. Allow space for two during rotation. The prior copy is removed only after verification of the new archive and its protected receipt. Rehearse with --restore and the complete filename. Manual archives are separate.
+F:\Backups\PhotoPrism\Full holds the encrypted catalog, application data and indexed versions missing from the Nextcloud snapshot. The nightly task reads back the archive and verifies linked originals before retiring the previous pair. Allow space for two Nextcloud copies during rotation. Never discard the linked files folder while its archive is needed.
 
 The schedule stays pinned to its approved release. To retire it, remove only that task in Task Scheduler when idle. Archives remain. Review a new schedule after changing the pinned release or disk.
 
-The tool checks the SQL dump against its saved SHA-256, imports the dump in a temporary MariaDB instance and checks its tables. It matches every active, nonmissing original under the indexed root by size and PhotoPrism SHA-1, including secondary videos. It falls back to matching Nextcloud versions when files change. The archive uses a random AES-GCM media key protected by Windows DPAPI and includes encrypted SQL, sidecars and user assets compressed where useful before encryption. It excludes unindexed files and deployment credentials. The preliminary 0.380 primary-only format is incompatible with this expanded set.
+The job checks the SQL dump against its saved SHA-256 and imports it in a temporary MariaDB instance. It verifies each indexed file by size and SHA-1, including secondary videos. When a file changed, the job looks for matching Nextcloud versions. Embedded originals use AES-GCM with a Windows DPAPI-protected key. Shared Nextcloud files remain ordinary files in a private Windows directory.
 
 During the drill, decrypted media occupies a temporary Docker volume mounted read-only by PhotoPrism. The isolated server uses temporary credentials and no published ports. The script verifies media hashes, checks one video when available, exercises thumbnail generation for Photos and compares catalog counts. Login, external clients and production cutover remain separate checks.
 

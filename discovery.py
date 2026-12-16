@@ -1178,20 +1178,17 @@ def originals_copies():
     source = re.search(r"(?m)^\$s='([A-Za-z]:\\[^'\r\n]+)';\$r='F:\\Backups\\Nextcloud-Originals';",script)
     if not source or not re.search(r"(?m)^& robocopy\.exe \$s \$t /E ",script):
         return []
-    retention = re.search(r"(?m)^Get-ChildItem \$r -Directory\|Where-Object Name -Match '\^photos-\\d\{8\}-\\d\{6\}\$'"
-                          r"\|Sort-Object Name -Descending\|Select-Object -Skip ([1-9]\d?)\|Remove-Item -Recurse -Force\r?$",script)
     rows = []
     for path in sorted(candidates,reverse=True):
-        if not re.fullmatch(r"photos-\d{8}-\d{6}",path.name) or path.resolve(strict=True)!=path or not path.is_dir():
+        if not re.fullmatch(r"files-\d{8}-\d{6}",path.name) or path.resolve(strict=True)!=path or not path.is_dir():
             continue
         try:
-            stamp = datetime.strptime(path.name,"photos-%Y%m%d-%H%M%S").timestamp()
+            stamp = datetime.strptime(path.name,"files-%Y%m%d-%H%M%S").timestamp()
         except ValueError:
             continue
         rows.append(dict(name="Nextcloud originals / "+path.name,path=str(path),originals=True,
                          sourceFolder=source[1],namedAt=stamp,state="Present",integrity="Unknown",restoreTest="Unknown"))
-        if retention:
-            rows[-1].update(keep=int(retention[1]),rank=len(rows))
+        rows[-1].update(keep=1,rank=len(rows))
     return rows
 
 

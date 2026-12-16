@@ -23,13 +23,14 @@ $action=New-ScheduledTaskAction -Execute $python -Argument ('-B "' + $script + '
 $principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType Interactive -RunLevel Limited
 $trigger=New-ScheduledTaskTrigger -Daily -At '00:35'
 $options=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-$job=New-ScheduledTask -Action $action -Trigger $trigger -Settings $options -Principal $principal -Description 'Keep one verified encrypted PhotoPrism archive in F:\Backups\PhotoPrism\Full. Requires Docker Desktop and the signed-in owner.'
+$job=New-ScheduledTask -Action $action -Trigger $trigger -Settings $options -Principal $principal -Description 'Verify the Nextcloud files and compact PhotoPrism archive before rotating the previous pair. Requires Docker Desktop and the signed-in owner.'
 if (Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue) { throw 'A task already exists. No change made.' }
 $plan=[ordered]@{
     task=$taskName; user=$owner; daily='00:35'; scope='Interactive, limited, catch up missed starts'
     folder=$dest[0].folder; disk=$disk; script=$script; scriptHash=$state.releases[$state.active]['Test-PhotoRecovery.py']
     python=$python; pythonHash=(Get-FileHash -LiteralPath $python).Hash
-    firstRun='Start immediately'; keep=1; rotation='Remove the previous nightly archive after verification'
+    originals='F:\Backups\Nextcloud-Originals'; firstRun='Start immediately'; keep=1
+    rotation='Remove the prior archive and older verified Nextcloud snapshots after checking the new pair'
 }
 $json=$plan | ConvertTo-Json -Compress
 $fingerprint=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($json)))

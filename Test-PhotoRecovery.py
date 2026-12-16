@@ -156,33 +156,48 @@ def crypt(data,context,read=False):
         ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(result.pointer))
 
 
-def media_chunks(stream,files,identity,*,sources=None):
+def media_chunks(stream,files,identity,*,sources=None,shared=None):
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     write = sources is not None
     context = ("HV-Photo-Media-2/"+identity).encode()
     if write:
         key = AESGCM.generate_key(bit_length=256)
-        protected = crypt(key,context)
+        metadata = b""
+        if shared:
+            embedded = {i for i,path in enumerate(files) if path in sources}
+            metadata = json.dumps([shared.name,sorted(embedded)]).encode()
+        protected = crypt(key+metadata,context)
         stream.write(len(protected).to_bytes(4,"little"))
         stream.write(protected)
     else:
         length = int.from_bytes(stream.read(4),"little")
-        require(0<length<=4096,"Invalid media key header")
-        key = crypt(stream.read(length),context,True)
+        require(0<length<=512*1024,"Invalid media key header")
+        payload = crypt(stream.read(length),context,True)
+        key = payload[:32]
+        if len(payload)>32:
+            name,indices = json.loads(payload[32:])
+            require(re.fullmatch(r"files-\d{8}-\d{6}",name),"Invalid shared snapshot")
+            shared = COPIES/name
+            embedded = set(indices)
     cipher = AESGCM(key)
     for index,(path,(size,checksum)) in enumerate(files.items()):
         digest = hashlib.sha1()
         source = None
-        if write:
-            live = sources[path]
+        linked = shared and index not in embedded
+        if write and linked:
+            continue
+        if write or linked:
+            live = shared/path if linked else sources[path]
             require(live.resolve(strict=True)==live and live.is_file() and live.stat().st_nlink==1,"Original changed")
             source = live.open("rb")
         try:
             for offset in range(0,max(size,1),CHUNK):
                 count = min(CHUNK,size-offset)
                 nonce = index.to_bytes(4,"big")+offset.to_bytes(8,"big")
-                if write:
+                if linked:
+                    data = source.read(count)
+                elif write:
                     data = source.read(count)
                     stream.write(cipher.encrypt(nonce,data,context))
                 else:
@@ -396,7 +411,49 @@ def restore(stream):
     print("Detached recovery seconds",round(time.monotonic()-started,1))
 
 
-NIGHTLY = "nightly-auto-????????-??????.hvmedia"
+NIGHTLY = "nightly-auto-????????-??????*.hvmedia"
+
+
+def nextcloud_receipt(folder):
+    require(re.fullmatch(r"files-\d{8}-\d{6}",folder.name) and folder.parent==COPIES
+            and folder.resolve(strict=True)==folder and folder.is_dir(),"Unexpected Nextcloud path")
+    with open(str(folder)+":HVNextcloud","rb") as stream:
+        sealed = stream.read(32*1024**2)
+    hashes = json.loads(crypt(sealed,folder.name.encode(),True))
+    require(isinstance(hashes,dict) and hashes,"Missing Nextcloud checksums")
+    return hashes
+
+
+def verified_nextcloud(folder,unmatched=None):
+    hashes = nextcloud_receipt(folder)
+    items = list(folder.rglob("*"))
+    require(all(p.resolve(strict=True)==p and not p.is_junction() and not p.is_symlink() for p in items),
+            "Redirected Nextcloud entry")
+    files = {str(p.relative_to(folder)):p for p in items if p.is_file()}
+    require(files.keys()==hashes.keys(),"Nextcloud file list changed")
+    for name,path in files.items():
+        relative = PureWindowsPath(name)
+        expected = unmatched.get(relative) if unmatched is not None else None
+        catalog = hashlib.sha1() if expected else None
+        checksum = hashlib.sha256()
+        with path.open("rb") as stream:
+            while block:=stream.read(CHUNK):
+                checksum.update(block)
+                if catalog:
+                    catalog.update(block)
+        require(checksum.hexdigest().upper()==hashes[name],"Nextcloud file changed")
+        if expected and expected==(path.stat().st_size,catalog.hexdigest()):
+            del unmatched[relative]
+    return files,items
+
+
+def retire_nextcloud(folder):
+    files,items = verified_nextcloud(folder)
+    for path in files.values():
+        path.unlink()
+    for directory in sorted((p for p in items if p.is_dir()),reverse=True):
+        directory.rmdir()
+    folder.rmdir()
 
 
 def nightly_receipt(path,disk):
@@ -414,7 +471,7 @@ def check_nightly(path,disk):
 
 def publish_nightly(path,target,disk,keep):
     copies = sorted(RECOVERY.glob(NIGHTLY))
-    require(len(copies)<=keep and all(p.name<target.name for p in copies),"Review existing nightly copies")
+    require(len(copies)<=keep and all(p.stem<target.stem for p in copies),"Review existing nightly copies")
     for old in copies:
         check_nightly(old,disk)
     path.rename(target)
@@ -427,6 +484,9 @@ def publish_nightly(path,target,disk,keep):
         require(recovery_disk()["id"]==disk,"Recovery disk changed")
         check_nightly(copies[0],disk)
         copies[0].unlink()
+    for prior in COPIES.glob("files-????????-??????"):
+        if prior.name<target.stem.split("--")[-1]:
+            retire_nextcloud(prior)
 
 
 def main():
@@ -443,16 +503,18 @@ def main():
                 args.nightly==recovery_disk()["id"],"Unexpected nightly job or recovery disk")
     if args.restore:
         require(not (args.application or args.retain or args.rehearse) and
-                re.fullmatch(r"(?:nightly-)?auto-\d{8}-\d{6}\.hvmedia",args.restore),"Choose a retained recovery filename")
+                re.fullmatch(r"(?:nightly-)?auto-\d{8}-\d{6}(?:--files-\d{8}-\d{6})?\.hvmedia",args.restore),"Choose a retained recovery filename")
         path = RECOVERY/args.restore
         require(path.resolve(strict=True)==path and path.stat().st_nlink==1,"Invalid recovery file")
         with path.open("rb") as stream:
             restore(stream)
         return
     folder = latest(discovery.PHOTO_EXTERNAL,r"auto-\d{8}-\d{6}")
-    copy = None if args.nightly else latest(COPIES,r"photos-\d{8}-\d{6}")
+    copy = latest(COPIES,r"files-\d{8}-\d{6}")
     if args.nightly:
-        target = RECOVERY/("nightly-"+folder.name+".hvmedia")
+        target = RECOVERY/("nightly-"+folder.name+"--"+copy.name+".hvmedia")
+        require(0<=time.time()-time.mktime(time.strptime(copy.name,"files-%Y%m%d-%H%M%S"))<86400,
+                "No recent Nextcloud snapshot")
         age = time.time()-time.mktime(time.strptime(folder.name,"auto-%Y%m%d-%H%M%S"))
         require(0<=age<24*3600,"No recent PhotoPrism snapshot")
     data = dump(folder)
@@ -467,23 +529,22 @@ def main():
                 pass
         print("Existing nightly snapshot verified")
         return
-    scoped = {p:v for p,v in files.items() if p.parts[0].casefold()=="photos"}
-    sources = matching_sources(files)
-    print(json.dumps(dict(snapshot=folder.name,originalsSnapshot=copy.name if copy else None,indexed=len(files),
-        bytes=sum(v[0] for v in files.values()),outsidePhotos=len(files)-len(scoped),
-        backupMatches=sum(matches(copy/p.relative_to("Photos"),v) for p,v in scoped.items()) if copy else None,
-        sourceMatches=len(sources))),flush=True)
+    missing = files.copy()
+    verified_nextcloud(copy,missing)
+    sources = matching_sources(missing if args.nightly else files)
+    print(json.dumps(dict(snapshot=folder.name,originalsSnapshot=copy.name,indexed=len(files),
+        backupMatches=len(files)-len(missing),embedded=len(sources))),flush=True)
     if args.rehearse or args.retain or args.application or args.nightly:
-        require(len(sources)==len(files),"Some indexed content cannot be located")
+        require(len(sources)==(len(missing) if args.nightly else len(files)),"Some indexed content cannot be located")
         parts = [data,storage_copy(folder)]
         binding = identity(parts)
         disk = recovery_disk()
-        require(disk["free"]>sum(v[0] for v in files.values())+2*1024**3,"Insufficient backup space")
+        require(disk["free"]>sum(files[p][0] for p in sources)+2*1024**3,"Insufficient backup space")
         with tempfile.TemporaryDirectory(dir=RECOVERY) as temp:
             path = Path(temp)/"media.hvmedia"
             with path.open("xb") as stream:
                 header(stream,parts)
-                for _ in media_chunks(stream,files,binding,sources=sources):
+                for _ in media_chunks(stream,files,binding,sources=sources,shared=copy if args.nightly else None):
                     pass
                 stream.flush()
                 os.fsync(stream.fileno())

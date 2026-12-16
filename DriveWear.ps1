@@ -1,4 +1,4 @@
-# Embedded one-shot reader. Only a validated SHA-256 drive identity is substituted.
+# Embedded one-shot reader with a validated drive hash and random output map name.
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$PSHOME\Modules"
 $ns = 'root/Microsoft/Windows/Storage'
@@ -10,13 +10,35 @@ if ($matchesById.Count -ne 1) { exit 2 }
 $drive = $matchesById[0]
 $serial = "$($drive.SerialNumber)".Trim()
 if (!$serial) { exit 2 }
-$ssd = @(Get-CimInstance -Namespace $ns -ClassName MSFT_PhysicalDisk -Filter 'MediaType=4 AND BusType<>15 AND BusType<>16' -OperationTimeoutSec 5 |
+$physical = @(Get-CimInstance -Namespace $ns -ClassName MSFT_PhysicalDisk -Filter 'BusType<>15 AND BusType<>16' -OperationTimeoutSec 5 |
     Where-Object { $_.DeviceId -eq "$($drive.Index)" -and "$($_.SerialNumber)".Trim() -eq $serial })
-if ($ssd.Count -ne 1) { exit 2 }
-# Use the same provider method as Get-StorageReliabilityCounter -PhysicalDisk.
-$result = Invoke-CimMethod -Namespace $ns -ClassName PS_StorageCmdlets -MethodName GetStorageReliabilityCounter -Arguments @{PhysicalDisk=$ssd[0]} -OperationTimeoutSec 8
-if ($result.ReturnValue -ne 0) { exit 3 }
-$counter = @($result.StorageReliabilityCounter)
-if ($counter.Count -ne 1 -or $null -eq $counter[0].Wear -or $counter[0].Wear -gt 100) { exit 3 }
-# Reserve low exit codes for failed reads. Zero wear is a valid observation.
-exit (1000 + [int]$counter[0].Wear)
+if ($physical.Count -ne 1) { exit 2 }
+$map = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Local\HomelabDrive-MAP_TOKEN')
+$view = $map.CreateViewAccessor(0,64)
+try {
+    try {
+        $predictions = @(Get-CimInstance -Namespace root/wmi -ClassName MSStorageDriver_FailurePredictStatus -OperationTimeoutSec 4 |
+            Where-Object { $_.Active -and $_.InstanceName -eq ($drive.PNPDeviceID + '_0') })
+        if ($predictions.Count -eq 1 -and $null -ne $predictions[0].PredictFailure) {
+            $view.Write(0,[long]$predictions[0].PredictFailure)
+        }
+    } catch {}
+    $result = Invoke-CimMethod -Namespace $ns -ClassName PS_StorageCmdlets -MethodName GetStorageReliabilityCounter -Arguments @{PhysicalDisk=$physical[0]} -OperationTimeoutSec 8
+    $counter = @($result.StorageReliabilityCounter)
+    if ($result.ReturnValue -eq 0 -and $counter.Count -eq 1) {
+        $offset = 0
+        foreach ($field in 'Wear','Temperature','TemperatureMax','PowerOnHours','ReadErrorsUncorrected','WriteErrorsUncorrected','StartStopCycleCount') {
+            $offset += 8
+            $value = $counter[0].$field
+            if ($null -eq $value -or $value -lt 0 -or $value -ge [long]::MaxValue) { continue }
+            if ($field -eq 'Wear' -and ($physical[0].MediaType -ne 4 -or $value -gt 100)) { continue }
+            if ($field -like 'Temperature*' -and ($value -eq 0 -or $value -gt 150)) { continue }
+            $view.Write($offset,[long]$value)
+        }
+    }
+} catch {
+    if ($view.ReadInt64(0) -eq -1) { exit 3 }
+} finally {
+    $view.Dispose()
+    $map.Dispose()
+}

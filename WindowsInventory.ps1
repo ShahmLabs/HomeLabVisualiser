@@ -341,7 +341,7 @@ $memory = try {
 } catch { $null }
 $readyThreads = try { (Get-CimInstance Win32_PerfFormattedData_PerfOS_System -OperationTimeoutSec 2 -Property ProcessorQueueLength).ProcessorQueueLength } catch { $null }
 $diskHealth = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_Disk -Property Number,SerialNumber,HealthStatus } catch { $null }
-$ssds = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk -Filter 'MediaType=4 AND BusType<>15 AND BusType<>16' -Property DeviceId,SerialNumber } catch { $null }
+$physicalDisks = try { Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk -Filter 'BusType<>15 AND BusType<>16' -Property DeviceId,SerialNumber,MediaType } catch { $null }
 $timers = try { Get-CimInstance Win32_PerfRawData_PerfDisk_PhysicalDisk -OperationTimeoutSec 2 } catch { $null }
 $storage = try {
     @{
@@ -350,14 +350,14 @@ $storage = try {
             $index = $_.Index
             $serial = "$($_.SerialNumber)".Trim()
             $health = $diskHealth | Where-Object { $_.Number -eq $index -and $serial -and "$($_.SerialNumber)".Trim() -eq $serial }
-            $ssd = @($ssds | Where-Object { $_.DeviceId -eq "$index" -and $serial -and "$($_.SerialNumber)".Trim() -eq $serial })
+            $physical = @($physicalDisks | Where-Object { $_.DeviceId -eq "$index" -and $serial -and "$($_.SerialNumber)".Trim() -eq $serial })
             $timer = $timers | Where-Object { $_.Name -match "^$index( |$)" }
             $io = if ($timer) {
                 @{queueTicks=$timer.AvgDiskQueueLength; clock=$timer.Timestamp_Sys100NS
                   frequency=$timer.Frequency_PerfTime; read=$timer.AvgDisksecPerRead; reads=$timer.AvgDisksecPerRead_Base
                   write=$timer.AvgDisksecPerWrite; writes=$timer.AvgDisksecPerWrite_Base}
             }
-            @{index=$index; model=$_.Model; size=$_.Size; status=$_.Status; health=$health.HealthStatus; io=$io; ssd=($ssd.Count -eq 1)
+            @{index=$index; model=$_.Model; size=$_.Size; status=$_.Status; health=$health.HealthStatus; io=$io; physical=($physical.Count -eq 1); ssd=($physical.Count -eq 1 -and $physical[0].MediaType -eq 4)
               id=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($identity))}
         })
         partitions = @(Get-CimInstance Win32_DiskPartition | Select-Object Name,DiskIndex,StartingOffset,Size)

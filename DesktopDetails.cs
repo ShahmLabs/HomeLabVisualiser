@@ -326,11 +326,23 @@ partial class Dashboard {
         using(var reader=new System.IO.StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DriveWear.ps1")))
             script=reader.ReadToEnd().Replace("DRIVE_HASH",id.Substring(6));
         try {
-            using(var process=StartSensorReader(script)) {
-                await System.Threading.Tasks.Task.Run(()=>process.WaitForExit());
-                int code=process.ExitCode;
-                if(code>=1000 && code<=1100) return (code-1000)+"% used    ·    "+DateTime.Now.ToString("HH:mm:ss");
-                return code==2?"Drive changed. Refresh inventory.":"Windows did not report SSD wear";
+            string token=Guid.NewGuid().ToString("N");
+            using(var map=System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(@"Local\HomelabDrive-"+token,64))
+            using(var view=map.CreateViewAccessor()) {
+                for(int i=0;i<8;i++) view.Write(i*8,-1L);
+                using(var process=StartSensorReader(script.Replace("MAP_TOKEN",token))) {
+                    await System.Threading.Tasks.Task.Run(()=>process.WaitForExit());
+                    if(process.ExitCode!=0) return process.ExitCode==2?"Drive changed. Refresh inventory.":"Windows did not report reliability counters.";
+                }
+                var values=new List<string>();
+                string[] labels={"SMART prediction","SSD wear used","Temperature","Maximum temperature","Power-on hours","Uncorrected reads","Uncorrected writes","Start/stop cycles"};
+                for(int i=0;i<labels.Length;i++) {
+                    long value=view.ReadInt64(i*8);
+                    if(value<0) continue;
+                    values.Add(labels[i]+"    "+(i==0?(value==1?"Failure predicted":"No failure predicted"):
+                        value.ToString("N0")+(i==1?"%":i==2 || i==3?" °C":"")));
+                }
+                return values.Count==0?"No counters reported":String.Join("\n",values);
             }
         } catch(System.ComponentModel.Win32Exception ex) {
             return ex.NativeErrorCode==1223?"Read cancelled":"Sensor reader could not start";
@@ -1772,19 +1784,20 @@ partial class Dashboard {
                 if(kind!="task" && kind!="execution") ComponentActivity(f,id);
                 if(kind=="host" && Sources.Map("Windows").Map("nodes").ContainsKey(id))
                     action("Processes",102,()=>Navigate("Inventory",view:new Obj{{"name","Processes"},{"kind","process"},{"provider","Windows"}}));
-                if(kind=="drive" && node.Yes("ssd") && !incident && !training && !disconnected && Fresh("Windows")) {
-                    var read=Command(f,"Read wear…",left,463,126);
-                    left+=136; read.BringToFront();
-                    read.AccessibleDescription="Request administrator access for a single SSD endurance reading.";
-                    var rowIndex=summary.Rows.Add("SSD endurance","Read wear requires administrator access");
+                if(kind=="drive" && (node.Yes("physical") || node.Yes("ssd")) && !incident && !training && !disconnected && Fresh("Windows")) {
+                    var read=Command(f,"Read SMART…",left,463,139);
+                    left+=149; read.BringToFront();
+                    read.AccessibleDescription="Request administrator access for one Windows drive reliability check.";
+                    var rowIndex=summary.Rows.Add("Drive reliability","Read SMART requests one administrator check.");
                     read.Click+=async delegate {
                         read.Enabled=false;
                         f.Controls.OfType<Button>().First(b=>b.Tag==summary).PerformClick();
                         string result;
-                        using(var progress=new BusyLine(f,"Reading SSD wear from Windows…",D(60)))
+                        using(var progress=new BusyLine(f,"Reading Windows drive reliability counters…",D(60)))
                             result=await ReadDriveWear(id);
                         if(f.IsDisposed) return;
                         summary.Rows[rowIndex].Cells[1].Value=result;
+                        summary.AutoResizeRow(rowIndex,DataGridViewAutoSizeRowMode.AllCellsExceptHeader);
                         summary.CurrentCell=summary.Rows[rowIndex].Cells[1];
                         read.Enabled=true;
                     };

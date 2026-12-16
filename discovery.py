@@ -1616,6 +1616,8 @@ def graph(source, rows):
         drives, partitions = {}, {}
         for item in storage.get("drives", []):
             drive = node("drive", item["model"], item["id"], Size=item["size"], state=item["status"])
+            if item.get("physical") is True:
+                nodes[drive]["physical"] = True
             if item.get("ssd") is True:
                 nodes[drive]["ssd"] = True
             if item.get("io"):

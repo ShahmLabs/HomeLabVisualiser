@@ -798,7 +798,7 @@ def heartbeat_finding(snapshot, node):
     return finding
 
 
-def incident_findings(snapshot, active, db):
+def incident_findings(snapshot, active, groups, db):
     """Keep the first supported lead, including disagreement, without reinterpreting closed cases."""
     sources = snapshot["sources"]
     docker = sources.get("Docker",{})
@@ -823,6 +823,11 @@ def incident_findings(snapshot, active, db):
         for edge in windows.get("edges",[]):
             if edge["relation"] in ("requires service","requires driver"):
                 paths[edge["a"]].add(edge["b"])
+    signals = {
+        "Docker": ("Container failure","Compare the container state and logs with the monitored endpoint."),
+        "Restarts": ("Container restart alert","Check restart times and whether the service was ready before the heartbeat."),
+        "Stats": ("Container RAM alert","Compare memory usage and limits with response times around onset."),
+    }
     inserts = []
     for row in pending:
         uid,source = row["uid"],row["source"]
@@ -860,7 +865,17 @@ def incident_findings(snapshot, active, db):
             affected = target.get("uid",uid)
             deps = [failures[k] for k in paths.get(affected,()) if (target or affected in failures) and k in failures
                     and k!=affected and 0<=row["opened"]-failures[k]["opened"]<=900]
-            if deps:
+            onset = min(row["opened"],row.get("evidenceAt",node.get("heartbeat") or row["opened"]))
+            matches = [r for r in groups.get(affected,()) if target and r["source"] in signals
+                       and not sources["Stats" if r["source"]=="Stats" else "Docker"].get("reused")
+                       and 0<=onset-r["opened"]<=900]
+            if matches:
+                lead = max(matches,key=lambda r:(r["opened"],r["id"]))
+                candidate,check = signals[lead["source"]]
+                finding.update(candidate=candidate,at=lead["opened"],incident=lead["id"],
+                    basis=f"Incident #{lead['id']} on the possible target opened within 15 minutes before or at onset.",
+                    check=check)
+            elif deps:
                 dep = max(deps,key=lambda r:(r["opened"],r["id"]))
                 finding.update(candidate="Dependency failure",at=dep["opened"],incident=dep["id"],
                     basis=f"{dep['name'][:100]} had a failure at onset or up to 15 minutes earlier.",
@@ -991,7 +1006,7 @@ def incident_context(snapshot,db=None):
                     # Preserve a memory kill even when subsequent start and health events fill the list.
                     oom = next((e for e in nearby if e["action"]=="oom"),None)
                     incident["dockerEvents"] = nearby[:2]+[oom] if oom and oom not in nearby[:3] else nearby[:3]
-    incident_findings(snapshot,active,db)
+    incident_findings(snapshot,active,groups,db)
     for members in groups.values():
         if len(members)>1:
             for row in members:

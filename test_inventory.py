@@ -970,11 +970,21 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(current["related"],[3])
         self.assertEqual(other["related"],[1])
         self.assertEqual(closed,prior)
+        self.db.execute("DELETE FROM docker_events")
+        pressure.update(opened=now-25)
+        lead = report()[0]["finding"]
+        self.assertEqual((lead["candidate"],lead["incident"]),("Container RAM alert",3))
+        self.assertIn("healthy",lead["contradiction"])
+        pressure.update(opened=now-11,source="Restarts")
+        self.assertEqual(report()[0]["finding"]["candidate"],"Container restart alert")
         monitor.update(source="Latency",last_seen=now-10)
         kuma["nodes"]["monitor:1"].update(state="up",heartbeat=now-12,intervalSeconds=30)
         kuma["latency"] = {"monitor:1":dict(status="Alert",heartbeat=now-12)}
         slow,_,other = report()
         self.assertEqual(slow["evidenceAt"],now-12)
+        self.assertNotIn("finding",slow)
+        pressure.update(opened=now-15,source="Docker")
+        self.assertEqual(report()[0]["finding"]["candidate"],"Container failure")
         self.assertEqual(slow["possibleTarget"],current["possibleTarget"])
         self.assertEqual(other["related"],[1])
         kuma["nodes"]["monitor:1"]["intervalSeconds"] = 5

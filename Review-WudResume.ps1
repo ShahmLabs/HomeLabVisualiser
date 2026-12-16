@@ -1,6 +1,6 @@
 #requires -Version 7.5
 [CmdletBinding()]
-param([switch]$RefreshMobilePins, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
+param([switch]$RefreshMobilePins, [switch]$WakeController, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
     [ValidatePattern('^[A-F0-9]{64}\z', Options='None')][string]$Rollback)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -32,6 +32,18 @@ if ($RefreshMobilePins) {
     $before[$check] = 'B08B5A23DFF48A8944D018BC189632F47D530C298B0CD01F0C080BB3CA011FC1'
     $before[$manifest] = '01E1A3CAB04500D5B9B1B20F164FE963CE3047184C9218720E586E857657CA22'
 }
+if ($WakeController) {
+    $RefreshMobilePins = $true
+    $refreshIdle = $false
+    $holds.Clear()
+    $before = [ordered]@{
+        $runner = '7BB2F5D567FA233751580D8DDE8D1511715CB158DBDD2F964035940DA8728422'
+        $check = 'A55462C9D93C88DA9DD5983D5E39C8889AB2740DC7488466F8F2FC7FA011F232'
+        $manifest = 'ADD5FD94CD92DB859D6C89E3B5DE53723B8C0EF206612068F9FAB69258F7B0C2'
+    }
+    $launcher = 'C:\Program Files\AWAC\Start-AWACController.ps1'
+    $originalHash = 'FAB1E7A1459F1864B2577E4F81532EB83BCED30E840C2EACD638F6221E1B3B18'
+}
 $policy = '04F67D5B3816554257E254FB779B58C4C1BF88E3299283FB02EA81CC2F7453C4'
 function Assert-FileHash($path,$expected) {
     if ((Get-Item -LiteralPath $path -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
@@ -51,6 +63,7 @@ function Assert-Prerequisites {
 }
 function Assert-Sources {
     Assert-Prerequisites
+    if ($WakeController) { Assert-FileHash $launcher $originalHash }
     foreach ($name in $before.Keys) { Assert-FileHash "$v19\$name" $before[$name] }
     foreach ($name in $holds.Keys) { Assert-FileHash "$hevc\$name" $holds[$name] }
     $pins = Get-Content -LiteralPath "$v19\$manifest" -Raw | ConvertFrom-Json -AsHashtable
@@ -58,6 +71,7 @@ function Assert-Sources {
 }
 function Assert-Reversal {
     Assert-Prerequisites
+    if ($WakeController) { Assert-FileHash $launcher $newHash }
     if ((Get-Item -LiteralPath $source -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Redirected recovery folder' }
     $saved = Get-Content -Raw -LiteralPath "$source\plan.json" | ConvertFrom-Json -AsHashtable
     $expected = $forward | ConvertTo-Json -Compress -Depth 4 | ConvertFrom-Json -AsHashtable
@@ -114,10 +128,42 @@ if ($RefreshMobilePins) {
         Replace('E4A50EA935F92A3B9BC6B60639435B372E052830172EB266D4FC01AB14160C39','480A05B30577E0A997C64444E9E5376D890E11BF631586B3364A1ADBABEDF4BD').
         Replace('2D871F2DBDE8DC3A53D27B0872877EFAF064D44E2B8294EB47AE41BF1C748612','45DF7B9B72F76E139EA63E95551B47489446B75C3C27DECE64BAFF393FD61AE1').
         Replace('3101D8BB918A49A8AC289334FBB77134F10294BF2227266CF4D37AAA2DDE56C5','79BF470885DA2BA274AA5064AC5FCF43B82DF19C73A68E51885F4B64111447B6')
-    if ((Get-FileHash -LiteralPath 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -ceq 'FAB1E7A1459F1864B2577E4F81532EB83BCED30E840C2EACD638F6221E1B3B18') {
+    if ($WakeController -or (Get-FileHash -LiteralPath 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -ceq 'FAB1E7A1459F1864B2577E4F81532EB83BCED30E840C2EACD638F6221E1B3B18') {
         $predicate = $predicate.Replace('4D5FCD1835AE305E1CA0C1F48977FA4A75C0B49373DB76BB461F136EFB87BB81','FAB1E7A1459F1864B2577E4F81532EB83BCED30E840C2EACD638F6221E1B3B18').
             Replace('state\production_host_acceptance.py','state\production_host_memory.py').
             Replace('480A05B30577E0A997C64444E9E5376D890E11BF631586B3364A1ADBABEDF4BD','215CE86BC52E10D1003085A71117E2C977752DB7465A519CD72F08EB38671D79')
+    }
+    if ($WakeController) {
+        $previous = $predicate
+        $original = if ($Rollback) { "$source\launcher.original" } else { $launcher }
+        Assert-FileHash $original $originalHash
+        $anchor = '    class NativeBootGate(BootGate):'
+        $wake = @'
+        def startup_live(self, config, *, fenced):
+            import socket, time
+            woke = False
+            def wait(delay):
+                nonlocal woke
+                sys.modules['production_host'].progress_pulse(self.state)
+                deadline = time.monotonic() + delay
+                while not woke and time.monotonic() < deadline:
+                    try:
+                        with socket.create_connection(('127.0.0.1', 11434), timeout=.4):
+                            woke = True
+                            print('Gateway listening, retrying full startup validation', datetime.datetime.now(datetime.timezone.utc))
+                            return
+                    except OSError:
+                        time.sleep(max(0, min(3, deadline - time.monotonic())))
+                time.sleep(max(0, deadline - time.monotonic()))
+            result = super().startup_live(config, fenced=fenced, sleep=wait)
+            print('Startup validation complete', datetime.datetime.now(datetime.timezone.utc))
+            return result
+'@
+        $updated = [IO.File]::ReadAllText($original).Replace($anchor,$anchor + [char]10 + $wake.Replace("`r",''))
+        $null = [scriptblock]::Create($updated)
+        $newHash = Get-TextHash $updated
+        if ($newHash -cne '000BF42A4AF0F8F686966EE810950092DBC2AB430F3EB471CF21DF7786F8C69D') { throw 'Unexpected launcher candidate' }
+        if ($Rollback) { $predicate = $predicate.Replace($originalHash,$newHash) }
     }
     $files = [regex]::Matches($predicate,"'([^']+)' = '([A-F0-9]{64})'")
     if ($files.Count -ne 6) { throw 'Incomplete AWAC identity' }
@@ -134,7 +180,7 @@ foreach ($name in @($runner,$check)) {
     $body = [IO.File]::ReadAllText("$source\$name")
     if ($RefreshMobilePins) {
         if (!$body.Contains($previous)) { throw 'Unexpected Mobile check' }
-        $next[$name] = $body.Replace($previous,$predicate)
+        $next[$name] = if ($WakeController) { $body.Replace($previous,$previous.Replace($originalHash,$newHash)) } else { $body.Replace($previous,$predicate) }
     } else {
         $anchor = '$maintenance = '
         $match = '$_.TaskName -match '
@@ -179,12 +225,17 @@ $plan = [ordered]@{operation='Resume HEVC and recognize reviewed AWAC Mobile hos
     target=$v19;before=$before;after=$after;policy=$policy;script=(Get-FileHash -LiteralPath $PSCommandPath).Hash
     actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;expires=$Expires.ToUnixTimeSeconds()}
 if ($RefreshMobilePins) { $plan.operation = 'Refresh reviewed AWAC identities in WUD V19 and update package hashes' }
+if ($WakeController) {
+    $plan.operation = 'Wake AWAC on gateway startup and synchronize WUD launcher checks'
+    $plan.launcher = @($launcher,$originalHash,$newHash)
+}
 $forward = $plan
 if ($Rollback) {
     Assert-Reversal
     $plan = [ordered]@{operation='Restore HEVC holds and WUD V19';rollbackOf=$Rollback;hevc=$hevc;restore=$holds
         target=$v19;before=$after;after=$before;policy=$policy;script=$forward.script;actor=$forward.actor;expires=$forward.expires}
     if ($RefreshMobilePins) { $plan.operation = 'Restore previous WUD V19 AWAC identity hashes' }
+    if ($WakeController) { $plan.launcher = @($launcher,$newHash,$originalHash) }
 }
 $id = Get-TextHash ($plan | ConvertTo-Json -Compress -Depth 4)
 $backup = "$root\Recovery-$id"
@@ -193,8 +244,21 @@ function Assert-Approval {
     $remaining = ($Expires - [datetimeoffset]::UtcNow).TotalSeconds
     if ($Approve -cne $id -or $remaining -le 0 -or $remaining -gt 600) { throw 'Wrong or expired plan' }
 }
+function Set-Launcher($text,$expected,$target) {
+    $temp = "$launcher.$id.tmp"
+    Assert-FileHash $launcher $expected
+    $file = [IO.File]::Open($temp,'CreateNew','Write','None')
+    try { $file.Write([Text.Encoding]::UTF8.GetBytes($text)) } finally { $file.Dispose() }
+    Assert-FileHash $temp $target
+    [IO.File]::Replace($temp,$launcher,"$launcher.$id.$expected.bak")
+    Assert-FileHash $launcher $target
+}
 function Restore-Originals($archive) {
     $failed = @()
+    if ($WakeController -and (Get-FileHash $launcher).Hash -ceq $newHash) {
+        Assert-FileHash "$archive\launcher.original" $originalHash
+        Set-Launcher ([IO.File]::ReadAllText("$archive\launcher.original")) $newHash $originalHash
+    }
     foreach ($name in @($drain,$stop,$runner,$check,$idle,$manifest)) {
         if ($name -eq $idle -and !$refreshIdle) { continue }
         if ($RefreshMobilePins -and $name -in $drain,$stop) { continue }
@@ -259,6 +323,11 @@ try {
     Assert-Approval
     Write-Record 'Backups verified'
     try {
+        if ($WakeController) {
+            [IO.File]::Copy($launcher,"$backup\launcher.original")
+            Assert-FileHash "$backup\launcher.original" $originalHash
+            Set-Launcher $updated $originalHash $newHash
+        }
         foreach ($name in $before.Keys) {
             Assert-FileHash "$v19\$name" $before[$name]
             [IO.File]::Replace("$backup\$name.new","$v19\$name","$backup\$name.original")

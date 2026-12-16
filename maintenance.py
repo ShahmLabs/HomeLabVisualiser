@@ -498,7 +498,8 @@ def sync_operator_check(runs):
         changed = []
         launcher = read_config(root/"Start-AWACController.ps1")[1]
         compact = launcher=="4d5fcd1835ae305e1ca0c1f48977fa4a75c0b49373db76bb461f136efb87bb81"
-        memory = launcher=="fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18"
+        memory = launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
+                              "000bf42a4af0f8f686966ee810950092dbc2ab430f3eb471cf21df7786f8c69d")
         if memory or compact or launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
             if (read_config(root/"monitoring_production.py")[1]!="094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f" or
                     read_config(root/"state/monitoring_ollama.py")[1]!="a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34"):

@@ -388,7 +388,7 @@ def import_port(entry):
         if (set(entry)-{"host_ip","target","published","protocol"} or entry.get("protocol","tcp")!="tcp"
                 or entry.get("host_ip","127.0.0.1")!="127.0.0.1"):
             raise ValueError("Use TCP ports bound to 127.0.0.1.")
-        entry = f"{entry.get('published')}:{entry.get('target')}"
+        return f"127.0.0.1:{entry.get('published')}:{entry.get('target')}"
     if not isinstance(entry,str):
         raise ValueError("Specify host and container TCP ports.")
     entry = entry.removesuffix("/tcp")
@@ -1046,7 +1046,11 @@ def preview(db,request,*,root=None):
     return dict(plan=plan,fingerprint=sign({"deploy":plan}))
 
 
-def ready(plan,*,preview=False):
+class PortConflict(ValueError):
+    pass
+
+
+def check_ports(plan):
     def published(side):
         return {int(p.split(":")[1]) for s in plan[side].values() for p in s.get("ports",[])}
     for port in published("after")-published("before"):
@@ -1055,7 +1059,11 @@ def ready(plan,*,preview=False):
                 sock.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
                 sock.bind(("127.0.0.1",port))
         except OSError:
-            raise ValueError(f"Local TCP port {port} is unavailable. Choose another host port.") from None
+            raise PortConflict(f"Local TCP port {port} is unavailable. Choose another host port.") from None
+
+
+def ready(plan,*,preview=False):
+    check_ports(plan)
     if plan.get("migration"):
         if plan["migration"]["checker"]!=CHECK_IMAGE or cli("image","inspect","--format","{{.Id}}",CHECK_IMAGE)!=CHECK_IMAGE:
             raise ValueError("The pinned local volume checker is unavailable.")
@@ -1196,6 +1204,8 @@ def transition(plan,reverse=False):
         if hashes(name,body)!=expected:
             raise ValueError("Compose model changed.")
         _,wait = stack_schedule(specs)
+        if not reverse:
+            check_ports(plan)
         compose(name,body,"up","-d","--wait","--wait-timeout",str(wait),"--timeout","-1","--no-build","--pull","never",timeout=wait+11)
         if retiring:
             rows,updated,network = current(name,owner,allowed)
@@ -1287,7 +1297,16 @@ def apply(db,approval,*,root=None):
             except (OSError,ValueError,subprocess.SubprocessError) as exc:
                 record["failure"] = "Verification failed" if isinstance(exc,ValueError) else "Docker command failed"
                 try:
-                    record["verified"] = transition(record,True)
+                    if isinstance(exc,PortConflict):
+                        # Storage preparation can outlast a free port. No Compose write ran.
+                        record["failure"] = str(exc)
+                        live = verify(name,record["owner"],record["before"],record["oldHashes"])
+                        if live!=record["live"]:
+                            raise IdentityConflict("Original services changed.")
+                        check_storage(record,live["containers"])
+                        record["verified"] = live
+                    else:
+                        record["verified"] = transition(record,True)
                     outcome = "Rolled back"
                 except (OSError,ValueError,subprocess.SubprocessError):
                     pass

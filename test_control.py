@@ -32,6 +32,8 @@ class ComposeDeployment(unittest.TestCase):
         self.assertIn("Duplicate host port",issue()["error"])
         services["two"]["ports"] = ["private:99999"]
         self.assertNotIn("private",issue()["error"])
+        services["two"]["ports"] = [dict(published="127.0.0.1:8081",target=80)]
+        self.assertIn("loopback",issue()["error"])
         services["two"]["ports"] = ["8081:80"]
         self.assertEqual(issue(),{})
 
@@ -918,6 +920,21 @@ class ComposeDeployment(unittest.TestCase):
             stops = [c.args[2:] for c in cli.call_args_list if c.args[:2]==("container","stop")]
             self.assertEqual(stops,[("--timeout","-1","worker-id"),("--timeout","-1","api-id"),
                                     ("--timeout","-1","cache-id","db-id")])
+
+    def test_port_taken_after_preview_stops_before_compose_up(self):
+        with deployment.socket.socket() as listener:
+            listener.bind(("127.0.0.1",0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            service = dict(id="image",ports=[f"127.0.0.1:{port}:80"])
+            plan = dict(name="hv-test",owner="owner",live=dict(containers={},network=None),volumeActions={},
+                        before={},after={"web":service},oldHashes={},newHashes={"web":"hash"})
+            with (patch.object(deployment,"current",return_value=([],{},None)),
+                  patch.object(deployment,"hashes",return_value=plan["newHashes"]),patch.object(deployment,"compose") as run):
+                with self.assertRaisesRegex(deployment.PortConflict,str(port)):
+                    deployment.transition(plan)
+                run.assert_not_called()
+            deployment.check_ports(dict(plan,before=plan["after"]))
 
     def test_replaced_container_blocks_service_removal_after_compose_up(self):
         live = dict(containers={"web":"a","worker":"b"},network="net")

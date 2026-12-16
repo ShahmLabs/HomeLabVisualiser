@@ -919,10 +919,21 @@ partial class Dashboard {
     }
     static string[] PathEntries(Obj identity,EnvironmentVariableTarget scope) {
         if(identity.Count==0) return null;
-        string raw=Environment.GetEnvironmentVariable("Path",scope);
-        if(raw==null) return null;
+        string raw,stored;
+        if(scope==EnvironmentVariableTarget.User) {
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Environment")) {
+                if(key==null) return null;
+                raw=key.GetValue("Path",null,Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                if(raw==null) return null;
+                stored=key.GetValueKind("Path")==Microsoft.Win32.RegistryValueKind.ExpandString?"REG_EXPAND_SZ\0"+raw:raw;
+                if(raw.EndsWith(";")) raw=raw.Substring(0,raw.Length-1);
+            }
+        } else {
+            stored=raw=Environment.GetEnvironmentVariable("Path",scope);
+            if(raw==null) return null;
+        }
         using(var sha=System.Security.Cryptography.SHA256.Create()) {
-            string digest=BitConverter.ToString(sha.ComputeHash(Encoding.Unicode.GetBytes(raw))).Replace("-","");
+            string digest=BitConverter.ToString(sha.ComputeHash(Encoding.Unicode.GetBytes(stored))).Replace("-","");
             if(!digest.Equals(identity.Str("digest"),StringComparison.OrdinalIgnoreCase)) return null;
         }
         return raw.Split(';');

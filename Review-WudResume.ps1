@@ -21,8 +21,13 @@ $holds = [ordered]@{
     $stop = '883E6FC6D1F00E84D63708EA1D9979B8948CB5E6CAEC69E8D5F30D4823D38969'
     $drain = 'B861430CF66058D3F95139B4CBC1D7959F0F8ED12C83256653813BF07AC3BF20'
 }
+$idle = 'Assert-AwacIdle.py'
+$activePlan = 'C:\Program Files\AWAC\state\activation-plan.json'
+$guardPlan = 'A7F66F15E6CE47E3811F71F3508A8C91CB017BF7374867D4CFE0600713B6755A'
+$refreshIdle = $RefreshMobilePins -and (Get-FileHash -LiteralPath $activePlan).Hash -ceq $guardPlan
 if ($RefreshMobilePins) {
     $holds.Clear()
+    if ($refreshIdle) { $before[$idle] = 'BC94D4966D434E6AF5BA3CCA2115F134AF6390B4DFA23CFB69254F9AB024DD72' }
     $before[$runner] = 'B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27'
     $before[$check] = 'B08B5A23DFF48A8944D018BC189632F47D530C298B0CD01F0C080BB3CA011FC1'
     $before[$manifest] = '01E1A3CAB04500D5B9B1B20F164FE963CE3047184C9218720E586E857657CA22'
@@ -142,9 +147,19 @@ foreach ($name in @($runner,$check)) {
     $after[$name] = Get-TextHash $next[$name]
     $next[$manifest] = $next[$manifest].Replace($before[$name],$after[$name])
 }
+if ($refreshIdle) {
+    Assert-FileHash "$source\$idle" $before[$idle]
+    $body = [IO.File]::ReadAllText("$source\$idle")
+    $oldPlan = 'F1C8AD404AC9C5B471DF83F901A7423DC93D84A71549FCEBEFAC450FF4A0F6E5'
+    if ([regex]::Matches($body,"(?m)^ACTIVE_PLAN='$oldPlan'\r?$").Count -ne 1) { throw 'Unexpected AWAC idle check' }
+    $next[$idle] = $body.Replace("ACTIVE_PLAN='$oldPlan'","ACTIVE_PLAN='$guardPlan'")
+    $after[$idle] = Get-TextHash $next[$idle]
+    $next[$manifest] = $next[$manifest].Replace($before[$idle],$after[$idle])
+}
 $after[$manifest] = Get-TextHash $next[$manifest]
 $pins = $next[$manifest] | ConvertFrom-Json -AsHashtable
-foreach ($name in @($runner,$check)) {
+foreach ($name in $after.Keys) {
+    if ($name -eq $manifest) { continue }
     if ($pins[$name] -cne $after[$name]) { throw 'Invalid proposed package' }
 }
 . ([scriptblock]::Create($predicate))
@@ -163,7 +178,7 @@ if (Test-ReviewedMobileHost $mobile) { throw 'Queued task must block' }
 $plan = [ordered]@{operation='Resume HEVC and recognize reviewed AWAC Mobile host in WUD V19';hevc=$hevc;archive=$holds
     target=$v19;before=$before;after=$after;policy=$policy;script=(Get-FileHash -LiteralPath $PSCommandPath).Hash
     actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;expires=$Expires.ToUnixTimeSeconds()}
-if ($RefreshMobilePins) { $plan.operation = 'Refresh four AWAC identity hashes in both WUD V19 checks and update package hashes' }
+if ($RefreshMobilePins) { $plan.operation = 'Refresh reviewed AWAC identities in WUD V19 and update package hashes' }
 $forward = $plan
 if ($Rollback) {
     Assert-Reversal
@@ -180,7 +195,8 @@ function Assert-Approval {
 }
 function Restore-Originals($archive) {
     $failed = @()
-    foreach ($name in @($drain,$stop,$runner,$check,$manifest)) {
+    foreach ($name in @($drain,$stop,$runner,$check,$idle,$manifest)) {
+        if ($name -eq $idle -and !$refreshIdle) { continue }
         if ($RefreshMobilePins -and $name -in $drain,$stop) { continue }
         try {
             $original = "$archive\$name.original"

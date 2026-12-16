@@ -29,12 +29,15 @@ RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
     "7bb2f5d567fa233751580d8dde8d1511715cb158dbdd2f964035940da8728422": (
         "a55462c9d93c88da9dd5983d5e39c8889ab2740dc7488466f8f2fc7fa011f232",
-        "25b1ad5def68126c9d90373c14684de1f29c296b6c5dbe67b48de52ad6aebea6"),
+        "872747e55af9e4fd893281fceed65cea3d97feaa4f95562b8c88d2ac257e7799",
+        "add5fd94cd92db859d6c89e3b5de53723b8c0ef206612068f9fab69258f7b0c2"),
     "b3ef06e5ae2ffbac73b15e1caf92ca7589e1ce9ed49dee71530ff66700b44b27": (
         "b08b5a23dff48a8944d018bc189632f47d530c298b0cd01f0c080bb3ca011fc1",
+        "bc94d4966d434e6af5ba3cca2115f134af6390b4dfa23cfb69254f9ab024dd72",
         "01e1a3cab04500d5b9b1b20f164fe963ce3047184c9218720e586e857657ca22"),
     "bbc000f7827f411bc4dff1a716fa6348ab255fedb372933b233990cd3eaef02c": (
         "0a319c50a1cdd4883a83642d0c9b2eae6b8afb25d81c3f43adb7311490019fef",
+        "bc94d4966d434e6af5ba3cca2115f134af6390b4dfa23cfb69254f9ab024dd72",
         "92ac569d444867bc4d49b37f5b2ada406e206f118e1e7b2608d7b51769df3192"),
 }
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
@@ -574,7 +577,8 @@ def runner_matches():
         if runner==RUNNER:
             return "Standard"
         if runner in MOBILE_PACKAGES and MOBILE_PACKAGES[runner]==(
-                read_config(V19/"Assert-WUDV16Readiness.ps1")[1],read_config(V19/"PackageHashes.json")[1]):
+                read_config(V19/"Assert-WUDV16Readiness.ps1")[1],
+                read_config(V19/"Assert-AwacIdle.py")[1],read_config(V19/"PackageHashes.json")[1]):
             return "Mobile identity check"
     except READ_ERRORS:
         pass

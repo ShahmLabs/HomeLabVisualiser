@@ -2271,11 +2271,15 @@ def recovery_guide(snapshot,uid,service,images):
         rows = list(copies.get("nodes",{}).values())
         external = sorted((r for r in rows if r.get("location")=="External"),key=lambda r:r["snapshotName"],reverse=True)
         originals = max((r for r in rows if r.get("originals")),key=lambda r:r.get("namedAt",0),default={})
-        guide.update(retained=len(external),originals=originals.get("coverage","Unknown"))
+        fresh_disks = network.fresh(snapshot,snapshot["sources"].get("Windows",{}))
+        guide.update(retained=len(external),originals=originals.get("coverage","Unknown"),
+                     originalsDisks=originals.get("copyDisks","Unknown") if fresh_disks else "Unknown")
+        if originals:
+            guide["originalsNamedAt"] = originals.get("namedAt")
         pair = service.get("sqlPair",{})
         candidate = external[0] if external else {}
         if candidate:
-            guide.update(archive=candidate["snapshotName"],copyDisks=candidate.get("copyDisks","Unknown"))
+            guide.update(archive=candidate["snapshotName"],copyDisks=candidate.get("copyDisks","Unknown") if fresh_disks else "Unknown")
             try:
                 times = [datetime.strptime(r["verifiedLocalTime"],"%Y-%m-%d %H:%M:%S").timestamp() for r in external[:2]]
                 guide["jobCompleted"] = times[0]
@@ -2287,7 +2291,7 @@ def recovery_guide(snapshot,uid,service,images):
                 or set(candidate.get("sections",[]))!={"database","storage","deployment"}):
             guide["blocker"] = "Verify a matching external SQL copy, storage and deployment files together before a trial."
             return guide
-        if guide["originals"]!="Root matches":
+        if guide["originals"]!="Root matches" or guide["originalsDisks"]!="Different":
             guide["blocker"] = "Full recovery needs an independent copy of the entire originals mount. SQL alone cannot restore media."
         steps.extend([
             "Confirm the external disk identity. Preserve live volumes and verify the selected copy against the job receipt.",

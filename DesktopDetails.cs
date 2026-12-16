@@ -566,6 +566,9 @@ partial class Dashboard {
             case "backup":
                 if(node.Yes("originals")) {
                     show("Snapshot name date",When(node.Get("namedAt")));
+                    if(node.Get("keep")!=null) show("Retention","Rank "+node.Str("rank")+"    ·    Keep newest "+node.Str("keep"));
+                    if(Fresh("Windows") && Fresh("Backups") && node.Get("copyDisks")!=null)
+                        show("Job source and copy",node.Str("copyDisks")=="Same"?"Same reported disk":"Different reported disks");
                     show("Current job folder",System.IO.Path.GetFileName(node.Str("sourceFolder").TrimEnd('\\')));
                     if(Fresh("Docker") && Fresh("Backups")) {
                         show("PhotoPrism mount",node.Str("coverage","Unverified"));
@@ -1167,7 +1170,9 @@ partial class Dashboard {
         if(plan.Get("jobCompleted")!=null) Fact(recovery,"Job completed",When(plan.Get("jobCompleted")));
         if(plan.Get("retained")!=null) Fact(recovery,"Copies listed",plan.Str("retained")+(plan.Get("lastGapSeconds")==null?"":
             "    ·    Last gap "+(plan.Num("lastGapSeconds")/3600).ToString("0.0")+" h"));
-        if(plan.Get("copyDisks")!=null) Fact(recovery,"Copy disks",plan.Str("copyDisks"));
+        if(plan.Get("copyDisks")!=null) Fact(recovery,"SQL copy disks",Fresh("Windows")?plan.Str("copyDisks"):"Stale");
+        if(plan.Get("originalsNamedAt")!=null) Fact(recovery,"Originals snapshot",When(plan.Get("originalsNamedAt")));
+        if(plan.Get("originalsDisks")!=null) Fact(recovery,"Originals disks",Fresh("Windows")?plan.Str("originalsDisks"):"Stale");
         if(plan.Get("originals")!=null) Fact(recovery,"Originals scope",plan.Str("originals"));
         Fact(recovery,"Full restore","Unverified    ·    Recovery time unmeasured");
         int step=0;

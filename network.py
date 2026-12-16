@@ -608,9 +608,14 @@ def correlate(sources):
             disk = "disk:" + ntpath.splitdrive(backup["path"])[0].upper()
             if disk in windows.get("nodes", {}):
                 backups["edges"].append(dict(a=uid, relation="path on", b=disk))
-                if backup.get("originals"):
-                    continue
                 origin = windows["nodes"][disk].get("driveId")
+                if backup.get("originals"):
+                    source = windows["nodes"].get("disk:"+host_drive(backup["sourceFolder"]),{}).get("driveId")
+                    if origin and source:
+                        backup["copyDisks"] = "Same" if origin==source else "Different"
+                        if origin==source:
+                            backup["sharedDrive"] = "Same reported disk as the originals job source."
+                    continue
                 if origin and backup.get("snapshotName"):
                     peer = pairs.setdefault(backup["snapshotName"],(origin,backup))
                     if peer[1] is not backup:

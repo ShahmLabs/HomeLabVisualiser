@@ -13,7 +13,12 @@ class InventoryTests(unittest.TestCase):
                       edges=[dict(a="app",relation="mounts",b="data",destination="/photoprism/originals")])
         copies = {key:dict(kind="backup",originals=True,sourceFolder="d:\\"+key,path="F:\\copy")
                   for key in ("files","files\\Photos","files-old")}
-        network.correlate({"Backups":dict(nodes=copies,edges=[]),"Docker":docker})
+        windows = dict(nodes={"disk:"+letter:dict(kind="disk",name=letter,driveId=drive)
+                              for letter,drive in (("D:","one"),("E:","one"),("F:","two"))},edges=[])
+        copies["files"]["path"] = r"E:\copy"
+        network.correlate({"Backups":dict(nodes=copies,edges=[]),"Docker":docker,"Windows":windows})
+        self.assertEqual(copies["files"]["copyDisks"],"Same")
+        self.assertEqual(copies["files\\Photos"]["copyDisks"],"Different")
         self.assertEqual(copies["files"]["coverage"],"Root matches")
         self.assertEqual(copies["files\\Photos"]["state"],"Partial")
         self.assertNotIn("coverage",copies["files-old"])
@@ -575,6 +580,13 @@ class InventoryTests(unittest.TestCase):
         self.assertIn("originals",guide()["blocker"])
         self.assertTrue(guide()["steps"])
         self.assertEqual(guide()["restore"],"Unknown")
+        photos = sources["Backups"]["nodes"]["photos"]
+        photos.update(coverage="Root matches",copyDisks="Different")
+        self.assertIn("originals",guide()["blocker"])
+        sources["Windows"] = dict(observed=time.time())
+        self.assertNotIn("blocker",guide())
+        photos["copyDisks"] = "Same"
+        self.assertIn("originals",guide()["blocker"])
         sources["Backups"]["pending"] = True
         self.assertIsNone(guide())
 

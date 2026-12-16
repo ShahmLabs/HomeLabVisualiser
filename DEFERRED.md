@@ -149,6 +149,10 @@ Image IDs observed during the drill were `sha256:f4054da26e3a9dd6c8b5cc97363e544
 
 - Topology 0.340 at 960 × 675 passed the same offscreen selection checks with software drawing and with the WPF layer active. Of 1,737 compact nodes, 1,735 had distinct center pixels. The other two shared a pixel and triggered zoom. Expanded mode selected all 1,737 centers. All 37 groups matched. No sampled outside point selected its own circle. Check screen-reader navigation, physical high-DPI displays and GPU usage under normal interaction separately.
 
+## Final acceptance after forecasting
+
+- Use PC control to complete the installed first-launch tour and Settings replay. Check each real interaction, spotlight, navigation, error recovery, sample isolation and return to live data. Repair any logic gaps and repeat the full tour on the final build. See plan §25.
+
 ## Optional work
 
 - Keep AWAC as the controller. Revisit replacement only after independent testing of model handoffs, admission gates, training, worker locks and recovery.

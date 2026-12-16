@@ -187,7 +187,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         }).ToArray();
     }
     Obj TourHardware(int seconds) {
-        double end=Now;
+        double end=page=="Overview"?snapshot.Num("scannedAt"):Now;
         var points=TourReadings("host:cedar",seconds,end).Cast<object[]>().Select((r,i)=>{
             int load=Convert.ToInt32(r[1]);
             return new Obj {{"at",r[0]},{"cpu",load},{"memory",r[2]},

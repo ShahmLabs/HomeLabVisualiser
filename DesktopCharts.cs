@@ -219,7 +219,9 @@ partial class Dashboard {
         }
     }
 
+    Action<int> tourActivityCursor;
     void ClearActivity() {
+        tourActivityCursor=null;
         activityRequest++;
         activityUid=null;
         DisposeActivityPlots(ioPlots);
@@ -305,6 +307,10 @@ partial class Dashboard {
                 foreach(string key in new[]{"cpuTemp","cpuPower"})
                     add(key=="cpuTemp"?"CPU temperature":"CPU power",key=="cpuTemp"?"°C":"W",new[]{key});
             }
+            if(training && page=="Overview") tourActivityCursor=index=>{
+                var point=index>=0 && index<rows.Length?rows[index]:null;
+                foreach(var cursor in cursors) cursor(point);
+            };
             Arrange();
         } catch(Exception) {
             if(current()) {
@@ -623,7 +629,7 @@ partial class Dashboard {
             plots[i].Model=null;
         }
         if(uid=="") return;
-        double end=Now;
+        double end=training && page=="Overview"?snapshot.Num("scannedAt"):Now;
         object[] rows=recent;
         if(training) rows=TourReadings(uid,seconds,end);
         else if(Latency || seconds>3600) {
@@ -800,6 +806,7 @@ partial class Dashboard {
         if(row==cursorRow && emptySlot<0) return;
         emptySlot=-1;
         cursorRow=row;
+        if(tourActivityCursor!=null) tourActivityCursor(row);
         if(Latency) {
             heartbeats.Invalidate();
             heartbeats.Announce(row<0?"Monitor heartbeats":String.Format("Check {0} of {1}, {2}, {3}",

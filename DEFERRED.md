@@ -1,6 +1,13 @@
 # Homelab Visualizer follow-up
 
-Handoff for 0.374 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+## December 16 deployment follow-up
+
+- AWAC Gateway remains on the original image. The local `local/awac-relay-rp:chatpolicy3-hv373` candidate passed Docker health against the live endpoint. Standard access to the protected relay manifest was denied. Activation needs an AWAC maintenance window and a coordinated pin change. See 0.373 in RELEASE.md.
+- Gyan 9.1 eligibility passed. Check the December 17 01:00 Updates result, the next real Gyan release and the ChatGPT registration after normal exit.
+- The monthly Docker cleanup and daily morning HEVC trigger still coincide at 06:00. All six neighboring jobs now have samples. The longest observed HEVC run was about 230 minutes. The packaged Review-CleanupSchedule.ps1 previews 04:20 monthly cleanup and 06:30 daily HEVC, leaving ten minutes on either side of the two-hour window after the 04:10 managed update start. WUD remains at 10:32:30. A late job can still block cleanup. Elevated deployment is pending. Preview without arguments, then use -Approve with the reviewed fingerprint. For reversal preview with -Restore and use the new fingerprint with -Restore -Approve. The live schedule and protected backups have not been changed.
+- After a natural restart, run verification to check watcher activity and policy values. A successful check cannot identify which trigger launched it.
+
+Handoff for 0.375 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 

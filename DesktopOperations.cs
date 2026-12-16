@@ -248,7 +248,9 @@ partial class Dashboard {
             grid.Columns[0].FillWeight=190; grid.Columns[1].FillWeight=142; grid.Columns[2].FillWeight=190; grid.Columns[3].FillWeight=118;
             string stamp=When(extra.Get("checked"));
             if(extra.Count==0) return;
-            Row("baseline",extra,"WUD policy",extra.Str("baseline"),extra.Str("unresolved")+" unresolved attempts",stamp);
+            string attempts=extra.Get("unresolved")==null?"Attempt history unavailable":
+                extra.Str("unresolved")+(extra.Num("unresolved")==1?" unresolved attempt":" unresolved attempts");
+            Row("baseline",extra,"WUD policy",extra.Str("baseline"),attempts,stamp);
             var tasks=extra.Map("tasks");
             var waits=tasks.Rows("reportedWaits").ToArray();
             foreach(var wait in waits) Row("wait/"+wait.Str("name"),wait,
@@ -256,7 +258,7 @@ partial class Dashboard {
                 wait.Str("state"),"WUD wait in "+wait.Str("named")+" of "+wait.Str("attempts")+" attempts",When(wait.Get("observed")));
             foreach(var p in extra.Map("markers")) {
                 var marker=(Obj)p.Value;
-                Row("marker/"+p.Key,marker,p.Key,marker.Str("state"),marker.Str("label","—"),stamp);
+                Row("marker/"+p.Key,marker,p.Key,marker.Str("state")=="Present"?"Marker present":marker.Str("state"),marker.Str("label","—"),stamp);
             }
             foreach(var p in extra.Map("locks")) {
                 string state=Val(p.Value);
@@ -264,10 +266,10 @@ partial class Dashboard {
                     state=="Access denied"?"Check permissions":state=="Readable"?"Read access at check":
                     state=="Present"?"File presence only":"Check lock file",stamp);
             }
-            foreach(var p in extra.Map("gates")) {
-                var gate=(Obj)p.Value;
-                Row("gate/"+p.Key,gate,Brands.ContainsKey(p.Key)?Brands[p.Key]:Sentence(p.Key),gate.Get("closed")==null?"Unknown":gate.Yes("closed")?"Closed":"Open",
-                    gate.Str("active","Unknown")+" active",stamp);
+            foreach(string key in new[]{"photoprism","hevc","whisper","gateway"}) {
+                var gate=extra.Map("gates").Map(key);
+                Row("gate/"+key,gate,GateName(key),GateState(gate),
+                    gate.Get("active")==null?"Not reported":gate.Str("active")+" active",stamp);
             }
             foreach(var n in tasks.Rows("busy")) {
                 string leaf=n.Str("name").Split('\\').Last();
@@ -275,7 +277,7 @@ partial class Dashboard {
                 Row("busy/"+n.Str("name"),n,DisplayName(n.Str("name")),n.Str("state"),"Busy task",stamp);
             }
             foreach(var n in extra.Rows("rows")) Row("policy/"+n.Str("name"),n,nodes.ContainsKey(n.Str("uid"))?ComponentName(nodes.Map(n.Str("uid"))):n.Str("name"),
-                Sentence(n.Str("state")),UpdatePolicy(n.Str("policy")),stamp);
+                Sentence(n.Str("state","Not observed")),UpdatePolicy(n.Str("policy")),stamp);
             return;
         }
         bool updates=Board=="WUD updates";
@@ -476,6 +478,32 @@ partial class Dashboard {
         if(task.Yes("networkRequired")) Fact(schedule,"Network","Required");
         if(task.Yes("idleRequired")) Fact(schedule,"Idle computer","Required");
     }
+    static string GateName(string key) {
+        if(key=="whisper") return "WhisperSubs";
+        if(key=="gateway") return "Ollama gateway";
+        return Brands.ContainsKey(key)?Brands[key]:Sentence(key);
+    }
+    static string GateState(Obj gate) {
+        return gate.Get("closed")==null?"Unknown":gate.Yes("closed")?"Gate closed":"Gate open";
+    }
+    static void ReceiptEvidence(Action<string,string> add,Obj item,bool reviewed) {
+        string receipt=item.Str("receipt",reviewed?"No receipt":"Unknown");
+        add("Update receipt",receipt=="RollbackHealthy"?"Healthy after rollback":receipt);
+        if(item.ContainsKey("started")) add("Update attempt",ArchiveTime(item.Get("started")));
+        add("Running image",item.Str("runtime"));
+        add("Recovery image",item.Str("recovery"));
+        add("Data archive",item.Str("archive"));
+        if(item.ContainsKey("database")) add("Archived database",item.Str("database")+"    ·    App startup untested");
+    }
+    static void ControllerEvidence(Action<string,string> add,Obj n) {
+        if(n.ContainsKey("profile")) add("Model profile",AwacValue("awacProfile",n.Get("profile")));
+        if(n.ContainsKey("requestedProfile")) add("Requested profile",AwacValue("awacProfile",n.Get("requestedProfile")));
+        if(n.ContainsKey("placementStable")) add("Model placement",n.Yes("placementStable")?"Stable":"Not stable");
+        if(n.ContainsKey("pressureHold")) add("Memory pressure hold",Val(n.Get("pressureHold")));
+        foreach(var pair in n.Map("policy")) add(LabelFor(pair.Key),AwacValue(pair.Key,pair.Value));
+        foreach(string workload in n.Items("workloads")) add("Workload",workload);
+        add("Kuma maintenance",n.Str("maintenance")=="Kuma inactive"?"Inactive":n.Str("maintenance"));
+    }
     void OperationDetail(Form f,Action<string,string> add,Obj n) {
         if(Board=="Collectors") {
             add("Observed",When(n.Get("observed")));
@@ -537,8 +565,12 @@ partial class Dashboard {
                         add("Next step","Review the WUD wait rule with the AWAC owner before scheduling another update.");
                 }
             }
-            if(n.ContainsKey("started")) add("Update attempt",ArchiveTime(n.Get("started")));
-            if(n.ContainsKey("database")) add("Archived database",n.Str("database")+"    ·    App startup untested");
+            if(n.ContainsKey("policy")) ReceiptEvidence(add,n,extra.ContainsKey("attempts"));
+            if(n.ContainsKey("modified")) add("Marker modified",When(n.Get("modified")));
+            foreach(var gate in n.Map("gates")) {
+                var state=(Obj)gate.Value;
+                add("Gate · "+GateName(gate.Key),GateState(state)+"    ·    "+state.Str("active","Unknown")+" active");
+            }
             var tasks=extra.Map("tasks");
             add("Windows scan",When(tasks.Get("windows"))); add("Broker scan",When(tasks.Get("broker")));
             add("Runner",tasks.Str("runner"));
@@ -554,12 +586,13 @@ partial class Dashboard {
                 item.Str("kind")=="task" && String.Equals(item.Str("name"),n.Str("name"),StringComparison.OrdinalIgnoreCase));
             if(task!=null && task.ContainsKey("schedule")) TaskSchedule(f,task);
         }
+        if(n.Str("kind")=="controller") ControllerEvidence(add,n);
+        else if(n.Get("policy") is string) add("Policy",UpdatePolicy(n.Str("policy")));
         foreach(string key in new[]{"principal","runLevel","logonType","missed",
             "trigger","binding","checkVersion","definition","analysis","operations","sha256","parameters","quantization","device","context",
-            "transition","workloads","availability","training","availableForBrief","residency","gates",
-            "policy","receipt","archive","recovery","runtime","integrity","restoreTest","sharedDrive"})
-            if(n.Get(key)!=null) add(key=="runLevel"?"Run level":LabelFor(key),key=="policy"?UpdatePolicy(n.Str(key)):
-                key=="analysis"?ScriptAnalysis(n):Val(n.Get(key)));
+            "transition","availability","training","availableForBrief","residency",
+            "integrity","restoreTest","sharedDrive"})
+            if(n.Get(key)!=null) add(key=="runLevel"?"Run level":LabelFor(key),key=="analysis"?ScriptAnalysis(n):Val(n.Get(key)));
         if(n.Get("allocatedVRAM")!=null) add("Allocated VRAM",Capacity(n.Get("allocatedVRAM")));
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var source=Sources.Map("Events");

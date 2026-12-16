@@ -334,6 +334,17 @@ partial class Dashboard {
         if(key=="minimumAge" && value is int && (int)value==0) return "No delay";
         return Val(value);
     }
+    static string AwacValue(string key,object v) {
+        if(v==null) return "—";
+        if(key=="awacProfile") return (string)v=="rp"?"RP":(string)v=="rp-intel"?"RP · Intel":Sentence((string)v);
+        if(v is Obj) {
+            var placement=(Obj)v;
+            string device=placement.Str("device").Replace("CUDA0","CUDA 0").Replace("Vulkan","Vulkan ").Trim();
+            return device+" · "+(placement.Get("context")==null?"Unknown context":placement.Num("context").ToString("N0")+" tokens");
+        }
+        if(v is int) return ((int)v).ToString("N0")+(key.EndsWith("MiB")?" MiB":key.StartsWith("rp") || key=="requestedContext"?" tokens":"");
+        return Val(v);
+    }
     static string SettingValue(Obj n,string field) {
         if(!n.ContainsKey(field)) return "—";
         if(n.Str("key")=="laterSchedule" && n[field] is bool) return WudTimes(n[field]);
@@ -341,17 +352,7 @@ partial class Dashboard {
         if(n.Str("adapter")=="dns") return n.Str(field)+" s";
         object v=n[field];
         if(n.Str("key").StartsWith("PHOTOPRISM_") || n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
-        if(n.Str("adapter")=="awac") {
-            if(v==null) return "—";
-            string key=n.Str("key");
-            if(key=="awacProfile") return (string)v=="rp"?"RP":(string)v=="rp-intel"?"RP · Intel":Sentence((string)v);
-            if(v is Obj) {
-                var placement=(Obj)v;
-                string device=placement.Str("device").Replace("CUDA0","CUDA 0").Replace("Vulkan","Vulkan ").Trim();
-                return device+" · "+(placement.Get("context")==null?"Unknown context":placement.Num("context").ToString("N0")+" tokens");
-            }
-            if(v is int) return ((int)v).ToString("N0")+(key.EndsWith("MiB")?" MiB":key.StartsWith("rp")?" tokens":"");
-        }
+        if(n.Str("adapter")=="awac") return AwacValue(n.Str("key"),v);
         if(n.Str("adapter")=="path" && v is int) return v+((int)v==1?" entry":" entries");
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
@@ -2177,6 +2178,7 @@ partial class Dashboard {
             case "runner27B":return "Qwen · 27B";
             case "gatewayModels":return "Gateway models";
             case "otherModels":return "Other resident models";
+            case "requestedContext":return "Requested context";
             case "rpRequestContext":return "RP context limit";
             case "rpMaxOutputTokens":return "RP response limit";
             case "rpRamReserveMiB":return "RP memory reserve";
@@ -4272,12 +4274,7 @@ partial class Dashboard {
                         last.Get("broker")==null?"Windows scan only":"Windows and broker scans");
                     if(last.Items("markers").Length>0) Fact(owner,"Marker files",Val(last.Get("markers"))+". File presence alone cannot confirm a lock.");
                     if(last.Items("unknownMarkers").Length>0) Fact(owner,"Markers unknown",Val(last.Get("unknownMarkers")));
-                    Fact(owner,"Update receipt",last.Str("receipt")=="RollbackHealthy"?"Healthy after rollback":last.Str("receipt","None for this container and policy"));
-                    if(last.ContainsKey("started")) Fact(owner,"Update attempt",ArchiveTime(last.Get("started")));
-                    Fact(owner,"Running image",last.Str("runtime"));
-                    Fact(owner,"Recovery image",last.Str("recovery"));
-                    Fact(owner,"Data archive",last.Str("archive"));
-                    if(last.ContainsKey("database")) Fact(owner,"Archived database",last.Str("database"));
+                    ReceiptEvidence((key,value)=>Fact(owner,key,value),last,report.Str("recoveryEvidence")!="Unknown");
                 }
                 foreach(string reason in report.Items("restrictions")) Fact(owner,"Restriction",reason);
                 int step=0;

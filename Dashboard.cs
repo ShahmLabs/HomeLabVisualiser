@@ -123,6 +123,11 @@ partial class Dashboard : Form {
                 }
             }
             if(column=="Evidence") {
+                if(value=="file in use" || value=="check permissions" || value=="check lock file" || value=="not reported" ||
+                   value=="file presence only" || value=="attempt history unavailable" || value=="container unavailable" ||
+                   Regex.IsMatch(value,@"^[1-9]\d* (active|unresolved attempts?)$")) return Amber;
+                if(value=="policy unavailable" || value=="project or service mismatch") return Amber;
+                if(value=="opencode acceptance" || value=="local source") return Blue;
                 if(value=="docker + map") return Sea;
                 if(value=="docker label") return Blue;
                 if(value=="docker only" || value=="map only" || value=="map unverified" || value=="labels unavailable") return Amber;
@@ -131,6 +136,19 @@ partial class Dashboard : Form {
                 if(value=="checked") return Sea;
                 if(value=="no receipt") return Amber;
             }
+            if(column=="Result" && value=="gate open") return Sea;
+            if(column=="Result" && (value=="gate closed" || value=="marker present" || value=="sharing conflict" ||
+                value=="not observed" || value=="ambiguous" || value=="removing" || value=="differs from v19 baseline" ||
+                value=="baseline unavailable")) return Amber;
+            if(column.StartsWith("Gate · ")) return value.StartsWith("gate open")?Sea:Amber;
+            if(column=="Workload" && value.EndsWith("· idle / open")) return Sea;
+            if(column=="Workload" && value.EndsWith("· busy, closed or unknown")) return Amber;
+            if(column=="Model placement") return value=="stable"?Sea:Amber;
+            if(column=="Model profile" || column=="Requested profile") return Blue;
+            if(column=="Memory pressure hold") return value=="off"?Hint:Amber;
+            if(column=="Kuma maintenance") return value=="inactive"?Hint:Amber;
+            if(column=="Training" && value=="reserved or unknown") return Amber;
+            if(column=="Residency" && value=="unloaded") return Hint;
             if(column=="Task coverage") return value=="windows and broker scans"?Sea:Amber;
             if(column=="State" && (value=="not observed" || Regex.IsMatch(value,@"^\d+ instances$"))) return Amber;
             if(column=="Probe test") {
@@ -147,7 +165,7 @@ partial class Dashboard : Form {
                     case "in-memory restore passed": return Sea;
                     case "different image": case "checksum mismatch": case "integrity check failed":
                     case "foreign key violation": return ValueColor("Result","Failed");
-                    case "healthy after rollback": case "none for this container and policy": case "unknown": case "tag missing":
+                    case "healthy after rollback": case "unresolved": case "no receipt": case "unknown": case "tag missing":
                     case "unavailable": case "unverified": case "outside read budget": case "changed during check":
                     case "schema unverified": return Amber;
                 }

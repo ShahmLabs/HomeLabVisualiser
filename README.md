@@ -1172,6 +1172,8 @@ In **Settings**, choose a supported container and open **Restart policy**. **Fil
 
 Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
+For Ollama, use **Compose Review → Review file** when the rename override would add local-ai-network. The preview verifies that removing only that attachment reproduces the private AWAC configuration and the running container’s creation hash. Saving leaves Docker unchanged. Restoring the file from History brings back the shared network for future deployments.
+
 In Containers, open Kavita’s **Compose file → Preserve local-kavita** to keep its live alias on local-ai-network in future deployments. The preview checks every Compose layer. Saving leaves Docker running and History can undo the file edit.
 
 FlareSolverr's **Edit file** changes the mapped canonical JSON only. Docker still references an older migration snapshot. The writer reconstructs the service creation hash before accepting edits to TZ, LANG, LOG_LEVEL or the restart policy. In Containers, open FlareSolverr’s **Compose file → Preserve local-flaresolverr** to save the existing Docker alias on local-ai-network. The preview checks for conflicting aliases and verifies the full project. This file change leaves Docker running. History can reverse it while the container and file chain still match.

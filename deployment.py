@@ -2721,6 +2721,48 @@ def photo_plan(db,rows,item,draft,restore):
     return plan,text.encode(),candidate.encode(),paths,(row,item),[stamp]
 
 
+def ollama_network_plan(db,rows,draft,restore):
+    target = mapping.OLLAMA_TARGET
+    item = mapping.registry(db,rows,review=True).get(target)
+    row = next((r for r in rows if item and "container:"+r[0]==item.get("uid")),None)
+    if (not single_service(row,rows) or row[4:6]!=["running","healthy"] or set(row[9])!={"awac-ollama-private"}
+            or not restore and (draft.get("source")!=item["source"] or draft.get("version")!=item.get("version",0)
+            or draft.get("values")!={"sharedNetwork":"Omitted"} or draft.get("recreate") or "savedReceipt" in draft)):
+        raise ValueError("Review the healthy private Ollama service and choose a file-only save.")
+    key = "config/local-ai/ollama"
+    last = control.latest(db,key)
+    control.check_recovery(last,"set")
+    paths = mapping.ollama_paths(item)
+    stamps = [network.read_config(p)[1] for p in paths]
+    original = mapping.ollama_override(not restore).encode()
+    candidate = mapping.ollama_override(bool(restore))
+    proposed = hashlib.sha256(candidate.encode()).hexdigest()
+    layers = hashlib.sha256(json.dumps([list(map(str,paths)),stamps[:2]]).encode()).hexdigest()
+    if (hashlib.sha256(original).hexdigest()!=stamps[2] or restore and
+            (restore["uid"]!=item["uid"] or restore["proposed"]!=stamps[2] or restore["sha256"]!=proposed
+             or restore["layers"]!=layers or not last or last[2]!="Verified" or json.loads(last[1])!=restore)):
+        raise ValueError("The Ollama files or receipt changed. Review the current override.")
+    project = row[6]
+    current,hashes,unresolved = mapping.read_project(project,paths)
+    revised = mapping.project_config(project,paths,replacement=candidate,replacement_index=2)
+    private,shared = (current,revised) if restore else (revised,current)
+    if not restore:
+        hashes = mapping.project_config(project,paths,replacement=candidate,replacement_index=2,hashes=True)
+    checks,_,ports,networks = mapping.compare_model(row,private,item["observed"],hashes)
+    expected = json.loads(json.dumps(private))
+    expected["services"]["ollama"]["networks"]["local-ai-network"] = {"aliases":["local-ollama","ollama"]}
+    if (unresolved or any(v is not True for v in checks.values()) or ports or networks or shared!=expected
+            or mapping.alias_changes(row,private)!=[] or [network.read_config(p)[1] for p in paths]!=stamps):
+        raise ValueError("Cannot reproduce the private Ollama service and creation hash with only this network change.")
+    plan = dict(target=key,serviceTarget=target,scope="config",name="ollama",uid=item["uid"],path=str(paths[2]),
+                version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
+                sha256=stamps[2],proposed=proposed,layers=layers,fileChain=item["owner"]["state"],
+                before=dict(sharedNetwork="Omitted" if restore else "Included"),
+                after=dict(sharedNetwork="Included" if restore else "Omitted"),running=dict(sharedNetwork="Omitted"),
+                creationMatches=bool(restore),siblings=len(current["services"])-1)
+    return plan,original,candidate.encode(),paths,revised,stamps
+
+
 def cpu_alias_plan(db,rows,draft,restore):
     project,service = "ollama-dynamic-router","ollama-cpu"
     path = mapping.REVIEW_PROJECTS[project]
@@ -2957,6 +2999,8 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
             drafts.append(dict(target=target,source=item.get("source"),version=item.get("version",0),
                                values=member["before"],recreate="recreate" in member))
         return shared_file_plan(db,drafts,rows,services,restore)
+    if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.OLLAMA_TARGET:
+        return ollama_network_plan(db,docker(),draft,restore)
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.CPU_TARGET:
         return cpu_alias_plan(db,docker(),draft,restore)
     if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.POCKET_TARGET:
@@ -3207,7 +3251,7 @@ def file_recovery(db,request):
     prior = json.loads(record[1])
     rows = docker()
     pocket = prior["serviceTarget"]==mapping.POCKET_TARGET
-    services = mapping.registry(db,rows,review=True) if pocket or prior["serviceTarget"]==mapping.CPU_TARGET else file_services(db,rows)
+    services = mapping.registry(db,rows,review=True) if pocket or prior["serviceTarget"] in (mapping.CPU_TARGET,mapping.OLLAMA_TARGET) else file_services(db,rows)
     if "members" in prior:
         members = prior["members"]
         replacements = {m["uid"].removeprefix("container:"):(services.get(m["serviceTarget"],{}).get("uid") or "").removeprefix("container:")
@@ -3302,7 +3346,10 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
     elif item["uid"]!=prior["uid"]:
         raise ValueError("The original container was replaced. Check Docker before recovery.")
     keys = prior["after"].keys()
-    running = ({k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
+    if "sharedNetwork" in keys and set(row[9])!={"awac-ollama-private"}:
+        raise ValueError("Check the private Ollama network before recovery.")
+    running = ({"sharedNetwork":"Omitted"} if "sharedNetwork" in keys else
+               {k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
                {"httpProbe":"Enabled" if row[5]=="healthy" else "Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias","kavitaAlias"} else
                current_probe(row,item,keys) if "interval" in keys else
                {k:f"{v//1048576}m" for k,v in zip(MEMORY_KEYS,row[20:22])} if keys==set(MEMORY_KEYS) else
@@ -3360,7 +3407,7 @@ def recheck_file(db,plan):
         draft["savedReceipt"] = plan["savedReceipt"]
     rollback = None
     if (plan["serviceTarget"]==mapping.POCKET_TARGET and "recreate" in plan and "savedReceipt" not in plan or
-            plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted" or plan["after"].get("kavitaAlias")=="Omitted"
+            plan["after"].get("sharedNetwork")=="Included" or plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted" or plan["after"].get("kavitaAlias")=="Omitted"
             or plan["after"].get("httpProbe")=="Absent"):
         last = control.latest(db,plan["target"])
         if not last or last[0]!=plan["version"]:

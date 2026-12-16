@@ -133,6 +133,7 @@ def ollama_settings(db,rows):
     return result
 
 
+OLLAMA_TARGET = "compose/local-ai/ollama"
 CPU_TARGET = "compose/ollama-dynamic-router/ollama-cpu"
 CPU_BASE = "4d69d20acca714eaf5f91e67a55b948e5b2309b51a964e4bdaf305aaeee8046a"
 CPU_HEALTH = "db26e04036a051e5344925937166619e8234edf51051ba4ad92e07f8241fa156"
@@ -991,6 +992,21 @@ def probe_nanoseconds(value):
     return sum(Decimal(number)*units[unit] for number,unit in parts)
 
 
+def ollama_override(shared):
+    spec = {"networks":{"local-ai-network":{"aliases":["local-ollama","ollama"]}}} if shared else {}
+    spec["container_name"] = "ollama"
+    return json.dumps({"services":{"ollama":spec}},indent=2).replace("\n","\r\n")
+
+
+def ollama_paths(item):
+    first = REVIEW_PROJECTS["local-ai"]
+    paths = [first,first.with_name("compose.stability.yaml"),OVERRIDES[1]/"local-ai.rename.json"]
+    if (item["owner"]["state"]!="Map has additional layers" or item["owner"]["files"]!=list(map(str,paths))
+            or item["files"]!=list(map(str,paths[:2])) or paths[2].stat().st_nlink!=1):
+        raise ValueError("Ollama deployment files changed. Review the deployment map.")
+    return paths
+
+
 def compare_project(row,item,values,cache=None):
     project,service = row[6:8]
     if project in YAML_STACKS:
@@ -1361,6 +1377,16 @@ def review(db,draft,docker):
                   imageProbe=model.pop("imageProbe",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if (target==OLLAMA_TARGET and inspect and row[4:6]==["running","healthy"] and not row[17]
+            and set(row[9])=={"awac-ollama-private"}
+            and model.get("networkChanges")==[dict(network="local-ai-network",side="Map only")]):
+        try:
+            if read_config(ollama_paths(item)[2])[0]==ollama_override(True):
+                report["networkEditable"] = True
+                report["steps"] = ["Review local-ai.rename.json. It adds local-ai-network on the next deployment.",
+                                   "Preview removal of the shared network. Docker stays on the private AWAC network."]
+        except maintenance.READ_ERRORS:
+            pass
     if (target==CPU_TARGET and alias_export and model.get("historical") and row[5]=="healthy"
             and model["aliasChanges"]==[dict(network="local-ai-network",alias="local-ollama-cpu",side="Docker only")]):
         path = REVIEW_PROJECTS[row[6]]

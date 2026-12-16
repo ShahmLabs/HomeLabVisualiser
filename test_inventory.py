@@ -451,9 +451,19 @@ class InventoryTests(unittest.TestCase):
     def test_incident_deduplication_gap_recovery_and_removal(self):
         row = ["first", "/api", "sha256:abc", "api:v1", "running", "unhealthy",
                "stack", "api", "", {}, {}, [], [], 2, "2026-01-01"]
+        row[4] = "exited"
+        self.assertFalse(self.collect(lambda: [row])["incidents"])
+        row[4] = "running"
         self.collect(lambda: [row])
         repeated = self.collect(lambda: [row])
         self.assertEqual(len(repeated["incidents"]), 1)
+        row[4] = "exited"
+        for retained in ("unhealthy","healthy"):
+            row[5] = retained
+            incident = self.collect(lambda: [row])["incidents"][0]
+            self.assertIsNone(incident["ended"])
+            self.assertEqual(incident["last_seen"],repeated["incidents"][0]["last_seen"])
+        row[4] = "running"
 
         def missing():
             raise TimeoutError()

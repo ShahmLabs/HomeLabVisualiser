@@ -572,7 +572,7 @@ def record(db, source, current, settings, old, docker=None):
                 SELECT uid,observed,? FROM heartbeats WHERE uid=? AND observed=? AND state='down'""",
                 ((reason,"monitor:"+str(mid),stamp) for mid,stamp,reason in current.pop("reasons",[]) if heartbeat_check(reason)))
         for uid, node in current["nodes"].items():
-            if node["kind"] == "container" and node.get("health") in ("healthy", "unhealthy"):
+            if node["kind"] == "container" and node["state"]=="running" and node.get("health") in ("healthy", "unhealthy"):
                 symptom = "Docker health check failed" if node["health"] == "unhealthy" else None
             elif uid == "controller:AWAC" and type(node.get("pocketRisuOnline")) is bool:
                 symptom = None if node["pocketRisuOnline"] else "PocketRisu · HTTP readiness not confirmed"

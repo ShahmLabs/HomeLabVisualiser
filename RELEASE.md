@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.363
+# Homelab Visualizer 0.364
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,12 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.364 preview
+
+Managed overrides accept ports, dependencies and health checks in one layer. Registered overrides accept deploy.resources.limits.memory alongside a swap limit. Settings drafts support flat JSON and YAML alongside KEY=value.
+
+Use Monitors → New HTTP to create a GET monitor, or Inspect to edit the name and interval of an HTTP, TCP or ping monitor. Inventory → Proxy → Inspect edits an enabled proxy host’s upstream. The native dialogs sign in for review and apply, check the current resource again and record a History receipt. Use a fresh two-factor code when needed. Never put secrets in a URL or label. Compatibility is limited to the local Kuma 2.5.9 and Nginx Proxy Manager 2.17.1 bindings. Authenticated production writes remain unverified.
 
 ## 0.363 preview
 

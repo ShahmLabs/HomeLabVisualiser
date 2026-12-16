@@ -50,8 +50,10 @@ RADARR_OPTIONS = {"availabilityDelay":range(-365,366), "preferIndexerFlags":(Tru
 LIDARR_EXPAND = {f"expand{kind}ByDefault":(True,False) for kind in ("Album","Single","EP","Broadcast","Other")}
 JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
 RESUME_FIELDS = {"MinResumePct":range(101),"MaxResumePct":range(101),"MinResumeDurationSeconds":range(86401)}
-JELLYFIN_FIELDS = ("MinResumePct","MaxResumePct","MinResumeDurationSeconds","LibraryMonitorDelay",
-                   "LogFileRetentionDays","ActivityLogRetentionDays")
+JELLYFIN_SECTIONS = {"resume":RESUME_FIELDS,
+                     "library":{"LibraryMonitorDelay":range(1,86401),"LogFileRetentionDays":range(1,3651),
+                                "ActivityLogRetentionDays":range(1,3651)}}
+JELLYFIN_FIELDS = tuple(key for fields in JELLYFIN_SECTIONS.values() for key in fields)
 
 
 def digest(data):
@@ -523,10 +525,10 @@ class Jellyfin:
                         playback=sum(s.get("NowPlayingItem") is not None for s in sessions),
                         sessions=len(sessions),checked=time.time())
             if change is not None:
-                before,after,expires = change
+                before,after,expires,section = change
                 if (live["playback"] or live["runtime"]!=values or digest(config)!=digest(before)
                         or digest(fetch("/System/Configuration"))!=digest(before)
-                        or {**config,**{k:after[k] for k in RESUME_FIELDS}}!=after
+                        or {**config,**{k:after[k] for k in JELLYFIN_SECTIONS[section]}}!=after
                         or expires and time.time()>=expires):
                     raise ValueError
                 conn.request("POST","/System/Configuration",json.dumps(after,allow_nan=False).encode(),
@@ -543,10 +545,15 @@ def jellyfin_live(db,item):
     key = connections.verified_key(db,Jellyfin,binding,lambda:None)
     live,config = Jellyfin.authenticate(binding,item["stored"],key,internal=True)
     item.update(live)
-    values = {k:config[k] for k in RESUME_FIELDS}
-    if (not live["playback"] and live["runtime"]==item["stored"] and
-            values["MinResumePct"]<values["MaxResumePct"] and all(v in RESUME_FIELDS[k] for k,v in values.items())):
-        item["resume"] = dict(app="jellyfin",section="resume",supported=True,values=values,
+    if live["playback"] or live["runtime"]!=item["stored"]:
+        return config
+    for section,fields in JELLYFIN_SECTIONS.items():
+        values = {k:config[k] for k in fields}
+        if any(v not in fields[k] for k,v in values.items()):
+            continue
+        if section=="resume" and values["MinResumePct"]>=values["MaxResumePct"]:
+            continue
+        item[section] = dict(app="jellyfin",section=section,supported=True,values=values,
                               binding=binding,version=item["version"],connection=item["connection"],
                               source=digest([binding,item["version"],item["connection"]["version"],config]),
                               observed=live["checked"])
@@ -684,7 +691,7 @@ def registry(db, rows, docker=None):
         results.append(item)
     except Exception:
         results.append(dict(app="jellyfin",unavailable=True,connection=connections.connection(db,Jellyfin)))
-    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS,"resume","queueSettings") if k in r]:
+    for row in results + [r[k] for r in results for k in (*INDEXER_FIELDS,*CONFIG_SECTIONS,*JELLYFIN_SECTIONS,"queueSettings") if k in r]:
         if row.get("unavailable") or "values" not in row:
             continue
         section = row.get("section")
@@ -714,13 +721,13 @@ def verified_read(db, app, docker, section=None):
     try:
         if app == "jellyfin":
             item = jellyfin_row()
-            if section=="resume":
+            if section in JELLYFIN_SECTIONS:
                 binding = dict(item["binding"],uid="service:JellyfinServer",port=8096)
                 item["connection"] = connections.connection(db,Jellyfin,binding)
                 if item["connection"]["state"]!="Configured":
                     raise ValueError
                 config = jellyfin_live(db,item)
-                return item["resume"],config
+                return item[section],config
             return item,None
         if app == "qbittorrent":
             row,config = transfer_row(db,docker(),docker,include_queue=section=="queue")
@@ -794,11 +801,11 @@ def preview(db, draft, docker, *, group_member=False):
     if not isinstance(app,str) or (app not in APPS and app not in ("seerr","qbittorrent","jellyfin")) or action not in ("set","adopt","external"):
         raise ValueError("Select a supported application and action")
     section = draft.get("section")
-    resume = app=="jellyfin" and section=="resume"
-    if app=="jellyfin" and not resume and (action=="set" or "values" in draft):
-        raise ValueError("Choose the connected Jellyfin resume settings.")
+    jellyfin = app=="jellyfin" and isinstance(section,str) and section in JELLYFIN_SECTIONS
+    if app=="jellyfin" and not jellyfin and (action=="set" or "values" in draft):
+        raise ValueError("Choose connected Jellyfin playback or library settings.")
     queue = app=="qbittorrent" and section=="queue"
-    if not resume and not queue and section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
+    if not jellyfin and not queue and section is not None and (not isinstance(section,str) or section not in (*INDEXER_FIELDS,*CONFIG_SECTIONS) or app not in RSS_APPS):
         raise ValueError("Unsupported settings section")
     target = "media/"+app+("/"+section if section else "")
     current, config = verified_read(db,app,docker,section)
@@ -812,8 +819,8 @@ def preview(db, draft, docker, *, group_member=False):
     values = draft.get("values")
     if queue:
         fields = qbittorrent.QUEUE_FIELDS
-    if resume:
-        fields = RESUME_FIELDS
+    if jellyfin:
+        fields = JELLYFIN_SECTIONS[section]
     if action=="set" and app in APPS:
         fields = setting_rules(current)
         # Older group restores can omit app-specific preferences.
@@ -833,8 +840,8 @@ def preview(db, draft, docker, *, group_member=False):
                 before=before, after=after, source=current["source"], version=current["version"],instance=instance(current),
                 ownerFingerprint=owner_fingerprint(current),expires=int(time.time())+300, nonce=secrets.token_hex(12))
     saved = control.tracked_plan(db,target)
-    if resume:
-        if action=="set" and after["MinResumePct"]>=after["MaxResumePct"]:
+    if jellyfin:
+        if section=="resume" and action=="set" and after["MinResumePct"]>=after["MaxResumePct"]:
             raise ValueError("Choose a start percentage below the watched percentage.")
         plan.update(section=section,path="/System/Configuration")
     elif app=="jellyfin":
@@ -874,10 +881,10 @@ def preview(db, draft, docker, *, group_member=False):
 
 
 def write(db,app,binding,before,after,docker,expires=None,section=None):
-    if app=="jellyfin" and section=="resume":
+    if app=="jellyfin" and section in JELLYFIN_SECTIONS:
         key = connections.verified_key(db,Jellyfin,binding,lambda:None)
         item = jellyfin_row()
-        Jellyfin.authenticate(binding,item["stored"],key,change=(before,after,expires))
+        Jellyfin.authenticate(binding,item["stored"],key,change=(before,after,expires,section))
     elif app == "qbittorrent":
         key,live = connections.authorize(db,qbittorrent,binding,None,docker)
         disk = qbittorrent.stored()

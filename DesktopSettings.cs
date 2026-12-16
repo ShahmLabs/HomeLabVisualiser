@@ -273,7 +273,8 @@ partial class Dashboard {
             return Val(value)=="true"?"Enabled":Val(value)=="false"?"Disabled":Val(value);
         if(key=="autoMemoryReclaim") return Val(value)=="dropCache"?"Drop cache":Words(Val(value));
         if((key=="memory" || key=="swap") && Val(value).EndsWith("GB")) return Val(value).Replace("GB"," GB");
-        if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds")) return JellyfinValue(key,value);
+        if(value is int && (key=="MinResumePct" || key=="MaxResumePct" || key=="MinResumeDurationSeconds" ||
+            key=="LibraryMonitorDelay" || key=="LogFileRetentionDays" || key=="ActivityLogRetentionDays")) return JellyfinValue(key,value);
         if(key=="CUDA_VISIBLE_DEVICES" || key=="HIP_VISIBLE_DEVICES")
             return Val(value)=="-1"?"Hidden (−1)":Val(value)=="0"?"Device 0":Val(value);
         if(key=="NVIDIA_VISIBLE_DEVICES") return Sentence(Val(value));
@@ -1286,6 +1287,7 @@ partial class Dashboard {
             if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Check History and refresh before retrying.";
         } finally { if(!IsDisposed && token==generation) Actions(); }
     }
+    const string LibraryImpact="Library delay controls when Jellyfin scans after file changes. Shorter retention can permanently delete older server logs and activity records. Restoring settings cannot recover them.";
     static string JellyfinValue(string key,object value) {
         if(value==null) return "—";
         int count=Convert.ToInt32(value);
@@ -1310,6 +1312,7 @@ partial class Dashboard {
         var table=DetailPage(f,"Preferences","Setting","Stored","Live","Tracked");
         foreach(var p in stored.OrderByDescending(p=>prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key)))) {
             int i=table.Rows.Add(LabelFor(p.Key),JellyfinValue(p.Key,p.Value),live.Count==0?"Unknown":JellyfinValue(p.Key,live.Get(p.Key)),JellyfinValue(p.Key,prior.Get(p.Key)));
+            table.Rows[i].Tag=p.Key;
             if(live.Count>0 && !Object.Equals(p.Value,live.Get(p.Key))) table.Rows[i].Cells[2].Style.ForeColor=Amber;
             if(prior.Count!=0 && !Object.Equals(p.Value,prior.Get(p.Key))) table.Rows[i].Cells[1].Style.ForeColor=Amber;
         }
@@ -1337,19 +1340,30 @@ partial class Dashboard {
                 if(!f.IsDisposed) { note.ForeColor=Amber; note.Text=ex is ApiError?ex.Message:"Refresh the application and try again."; }
             } finally { if(!f.IsDisposed) track.Enabled=stop.Enabled=true; }
         };
-        bool resume=item.Map("resume").Yes("supported");
-        if(resume || (live.Count==0 && item.ContainsKey("connection"))) {
-            var edit=Command(f,resume?"Edit resume…":ConnectionAction(item),431,463,149);
+        bool connected=live.Count>0;
+        if(item.Map("resume").Yes("supported") || item.Map("library").Yes("supported") || (!connected && item.ContainsKey("connection"))) {
+            var edit=Command(f,ConnectionAction(item),431,463,149);
             edit.BringToFront(); Accent(edit);
             note.Width=edit.Left-note.Left-D(6);
             note.Text="";
+            string section="";
+            if(connected) {
+                EventHandler select=delegate {
+                    string key=table.CurrentRow==null?"":(string)table.CurrentRow.Tag;
+                    section=item.Map("resume").Map("values").ContainsKey(key)?"resume":"library";
+                    edit.Enabled=item.Map(section).Map("values").ContainsKey(key);
+                    edit.Text=section=="resume"?"Edit resume…":"Edit library…";
+                };
+                table.CurrentCellChanged+=select;
+                f.Shown+=select;
+            }
             edit.Click+=delegate {
                 f.Close();
-                if(resume) Edit(new Entry{id="media/jellyfin/resume",record=item.Map("resume"),cells=new[]{"Jellyfin"}},"media");
+                if(connected) Edit(new Entry{id="media/jellyfin/"+section,record=item.Map(section),cells=new[]{"Jellyfin"}},"media");
                 else Connection(item);
             };
         } else if(live.Count>0) {
-            note.Text=item.Num("playback")>0?"Playback active.":"Resume editing unavailable.";
+            note.Text=item.Num("playback")>0?"Playback active.":"Check stored and live values before editing.";
         }
         track.Click+=plan; stop.Click+=plan;
         return f;
@@ -1836,7 +1850,7 @@ partial class Dashboard {
         if(state=="Disconnected") return item.Yes("localAvailable")?"Not connected":"Key needed";
         if(state=="Expired") return "Key expired";
         if(state!="Configured") return state;
-        if(item.Map("resume").Yes("supported")) return "Resume settings";
+        if(item.Map("resume").Yes("supported") || item.Map("library").Yes("supported")) return "Editable";
         return item.Yes("supported")?"Editable":"Read only";
     }
     static string ConnectionAction(Obj item) {
@@ -2794,6 +2808,7 @@ partial class Dashboard {
             if(!n.Yes("supported")) return null;
             if(n.Yes("sourceChanged")) access="Tracking only";
             if(n.Str("section")=="resume") caption="Jellyfin · Playback progress";
+            if(n.Str("section")=="library") caption="Jellyfin · Library and logs";
             if(n.Str("section")=="queue") caption="qBittorrent · Queue";
             if(n.Str("section")=="limits") caption=AppName(n.Str("app"))+" · Release limits";
             if(n.Str("section")=="imports") caption=AppName(n.Str("app"))+" · Imports";
@@ -2807,6 +2822,8 @@ partial class Dashboard {
                 else if(p.Key=="firstDayOfWeek") options[p.Key]=Enumerable.Range(0,7).Cast<object>().ToArray();
                 else if(p.Key=="MinResumePct" || p.Key=="MaxResumePct") { labels[p.Key]+=" (%)"; bounds[p.Key]=new[]{0,100}; }
                 else if(p.Key=="MinResumeDurationSeconds") { labels[p.Key]+=" (seconds)"; bounds[p.Key]=new[]{0,86400}; }
+                else if(p.Key=="LibraryMonitorDelay") { labels[p.Key]+=" (seconds)"; bounds[p.Key]=new[]{1,86400}; }
+                else if(p.Key=="LogFileRetentionDays" || p.Key=="ActivityLogRetentionDays") { labels[p.Key]+=" (days)"; bounds[p.Key]=new[]{1,3650}; }
                 else if(p.Key=="rssSyncInterval") bounds[p.Key]=new[]{10,120};
                 else if(p.Key=="minimumFreeSpaceWhenImporting") bounds[p.Key]=new[]{1,Int32.MaxValue};
                 else if(p.Key=="availabilityDelay") bounds[p.Key]=new[]{-365,365};
@@ -2818,6 +2835,7 @@ partial class Dashboard {
             draft["app"]=n.Str("app"); draft["revision"]=n.Get("revision"); draft["source"]=n.Str("source"); draft["action"]="set";
             if(n.ContainsKey("section")) draft["section"]=n.Str("section");
             impact=n.Str("section")=="resume"?"Applies to all users. The start percentage must be below the watched percentage. Active playback blocks changes.":
+                n.Str("section")=="library"?LibraryImpact:
                 n.Str("section")=="queue"?QueueImpact:
                 n.Str("app")=="qbittorrent"?"All transfers including scheduled modes. Zero removes a limit.":
                 values.ContainsKey("availabilityDelay")?"A negative offset starts searches earlier, a positive one later. Set an age or size limit to zero to disable it.":
@@ -4282,7 +4300,7 @@ partial class Dashboard {
         Func<Obj,string,string> value=(fields,key)=>{
             if(!fields.ContainsKey(key)) return "Not tracked";
             object v=fields[key];
-            if(target=="media/jellyfin" || target=="media/jellyfin/resume") return JellyfinValue(key,v);
+            if(target=="media/jellyfin" || target=="media/jellyfin/resume" || target=="media/jellyfin/library") return JellyfinValue(key,v);
             if(target=="user/PATH") return fields.Map(key).Str("count")+" entries";
             if(target.StartsWith("user/") || target.StartsWith("machine/")) return WindowsValue(v,target.Split('/')[1]);
             return LimitValue(key,v);
@@ -4846,6 +4864,7 @@ partial class Dashboard {
         changes.DefaultCellStyle.Padding=new Padding(D(8),D(4),D(8),D(4));
         changes.Height=D(222);
         if(route=="media" && plan.Str("section")=="queue" && !tracking) impact=QueueImpact;
+        if(route=="media" && plan.Str("section")=="library" && !tracking) impact=LibraryImpact;
         if(route=="media" && plan.Str("section")=="resume" && !tracking)
             impact="Changes playback progress rules for all users. History can restore the settings, but cannot undo playback history.";
         if(route=="media" && plan.Str("section")=="rss" && !tracking)

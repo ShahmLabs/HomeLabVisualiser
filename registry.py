@@ -934,14 +934,16 @@ def read(db, docker, snapshot, variables_only=False):
                         media_connections[app["app"]] = link
                 if app.get("trackingOnly"):
                     for key,value in app["stored"].items():
-                        if key in media.RESUME_FIELDS and "resume" in app:
-                            resume = app["resume"]
-                            target = "media/jellyfin/resume"
-                            media_sources[target] = resume
-                            bounds = media.RESUME_FIELDS[key]
-                            field("media",target,key,"jellyfin","Resume","/System/Configuration",
-                                  "Changes playback progress rules for all users. Requires no active playback.",
-                                  resume,stored=value,effective=resume["values"][key],min=bounds[0],max=bounds[-1])
+                        section = "resume" if key in media.RESUME_FIELDS else "library"
+                        if section in app:
+                            editor = app[section]
+                            target = "media/jellyfin/"+section
+                            media_sources[target] = editor
+                            bounds = media.JELLYFIN_SECTIONS[section][key]
+                            field("media",target,key,"jellyfin",section.title(),"/System/Configuration",
+                                  "Changes playback progress rules for all users. Requires no active playback." if section=="resume" else
+                                  "Sets the library scan delay and log retention. Shorter retention can permanently remove older entries.",
+                                  editor,stored=value,effective=editor["values"][key],min=bounds[0],max=bounds[-1])
                             continue
                         row = field("media","media/jellyfin",key,"jellyfin","Application",str(media.JELLYFIN_CONFIG),
                                     "Tracks the stored value. Review playback and live values in Jellyfin preferences.",app,stored=value,trackingOnly=True)
@@ -1031,7 +1033,7 @@ def read(db, docker, snapshot, variables_only=False):
         if adapter=="media" and row["owner"] in media_connections:
             app = row["owner"]
             if (app=="seerr" and row["key"] in seerr.FIELDS or app=="qbittorrent" and row["key"] in (*qbittorrent.FIELDS,*qbittorrent.QUEUE)
-                    or app=="jellyfin" and row["key"] in media.RESUME_FIELDS):
+                    or app=="jellyfin" and row["key"] in media.JELLYFIN_FIELDS):
                 link = media_connections[app]
                 state_name = link["connection"]["state"]
                 row.update(connectionAction="Connect" if state_name=="Disconnected" else "Reconnect",

@@ -2837,10 +2837,10 @@ class NativeMediaRequest(unittest.TestCase):
             for status in (200,204):
                 reply.read.side_effect = [payload,b'[]',payload]
                 conn.getresponse.side_effect = [reply,reply,reply,type("Write",(),{"status":status})()]
-                media.Jellyfin.authenticate(binding,stored,"private",change=(stored,stored,None))
+                media.Jellyfin.authenticate(binding,stored,"private",change=(stored,stored,None,"resume"))
                 self.assertIn('Token="private"',conn.request.call_args.args[-1]["Authorization"])
 
-    def test_jellyfin_resume_rechecks_playback_preserves_other_settings_and_restores(self):
+    def test_jellyfin_sections_recheck_playback_preserve_other_settings_and_restore(self):
         import time
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -2889,6 +2889,18 @@ class NativeMediaRequest(unittest.TestCase):
         reverse = restore_preview(db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
         self.assertEqual(media.apply(db,reverse,None)["outcome"],"Verified")
         self.assertEqual(config["MinResumePct"],5)
+        library,_ = media.verified_read(db,"jellyfin",None,"library")
+        values = dict(library["values"],LibraryMonitorDelay=60,ActivityLogRetentionDays=30)
+        draft = dict(draft,section="library",source=library["source"],values=values)
+        for invalid in (dict(values,LogFileRetentionDays=0),dict(values,MinResumePct=7)):
+            with self.assertRaises(ValueError):
+                media.preview(db,dict(draft,values=invalid),None)
+        approval = media.preview(db,draft,None)
+        result = media.apply(db,approval,None)
+        self.assertEqual((result["outcome"],config["ActivityLogRetentionDays"],config["MinResumePct"]),("Verified",30,5))
+        reverse = restore_preview(db,dict(id=result["id"],fingerprint=result["fingerprint"]),None)
+        self.assertEqual(media.apply(db,reverse,None)["outcome"],"Verified")
+        self.assertEqual((config["LibraryMonitorDelay"],config["ActivityLogRetentionDays"]),(5,5))
         self.assertNotIn("private",json.dumps([item,approval,reverse,control.receipts(db)]))
 
     def test_jellyfin_tracks_only_reviewed_numeric_values_and_rechecks_the_file(self):

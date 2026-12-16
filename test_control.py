@@ -37,6 +37,11 @@ class ComposeDeployment(unittest.TestCase):
         self.assertIn("loopback",issue()["error"])
         services["two"]["ports"] = ["8081:80"]
         self.assertEqual(issue(),{})
+        services["one"]["depends_on"] = ["two"]
+        services["two"]["depends_on"] = ["one"]
+        self.assertIn("cycle",issue()["error"])
+        services["one"]["environment"] = ["TZ=UTC","TZ=private"]
+        self.assertIn("Duplicate environment",issue()["error"])
 
     def test_preview_waits_for_managed_update_then_rechecks_all_locks_once(self):
         with patch.object(deployment.maintenance,"LOCKS",{"Coordinator":"first","Managed update":"second"}), \

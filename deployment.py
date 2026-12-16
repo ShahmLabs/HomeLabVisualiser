@@ -437,7 +437,7 @@ def draft_syntax(request):
                 not any(c in str(v) for c in "\r\n") for k,v in values.items()):
             return dict(error="Use a flat mapping with text, whole numbers or booleans.")
         return dict(values=values)
-    if not isinstance(text,str) or len(text)>16384 or kind not in ("compose","inputs"):
+    if not isinstance(text,str) or len(text)>16384 or kind not in ("compose","inputs","existing","override"):
         raise ValueError("Use one Compose or input document up to 16 KiB.")
     if kind=="inputs":
         seen = set()
@@ -458,13 +458,29 @@ def draft_syntax(request):
             return dict(line=line,error="Check indentation, quotes and duplicate keys.")
         if not isinstance(document,dict) or not isinstance(document.get("services"),dict):
             return dict(line=0,error="Expected a services mapping.")
+        services = document["services"]
+        if not 1<=len(services)<=6:
+            return dict(line=0,error="Use one to six services.")
         published = set()
-        for spec in document["services"].values():
-            if isinstance(spec,dict) and "ports" in spec:
-                try:
+        try:
+            for name,spec in services.items():
+                if not isinstance(spec,dict):
+                    return dict(line=0,error="Every service needs a settings mapping.")
+                if "ports" in spec:
                     import_ports(spec["ports"],published)
-                except ValueError as exc:
-                    return dict(line=0,error=str(exc))
+                if "environment" in spec:
+                    environment_entries(spec["environment"])
+                import_limits(spec)
+                deps = spec.get("depends_on",[])
+                if (not isinstance(deps,(list,dict)) or not all(isinstance(d,str) for d in deps)
+                        or name in deps or len(set(deps))!=len(deps)):
+                    return dict(line=0,error="Use unique dependencies on other services.")
+                if kind!="existing" and "healthcheck" in spec:
+                    service_probe(spec["healthcheck"])
+            if kind=="compose":
+                stack_schedule(services)
+        except ValueError as exc:
+            return dict(line=0,error=str(exc))
     return {}
 
 

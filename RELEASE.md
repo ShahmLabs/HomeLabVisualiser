@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.373
+# Homelab Visualizer 0.374
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.374 preview
+
+Run checks verifies the Gyan user registration, three WinGet links, reviewed worker, package exclusions and next Updates run. A passing eligibility check does not clear previous task failures. The December 16 scan found Gyan 9.1 current. Windows and WinGet still reported OpenAI.ChatGPT 26.1209.5187.0 with 26.1212.2500.0 offered. Recheck after normal app exit and the next scheduled run.
 
 ## 0.373 preview
 

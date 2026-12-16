@@ -2721,45 +2721,79 @@ def photo_plan(db,rows,item,draft,restore):
     return plan,text.encode(),candidate.encode(),paths,(row,item),[stamp]
 
 
-def ollama_network_plan(db,rows,draft,restore):
-    target = mapping.OLLAMA_TARGET
+def kuma_network_edit(text,restore):
+    aligned = "      - monitoring\n      - rustdesk_default\n"
+    extended = "      - monitoring\n      - whispersubs-worker\n      - rustdesk_default\n"
+    before,after = (aligned,extended) if restore else (extended,aligned)
+    if text.count(before)!=1:
+        raise ValueError("Review the current Kuma service network list.")
+    return text.replace(before,after)
+
+
+def network_file_plan(db,rows,draft,restore,target):
+    kuma = target==mapping.KUMA_TARGET
+    field = "workerNetwork" if kuma else "sharedNetwork"
+    live = {"local-ai-network","rustdesk_default"} if kuma else {"awac-ollama-private"}
     item = mapping.registry(db,rows,review=True).get(target)
     row = next((r for r in rows if item and "container:"+r[0]==item.get("uid")),None)
-    if (not single_service(row,rows) or row[4:6]!=["running","healthy"] or set(row[9])!={"awac-ollama-private"}
+    if (not single_service(row,rows) or row[4:6]!=["running","healthy"] or set(row[9])!=live
             or not restore and (draft.get("source")!=item["source"] or draft.get("version")!=item.get("version",0)
-            or draft.get("values")!={"sharedNetwork":"Omitted"} or draft.get("recreate") or "savedReceipt" in draft)):
-        raise ValueError("Review the healthy private Ollama service and choose a file-only save.")
-    key = "config/local-ai/ollama"
+            or draft.get("values")!={field:"Omitted"} or draft.get("recreate") or "savedReceipt" in draft)):
+        raise ValueError("Review the healthy service and its current networks before a file-only save.")
+    project,service = row[6:8]
+    key = "config/"+project+"/"+service
     last = control.latest(db,key)
     control.check_recovery(last,"set")
-    paths = mapping.ollama_paths(item)
+    if kuma:
+        first = mapping.REVIEW_PROJECTS[project]
+        paths = [first,first.with_name("compose.security.yaml")]
+        if (item["owner"]["state"]!="Same files" or item["files"]!=list(map(str,paths)) or first.stat().st_nlink!=1):
+            raise ValueError("Kuma deployment files changed. Review the current file order.")
+        index = 0
+        original = network.read_config(first)[0].encode()
+        candidate = kuma_network_edit(original.decode(),bool(restore))
+    else:
+        paths = mapping.ollama_paths(item)
+        index = 2
+        original = mapping.ollama_override(not restore).encode()
+        candidate = mapping.ollama_override(bool(restore))
     stamps = [network.read_config(p)[1] for p in paths]
-    original = mapping.ollama_override(not restore).encode()
-    candidate = mapping.ollama_override(bool(restore))
     proposed = hashlib.sha256(candidate.encode()).hexdigest()
-    layers = hashlib.sha256(json.dumps([list(map(str,paths)),stamps[:2]]).encode()).hexdigest()
-    if (hashlib.sha256(original).hexdigest()!=stamps[2] or restore and
-            (restore["uid"]!=item["uid"] or restore["proposed"]!=stamps[2] or restore["sha256"]!=proposed
+    layers = hashlib.sha256(json.dumps([list(map(str,paths)),stamps[:index]+stamps[index+1:]]).encode()).hexdigest()
+    if (hashlib.sha256(original).hexdigest()!=stamps[index] or restore and
+            (restore["uid"]!=item["uid"] or restore["proposed"]!=stamps[index] or restore["sha256"]!=proposed
              or restore["layers"]!=layers or not last or last[2]!="Verified" or json.loads(last[1])!=restore)):
-        raise ValueError("The Ollama files or receipt changed. Review the current override.")
-    project = row[6]
+        raise ValueError("The Compose files or receipt changed. Review the current network settings.")
     current,hashes,unresolved = mapping.read_project(project,paths)
-    revised = mapping.project_config(project,paths,replacement=candidate,replacement_index=2)
-    private,shared = (current,revised) if restore else (revised,current)
-    if not restore:
-        hashes = mapping.project_config(project,paths,replacement=candidate,replacement_index=2,hashes=True)
-    checks,_,ports,networks = mapping.compare_model(row,private,item["observed"],hashes)
-    expected = json.loads(json.dumps(private))
-    expected["services"]["ollama"]["networks"]["local-ai-network"] = {"aliases":["local-ollama","ollama"]}
-    if (unresolved or any(v is not True for v in checks.values()) or ports or networks or shared!=expected
-            or mapping.alias_changes(row,private)!=[] or [network.read_config(p)[1] for p in paths]!=stamps):
-        raise ValueError("Cannot reproduce the private Ollama service and creation hash with only this network change.")
-    plan = dict(target=key,serviceTarget=target,scope="config",name="ollama",uid=item["uid"],path=str(paths[2]),
+    revised = mapping.project_config(project,paths,replacement=candidate,replacement_index=index)
+    aligned,extended = (current,revised) if restore else (revised,current)
+    if not restore and not kuma:
+        hashes = mapping.project_config(project,paths,replacement=candidate,replacement_index=index,hashes=True)
+    checks,_,ports,networks = mapping.compare_model(row,aligned,item["observed"],hashes)
+    expected = json.loads(json.dumps(aligned))
+    attachments = expected["services"][service]["networks"]
+    if kuma:
+        history = mapping.kuma_history(paths,row[19])
+        if not history or attachments!={"monitoring":None,"rustdesk_default":None}:
+            raise ValueError("Cannot verify Kuma's original network list and current attachments.")
+        checks.pop("Compose hash")
+        attachments["whispersubs-worker"] = None
+        if extended["networks"]["whispersubs-worker"]["name"]!="whispersubs-worker_default":
+            raise ValueError("The worker network changed.")
+    else:
+        attachments["local-ai-network"] = {"aliases":["local-ollama","ollama"]}
+        if mapping.alias_changes(row,aligned)!=[]:
+            raise ValueError("Ollama's private network aliases changed.")
+    if (unresolved or any(v is not True for v in checks.values()) or ports or networks or extended!=expected
+            or [network.read_config(p)[1] for p in paths]!=stamps):
+        raise ValueError("Cannot match Docker with only the reviewed network change.")
+    plan = dict(target=key,serviceTarget=target,scope="config",name=service,uid=item["uid"],path=str(paths[index]),
                 version=last[0] if last else 0,draftVersion=item.get("version",0),source=item["source"],
-                sha256=stamps[2],proposed=proposed,layers=layers,fileChain=item["owner"]["state"],
-                before=dict(sharedNetwork="Omitted" if restore else "Included"),
-                after=dict(sharedNetwork="Included" if restore else "Omitted"),running=dict(sharedNetwork="Omitted"),
-                creationMatches=bool(restore),siblings=len(current["services"])-1)
+                sha256=stamps[index],proposed=proposed,layers=layers,fileChain=item["owner"]["state"],
+                before={field:"Omitted" if restore else "Included"},after={field:"Included" if restore else "Omitted"},
+                running={field:"Omitted"},creationMatches=not kuma and bool(restore),siblings=len(current["services"])-1)
+    if kuma:
+        plan["historical"] = history
     return plan,original,candidate.encode(),paths,revised,stamps
 
 
@@ -2999,11 +3033,13 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
             drafts.append(dict(target=target,source=item.get("source"),version=item.get("version",0),
                                values=member["before"],recreate="recreate" in member))
         return shared_file_plan(db,drafts,rows,services,restore)
-    if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.OLLAMA_TARGET:
-        return ollama_network_plan(db,docker(),draft,restore)
-    if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.CPU_TARGET:
+    target = restore["serviceTarget"] if restore else draft.get("target")
+    requested = restore["before"] if restore else draft.get("values")
+    if target==mapping.OLLAMA_TARGET or (target==mapping.KUMA_TARGET and isinstance(requested,dict) and "workerNetwork" in requested):
+        return network_file_plan(db,docker(),draft,restore,target)
+    if target==mapping.CPU_TARGET:
         return cpu_alias_plan(db,docker(),draft,restore)
-    if (restore["serviceTarget"] if restore else draft.get("target"))==mapping.POCKET_TARGET:
+    if target==mapping.POCKET_TARGET:
         return pocket_probe_plan(db,docker(),draft,restore)
     saved = draft.get("savedReceipt") if draft else None
     if saved is not None:
@@ -3251,7 +3287,8 @@ def file_recovery(db,request):
     prior = json.loads(record[1])
     rows = docker()
     pocket = prior["serviceTarget"]==mapping.POCKET_TARGET
-    services = mapping.registry(db,rows,review=True) if pocket or prior["serviceTarget"] in (mapping.CPU_TARGET,mapping.OLLAMA_TARGET) else file_services(db,rows)
+    inspect = pocket or prior["serviceTarget"] in (mapping.CPU_TARGET,mapping.OLLAMA_TARGET) or "workerNetwork" in prior["after"]
+    services = mapping.registry(db,rows,review=True) if inspect else file_services(db,rows)
     if "members" in prior:
         members = prior["members"]
         replacements = {m["uid"].removeprefix("container:"):(services.get(m["serviceTarget"],{}).get("uid") or "").removeprefix("container:")
@@ -3348,7 +3385,10 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
     keys = prior["after"].keys()
     if "sharedNetwork" in keys and set(row[9])!={"awac-ollama-private"}:
         raise ValueError("Check the private Ollama network before recovery.")
-    running = ({"sharedNetwork":"Omitted"} if "sharedNetwork" in keys else
+    if "workerNetwork" in keys and set(row[9])!={"local-ai-network","rustdesk_default"}:
+        raise ValueError("Check Kuma's current networks before recovery.")
+    running = ({"workerNetwork":"Omitted"} if "workerNetwork" in keys else
+               {"sharedNetwork":"Omitted"} if "sharedNetwork" in keys else
                {k:item["observed"][v] for k,v in PHOTO_FIELDS.items()} if photo else
                {"httpProbe":"Enabled" if row[5]=="healthy" else "Absent"} if pocket else running_alias(row,rows) if keys & {"flareAlias","cpuAlias","kavitaAlias"} else
                current_probe(row,item,keys) if "interval" in keys else
@@ -3407,7 +3447,7 @@ def recheck_file(db,plan):
         draft["savedReceipt"] = plan["savedReceipt"]
     rollback = None
     if (plan["serviceTarget"]==mapping.POCKET_TARGET and "recreate" in plan and "savedReceipt" not in plan or
-            plan["after"].get("sharedNetwork")=="Included" or plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted" or plan["after"].get("kavitaAlias")=="Omitted"
+            plan["after"].get("workerNetwork")=="Included" or plan["after"].get("sharedNetwork")=="Included" or plan["after"].get("cpuAlias")=="Omitted" or plan["after"].get("portOverride")=="Omitted" or plan["after"].get("flareAlias")=="Omitted" or plan["after"].get("kavitaAlias")=="Omitted"
             or plan["after"].get("httpProbe")=="Absent"):
         last = control.latest(db,plan["target"])
         if not last or last[0]!=plan["version"]:

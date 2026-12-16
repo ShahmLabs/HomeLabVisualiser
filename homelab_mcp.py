@@ -1270,6 +1270,10 @@ def remember(adapter, approval):
         elif "httpProbe" in plan["after"]:
             view["impact"] = ("Save the tested PocketRisu home page check. It runs every 60 seconds after recreation. No restart."
                               if plan["after"]["httpProbe"]=="Enabled" else "Restore the file without the HTTP check. No restart.")
+        elif "workerNetwork" in plan["after"]:
+            view["impact"] = ("Future deployments keep Kuma off the worker network. RustDesk and memory limits stay unchanged. No restart."
+                              if plan["after"]["workerNetwork"]=="Omitted" else
+                              "Future deployments reconnect Kuma to whispersubs-worker_default. Docker stays unchanged.")
         elif "sharedNetwork" in plan["after"]:
             view["impact"] = ("Keep Ollama on the private AWAC network for future deployments. No restart or live network change."
                               if plan["after"]["sharedNetwork"]=="Omitted" else
@@ -1656,6 +1660,8 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
                                             creationHashMatches=checks.get("Compose hash"))
             if current[key]=="Omitted" and checks.get(check) is False:
                 result["reconciliation"]["filePreview"] = dict(target=target,values={key:"Included"},recreate=False)
+    if report.get("networkKey")=="workerNetwork":
+        result.update(readOnly=False,networkEditable=True,fileActions=["Keep Kuma off the worker network"])
     if report.get("networkEditable"):
         result.update(readOnly=False,networkEditable=True,fileActions=["Keep Ollama private in future deployments"])
     if report.get("aliasKey"):
@@ -2063,11 +2069,11 @@ def homelab_preview_existing_service(override: str, recreate: bool=False) -> dic
 
 @mcp.tool(annotations=READ)
 def homelab_preview_compose_file(target: str, values: dict[str,str], recreate: bool=False, saved_receipt: int | None=None) -> dict[str,Any]:
-    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. To activate a saved PocketRisu probe pass the same value with recreate=true and the saved_receipt from compose review. Close all clients first. For compose/local-ai/ollama use {"sharedNetwork":"Omitted"} when networkEditable is true. For compose/ollama-dynamic-router/ollama-cpu use {"cpuAlias":"Included"} when aliasEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/unowned-services/kavita use {"kavitaAlias":"Included"} to preserve local-kavita. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment and/or timings, a restart policy alone, or a memory pair alone in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
-    if target=="compose/local-ai/ollama":
+    """Preview health timings (interval, timeout and any configured start_period in seconds like 30s, retries as a string), a pair of mem_limit and memswap_limit values in MiB (e.g. 512m and 1024m), existing literal environment preferences or a standalone {"restart":"unless-stopped"} policy in a supported Compose file. Policies are no, always, unless-stopped or on-failure. For compose/pocketrisu/pocketrisu use {"httpProbe":"Enabled"} when probeEditable is true. To activate a saved PocketRisu probe pass the same value with recreate=true and the saved_receipt from compose review. Close all clients first. For compose/local-monitoring/uptime-kuma use {"workerNetwork":"Omitted"} when networkEditable is true. For compose/local-ai/ollama use {"sharedNetwork":"Omitted"} when networkEditable is true. For compose/ollama-dynamic-router/ollama-cpu use {"cpuAlias":"Included"} when aliasEditable is true. For compose/standalone-migration/flaresolverr use {"flareAlias":"Included"} to preserve local-flaresolverr. For compose/unowned-services/kavita use {"kavitaAlias":"Included"} to preserve local-kavita. For compose/local-proxy/nginx-proxy-manager use {"portOverride":"Included"} to reconcile future deployment port bindings with Docker without restarting. Use a compose/project/service target or fileTarget from homelab_settings. For Prowlarr, Sonarr, Radarr or Lidarr, combine TZ or S6_VERBOSITY with all four health timings in one preview. Set recreate=true to deploy environment and/or timings, a restart policy alone, or a memory pair alone in a single replacement. To deploy an existing save, pass recreate=true, saved_receipt and values from savedReceipt and savedValues in homelab_settings. Otherwise Docker stays unchanged."""
+    if target=="compose/local-ai/ollama" or (target=="compose/local-monitoring/uptime-kuma" and "workerNetwork" in values):
         editor = api("compose/review",dict(target=target,inspect=True))
-        if not editor.get("networkEditable") or recreate or saved_receipt is not None or values!={"sharedNetwork":"Omitted"}:
-            raise ToolError("Review the Ollama rename override and choose a file-only correction.")
+        if not editor.get("networkKey") or recreate or saved_receipt is not None or values!={editor["networkKey"]:"Omitted"}:
+            raise ToolError("Review the service networks and choose a file-only correction.")
     elif target=="compose/ollama-dynamic-router/ollama-cpu":
         editor = api("compose/review",dict(target=target,inspect=True))
         if not editor.get("aliasEditable") or recreate or saved_receipt is not None or values!={"cpuAlias":"Included"}:

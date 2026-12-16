@@ -1172,6 +1172,8 @@ In **Settings**, choose a supported container and open **Restart policy**. **Fil
 
 Open a supported container and choose **Manage**. The Docker restart policy changes the running container's behavior. Expand **Compose file** to load the saved base policy for supported services. **Open service** selects the matching service in the Compose list. Select a policy there to review a file-only change. Docker keeps its current policy until recreation or a separate runtime change. History can restore each change independently while its checks still match.
 
+For Uptime Kuma, **Compose Review → Review file** can remove the worker network attachment from future deployments when Docker already omits it. HomeLab checks the earlier network list and memory settings against the creation hash. The edit leaves RustDesk, current memory limits and the running service unchanged. History can restore the attachment.
+
 For Ollama, use **Compose Review → Review file** when the rename override would add local-ai-network. The preview verifies that removing only that attachment reproduces the private AWAC configuration and the running container’s creation hash. Saving leaves Docker unchanged. Restoring the file from History brings back the shared network for future deployments.
 
 In Containers, open Kavita’s **Compose file → Preserve local-kavita** to keep its live alias on local-ai-network in future deployments. The preview checks every Compose layer. Saving leaves Docker running and History can undo the file edit.

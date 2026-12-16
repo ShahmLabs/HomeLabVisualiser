@@ -1309,6 +1309,29 @@ class ComposeOverrides(unittest.TestCase):
         self.assertIsNone(export())
         self.run.assert_not_called()
 
+    def test_kuma_history_uses_only_reviewed_networks_and_limit_resets(self):
+        first = compose.REVIEW_PROJECTS["local-monitoring"]
+        paths = [first,first.with_name("compose.security.yaml")]
+        stamp = "a"*64
+        prior = dict(networks=["monitoring","whispersubs-worker"])
+        limits = dict(environment={"TOKEN":"private"},ports=[])
+        self.read.side_effect = lambda p:(json.dumps({"services":{"uptime-kuma":prior if p.suffix==".bak-20261123-183705" else limits}}),"hash")
+        with patch.object(compose,"project_config",return_value={"uptime-kuma":stamp}) as render:
+            self.assertEqual(compose.kuma_history(paths,stamp)["fields"],["mem_limit","memswap_limit","networks"])
+            self.assertNotIn("private",str(render.call_args))
+            self.assertTrue(render.call_args.kwargs["hashes"])
+            prior["networks"].append("other")
+            self.assertIsNone(compose.kuma_history(paths,stamp))
+            self.assertEqual(render.call_count,1)
+
+    def test_kuma_network_save_only_removes_the_service_attachment(self):
+        text = "    networks:\n      - monitoring\n      - whispersubs-worker\n      - rustdesk_default\nnetworks:\n  whispersubs-worker:\n    external: true\n"
+        saved = deployment.kuma_network_edit(text,False)
+        self.assertEqual(saved,text.replace("      - whispersubs-worker\n",""))
+        self.assertEqual(deployment.kuma_network_edit(saved,True),text)
+        with self.assertRaises(ValueError):
+            deployment.kuma_network_edit(text+text,False)
+
     def test_historical_hash_uses_only_bounded_fields(self):
         stage = compose.Path("stage-20261123-155616")
         spec = dict(container_name="web",networks={"app":{"aliases":["web"]}},mem_limit=1024)

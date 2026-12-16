@@ -133,6 +133,7 @@ def ollama_settings(db,rows):
     return result
 
 
+KUMA_TARGET = "compose/local-monitoring/uptime-kuma"
 OLLAMA_TARGET = "compose/local-ai/ollama"
 CPU_TARGET = "compose/ollama-dynamic-router/ollama-cpu"
 CPU_BASE = "4d69d20acca714eaf5f91e67a55b948e5b2309b51a964e4bdaf305aaeee8046a"
@@ -390,6 +391,29 @@ def project_config(project,paths,overlay=None,hashes=False,webui_input=False,rep
                 normalized[key] = value
             spec["environment"] = normalized
     return model
+
+
+def kuma_history(paths,stamp):
+    first = REVIEW_PROJECTS["local-monitoring"]
+    if list(paths)!=[first,first.with_name("compose.security.yaml")] or not re.fullmatch("[a-f0-9]{64}",stamp or ""):
+        return None
+    network_copy = first.with_name("compose.yaml.bak-20261123-183705")
+    memory_copy = (OVERRIDES[0].parent/"Docker-Network-Watchdog"/"Memory-Optimization-Backups"
+                   /"20261126-042250-536"/"local-uptime-kuma.compose.original")
+    try:
+        service = "uptime-kuma"
+        earlier = compose_document(read_config(network_copy)[0])["services"][service]
+        limits = compose_document(read_config(memory_copy)[0])["services"][service]
+        if earlier.get("networks")!=["monitoring","whispersubs-worker"] or set(limits)!={"ports","environment"}:
+            return None
+        # Reconstruct only the recorded fields. Neither archive is a Compose input.
+        overlay = ("services:\n  uptime-kuma:\n    mem_limit: !reset null\n    memswap_limit: !reset null\n"
+                   "    networks: !override [monitoring, whispersubs-worker]\n")
+        if project_config("local-monitoring",paths,overlay,hashes=True).get(service)==stamp:
+            return dict(fields=["mem_limit","memswap_limit","networks"],snapshot=network_copy.name)
+    except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
+        pass
+    return None
 
 
 def historical_match(project,paths,service,spec,stamp,*,original=None):
@@ -1096,6 +1120,8 @@ def compare_project(row,item,values,cache=None):
                     result["runtimeHistory"] = historical_match(project,runtime_files,service,spec,row[19])
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
                 pass
+    if checks["Compose hash"] is False and (project,service)==("local-monitoring","uptime-kuma") and not unresolved:
+        result["historical"] = kuma_history(paths,row[19])
     if checks["Compose hash"] is False and (cpu or project in ("standalone-migration","unowned-services")):
         result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     if aliases:
@@ -1377,12 +1403,20 @@ def review(db,draft,docker):
                   imageProbe=model.pop("imageProbe",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
+    if target==KUMA_TARGET and model.get("historical"):
+        report["steps"] = ["The creation hash matches the earlier network list without memory limits.",
+                           "The original network list included the worker network and omitted RustDesk."]
+        if (inspect and row[4:6]==["running","healthy"] and not row[17] and report["fileChain"]=="Same files"
+                and model["checks"].get("Memory limits") is True
+                and model.get("networkChanges")==[dict(network="whispersubs-worker_default",side="Map only")]):
+            report["networkKey"] = "workerNetwork"
+            report["steps"].append("Review the worker network entry before deployment. The file edit keeps current limits and RustDesk.")
     if (target==OLLAMA_TARGET and inspect and row[4:6]==["running","healthy"] and not row[17]
             and set(row[9])=={"awac-ollama-private"}
             and model.get("networkChanges")==[dict(network="local-ai-network",side="Map only")]):
         try:
             if read_config(ollama_paths(item)[2])[0]==ollama_override(True):
-                report["networkEditable"] = True
+                report.update(networkEditable=True,networkKey="sharedNetwork")
                 report["steps"] = ["Review local-ai.rename.json. It adds local-ai-network on the next deployment.",
                                    "Preview removal of the shared network. Docker stays on the private AWAC network."]
         except maintenance.READ_ERRORS:

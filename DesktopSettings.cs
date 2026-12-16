@@ -2185,6 +2185,8 @@ partial class Dashboard {
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";
             case "httpProbe":return "HTTP check · 60 s";
+            case "workerNetwork":return "whispersubs-worker_default";
+            case "networks":return "Networks";
             case "sharedNetwork":return "local-ai-network";
             case "cpuAlias":return "local-ollama-cpu";
             case "kavitaAlias":return "local-kavita";
@@ -3858,7 +3860,7 @@ partial class Dashboard {
                 lines.Insert(0,String.Join(", ",model.Rows("networkChanges").Select(a=>a.Str("side")+"    ·    "+a.Str("network"))));
             else if(model.Items("aliasChanges").Length>0)
                 lines.Add("Aliases    ·    "+String.Join(", ",model.Rows("aliasChanges").Select(a=>a.Str("alias")+" ("+a.Str("side")+")")));
-            else if(history.Count!=0) lines.Add("Earlier hash match    ·    "+EarlierFields(history));
+            if(history.Count!=0) lines.Insert(Math.Min(lines.Count,1),"Earlier hash match    ·    "+EarlierFields(history));
             if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
             if(model.ContainsKey("projectInput")) lines.Add(ProjectInputResult(model));
             string status=item.Str("recoveryEvidence");
@@ -4285,13 +4287,13 @@ partial class Dashboard {
                 if(model.Yes("probeSaved") && report.ContainsKey("savedReceipt")) {
                     recheck.SetBounds(D(319),D(463),D(100),D(35));
                     write.Text="Deploy probe…"; write.Left=D(428); write.Width=D(146); write.Visible=true; Accent(write);
-                } else if(report.Yes("probeEditable") || report.ContainsKey("aliasKey") || report.Yes("networkEditable")) {
+                } else if(report.Yes("probeEditable") || report.ContainsKey("aliasKey") || report.ContainsKey("networkKey")) {
                     copy.Text="Copy"; copy.Width=D(72);
                     volume.Left=template.Left=D(102); volume.Width=template.Width=D(124);
                     template.Text="Template";
                     save.Text="Export"; save.Left=D(234); save.Width=D(88);
                     recheck.Left=D(330); recheck.Width=D(104);
-                    write.Text=report.Yes("networkEditable")?"Review file…":report.ContainsKey("aliasKey")?"Save alias…":"Save probe…"; write.Left=D(442); write.Width=D(132); write.Visible=true; Accent(write);
+                    write.Text=report.ContainsKey("networkKey")?"Review file…":report.ContainsKey("aliasKey")?"Save alias…":"Save probe…"; write.Left=D(442); write.Width=D(132); write.Visible=true; Accent(write);
                 } else if(report.Yes("fileEditable")) {
                     copy.Text="Copy"; copy.Width=D(74);
                     template.Text="Template"; template.Left=D(104); template.Width=D(100);
@@ -4343,8 +4345,8 @@ partial class Dashboard {
             sheet.Enabled=false;
             try {
                 object request=draft;
-                if(report.Yes("networkEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
-                    source=report.Str("source"),values=new {sharedNetwork="Omitted"}};
+                if(report.ContainsKey("networkKey")) request=new {target=report.Str("target"),version=report.Get("version"),
+                    source=report.Str("source"),values=new Obj{{report.Str("networkKey"),"Omitted"}}};
                 else if(report.ContainsKey("aliasKey")) request=new {target=report.Str("target"),version=report.Get("version"),
                     source=report.Str("source"),values=new Obj{{report.Str("aliasKey"),"Included"}}};
                 else if(report.Map("model").Yes("probeSaved") && report.ContainsKey("savedReceipt"))
@@ -4419,7 +4421,7 @@ partial class Dashboard {
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));
             target=(reconcile?"Review recovery    ·    ":plan.ContainsKey("savedReceipt")?"Deploy saved change    ·    ":plan.ContainsKey("recreate")?"Save and recreate    ·    ":"Compose file    ·    ")+ServiceName(plan.Str("serviceTarget").Split('/')[1])+
-                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("kavitaAlias") || plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("sharedNetwork")?"    ·    Network override":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
+                (plan.Map("after").ContainsKey("httpProbe")?"    ·    Health check":plan.Map("after").ContainsKey("kavitaAlias") || plan.Map("after").ContainsKey("flareAlias") || plan.Map("after").ContainsKey("cpuAlias")?"    ·    Network alias":plan.Map("after").ContainsKey("sharedNetwork") || plan.Map("after").ContainsKey("workerNetwork")?"    ·    Network override":plan.Map("after").ContainsKey("portOverride")?"    ·    Deployment map":plan.Map("after").ContainsKey("restart")?"    ·    Restart policy":plan.Map("after").ContainsKey("mem_limit")?"    ·    Memory limits":plan.Map("after").ContainsKey("interval")?(plan.Map("after").Count>4?"    ·    Environment and health check":"    ·    Health check"):"    ·    Environment");
         }
         if(plan.ContainsKey("members")) {
             int count=plan.Rows("members").Select(m=>m.Str("serviceTarget")).Distinct().Count();
@@ -4578,6 +4580,8 @@ partial class Dashboard {
                 "Saves registry limits in "+Path.GetFileName(plan.Str("path"))+". Higher limits can cause throttling after recreation. Schedules and triggers stay unchanged.":
                 plan.Map("after").Str("httpProbe")=="Enabled"?"Save the tested home page check. Docker runs it every 60 seconds after recreation. No restart or data changes.":
                 plan.Map("after").Str("httpProbe")=="Absent"?"Restore the file without the HTTP check. The running container stays unchanged.":
+                plan.Map("after").Str("workerNetwork")=="Omitted"?"Future deployments keep Kuma off the worker network. RustDesk and memory limits stay unchanged. No restart.":
+                plan.Map("after").Str("workerNetwork")=="Included"?"Future deployments reconnect Kuma to whispersubs-worker_default. Docker stays unchanged.":
                 plan.Map("after").Str("sharedNetwork")=="Omitted"?"Keep Ollama on the private AWAC network for future deployments. No restart or live network change.":
                 plan.Map("after").Str("sharedNetwork")=="Included"?"Future deployments will also attach Ollama to local-ai-network, allowing shared network access. Docker stays unchanged.":
                 plan.Map("after").Str("cpuAlias")=="Included"?"Keep local-ollama-cpu for future deployments. The original health file remains unverified. No restart.":

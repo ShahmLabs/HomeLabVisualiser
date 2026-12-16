@@ -13,6 +13,7 @@ partial class Dashboard {
     void ComposeTracking(Entry row) {
         using(var form=TrackingSheet(row)) {
             var result=form.ShowDialog(this);
+            if(result==DialogResult.OK) ShowEnvironmentSources(row.record.Str("uid"));
             if(result==DialogResult.Retry) Edit(row,"compose",imported:row.record.Map("tracked")
                 .Where(p=>!Object.Equals(p.Value,row.record.Map("observed").Get(p.Key))).ToDictionary(p=>p.Key,p=>p.Value));
             if(result==DialogResult.Yes) Navigate("History",ownerId:row.id.StartsWith("ollama/")?row.id:"environment/"+row.id.Substring(8));
@@ -32,7 +33,7 @@ partial class Dashboard {
             string files=item.Str("fileChain")=="Different paths"?"Docker and map list different files":
                 item.Str("fileChain")=="Same paths"?"Same file list":"File list unverified";
             string gpu=!disconnected && Fresh("Docker")?nodes.Map(item.Str("uid")).Str("gpuRequest","Unknown"):"Unknown";
-            context="GPU request    "+gpu+"    ·    "+files+"    ·    Tracking only";
+            context="GPU request    "+gpu+"    ·    "+files;
         }
         var form=Details("Environment tracking",title,context,status,"Environment");
         var table=DetailPage(form,"Environment",ollama?"Setting":"Variable","Docker","Tracked",ollama?"Map":"Staged");
@@ -75,6 +76,7 @@ partial class Dashboard {
             var stop=add("Stop tracking",135); stop.Tag="external"; stop.Click+=preview;
         }
         if(item.ContainsKey("trackingVersion")) add("History",91).DialogResult=DialogResult.Yes;
+        if(ollama && !training && item.Str("uid")!="") add("Source files",130).DialogResult=DialogResult.OK;
         return form;
     }
     void ComposeInputs() {
@@ -186,8 +188,18 @@ partial class Dashboard {
             return f;
         }
     }
-    void ShowEnvironmentSources(string uid=null) {
-        using(var form=EnvironmentSources(uid??variableOwner)) if(form!=null) form.ShowDialog(this);
+    async void ShowEnvironmentSources(string uid=null) {
+        int token=generation;
+        try {
+            var inventory=page=="Environment"?extra:await Api("environment");
+            if(IsDisposed || generation!=token) return;
+            using(var form=EnvironmentSources(uid??variableOwner,inventory)) {
+                if(form==null) { footer.Text="No source files for this container. Refresh Docker and check the deployment."; return; }
+                form.ShowDialog(this);
+            }
+        } catch(Exception ex) {
+            if(!IsDisposed && token==generation) footer.Text=ex is ApiError?ex.Message:"Could not read source files. Refresh Docker.";
+        }
     }
     static bool EditableSource(string path) {
         if(String.IsNullOrEmpty(path) || path.Length<3 || path.IndexOfAny(Path.GetInvalidPathChars())>=0 ||
@@ -202,13 +214,13 @@ partial class Dashboard {
         } catch(IOException) { return false; }
         catch(UnauthorizedAccessException) { return false; }
     }
-    Form EnvironmentSources(string owner) {
-        var files=extra.Rows("files").Where(n=>owner=="" || n.Str("uid")==owner)
+    Form EnvironmentSources(string owner,Obj inventory) {
+        var files=inventory.Rows("files").Where(n=>owner=="" || n.Str("uid")==owner)
             .OrderBy(EnvironmentOwner).ToArray();
         if(files.Length==0) return null;
         var gaps=files.Where(n=>n.Yes("review")).ToArray();
-        string state=disconnected || !Fresh("Docker") || extra.Items("missing").Contains("Docker")?"Stale":gaps.Length>0?"Partial":"";
-        var deployment=extra.Rows("deployment").Where(n=>owner=="" || n.Str("uid")==owner).ToArray();
+        string state=disconnected || !Fresh("Docker") || inventory.Items("missing").Contains("Docker")?"Stale":gaps.Length>0?"Partial":"";
+        var deployment=inventory.Rows("deployment").Where(n=>owner=="" || n.Str("uid")==owner).ToArray();
         var form=Details("Environment","Source files",(owner==""?"Docker":EnvironmentOwner(files[0]))+"   ·   "+When(files[0].Get("observedAt")),state,"Environment");
         var open=Command(form,"Show variables",22,463,154);
         open.BringToFront();
@@ -235,7 +247,8 @@ partial class Dashboard {
             if(table==null || table.CurrentRow==null) return;
             string uid=(string)table.CurrentRow.Tag;
             form.Close();
-            FilterVariables("",ownerId:uid);
+            if(page=="Environment") FilterVariables("",ownerId:uid);
+            else Navigate("Environment",ownerId:uid);
         };
         open.Click+=delegate { navigate(); };
         string observed=form.Controls["Context"].Text;

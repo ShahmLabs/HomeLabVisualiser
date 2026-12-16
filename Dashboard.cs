@@ -977,11 +977,7 @@ partial class Dashboard : Form {
                 return;
             }
             if(showOwners && e.RowIndex>=0 && e.ColumnIndex==3) {
-                var owner=visible[e.RowIndex];
-                if(owner.record.ContainsKey("managedService")) ManageStack(owner.id,owner.record.Map("managedService"));
-                else if(owner.record.Yes("aioConsole")) OpenAioConsole();
-                else if(page=="Settings" && owner.id=="awac") FilterVariables("",ownerId:owner.id);
-                else FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
+                OpenOwnerAccess(visible[e.RowIndex]);
                 return;
             }
             if((page=="Settings" || page=="Environment") && !showOwners && e.RowIndex>=0 && e.ColumnIndex>=0 && grid.Columns[e.ColumnIndex].Name=="Access") {
@@ -1014,9 +1010,8 @@ partial class Dashboard : Form {
                 ComposeTracking(Selected);
             else if((page=="Settings" || page=="Environment") && !showOwners && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Access" && Selected!=null)
                 OpenAccess(Selected);
-            else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==3 &&
-                    Selected!=null && Selected.record.ContainsKey("managedService"))
-                ManageStack(Selected.id,Selected.record.Map("managedService"));
+            else if(showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==3 && Selected!=null)
+                OpenOwnerAccess(Selected);
             else if(page=="Environment" && showOwners && grid.CurrentCell!=null && grid.CurrentCell.ColumnIndex==4 &&
                     Selected!=null && Selected.record.ContainsKey("reviewTarget"))
                 InspectOverride(Selected);
@@ -1845,7 +1840,7 @@ partial class Dashboard : Form {
             if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
                 query=query.Where(r=>r.record.Str("access","Read only")!="Read only" || r.record.ContainsKey("connectionAction") ||
                     page=="Settings" && r.record.Str("adapter")=="awac" ||
-                    page=="Environment" && (NativeEnvironmentAction(r.record)!=null || r.record.Yes("aioConsole")));
+                    page=="Environment" && (NativeEnvironmentAction(r.record)!=null || r.record.Yes("aioConsole") || HasVariableSources(r.record)));
                 textFilter=term.Substring(7);
             }
             var tokens=textFilter.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);

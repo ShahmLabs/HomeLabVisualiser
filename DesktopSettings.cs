@@ -111,9 +111,10 @@ partial class Dashboard {
                 }
                 if(first.ContainsKey("stack")) owner["managedService"]=first;
                 if(first.Yes("aioConsole")) owner["aioConsole"]=true;
+                string access=owner.ContainsKey("managedService")?"Service settings":owner.Yes("aioConsole")?"AIO console":OwnerAccess(group);
+                if(access=="Read only" && HasVariableSources(first)) access="Source files";
                 Row(group.Key,owner,EnvironmentOwner(first),
-                    group.Count().ToString(),compared.ToString(),owner.ContainsKey("managedService")?"Service settings":
-                    owner.Yes("aioConsole")?"AIO console":OwnerAccess(group),reason==""?"—":reason);
+                    group.Count().ToString(),compared.ToString(),access,reason==""?"—":reason);
             }
         } else if(CompareWindows) {
             Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source","Collector");
@@ -2044,6 +2045,12 @@ partial class Dashboard {
         try {
             using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://127.0.0.1:8080/"){UseShellExecute=true})) {}
         } catch(System.ComponentModel.Win32Exception) { footer.Text="Could not open Nextcloud AIO in the default browser."; }
+    }
+    void OpenOwnerAccess(Entry owner) {
+        if(owner.record.ContainsKey("managedService")) ManageStack(owner.id,owner.record.Map("managedService"));
+        else if(owner.record.Yes("aioConsole")) OpenAioConsole();
+        else if(page=="Environment" && owner.cells[3]=="Source files") ShowEnvironmentSources(owner.id);
+        else FilterVariables(owner.cells[3]=="Read only" || owner.id=="awac"?"":":manage",ownerId:owner.id);
     }
     void OpenAccess(Entry entry) {
         if(page=="Settings" && entry.record.Str("adapter")=="awac") { ModelProfile(); return; }

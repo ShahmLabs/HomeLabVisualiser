@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.356
+# Homelab Visualizer 0.357
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.357 preview
+
+Windows PATH review supports literal user folders stored as REG_EXPAND_SZ with an optional final semicolon. The desktop and collector check the stored type and delimiter before editing. Cleanup, reorder and restoration preserve both. Embedded variables remain unsupported.
 
 ## 0.356 preview
 

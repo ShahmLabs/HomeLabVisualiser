@@ -491,6 +491,7 @@ partial class Dashboard {
                 }
                 saved=new[]{draft()};
                 list.Items.Add(saved[0].Str("name")); list.SelectedIndex=1;
+                name.ReadOnly=true;
                 info.Text="Saved in the sample inventory.";
                 tourHint.Text="Choose Open view to run the saved filter against the sample inventory.";
                 open.Focus();

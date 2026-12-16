@@ -19,7 +19,7 @@ Task verification|Match task definitions with scheduler events. Missing event hi
 Maintenance review|Review maintenance locks and upcoming work before changing services. Busy workloads can delay updates or cleanup.|WUD policy|One unresolved attempt|Inspect|Open Evidence to compare the Windows scan with the runner state.|Evidence|The runner is ready. A readable lock alone cannot establish that maintenance is idle.
 Workloads|Check workload activity before restarting a shared dependency. A running process alone does not prove useful progress.|Cedar encoder|Worker active|Inspect|Select Evidence to check when the encoder was observed.|Evidence|A recent observation confirms visibility. Check job progress before disconnecting storage.
 WUD updates|Compare the last report with the next scheduled run. A timing change can avoid a conflict but cannot clear a failed report.|Cedar updater|Blocked|Inspect|Select Evidence to check the update record and observation time.|Evidence|A blocked report needs investigation. Changing the schedule alone cannot resolve it.
-Container resources|Use recent samples to set a RAM alert. An alert changes notification behavior without raising Docker limits.|Cedar API|246 MiB of 256 MiB|RAM alert|Enter 85 percent and choose Preview change.|Preview change|Three readings at or above 85% would trigger an alert. The 256 MiB limit stays in place.
+Container resources|Use recent samples to set a RAM alert. An alert changes notification behavior without raising Docker limits.|Cedar API|246 MiB of 256 MiB|RAM alert|Enter 85 percent, keep three samples and choose Preview change.|Preview change|Three readings at or above 85% would trigger an alert. The 256 MiB limit stays in place.
 Service reliability|Compare restart count, uptime and exits. Check for evidence of an out-of-memory exit before changing a memory limit.|Cedar worker|Two restarts|Inspect|Select Evidence to check whether Docker recorded an out-of-memory exit.|Evidence|The worker has no recorded out-of-memory exit. Review events before raising its limit.
 Dependencies|Follow a service to its dependencies and dependents. Verify the source of each relationship before planning downtime.|Cedar API|Two dependents|Inspect|Select Connections to check which way each dependency points.|Connections (4)|The API uses the database and cache. The proxy link is inferred, so confirm it before downtime.
 Storage and backups|Check available space, disk identity and the latest verified backup. A second folder on the same disk shares its failure risk.|Archive disk|100 GiB free|Inspect|Select Evidence to identify the source disk before choosing a recovery target.|Evidence|Verify the physical disk in Backups. A separate folder alone does not isolate a backup.
@@ -242,12 +242,14 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             var target=editor==null || lessonStep==2?tourTarget:reopen??editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]);
             if(target.IsDisposed) return;
             if(editor!=null && lessonStep!=2) editor.ScrollControlIntoView(target);
-            var editBox=editor==null || reopen!=null?null:PracticeRoute=="admin"?editor.Controls["SessionState"]:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
-                (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBoxBase || c is NumericUpDown || c is ComboBox));
+            var editBox=editor==null?null:PracticeRoute=="admin"?editor.Controls["SessionState"]:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
+                (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":
+                    c is TextBoxBase && !((TextBoxBase)c).ReadOnly || c is NumericUpDown || c is ComboBox));
             shade.Bounds=Bounds;
             var focusControls=new System.Collections.Generic.List<Control>();
             if(target!=tourNext) focusControls.Add(target);
             if(editBox!=null) focusControls.Add(editBox);
+            if(editor!=null) focusControls.AddRange(editor.Controls.OfType<Label>().Select(l=>l.Tag).OfType<Control>());
             if(inspection && lessonStep==2) {
                 focusControls.Add(editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]));
             } else if(editor==null) {
@@ -270,7 +272,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             while(queue.Count>0) {
                 var parent=queue.Dequeue();
                 foreach(Control child in parent.Controls) {
-                    child.TabStop=focusControls.Contains(child);
+                    child.TabStop=focusControls.Contains(child) && !(child is Label) && !(child is TextBoxBase && ((TextBoxBase)child).ReadOnly);
                     if(child.HasChildren) queue.Enqueue(child);
                 }
             }
@@ -284,6 +286,10 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
                 g.FillRectangle(tint,ClientRectangle);
                 foreach(var control in focusControls.Distinct()) {
                     var bounds=RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+                    if(editor!=null) {
+                        var label=editor.Controls.OfType<Label>().FirstOrDefault(l=>l.Tag==control);
+                        if(label!=null) bounds=Rectangle.Union(bounds,RectangleToClient(label.RectangleToScreen(label.ClientRectangle)));
+                    }
                     if(control==grid && grid.CurrentRow!=null && Lesson[0]!="Saved views") {
                         var row=grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false);
                         bounds.Height=Math.Min(bounds.Height,row.Bottom);

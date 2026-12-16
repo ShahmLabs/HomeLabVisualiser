@@ -1939,7 +1939,9 @@ partial class Dashboard {
                 key.TextChanged+=delegate { preview.Text=key.TextLength==0?"Review relink":"Review connection"; };
             }
             if(training) {
-                key.Enabled=forget.Visible=cancel.Visible=false; form.CancelButton=null;
+                key.ReadOnly=true; key.BackColor=days.BackColor;
+                label.Tag=key; expiry.Tag=days;
+                forget.Visible=cancel.Visible=false; form.CancelButton=null;
                 preview.Click+=delegate {
                     if(days.Value!=0) { tourHint.Text="Set days to 0 before choosing Review relink."; days.Focus(); days.Select(0,days.Text.Length); PositionCoach(); return; }
                     form.Dispose(); TourAction();
@@ -2993,6 +2995,7 @@ partial class Dashboard {
             }
             input.AccessibleName=route=="compose" || userGroup?labels[k]+" ("+k+")":labels[k]; input.SetBounds(D(grouped?322:344),D(top),D(220),D(29));
             controls[k]=input; parent.Controls.Add(input);
+            if(training) label.Tag=input;
         }
         var error=Caption("",Small,Amber); error.SetBounds(D(22),D(y-5),D(544),D(33)); form.Controls.Add(error);
         Action<Obj> load=delegate(Obj source) {
@@ -3113,11 +3116,14 @@ partial class Dashboard {
             }
             var field=(NumericUpDown)controls[route=="latency"?"milliseconds":route=="ram"?"percent":"pollSeconds"];
             int answer=route=="latency"?400:route=="ram"?85:75;
-            if(controls.ContainsKey("required")) controls["required"].Enabled=false;
             preview.Click+=delegate {
                 if(field.Value!=answer) {
                     tourHint.Text="Try "+answer+" in "+field.AccessibleName+" and choose Preview change.";
                     field.Focus(); field.Select(0,field.Text.Length); return;
+                }
+                if(controls.ContainsKey("required") && ((NumericUpDown)controls["required"]).Value!=3) {
+                    tourHint.Text="Set "+controls["required"].AccessibleName+" to 3 and choose Preview change.";
+                    controls["required"].Focus(); PositionCoach(); return;
                 }
                 form.Dispose(); TourAction();
             };

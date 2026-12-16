@@ -26,7 +26,7 @@ param(
     [Parameter(ParameterSetName='Connect',Mandatory)][switch]$ConnectSeerr,
     [Parameter(ParameterSetName='ConnectTransfer',Mandatory)][switch]$ConnectQbittorrent,
     [Parameter(ParameterSetName='ConnectTransfer')]
-    [Parameter(ParameterSetName='Connect')][ValidateRange(1,365)][int]$Days=90,
+    [Parameter(ParameterSetName='Connect')][ValidateRange(0,365)][int]$Days=90,
     [Parameter(ParameterSetName='Disconnect',Mandatory)][switch]$DisconnectSeerr,
     [Parameter(ParameterSetName='DisconnectTransfer',Mandatory)][switch]$DisconnectQbittorrent,
     [Parameter(ParameterSetName='History',Mandatory)][switch]$History,

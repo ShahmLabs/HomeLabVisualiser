@@ -1992,6 +1992,7 @@ partial class Dashboard : Form {
     string ContainerProbe(string id) {
         if(!Fresh("Docker")) return "—";
         var node=nodes.Map(id);
+        if(node.Get("lastHealth")!=null) return "Inactive";
         if(node.Get("health")!=null) return Sentence(node.Str("health"));
         var endpoint=snapshot.Map("endpoints").Map(id);
         if(endpoint.Count==0) return "No probe";

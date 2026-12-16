@@ -438,7 +438,7 @@ def inventory(snap):
         for uid,n in source.get("nodes",{}).items():
             if uid in rows and rows[uid]["source"]=="Windows":
                 continue
-            rows[uid] = dict(fields(n,"kind state health eligible parameters quantization"),id=reference(uid),name=component_label(n),source=name,
+            rows[uid] = dict(fields(n,"kind state health lastHealth eligible parameters quantization"),id=reference(uid),name=component_label(n),source=name,
                              freshness=status,observed=source.get("observed"))
             if live_sockets and n["kind"] in ("listener","udp") and n.get("owner"):
                 rows[uid]["processComponentId"] = reference(n["owner"])
@@ -550,7 +550,7 @@ def homelab_activity(view: Literal["events","notices","changes"]="events", compo
 
 @mcp.tool(annotations=READ)
 def homelab_container_logs(component_id: str) -> dict[str,Any]:
-    """Read recent Docker health checks and group known log patterns. Last hour, up to 200 lines and 512 KiB. One category per matching line. Matches are hints only. No raw messages or probe output."""
+    """Read recent Docker health checks and group known log patterns. A stopped container can have lastHealth but no current probe result. Last hour, up to 200 lines and 512 KiB. One category per matching line. Matches are hints only. No raw messages or probe output."""
     for uid,item in inventory(api("topology")).items():
         if item["id"]==component_id and item["kind"]=="container":
             return api("container-logs",dict(uid=uid))

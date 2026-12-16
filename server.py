@@ -216,7 +216,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
         def add_power(node,target):
             if target not in (deployment.PHOTO_DB,deployment.PHOTO_APP):
                 node.pop("powerBlocker",None)
-            if node.get("state") in ("running","exited") and node.get("health") and not node.get("privileged"):
+            if node.get("state") in ("running","exited") and (node.get("health") or node.get("lastHealth")) and not node.get("privileged"):
                 last = control.latest(db,"power/"+target)
                 node["powerActions"] = (["adopt"] if last and last[2]=="Recovery required" else
                                         ["start"] if node["state"]=="exited" else ["restart","stop"])

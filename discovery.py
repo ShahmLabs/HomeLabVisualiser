@@ -110,7 +110,7 @@ LOG_PATTERNS = [
     ("Warning",rb"\b(?:warn|warning|wrn)\b"),
 ]
 LOG_MATCH = re.compile(b"|".join(b"("+pattern+b")" for _,pattern in LOG_PATTERNS),re.I)
-HEALTH_LOG = ('{{if .State.Health}}{{.State.Health.Status}}{{println}}{{range .State.Health.Log}}'
+HEALTH_LOG = ('{{.State.Status}}{{println}}{{if .State.Health}}{{.State.Health.Status}}{{println}}{{range .State.Health.Log}}'
               '{{json .Start}} {{json .End}} {{.ExitCode}}{{println}}{{end}}{{end}}')
 
 
@@ -148,12 +148,17 @@ def container_logs(request,snapshot):
     try:
         args = [DOCKER,"--context","desktop-linux"]
         history = run(*args,"inspect","--type","container","--format",HEALTH_LOG,uid[10:],timeout=5).strip().splitlines()
+        if not history:
+            raise ValueError
+        state = history.pop(0)
         checks = []
         for entry in reversed(history[1:]):
             start,end,code = entry.split()
             a,b = (datetime.fromisoformat(json.loads(t)).timestamp() for t in (start,end))
             checks.append(dict(at=b,ms=round((b-a)*1000),exitCode=int(code)))
-        result = dict(observed=time.time(),health=history[0] if history else "No probe",checks=checks)
+        result = dict(observed=time.time(),state=state,health=history[0] if history else "No probe",checks=checks)
+        if state!="running" and history:
+            result.update(lastHealth=history[0],health=None)
         # Docker uses both output streams. Bound bytes as well as the line count.
         with subprocess.Popen([*args,"logs","--timestamps","--since","1h","--tail","200",uid[10:]],
                               stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
@@ -1579,6 +1584,8 @@ def graph(source, rows):
             cid, name, image, tag, state, health, project, service, deps, nets, ports, mounts, keys, restarts, started = row[:15]
             c = node("container", name.lstrip("/"), cid, state=state, health=health, tag=tag,
                      restarts=restarts, started=started, environment=sorted({key for key in keys if key and re.fullmatch(r"[\w.-]{1,128}", key)}))
+            if state!="running" and health:
+                nodes[c].update(lastHealth=health,health=None)
             if len(row) > 15:
                 nodes[c].update(emptyKeys=sorted(k for k in row[16] if k in nodes[c]["environment"] and keys.count(k)==1),
                                 privileged=row[17])

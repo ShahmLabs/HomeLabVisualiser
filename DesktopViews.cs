@@ -387,7 +387,7 @@ partial class Dashboard {
                         !Fresh("Windows")?"Stale":n.Str("serviceCoverage")=="Observed"?"—":n.Str("serviceCoverage","Unknown"));
                     break;
                 case "task": Row(id,n,label,state,SchedulerResult(n),DateLabel(n.Str("nextRun"))); break;
-                case "container": Row(id,n,label,Sentence(State(id)),Fresh("Docker")?Sentence(n.Str("health","No probe")):"Stale",n.Str("restarts","—")); break;
+                case "container": Row(id,n,label,Sentence(State(id)),Fresh("Docker")?ContainerProbe(id):"Stale",n.Str("restarts","—")); break;
                 case "monitor": Row(id,n,label,state,State(id)!="up" || n.Get("pingMs")==null?"—":n.Str("pingMs")+" ms",When(n.Get("heartbeat"))); break;
                 case "dns": Row(id,n,label,n.Str("address"),n.Str("ttl")+" s",state); break;
                 case "proxy": Row(id,n,label,n.Str("upstream"),n.Str("port"),Fresh("Proxy")?CertificateName(n):"Stale"); break;

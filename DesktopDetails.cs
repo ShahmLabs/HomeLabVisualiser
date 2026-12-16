@@ -84,7 +84,7 @@ partial class Dashboard {
                 try {
                     var report=await PopupRead(context,context.Text,"container-logs",new {uid=id});
                     if(f.IsDisposed) return;
-                    status.Text=Sentence(report.Str("health"));
+                    status.Text=report.Get("lastHealth")!=null?Sentence(report.Str("state")):Sentence(report.Str("health"));
                     status.ForeColor=status.Text=="Healthy"?Sea:status.Text=="Unhealthy"?Amber:Ink;
                     string scope=report.Str("status")=="Read"?report.Str("lines")+" lines"+(report.Yes("limited")?" (tail limit)":"")+
                         (report.Num("skipped")>0?"   ·   "+report.Str("skipped")+" skipped":""):"Logs unavailable";
@@ -342,7 +342,9 @@ partial class Dashboard {
         }
         switch(node.Str("kind")) {
             case "container":
-                show("Docker health",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
+                if(node.Get("lastHealth")!=null)
+                    show("Last Docker probe",Sentence(node.Str("lastHealth"))+"    ·    "+(Fresh("Docker")?"Inactive":"Stale"));
+                else show("Docker health",Fresh("Docker")?Sentence(node.Str("health","No probe")):"Stale");
                 if(node.ContainsKey("restartTarget") || node.ContainsKey("stack")) show("Restart policy",PolicyName(node.Str("restartPolicy")));
                 if(node.Str("name")=="flaresolverr") {
                     var idle=snapshot.Map("flareIdle");

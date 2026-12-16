@@ -452,7 +452,11 @@ class InventoryTests(unittest.TestCase):
         row = ["first", "/api", "sha256:abc", "api:v1", "running", "unhealthy",
                "stack", "api", "", {}, {}, [], [], 2, "2026-01-01"]
         row[4] = "exited"
-        self.assertFalse(self.collect(lambda: [row])["incidents"])
+        stopped = self.collect(lambda: [row])
+        self.assertFalse(stopped["incidents"])
+        node = stopped["sources"]["Docker"]["nodes"]["container:first"]
+        self.assertIsNone(node["health"])
+        self.assertEqual(node["lastHealth"],"unhealthy")
         row[4] = "running"
         self.collect(lambda: [row])
         repeated = self.collect(lambda: [row])

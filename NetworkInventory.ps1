@@ -44,6 +44,13 @@ function Get-FirewallSummary {
                 blockRules=0
             }
         })
+        try {
+            $categories = @(foreach ($entry in Get-CimInstance -Namespace $namespace -ClassName MSFT_NetConnectionProfile -ErrorAction Stop) {
+                if ($entry.NetworkCategory -in 0,1,2) {
+                    @{index=$entry.InterfaceIndex; profile=@('Public','Private','Domain')[[int]$entry.NetworkCategory]}
+                }
+            })
+        } catch { $categories = @() }
         $ports = @{}
         foreach ($rule in $policy.Rules) {
             if (!$rule.Enabled -or $rule.Direction -ne 1) { continue }
@@ -60,7 +67,7 @@ function Get-FirewallSummary {
                 $ports[$number][$key]++
             }
         }
-        return @{profiles=$profiles;ports=$ports}
+        return @{profiles=$profiles;ports=$ports;categories=$categories}
     } catch {
         return @{unavailable=$true}
     }

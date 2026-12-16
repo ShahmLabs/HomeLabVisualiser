@@ -318,6 +318,8 @@ def homelab_status(include_closed: bool=False, incident_offset: int=0,
     snap = api("topology")
     sources = snap["sources"]
     result = fields(snap,"revision scanMs scannedAt effective collectorError")
+    if freshness(snap,"Tailscale")=="Current" and sources["Tailscale"].get("local"):
+        result["tailscale"] = fields(sources["Tailscale"]["local"],"online tun warnings")
     result["flareIdle"] = fields(snap.get("flareIdle",{}),"state checked totalBytes reclaimableBytes beforeBytes afterBytes lastTrim lastDeferred deferredReason")
     uid = "visualizer:collector"
     try:

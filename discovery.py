@@ -1211,11 +1211,13 @@ def tailscale():
     data = json.loads(run(r"C:\Program Files\Tailscale\tailscale.exe", "status", "--json"))
     if data["BackendState"] != "Running":
         raise ValueError("Tailscale unavailable")
-    return [dict(name=p["HostName"], key=p["ID"], addresses=p["TailscaleIPs"],
+    peers = [dict(name=p["HostName"], key=p["ID"], addresses=p["TailscaleIPs"],
                  state="Online" if p["Online"] else "Offline",
                  connection=("Direct" if p.get("CurAddr") else "Peer relay" if p.get("PeerRelay") else "DERP relay" if p.get("Relay") else "Unknown")
                  if p.get("Active") else "No active connection reported")
             for p in data["Peer"].values()]
+    return dict(peers=peers,online=data["Self"]["Online"],tun=data["TUN"],
+                addresses=data["Self"]["TailscaleIPs"],warnings=len(data.get("Health") or []))
 
 
 
@@ -1468,11 +1470,14 @@ def graph(source, rows):
         edges.append(dict(a=a, b=b, relation=relation, **details))
 
     if source in ("Backups", "Tailscale"):
-        for row in rows:
+        for row in rows["peers"] if source=="Tailscale" else rows:
             uid = node("backup" if source == "Backups" else "peer", **row)
             if source=="Tailscale":
                 edge(uid,"active connection" if row.get("connection") in ("Direct","Peer relay","DERP relay") else "known peer of","host:"+HOST)
-        return dict(nodes=nodes, edges=edges, observed=time.time())
+        result = dict(nodes=nodes, edges=edges, observed=time.time())
+        if source=="Tailscale":
+            result["local"] = {k:rows[k] for k in ("online","tun","addresses","warnings")}
+        return result
 
     if source == "Ollama":
         for row in rows:

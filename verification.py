@@ -33,7 +33,7 @@ import probe
 import seerr
 import settings
 
-VERSION = 15
+VERSION = 16
 LOCK = threading.Lock()
 RUN_PROGRESS = {}
 
@@ -2168,6 +2168,27 @@ def photo_checks(snapshot,compare=False):
     return checks
 
 
+def tailscale_policy(snapshot):
+    sources = snapshot["sources"]
+    local,tail = (sources.get(k,{}) for k in ("Network","Tailscale"))
+    info = tail.get("local")
+    if not info or not network.fresh(snapshot,tail) or not network.fresh(snapshot,local):
+        return "Unknown","Refresh Tailscale and Windows network inventory"
+    if not info["online"] or not info["tun"] or info["warnings"]:
+        return "Review",f"Tailscale online {info['online']} · tunnel {info['tun']} · health notices {info['warnings']}"
+    nodes = local["nodes"]
+    adapters = [k for k,n in nodes.items() if n["kind"]=="interface" and n["state"]=="Up"
+                and set(n.get("addresses") or []) & set(info["addresses"] or [])]
+    profiles = {e["b"] for e in local["edges"] if e["relation"]=="uses firewall profile" and e["a"] in adapters}
+    if len(adapters)!=1 or len(profiles)!=1:
+        return "Unknown","No unique active firewall profile for the local Tailscale addresses"
+    profile = nodes[profiles.pop()]
+    detail = f"Tailscale online · {profile['name']} firewall {profile['state']} · default inbound {profile['inbound']}"
+    if profile["blockAll"]:
+        return "Review",detail+" · all inbound blocked"
+    return ("Passed" if profile["enabled"] and profile["inbound"]=="Block" else "Review"),detail
+
+
 def watcher_boot(watch):
     approved,boot,checked = (watch.get(key) for key in ("approved","boot","checked"))
     if not all(type(t) is int and 0<t<=time.time() for t in (approved,boot,checked)):
@@ -2273,6 +2294,10 @@ def run(db, root, snapshot, probes):
         if status=="Passed":
             checks["launchers"] = dict(name="Windows shortcuts",source="Local",observed=time.time(),**launchers(root))
         windows = snapshot.get("sources",{}).get("Windows",{})
+        if "Tailscale" in snapshot["sources"]:
+            status,detail = tailscale_policy(snapshot)
+            checks["tailscalePolicy"] = dict(name="Tailscale firewall profile",source="Tailscale",
+                                              observed=snapshot["sources"]["Tailscale"].get("observed"),status=status,detail=detail)
         watch = windows.get("updateWatch",{})
         if watch.get("mode") not in (None,"Off"):
             status,detail = watcher_boot(watch)
@@ -2453,6 +2478,8 @@ def report(db, root, snapshot):
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
                 source.get("error") or not -5<=now-source.get("observed",0)<=freshness):
             row["invalid"] = "Collector unavailable"
+        elif uid=="tailscalePolicy" and tailscale_policy(snapshot)!=(row["status"],row["detail"]):
+            row["invalid"] = "Tailscale or firewall evidence changed"
         elif uid=="watcherBoot" and watcher_boot(source.get("updateWatch",{}))!=(row["status"],row["detail"]):
             row["invalid"] = "Watcher or boot evidence changed"
         elif row["source"]=="Backups" and current.get(uid,{}).get("fingerprint")!=row["fingerprint"]:

@@ -809,6 +809,11 @@ def local_graph(rows):
         uid = "interface:" + item["id"]
         interfaces[item["index"]] = uid
         nodes[uid] = dict(kind="interface", **item)
+    for entry in firewall.get("categories",[]):
+        adapter = interfaces.get(entry["index"])
+        profile = "firewall:"+entry["profile"]
+        if adapter and profile in nodes and nodes[profile]["active"]:
+            edges.append(dict(a=adapter,relation="uses firewall profile",b=profile))
     for route in rows["routes"]:
         index = route["InterfaceIndex"]
         prefix, hop = route["DestinationPrefix"], route["NextHop"]

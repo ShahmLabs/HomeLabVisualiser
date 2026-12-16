@@ -3845,7 +3845,7 @@ partial class Dashboard {
         Action show=delegate {
             var item=table.CurrentRow==null?null:table.CurrentRow.Tag as Obj;
             check.Enabled=item!=null && item.ContainsKey("draft");
-            check.Text=item!=null && item.Yes("readOnly")?"Inspect":"Check impact";
+            check.Text=item!=null && item.Yes("readOnly")?"Review":"Check impact";
             if(item==null) return;
             var model=item.Map("model");
             var checks=model.Map("checks");
@@ -3911,12 +3911,14 @@ partial class Dashboard {
                     int i=table.Rows.Add(ServiceName(id[2]),ServiceName(id[1]),state,
                         order=="Map has additional layers"?"Extra layers":order=="Different file chain"?"Different":
                         order=="No verified deployment map"?"No map":order=="Map inputs unverified"?"Unverified":order,
-                        item.Yes("readOnly")?"Read only":item.Str("staged","—"),item.Str("recoveryEvidence","Unknown"));
+                        !item.ContainsKey("draft")?"—":item.Yes("readOnly")?"No fields":item.Str("staged","—"),item.Str("recoveryEvidence","Unknown"));
                     table.Rows[i].Tag=item;
                     table.Rows[i].Cells[3].ToolTipText=order;
                     if(item.Str("target")==selected) table.CurrentCell=table[0,i];
-                    if(item.Str("recoveryEvidence")=="Mismatch") table.Rows[i].Cells[5].Style.ForeColor=Amber;
-                    table.Rows[i].Cells[2].Style.ForeColor=state=="Differs"?Amber:state=="Matches"?Sea:Hint;
+                    if(item.Yes("readOnly") && item.ContainsKey("draft"))
+                        table.Rows[i].Cells[4].ToolTipText="No preferences to stage. Choose Review to see available file edits.";
+                    if(item.Str("recoveryEvidence")=="Checked")
+                        table.Rows[i].Cells[5].ToolTipText="Images and archive checksum match the receipt. Restore untested.";
                 }
                 title.Text=table.RowCount+" services    ·    "+different+" differ    ·    "+hashOnly+" hash only    ·    "+unknown+" unverified    ·    "+matched+" match"+
                     (report.Num("unidentified")>0?"    ·    "+report.Str("unidentified")+" outside review":"");
@@ -4220,11 +4222,11 @@ partial class Dashboard {
                     "Needs "+related.Count(n=>n.Str("relation")=="requires")+"    ·    Used by "+
                     related.Count(n=>n.Str("relation")=="usedBy")+(coverage==""?"":"    ·    "+coverage));
                 string recovery=report.Str("recoveryEvidence");
-                show("Recovery",last.Count==0?"Use Recheck for current maintenance and recovery evidence.":
+                Fact(summary,"Recovery",last.Count==0?"Use Recheck for current maintenance and recovery evidence.":
                     last.ContainsKey("database")?ArchiveTime(last.Get("started"))+" update    ·    "+recovery+"    ·    App startup untested":
                     recovery=="Checked"?"Images and archive checksum match the receipt. Restore untested.":
                     recovery=="No receipt"?"No update receipt for this container and policy.":
-                    recovery+"    ·    See Deployment for receipt and image checks.");
+                    recovery+"    ·    See Deployment for receipt and image checks.",Table.ValueColor("Recovery",recovery));
                 if(last.ContainsKey("database")) show("Archived database",last.Str("database"));
                 show("Next step","Review file order and recovery with the stack owner before any recreation.");
                 foreach(var p in report.Map("observed")) {
@@ -4270,7 +4272,7 @@ partial class Dashboard {
                         last.Get("broker")==null?"Windows scan only":"Windows and broker scans");
                     if(last.Items("markers").Length>0) Fact(owner,"Marker files",Val(last.Get("markers"))+". File presence alone cannot confirm a lock.");
                     if(last.Items("unknownMarkers").Length>0) Fact(owner,"Markers unknown",Val(last.Get("unknownMarkers")));
-                    Fact(owner,"Update receipt",last.Str("receipt","None for this container and policy"));
+                    Fact(owner,"Update receipt",last.Str("receipt")=="RollbackHealthy"?"Healthy after rollback":last.Str("receipt","None for this container and policy"));
                     if(last.ContainsKey("started")) Fact(owner,"Update attempt",ArchiveTime(last.Get("started")));
                     Fact(owner,"Running image",last.Str("runtime"));
                     Fact(owner,"Recovery image",last.Str("recovery"));

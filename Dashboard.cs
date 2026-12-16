@@ -106,6 +106,56 @@ partial class Dashboard : Form {
             }
             if(value=="" || value.Length>160) return Color.Empty;
             if(column=="Check" && (value=="http" || value=="port" || value=="dns" || value=="push" || value=="group")) return Blue;
+            if(column=="Model" || column=="Draft") {
+                if(value=="matches") return Sea;
+                if(value=="differs" || value=="unverified" || value=="stale") return Amber;
+                if(value=="hash only" || value=="no fields") return Hint;
+                if(value=="inherit" || value=="no changes to mapped preferences") return Blue;
+                if(column=="Draft" && value.StartsWith("changes ")) return Amber;
+            }
+            if(column=="File order") {
+                switch(value) {
+                    case "same files": return Sea;
+                    case "reviewed migration": case "deployment map": case "photoprism options.yml": return Blue;
+                    case "extra layers": case "map has additional layers": case "runtime file only": case "project only":
+                    case "different": case "different file chain": case "external override": case "no map":
+                    case "no verified deployment map": case "map inputs unverified": case "unverified": case "unknown": return Amber;
+                }
+            }
+            if(column=="Evidence") {
+                if(value=="docker + map") return Sea;
+                if(value=="docker label") return Blue;
+                if(value=="docker only" || value=="map only" || value=="map unverified" || value=="labels unavailable") return Amber;
+            }
+            if(column=="Recovery") {
+                if(value=="checked") return Sea;
+                if(value=="no receipt") return Amber;
+            }
+            if(column=="Task coverage") return value=="windows and broker scans"?Sea:Amber;
+            if(column=="State" && (value=="not observed" || Regex.IsMatch(value,@"^\d+ instances$"))) return Amber;
+            if(column=="Probe test") {
+                string result=value.Split('·')[0].Trim();
+                return result=="passed"?Sea:result=="failed"?ValueColor("Result","Failed"):Amber;
+            }
+            if(column=="Earlier hash match") return Blue;
+            if(column=="Network · Map only" || column=="Network · Docker only" || column=="Map only" || column=="Docker only" ||
+               column=="Unverified" || column=="Markers unknown") return Amber;
+            if(column=="Update receipt" || column=="Running image" || column=="Recovery image" ||
+               column=="Data archive" || column=="Archived database") {
+                switch(value.Split('·')[0].Trim()) {
+                    case "healthy": case "matches receipt": case "previous image matched": case "checksum matched":
+                    case "in-memory restore passed": return Sea;
+                    case "different image": case "checksum mismatch": case "integrity check failed":
+                    case "foreign key violation": return ValueColor("Result","Failed");
+                    case "healthy after rollback": case "none for this container and policy": case "unknown": case "tag missing":
+                    case "unavailable": case "unverified": case "outside read budget": case "changed during check":
+                    case "schema unverified": return Amber;
+                }
+            }
+            if(column=="File" || column=="Proposed" || column=="Docker" || column=="Original" || column=="Requested") {
+                if(value=="included") return Blue;
+                if(value=="omitted") return Hint;
+            }
             if(column=="Current Docker check") return value=="healthy match"?Sea:Amber;
             if(column=="Privileged" || column=="Privileged mode" || column=="Out of memory kill")
                 return value=="off"?Hint:value=="on" && column=="Out of memory kill"?ValueColor("Status","Failed"):Amber;

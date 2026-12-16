@@ -583,6 +583,64 @@ def vhdx_evidence(runs):
                                  restored=len(paused & restored),engineResponded="Docker Engine is responding." in messages)
 
 
+SONARR_WORKER = r"\Custom - Sonarr - Safe Metadata Recovery"
+SONARR_WATCH = r"\Custom - Sonarr - Kuma Recovery Watch"
+SONARR_LOGS = Path("D:/Docker/Automation/Sonarr-Stall-Recovery")
+
+
+def sonarr_evidence(tasks):
+    for task,file in ((SONARR_WORKER,"recovery.log"),(SONARR_WATCH,"kuma-watch.log")):
+        runs = [r for r in tasks.get(task,[]) if "durationMs" in r]
+        if not runs:
+            continue
+        path = SONARR_LOGS/file
+        try:
+            if path.resolve(strict=True)!=path or not path.is_file():
+                continue
+            with path.open("rb") as stream:
+                offset = max(0,stream.seek(0,2)-65536)
+                stream.seek(offset)
+                lines = stream.read(65536).splitlines()[int(offset>0):]
+        except (OSError,ValueError):
+            continue
+        first_scan = None
+        for line in lines:
+            if line[19:21]!=b"Z ":
+                continue
+            message = line[21:]
+            if task==SONARR_WORKER:
+                label = {b"Starting mode=AUTO-METADATA":"Scan started",
+                         b"Recovery run complete.":"Scan completed"}.get(message)
+            else:
+                push = re.fullmatch(rb"PUSH status=(up|down) attempt=\d+ message=(.*)",message)
+                if not push:
+                    continue
+                label = "Reported up" if push[1]==b"up" else "Reported down"
+                if push[1]==b"down" and push[2]==b"Recovery worker log heartbeat older than 35 minutes":
+                    label = "Scan stale (>35 min)"
+            if not label:
+                continue
+            try:
+                at = int(datetime.strptime(line[:20].decode("ascii"),"%Y-%m-%d %H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())*1000
+            except (ValueError,OverflowError,OSError):
+                continue
+            if label=="Scan started" and first_scan is None:
+                first_scan = at
+            # Worker logs are UTC with whole-second precision.
+            matches = [r for r in runs if r["start"]//1000<=at//1000<=r["end"]//1000]
+            if len(matches)==1 and len(matches[0].get("sonarrLog",[]))<3:
+                matches[0].setdefault("sonarrLog",[]).append(dict(at=at,label=label))
+        for run in runs:
+            labels = [entry["label"] for entry in run.get("sonarrLog",[])]
+            if task==SONARR_WATCH and len(labels)==1:
+                run.update(scanResult=labels[0],scanReview=labels[0]!="Reported up")
+            elif task==SONARR_WORKER:
+                if labels==["Scan started","Scan completed"]:
+                    run["scanResult"] = "Scan completed"
+                elif first_scan is not None and first_scan<run["start"] and not labels:
+                    run["scanResult"] = "No matching scan"
+
+
 HEVC_TASK = r"\Custom - Media - HEVC Unattended Coordinator"
 HEVC_LOGS = Path("D:/Docker/Automation/Media-HEVC-Worker/Logs/Unattended")
 
@@ -1825,7 +1883,7 @@ def task_event(xml):
 def scheduler_records(anchor,*,task=None):
     ids = (100,101,102,107,110,111,118,119,200,201,203)
     query = "*[System["+" or ".join(f"EventID={n}" for n in ids)+"]]"
-    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD,UX_TASK,DEFENDER_TASK):
+    if task in (UPDATE_TASK,HEVC_TASK,VHDX_TASK,WUD_GUARD,UX_TASK,DEFENDER_TASK,SONARR_WORKER):
         query += f"[EventData[Data[@Name='TaskName']='{task}']]"
     return event_records(SCHEDULER_LOG,query,task_event,20 if task else 500,anchor,allow_empty=bool(task))
 

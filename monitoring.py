@@ -9,7 +9,7 @@ from statistics import linear_regression, median
 from math import ceil
 
 import control
-from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
+from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip
 from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
@@ -587,6 +587,8 @@ def record(db, source, current, settings, old, docker=None):
                     symptom = None
                 elif node["state"] in ("Action needs review", "Terminated", "Start failed"):
                     symptom = "Scheduler · " + node["state"]
+                    if node.get("scanReview"):
+                        symptom = "Sonarr · "+node["scanResult"]
                     if node.get("upgradeIssue"):
                         symptom = node["upgradeIssue"]
                 else:
@@ -1340,7 +1342,7 @@ def task_runs(current, old, windows=None):
     timeline = current["records"]
     known = {n["name"] for n in (windows or {}).get("nodes",{}).values() if n.get("kind")=="task"}
     for name,prefix in ((UPDATE_TASK,"upgrade"),(HEVC_TASK,"hevc"),(VHDX_TASK,"vhdx"),(WUD_GUARD,"guard"),
-                        (UX_TASK,"notification"),(DEFENDER_TASK,"defender")):
+                        (UX_TASK,"notification"),(DEFENDER_TASK,"defender"),(SONARR_WORKER,"sonarr")):
         # The WUD guard can be hidden from the standard account while its events remain readable.
         if name==UX_TASK:
             if not old.get("notificationRecords") and not any(e["task"]==name for e in timeline):
@@ -1445,6 +1447,7 @@ def task_runs(current, old, windows=None):
         current["syncLog"] = dict(task=SYNC_TASK,entries=len(holds),passes=len(records)-len(holds),
             timeouts=sum(h["category"] == "Pipe read timeout" for h in holds),
             latest=max((h["at"] for h in holds),default=None))
+    sonarr_evidence(current["runs"])
     vhdx_evidence(current["runs"].get(VHDX_TASK,[]))
     hevc_evidence(current["runs"].get(HEVC_TASK,[]),current["observed"])
     if upgrades:=current["runs"].get(UPDATE_TASK):
@@ -1484,7 +1487,7 @@ def execution_evidence(current, old, windows):
         if (state == "Scheduler completed" and finished and all(e["result"] in (0,"0") for e in finished)
                 and len(finished) == sum(e["label"] == TASK_EVENTS[200] for e in events)):
             state = "Action returned zero"
-        if run.get("holds") and state == "Action returned zero":
+        if (run.get("holds") or run.get("scanReview")) and state == "Action returned zero":
             state = "Action needs review"
         observed = events[-1]["at"]/1000
         previous = old.get("nodes",{}).get(uid,{})
@@ -1498,7 +1501,7 @@ def execution_evidence(current, old, windows):
                    "Matched at observation" if original and registration else "Partial definition")
         current["nodes"][uid] = dict(kind="execution",name=name,state=state,trigger=run.get("trigger","Unknown"),
             correlation=key, lastEvent=observed, definition=bound, registration=original, binding=binding, checkVersion=3,
-            failedRuns=sum(bool(r.get("holds")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
+            failedRuns=sum(bool(r.get("holds") or r.get("scanReview")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
             retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
             binding == "Changed since observation")
         if binding == "Matched at observation" and windows["nodes"][task].get("actionTypes") == ["ExecAction"]:
@@ -1507,6 +1510,8 @@ def execution_evidence(current, old, windows):
             if len(scripts) == 1 and any(n["kind"] == "program" and ntpath.basename(n["name"]).lower()
                                          in ("wscript","wscript.exe","cscript","cscript.exe") for n in targets):
                 current["nodes"][uid]["workerResult"] = scripts[0]["workerResult"]
+        if run.get("scanResult"):
+            current["nodes"][uid].update(scanResult=run["scanResult"],scanReview=bool(run.get("scanReview")))
         if failures:=run.get("upgradeFailures"):
             count = len(failures)
             issue = f"WinGet · {count} failed upgrade"+("s" if count!=1 else "")

@@ -304,7 +304,7 @@ partial class Dashboard {
                 var log=latest==null?null:latest.Map("hevc");
                 bool worker=log!=null && log.Count>0 && !n.Yes("review");
                 if(n.Str("state")=="Action returned zero" && n.Str("workerResult")=="Does not wait") state="Worker result unknown";
-                Row(p.id,n,name,worker?log.Str("label"):state,n.Str("retainedRuns"),n.Str("failedRuns"),
+                Row(p.id,n,name,worker?log.Str("label"):n.Yes("review") && !n.Yes("scanReview")?state:n.Str("scanResult",state),n.Str("retainedRuns"),n.Str("failedRuns"),
                     worker?When(log.Num("at")/1000):When(n.Get("lastEvent")),status);
             } else if(Board=="Workloads" && new[]{"device","model","controller","coordinator"}.Contains(kind)) {
                 Row(p.id,n,name,Sentence(kind),state,source,When(kind=="coordinator"?n.Get("finished"):Sources.Map(source).Get("observed")));
@@ -536,6 +536,7 @@ partial class Dashboard {
             add("Defender",skip.Str("reason"));
             add("Defender records",skip.Str("startRecord")+" → "+skip.Str("stopRecord"));
         }
+        if(n.ContainsKey("scanResult")) add("Sonarr log",n.Str("scanResult"));
         var latestLog=runs[0].Map("hevc");
         if(latestLog.Count>0) add("HEVC log",WorkerReading(latestLog,latestLog.Num("at")/1000));
         var events=DetailPage(f,"Timeline","Time","Event","Record","Result");
@@ -547,7 +548,7 @@ partial class Dashboard {
         var review=new CheckBox {Text="Needs review",AutoSize=true,Visible=false};
         review.Location=new System.Drawing.Point(D(546),D(133));
         f.Controls.AddRange(new Control[]{picker,review});
-        var issues=runs.Where(r=>r.Items("holds").Length>0 || new[]{"Action needs review","Start failed","Terminated"}.Contains(r.Str("outcome"))).ToArray();
+        var issues=runs.Where(r=>r.Items("holds").Length>0 || r.Yes("scanReview") || new[]{"Action needs review","Start failed","Terminated"}.Contains(r.Str("outcome"))).ToArray();
         EventHandler switchTab=delegate {
             picker.Visible=events.Visible || packages!=null && packages.Visible;
             review.Visible=picker.Visible && issues.Length>0 && issues.Length<runs.Length;
@@ -564,6 +565,7 @@ partial class Dashboard {
             var run=choices[picker.SelectedIndex];
             if(packages!=null) UpgradeRows(packages,run);
             var timeline=run.Rows("events").Concat(run.Rows("holds")).Concat(run.Rows("syncPasses"));
+            timeline=timeline.Concat(run.Rows("sonarrLog").Select(e=>new Obj{{"at",e.Get("at")},{"label",e.Str("label")},{"record","Sonarr log"}}));
             var log=run.Map("hevc");
             if(log.Count>0) timeline=timeline.Concat(new[]{new Obj{{"at",log.Get("at")},{"label",log.Str("label")},{"record","HEVC log"}}});
             foreach(var e in timeline.OrderBy(e=>e.Num("at"))) {
@@ -579,7 +581,7 @@ partial class Dashboard {
             foreach(var run in choices) {
                 var first=run.Rows("events").FirstOrDefault();
                 string time=When((run.Get("start")!=null?run.Num("start"):first.Num("at"))/1000);
-                string result=run.Items("holds").Length>0?"Sync hold":run.Map("hevc").Str("label",run.Str("outcome"));
+                string result=run.Items("holds").Length>0?"Sync hold":run.Str("scanResult",run.Map("hevc").Str("label",run.Str("outcome")));
                 string duration=run.Get("durationMs")==null?"":"    ·    "+(run.Num("durationMs")/1000).ToString("0.##")+" s";
                 picker.Items.Add(time+"    ·    "+result+duration);
             }

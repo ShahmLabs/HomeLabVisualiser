@@ -1189,6 +1189,25 @@ class InventoryTests(unittest.TestCase):
                 self.assertNotIn("linkConflicts",item)
                 self.assertEqual(item["result"],"Removal failed")
 
+    def test_sonarr_scan_and_push_are_independent_of_scheduler_success(self):
+        import discovery
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import patch
+        with TemporaryDirectory() as root, patch.object(discovery,"SONARR_LOGS",Path(root).resolve()):
+            start = 1767225600000
+            worker = dict(start=start+700,end=start+1200,durationMs=500)
+            watcher = dict(worker)
+            later = dict(start=start+5000,end=start+6200,durationMs=1200)
+            (Path(root)/"recovery.log").write_text("2026-01-01 00:00:00Z Starting mode=AUTO-METADATA\n"
+                "2026-01-01 00:00:01Z Recovery run complete.\n")
+            (Path(root)/"kuma-watch.log").write_text("2026-01-01 00:00:01Z PUSH status=down attempt=1 message=private title\n")
+            discovery.sonarr_evidence({discovery.SONARR_WORKER:[later,worker],discovery.SONARR_WATCH:[watcher]})
+            self.assertEqual(worker["scanResult"],"Scan completed")
+            self.assertEqual(later["scanResult"],"No matching scan")
+            self.assertTrue(watcher["scanReview"])
+            self.assertNotIn("private",str(watcher))
+
     def test_hevc_pause_requires_unique_run_and_does_not_expose_log_text(self):
         from datetime import datetime
         from tempfile import TemporaryDirectory

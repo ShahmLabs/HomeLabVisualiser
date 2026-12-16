@@ -624,7 +624,7 @@ def homelab_component(id: str, neighbor_offset: int=0, seconds: Literal[900,3600
                     evidence=data.get("edgeEvidence",{}).get(edge["relation"],"unknown"),observed=data.get("observed"),
                     **fields(edge,"connections")))
     result = dict(component=item,neighbors=page(neighbors,"",neighbor_offset,20),
-                  observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult workingSet lastEvent"))
+                  observed=fields(node,"pid start acceptsStop restarts restartWindow started oomKilled restartPolicy pingMs heartbeat lastRun nextRun lastResult resultHint workingSet lastEvent"))
     result["forecasts"] = {k:v for k,v in snap.get("summaries",{}).get(uid,{}).items()
                            if isinstance(v,dict) and "target" in v and v.get("end",0)>time.time()-3600
                            and freshness(snap,item["source"])=="Current"}
@@ -766,7 +766,7 @@ def homelab_impact(component_id: str="", scenario: Literal["loss","degradation"]
 @mcp.tool(annotations=READ)
 def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str="",
                       offset: int=0, limit: int=20) -> dict[str,Any]:
-    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. For Docker cleanup, cleanupWindow compares scheduled starts with up to seven days of retained runs. recentOverlap is past local clock overlap. projectedOverlap assumes the longest recorded durations repeat at every daily start. An alternative has incomplete evidence and never certifies availability. Completion alone cannot verify application success. scanResult compares Sonarr worker and watcher logs with each task window. No matching scan does not establish a cause. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome. mediaTime and speed are one FFmpeg pass position and playback multiple, not job completion."""
+    """List retained runs and the current Windows schedule when visible for a task or execution ID. Pass a runId for its paged timeline. Event times use Unix seconds. Schedule dates and durations use Windows ISO strings. Compare freshness separately. For Docker cleanup, cleanupWindow compares scheduled starts with up to seven days of retained runs. recentOverlap is past local clock overlap. projectedOverlap assumes the longest recorded durations repeat at every daily start. An alternative has incomplete evidence and never certifies availability. resultHint suggests checks for a reported code without establishing a cause. Completion alone cannot verify application success. scanResult compares Sonarr worker and watcher logs with each task window. No matching scan does not establish a cause. hevcLog shows the latest recognized worker message matched by start time, separately from scheduler outcome. mediaTime and speed are one FFmpeg pass position and playback multiple, not job completion."""
     snap = api("topology")
     events = snap["sources"].get("Events",{})
     task = next((n["name"] for source in ("Events","Windows")
@@ -783,7 +783,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
                        and n["name"].casefold()==task.casefold()),None)
     if definition:
         key,node = definition
-        result["schedule"] = dict(fields(node,"state lastRun nextRun lastResult missed runDetails timeout overlap retryCount catchUp networkRequired idleRequired actionTypes cleanupWindow"),
+        result["schedule"] = dict(fields(node,"state lastRun nextRun lastResult resultHint missed runDetails timeout overlap retryCount catchUp networkRequired idleRequired actionTypes cleanupWindow"),
                                   componentId=reference(key),freshness=freshness(snap,"Windows"),observed=windows.get("observed"),
                                   fingerprintAvailable=bool(node.get("registration")),triggers=node.get("schedule"))
         if result["schedule"]["freshness"] in ("Current","Cached") and "cleanupCheck" in node:
@@ -805,7 +805,7 @@ def homelab_task_runs(component_id: str, review_only: bool=False, run_id: str=""
             if key in run:
                 row[key] = run[key]/1000
         if run_id==identity:
-            timeline = [dict(at=e["at"]/1000,**fields(e,"record label result category"))
+            timeline = [dict(at=e["at"]/1000,**fields(e,"record label result resultHint category"))
                         for e in sorted(run["events"]+holds+run.get("syncPasses",[])+[dict(e,category="Sonarr log") for e in run.get("sonarrLog",[])]+([dict(log,category="HEVC log")] if log else []),key=lambda e:e["at"])]
             for event in timeline:
                 code = str(event.get("result"))

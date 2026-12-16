@@ -1395,6 +1395,29 @@ def cleanup_history(nodes,events):
         window["coordinateHevc"] = coordinated
 
 
+TASK_RESULT_HINTS = {
+    0x80070001: "Windows reported an incorrect function. Check which action ran and its supported arguments.",
+    0x80070002: "File missing. Check the program path, script and working folder under the task account.",
+    0x80070003: "Path missing. Check the working folder and whether the task account can see the drive.",
+    0x80070005: "Access denied. Check the task account's permissions on the program and its input files.",
+    0x80070032: "Unsupported request. Check the action type and whether it supports this Windows version.",
+    0x800700B7: "Already exists. Check the destination and overlapping runs before retrying.",
+    0x800710E0: "Windows refused a request. Compare the trigger, task conditions and overlapping runs in the timeline.",
+    0x80040154: "Class not registered. Check the COM handler and the owning application's installation.",
+    0x80040111: "Class unavailable. Check the COM handler version and registration for the task account.",
+}
+
+
+def task_result_hint(result):
+    try:
+        code = int(str(result),0)
+    except ValueError:
+        return None
+    if 0<code<=255:
+        return f"Exit {code} is application-specific. Check the action and its log at the run time."
+    return TASK_RESULT_HINTS.get(code)
+
+
 def task_trigger(text):
     # The scheduler can omit start boundaries and return an unnamed trigger class.
     match = re.fullmatch(r"([A-Za-z]{0,48}) enabled=(True|False|) start=([0-9T.Z:+-]{0,48}) repeat=([P0-9DTHMS.]{0,32})",text)
@@ -1537,6 +1560,8 @@ def graph(source, rows):
                 actions = details.pop("actions", [])
                 if kind=="task":
                     details["schedule"] = [task_trigger(t) for t in item.get("triggers",[])]
+                    if hint:=task_result_hint(item.get("lastResult")):
+                        details["resultHint"] = hint
                 uid = node(kind, name, **details)
                 edge(uid, "runs on" if kind != "disk" else "attached to", host)
                 if kind == "service" and item.get("pid") and item["pid"] in processes:

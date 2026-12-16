@@ -9,7 +9,7 @@ from statistics import linear_regression, median
 from math import ceil
 
 import control
-from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
+from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, task_result_hint, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip
 from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
@@ -1390,6 +1390,8 @@ def task_runs(current, old, windows=None):
         code = event["event"]
         run["events"].append(dict(at=event["at"], record=event["record"], result=event["result"],
                                   label=TASK_EVENTS[code]))
+        if event["result"] and (hint:=task_result_hint(event["result"])):
+            run["events"][-1]["resultHint"] = hint
         if event.get("defenderScan"):
             run["events"][-1]["defenderScan"] = True
         if event.get("notificationLaunch"):

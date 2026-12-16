@@ -46,6 +46,11 @@ partial class Dashboard {
             case "0x00041301": label="Running"; break;
             case "0x00041303": label="Never run"; break;
             case "0x80070002": label="File missing"; break;
+            case "0x80070003": label="Path missing"; break;
+            case "0x80070032": label="Unsupported"; break;
+            case "0x800700B7": label="Already exists"; break;
+            case "0x80040154": label="Unregistered"; break;
+            case "0x80040111": label="COM unavailable"; break;
             case "0x800710E0": label="Refused"; break;
             default:
                 uint code;
@@ -57,11 +62,13 @@ partial class Dashboard {
                     label=new System.ComponentModel.Win32Exception((int)(code & 65535)).Message;
                 break;
         }
-        return details?label+"    ·    "+raw:label;
+        return details?label+"    ·    "+raw+(task.ContainsKey("resultHint")?"\n"+task.Str("resultHint"):""):label;
     }
     static string TaskResult(string raw,bool explain=false) {
         uint code;
-        if(!UInt32.TryParse(raw,out code) || (code & 0xffff0000)!=0x80070000 || (code & 65535)==0) return raw;
+        if(!UInt32.TryParse(raw,out code)) return raw;
+        if(code<=255) return "Exit "+code;
+        if((code & 0xffff0000)!=0x80070000 || (code & 65535)==0) return raw;
         string hex="0x"+code.ToString("X8");
         return explain?hex+"    ·    "+new System.ComponentModel.Win32Exception((int)(code & 65535)).Message:hex;
     }
@@ -537,6 +544,7 @@ partial class Dashboard {
         if(n.Str("kind")!="execution" && n.Str("kind")!="task") return;
         var source=Sources.Map("Events");
         var runs=source.Map("runs").Rows(n.Str("name")).ToArray();
+        if(n.ContainsKey("lastResult")) add("Scheduler result",SchedulerResult(n,true));
         var packages=page!="Incidents" && page!="Overview" && runs.Any(r=>r.Items("upgradeFailures").Length>0 || r.Items("upgradeChecks").Length>0)?UpgradeTable(f):null;
         add("Scheduler",runs.Length==0?"No retained events.":"Scheduler events alone cannot confirm application success.");
         if(n.Get("workerResult")!=null) add("Launcher script",n.Str("workerResult"));
@@ -551,6 +559,7 @@ partial class Dashboard {
         var latestLog=runs[0].Map("hevc");
         if(latestLog.Count>0) add("HEVC log",WorkerReading(latestLog,latestLog.Num("at")/1000));
         var events=DetailPage(f,"Timeline","Time","Event","Record","Result");
+        events.AccessibleDescription="Task events in time order. Ctrl+Up and Ctrl+Down switch runs.";
         events.SetBounds(D(22),D(170),D(682),D(267));
         events.Columns[0].FillWeight=128; events.Columns[1].FillWeight=165;
         foreach(DataGridViewColumn c in events.Columns) c.SortMode=DataGridViewColumnSortMode.NotSortable;
@@ -559,6 +568,11 @@ partial class Dashboard {
         var review=new CheckBox {Text="Needs review",AutoSize=true,Visible=false};
         review.Location=new System.Drawing.Point(D(546),D(133));
         f.Controls.AddRange(new Control[]{picker,review});
+        f.KeyDown+=delegate(object sender,KeyEventArgs e) {
+            if(!picker.Visible || picker.Items.Count==0 || !e.Control || (e.KeyCode!=Keys.Up && e.KeyCode!=Keys.Down)) return;
+            picker.SelectedIndex=Math.Max(0,Math.Min(picker.Items.Count-1,picker.SelectedIndex+(e.KeyCode==Keys.Down?1:-1)));
+            e.SuppressKeyPress=true;
+        };
         var issues=runs.Where(r=>r.Items("holds").Length>0 || r.Yes("scanReview") || new[]{"Action needs review","Start failed","Terminated"}.Contains(r.Str("outcome"))).ToArray();
         EventHandler switchTab=delegate {
             picker.Visible=events.Visible || packages!=null && packages.Visible;
@@ -582,7 +596,10 @@ partial class Dashboard {
             foreach(var e in timeline.OrderBy(e=>e.Num("at"))) {
                 string raw=e.Str("result"),code=TaskResult(raw);
                 int i=events.Rows.Add(When(e.Num("at")/1000),e.Str("label",e.Str("category")),e.Str("record"),code);
-                if(raw!=code) events.Rows[i].Cells[3].ToolTipText=TaskResult(raw,true)+"\nEvent value  "+raw;
+                if(e.ContainsKey("resultHint") || raw!=code) {
+                    var cell=events.Rows[i].Cells[3];
+                    cell.ToolTipText=e.Str("resultHint",TaskResult(raw,true))+"\nEvent value  "+raw;
+                }
             }
             events.ClearSelection();
         };

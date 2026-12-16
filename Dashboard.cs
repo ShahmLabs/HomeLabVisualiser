@@ -95,7 +95,9 @@ partial class Dashboard : Form {
 
         public static Color ValueColor(string column,string text) {
             string value=(text??"").Trim().ToLowerInvariant();
-            if(column=="Result" || column=="Last result" || column=="Task result") {
+            if(column=="Result" || column=="Last result" || column=="Task result" || column=="Scheduler result") {
+                int suffix=value.IndexOf("    ·",StringComparison.Ordinal);
+                if(suffix>0) value=value.Substring(0,suffix);
                 if(value=="0") return Sea;
                 if(value.StartsWith("0x8007",StringComparison.Ordinal)) return Color.FromArgb(255,132,132);
                 if(value.StartsWith("exit ",StringComparison.Ordinal) && value!="exit 0") return Amber;
@@ -130,7 +132,7 @@ partial class Dashboard : Form {
                         case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
                         case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "privileged": case "socket": case "open": case "blocked": case "unlinked": case "missing":
-                        case "recheck": case "unchecked": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
+                        case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
                         case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
@@ -139,6 +141,7 @@ partial class Dashboard : Form {
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
                         case "read only": case "disconnected": case "unset": case "inactive": case "exited": case "expired":
                         case "never run": case "stopped": case "paused": case "idle": case "stale": case "not in report": case "unlisted": case "none reported": case "absent": color=Hint; break;
+                        case "unregistered": case "com unavailable": case "path missing": case "unsupported": case "already exists":
                         case "access denied": case "start failed": case "terminated": case "reported down": case "scan stale (>35 min)":
                         case "sql failed": case "action needs review": case "shared aliases": case "removal failed": case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
                         default: return Color.Empty;
@@ -1015,6 +1018,9 @@ partial class Dashboard : Form {
             }
             else if(e.Control && e.Shift && e.KeyCode==Keys.F) ViewPicker();
             else if(e.Control && e.KeyCode==Keys.F) { search.Focus(); search.SelectAll(); }
+            else if(e.KeyData==(Keys.Control|Keys.T) && Selected!=null && (Board=="Scheduled tasks" || Board=="Task verification" ||
+                page=="Inventory" && (Selected.record.Str("kind")=="task" || Selected.record.Str("kind")=="execution")))
+                Inspect(Selected,"Timeline");
             else if(e.Control && e.KeyCode==Keys.K) Navigate("Settings");
             else if(e.Control && e.KeyCode==Keys.P) QuickFind();
             else if(e.Control && e.KeyCode==Keys.Oemcomma) Navigate("Preferences");

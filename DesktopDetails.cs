@@ -150,11 +150,15 @@ partial class Dashboard {
         };
         form.KeyPreview=true;
         form.KeyDown+=delegate(object s,KeyEventArgs e) {
-            if(!e.Control || e.KeyCode!=Keys.Tab) return;
+            bool jump=e.Alt && e.KeyCode>=Keys.D1 && e.KeyCode<=Keys.D9;
+            if(!jump && (!e.Control || e.KeyCode!=Keys.Tab)) return;
             var tabs=form.Controls.OfType<Button>().Where(b=>b.Tag is Table).OrderBy(b=>b.Top).ThenBy(b=>b.Left).ToArray();
             if(tabs.Length==0) return;
             int current=Array.FindIndex(tabs,b=>((Table)b.Tag).Visible);
-            tabs[(current+(e.Shift?-1:1)+tabs.Length)%tabs.Length].PerformClick();
+            int index=jump?e.KeyCode-Keys.D1:(current+(e.Shift?-1:1)+tabs.Length)%tabs.Length;
+            if(index>=tabs.Length) return;
+            tabs[index].PerformClick();
+            ((Table)tabs[index].Tag).Focus();
             e.SuppressKeyPress=true;
         };
         return form;
@@ -184,6 +188,7 @@ partial class Dashboard {
         table.Visible=previous.Length==0;
         var tab=ActionButton(label);
         tab.Tag=table; tab.FlatAppearance.BorderSize=0;
+        tab.AccessibleDescription="Show "+label+(previous.Length<9?". Alt+"+(previous.Length+1):"");
         tab.FlatAppearance.MouseOverBackColor=Paper;
         int x=previous.Length==0?D(22):previous.Max(b=>b.Right)+D(4);
         tab.SetBounds(x,D(82),TextRenderer.MeasureText(label,Strong).Width+D(28),D(37));
@@ -1593,6 +1598,10 @@ partial class Dashboard {
                         if(row.cells[i]!="Focus") show(key,row.cells[i]);
                     }
                 }
+                if(Board=="Scheduled tasks" && n.ContainsKey("resultHint")) {
+                    show("Result code",n.Str("lastResult"));
+                    show("What to check",n.Str("resultHint"));
+                }
                 if(Board=="WUD updates" && kind=="update") {
                     if(n.ContainsKey("modified")) show("Report time",When(n.Get("modified")));
                     var match=UpdateMatch(id);
@@ -1833,7 +1842,8 @@ partial class Dashboard {
             if(summary.RowCount==0) show("Details","No additional fields were reported.");
             if(openTab!=null) f.Shown+=delegate {
                 var tab=f.Controls.OfType<Button>().FirstOrDefault(b=>b.Tag is Table && b.Text==openTab);
-                if(tab!=null) tab.PerformClick();
+                if(tab==null && openTab=="Timeline") tab=f.Controls.OfType<Button>().FirstOrDefault(b=>b.Tag is Table && b.Text=="Evidence");
+                if(tab!=null) { tab.PerformClick(); ((Table)tab.Tag).Focus(); }
             };
             return f;
         } catch { f.Dispose(); throw; }

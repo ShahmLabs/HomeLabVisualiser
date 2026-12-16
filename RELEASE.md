@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.381
+# Homelab Visualizer 0.381.1
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.381.1 hotfix
+
+The CPU reader loads the reviewed FanControl dependencies separately from PowerShell. The Windows broker resets the pipe after a client disconnects. Machine and startup requests expire within 60 seconds of dispatch even if a confirmation dialog stays open. Install the matching protected broker with Install.ps1 -BrokerOnly to use the corrected session handler.
 
 ## 0.381 preview
 

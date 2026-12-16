@@ -760,6 +760,8 @@ def pocketrisu_source(uid,docker):
     return row
 
 
+RELAY_BASE = "sha256:b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c"
+RELAY_PROBED = "sha256:b9ee5cd142d5417814c780de00faf25e9e794078a7dd1ba072cc4783a4f08e20"
 PROBE_TIMING = dict(interval="60s",timeout="5s",retries=3,start_period="60s")
 POCKET_PROBE = ["node","-e",
     "fetch('http://127.0.0.1:6001/',{redirect:'error',signal:AbortSignal.timeout(3000)}) "
@@ -910,7 +912,7 @@ def relay_model(row,paths,probe=None):
     relay = Path("C:/Program Files/AWAC/state/native-residency/compose.native-relay-image.yaml")
     if ((project,service)!=("local-ai","awac-gateway") or paths!=(first,first.with_name("compose.stability.yaml"))
             or tuple(Path(p) for p in row[15].split(","))!=(*paths,relay)
-            or row[2]!="sha256:b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c"
+            or row[2] not in (RELAY_BASE,RELAY_PROBED)
             or row[3]!=row[2] or not re.fullmatch("[a-f0-9]{64}",row[19] or "")):
         return None
     bind = next((m["Source"] for m in row[11] if m["Type"]=="bind" and not m["RW"]
@@ -1006,7 +1008,7 @@ def compare_project(row,item,values,cache=None):
         base,hashes,unresolved = cache[paths]
     relay = None
     if (cache is None and service=="awac-gateway" and item["owner"]["state"]=="Project only"
-            and not unresolved and not values and not row[5] and row[4]=="running"):
+            and not unresolved and not values and (not row[5] or row[2]==RELAY_PROBED) and row[4]=="running"):
         try:
             relay = relay_model(row,paths[:2])
         except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
@@ -1025,6 +1027,8 @@ def compare_project(row,item,values,cache=None):
             project_input = "Unverified"
     checks,inherited,port_changes,networks = compare_model(row,base,item["observed"],hashes)
     probe = base["services"][service].get("healthcheck") or {}
+    if relay and row[2]==RELAY_PROBED:
+        probe = PROBE_TIMING
     if not probe.get("disable") and probe.get("test")!=["NONE"]:
         timings = row[33] if len(row)>33 and row[33] else [None]*4
         for key,actual in zip(("interval","timeout","start_period","retries"),timings):
@@ -1083,7 +1087,7 @@ def compare_project(row,item,values,cache=None):
     notes = []
     if relay:
         result["relayHashReproduced"] = True
-        if all(v is True for v in checks.values()):
+        if row[2]==RELAY_BASE and all(v is True for v in checks.values()):
             test = ("import json,sys,http.client as h;"
                     "c=h.HTTPConnection('127.0.0.1',11434,timeout=3);c.request('GET','/api/tags');"
                     "r=c.getresponse();body=r.read(1048577);"

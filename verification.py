@@ -1048,7 +1048,7 @@ def endpoint_checks(sources):
         return {}
     endpoints = {}
     for name,project,port,source,images in (
-        ("awac-gateway","local-ai/awac-gateway",11434,"Ollama",("sha256:b4b6fcdd11bf7b9cd9c745908f0c235d5eb34af1372b97a5877f0c696005426c",)),
+        ("awac-gateway","local-ai/awac-gateway",11434,"Ollama",(compose.RELAY_BASE,compose.RELAY_PROBED)),
         ("local-pocketrisu","pocketrisu/pocketrisu",6001,"AWAC",compose.POCKETRISU_IMAGES)):
         matches = [(uid,n) for uid,n in docker.get("nodes",{}).items() if n["kind"]=="container" and n["name"]==name]
         if len(matches)!=1:

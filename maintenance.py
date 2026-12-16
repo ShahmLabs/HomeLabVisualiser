@@ -26,7 +26,14 @@ HEVC = Path("D:/Docker/Automation/Media-HEVC-Worker")
 AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
-MOBILE_RUNNER = "b3ef06e5ae2ffbac73b15e1caf92ca7589e1ce9ed49dee71530ff66700b44b27"
+MOBILE_PACKAGES = {
+    "b3ef06e5ae2ffbac73b15e1caf92ca7589e1ce9ed49dee71530ff66700b44b27": (
+        "b08b5a23dff48a8944d018bc189632f47d530c298b0cd01f0c080bb3ca011fc1",
+        "01e1a3cab04500d5b9b1b20f164fe963ce3047184c9218720e586e857657ca22"),
+    "bbc000f7827f411bc4dff1a716fa6348ab255fedb372933b233990cd3eaef02c": (
+        "0a319c50a1cdd4883a83642d0c9b2eae6b8afb25d81c3f43adb7311490019fef",
+        "92ac569d444867bc4d49b37f5b2ada406e206f118e1e7b2608d7b51769df3192"),
+}
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)|Docker Shared Network Guard|VHDX|FinalMaintenance", re.I)
 MARKERS = {
@@ -484,14 +491,17 @@ def sync_operator_check(runs):
         # Only interpret operator membership for reviewed versions of both ends of the sync.
         changed = []
         launcher = read_config(root/"Start-AWACController.ps1")[1]
-        if launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
+        compact = launcher=="4d5fcd1835ae305e1ca0c1f48977fa4a75c0b49373db76bb461f136efb87bb81"
+        if compact or launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
             if (read_config(root/"monitoring_production.py")[1]!="094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f" or
                     read_config(root/"state/monitoring_ollama.py")[1]!="a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34"):
                 changed.append("Monitoring overlay")
         elif launcher!="f09c2f1b8c142fd5720099cccd96d3f1fff266cb4dcb5002ede943f1f95bcf72":
             changed.append("Controller launcher")
         for path,expected in (
-            (root/"state/production_host_acceptance.py","e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),
+            (root/"state/production_host_acceptance.py",
+             "480a05b30577e0a997c64444e9e5376d890e11bf631586b3364a1adbabedf4bd" if compact else
+             "e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),
             (root/"production_host.py","b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036"),
             (root/"win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7"),
             (discovery.SYNC_LOG.parent/"KumaSync.py","e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a")):
@@ -558,9 +568,8 @@ def runner_matches():
         runner = read_config(V19/"Invoke-WUDV19Automatic.ps1")[1]
         if runner==RUNNER:
             return "Standard"
-        if (runner==MOBILE_RUNNER and read_config(V19/"Assert-WUDV16Readiness.ps1")[1]==
-                "b08b5a23dff48a8944d018bc189632f47d530c298b0cd01f0c080bb3ca011fc1" and
-                read_config(V19/"PackageHashes.json")[1]=="01e1a3cab04500d5b9b1b20f164fe963ce3047184c9218720e586e857657ca22"):
+        if runner in MOBILE_PACKAGES and MOBILE_PACKAGES[runner]==(
+                read_config(V19/"Assert-WUDV16Readiness.ps1")[1],read_config(V19/"PackageHashes.json")[1]):
             return "Mobile identity check"
     except READ_ERRORS:
         pass

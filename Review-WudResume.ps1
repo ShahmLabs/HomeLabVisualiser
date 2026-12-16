@@ -1,6 +1,6 @@
 #requires -Version 7.5
 [CmdletBinding()]
-param([string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
+param([switch]$RefreshMobilePins, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
     [ValidatePattern('^[A-F0-9]{64}\z', Options='None')][string]$Rollback)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -21,6 +21,12 @@ $holds = [ordered]@{
     $stop = '883E6FC6D1F00E84D63708EA1D9979B8948CB5E6CAEC69E8D5F30D4823D38969'
     $drain = 'B861430CF66058D3F95139B4CBC1D7959F0F8ED12C83256653813BF07AC3BF20'
 }
+if ($RefreshMobilePins) {
+    $holds.Clear()
+    $before[$runner] = 'B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27'
+    $before[$check] = 'B08B5A23DFF48A8944D018BC189632F47D530C298B0CD01F0C080BB3CA011FC1'
+    $before[$manifest] = '01E1A3CAB04500D5B9B1B20F164FE963CE3047184C9218720E586E857657CA22'
+}
 $policy = '04F67D5B3816554257E254FB779B58C4C1BF88E3299283FB02EA81CC2F7453C4'
 function Assert-FileHash($path,$expected) {
     if ((Get-Item -LiteralPath $path -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint) -or
@@ -32,6 +38,7 @@ function Get-TextHash([string]$text) {
 $source = if ($Rollback) { "$root\Recovery-$Rollback" } else { $v19 }
 function Assert-Prerequisites {
     Assert-FileHash "$root\update-policy.json" $policy
+    if ($RefreshMobilePins) { return }
     Assert-FileHash "$hevc\BackgroundTasks\HEVC-Unattended-Coordinator.xml" 'A3F00CAEF092FD43303C8408E0F1CF44FAFF4C349CEE2153BC582872C8E1A21A'
     Assert-FileHash "$hevc\Invoke-Media-HEVC-Unattended.ps1" '5CE9EF6E1A86A235D25AA60A6205BC601F893D49CF4D24B329C34378F39E801F'
     Assert-FileHash "$hevc\Invoke-HEVC-Staging-Retention.ps1" 'E634BD0D5B7DD644D0F8206E511DFD3968426ABEDE83BC09958B9CE9CF04F1B0'
@@ -96,6 +103,18 @@ function Test-ReviewedMobileHost($task) {
 }
 '@
 $predicate = $predicate.Replace("`r",'')
+if ($RefreshMobilePins) {
+    $previous = $predicate
+    $predicate = $predicate.Replace('06C7C559DA7D2CB6831ED489B672F1AD4B71A9646522B291E6880CF760F0F358','4D5FCD1835AE305E1CA0C1F48977FA4A75C0B49373DB76BB461F136EFB87BB81').
+        Replace('E4A50EA935F92A3B9BC6B60639435B372E052830172EB266D4FC01AB14160C39','480A05B30577E0A997C64444E9E5376D890E11BF631586B3364A1ADBABEDF4BD').
+        Replace('2D871F2DBDE8DC3A53D27B0872877EFAF064D44E2B8294EB47AE41BF1C748612','45DF7B9B72F76E139EA63E95551B47489446B75C3C27DECE64BAFF393FD61AE1').
+        Replace('3101D8BB918A49A8AC289334FBB77134F10294BF2227266CF4D37AAA2DDE56C5','79BF470885DA2BA274AA5064AC5FCF43B82DF19C73A68E51885F4B64111447B6')
+    $files = [regex]::Matches($predicate,"'([^']+)' = '([A-F0-9]{64})'")
+    if ($files.Count -ne 6) { throw 'Incomplete AWAC identity' }
+    foreach ($file in $files) {
+        Assert-FileHash ("C:\Program Files\AWAC\" + $file.Groups[1].Value) $file.Groups[2].Value
+    }
+}
 $next = @{}
 $after = [ordered]@{}
 Assert-FileHash "$source\$manifest" $before[$manifest]
@@ -103,12 +122,17 @@ $next[$manifest] = [IO.File]::ReadAllText("$source\$manifest")
 foreach ($name in @($runner,$check)) {
     Assert-FileHash "$source\$name" $before[$name]
     $body = [IO.File]::ReadAllText("$source\$name")
-    $anchor = '$maintenance = '
-    $match = '$_.TaskName -match '
-    foreach ($token in @($anchor,$match)) {
-        if ([regex]::Matches($body,[regex]::Escape($token)).Count -ne 1) { throw 'Unexpected WUD structure' }
+    if ($RefreshMobilePins) {
+        if (!$body.Contains($previous)) { throw 'Unexpected Mobile check' }
+        $next[$name] = $body.Replace($previous,$predicate)
+    } else {
+        $anchor = '$maintenance = '
+        $match = '$_.TaskName -match '
+        foreach ($token in @($anchor,$match)) {
+            if ([regex]::Matches($body,[regex]::Escape($token)).Count -ne 1) { throw 'Unexpected WUD structure' }
+        }
+        $next[$name] = $body.Replace($anchor,$predicate + [char]10 + $anchor).Replace($match,'-not (Test-ReviewedMobileHost $_) -and ' + $match)
     }
-    $next[$name] = $body.Replace($anchor,$predicate + [char]10 + $anchor).Replace($match,'-not (Test-ReviewedMobileHost $_) -and ' + $match)
     $null = [scriptblock]::Create($next[$name])
     $after[$name] = Get-TextHash $next[$name]
     $next[$manifest] = $next[$manifest].Replace($before[$name],$after[$name])
@@ -119,18 +143,28 @@ foreach ($name in @($runner,$check)) {
     if ($pins[$name] -cne $after[$name]) { throw 'Invalid proposed package' }
 }
 . ([scriptblock]::Create($predicate))
-$mobile = Get-ScheduledTask -TaskName 'AWAC-Mobile-Web' -TaskPath '\'
-if (!(Test-ReviewedMobileHost $mobile)) { throw 'Mobile or controller identity not verified' }
+if ($Approve -and !$Rollback) {
+    $now = [datetimeoffset]::UtcNow.ToOffset([TimeSpan]::FromHours(3))
+    if ($now.Hour -in @(3,4,5,15,16,17) -or ($now.Hour -in @(2,14) -and $now.Minute -ge 50)) {
+        throw 'Outside the WUD readiness window. No files changed.'
+    }
+}
+if (!$RefreshMobilePins -or $Approve) {
+    $mobile = Get-ScheduledTask -TaskName 'AWAC-Mobile-Web' -TaskPath '\'
+    if (!(Test-ReviewedMobileHost $mobile)) { throw 'Mobile or controller identity not verified' }
+}
 $mobile = [pscustomobject]@{TaskName='AWAC-Mobile-Web';TaskPath='\';State='Queued'}
 if (Test-ReviewedMobileHost $mobile) { throw 'Queued task must block' }
 $plan = [ordered]@{operation='Resume HEVC and recognize reviewed AWAC Mobile host in WUD V19';hevc=$hevc;archive=$holds
     target=$v19;before=$before;after=$after;policy=$policy;script=(Get-FileHash -LiteralPath $PSCommandPath).Hash
     actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;expires=$Expires.ToUnixTimeSeconds()}
+if ($RefreshMobilePins) { $plan.operation = 'Refresh four AWAC identity hashes in both WUD V19 checks and update package hashes' }
 $forward = $plan
 if ($Rollback) {
     Assert-Reversal
     $plan = [ordered]@{operation='Restore HEVC holds and WUD V19';rollbackOf=$Rollback;hevc=$hevc;restore=$holds
         target=$v19;before=$after;after=$before;policy=$policy;script=$forward.script;actor=$forward.actor;expires=$forward.expires}
+    if ($RefreshMobilePins) { $plan.operation = 'Restore previous WUD V19 AWAC identity hashes' }
 }
 $id = Get-TextHash ($plan | ConvertTo-Json -Compress -Depth 4)
 $backup = "$root\Recovery-$id"
@@ -142,6 +176,7 @@ function Assert-Approval {
 function Restore-Originals($archive) {
     $failed = @()
     foreach ($name in @($drain,$stop,$runner,$check,$manifest)) {
+        if ($RefreshMobilePins -and $name -in $drain,$stop) { continue }
         try {
             $original = "$archive\$name.original"
             if (!$Rollback -and !(Test-Path -LiteralPath $original)) { continue }

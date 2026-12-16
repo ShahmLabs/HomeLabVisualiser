@@ -1653,7 +1653,8 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
             if current[key]=="Omitted" and checks.get(check) is False:
                 result["reconciliation"]["filePreview"] = dict(target=target,values={key:"Included"},recreate=False)
     if report.get("aliasEditable"):
-        result.update(readOnly=False,aliasEditable=True,fileActions=["Save local-ollama-cpu alias"])
+        result.update(readOnly=False,aliasEditable=True,aliasKey=report["aliasKey"],
+                      fileActions=["Save "+model["aliasChanges"][0]["alias"]+" alias"])
     if report.get("probeEditable"):
         result.update(readOnly=False,fileActions=["Save HTTP probe"])
     if report.get("savedReceipt") and model.get("probeSaved"):

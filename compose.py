@@ -1084,7 +1084,7 @@ def compare_project(row,item,values,cache=None):
         result["historical"] = historical_match(project,paths,service,base["services"][service],row[19])
     if aliases:
         result["aliasChanges"] = aliases
-        if cache is None and not values and not unresolved and (item["observed"] or cpu and result.get("historical")):
+        if cache is None and not changed and not unresolved and (item["observed"] or cpu and result.get("historical")):
             try:
                 result["aliasDraft"] = alias_draft(row,base,paths,aliases)
             except (*maintenance.READ_ERRORS,subprocess.SubprocessError):
@@ -1361,12 +1361,13 @@ def review(db,draft,docker):
                   imageProbe=model.pop("imageProbe",None),template=None if inspect else template,
                   links=links,linksCompared=links is not None and "requires" in model,
                   restrictions=["No verified deployment route. A tested rollback and separate approval are required."])
-    if target==CPU_TARGET and alias_export and model.get("historical") and row[5]=="healthy":
+    if (target==CPU_TARGET and alias_export and model.get("historical") and row[5]=="healthy"
+            and model["aliasChanges"]==[dict(network="local-ai-network",alias="local-ollama-cpu",side="Docker only")]):
         path = REVIEW_PROJECTS[row[6]]
         paths = [path,path.with_name("compose.health.yaml")]
         if (report["mappedFiles"]==list(map(str,paths)) and read_config(path)[1]==CPU_BASE
                 and read_config(paths[1])[1]==CPU_HEALTH):
-            report["aliasEditable"] = True
+            report.update(aliasEditable=True,aliasKey="cpuAlias")
     if target==POCKET_TARGET and model.get("probeSaved"):
         saved = db.execute("SELECT id,plan,outcome FROM control_changes WHERE target='config/pocketrisu' ORDER BY id DESC LIMIT 1").fetchone()
         if saved and saved[2]=="Verified":

@@ -4286,7 +4286,8 @@ partial class Dashboard {
                     write.Text="Deploy probe…"; write.Left=D(428); write.Width=D(146); write.Visible=true; Accent(write);
                 } else if(report.Yes("probeEditable") || report.Yes("aliasEditable")) {
                     copy.Text="Copy"; copy.Width=D(72);
-                    volume.Left=D(102); volume.Width=D(124);
+                    volume.Left=template.Left=D(102); volume.Width=template.Width=D(124);
+                    template.Text="Template";
                     save.Text="Export"; save.Left=D(234); save.Width=D(88);
                     recheck.Left=D(330); recheck.Width=D(104);
                     write.Text=report.Yes("aliasEditable")?"Save alias…":"Save probe…"; write.Left=D(442); write.Width=D(132); write.Visible=true; Accent(write);
@@ -4342,7 +4343,7 @@ partial class Dashboard {
             try {
                 object request=draft;
                 if(report.Yes("aliasEditable")) request=new {target=report.Str("target"),version=report.Get("version"),
-                    source=report.Str("source"),values=new {cpuAlias="Included"}};
+                    source=report.Str("source"),values=new Obj{{report.Str("aliasKey"),"Included"}}};
                 else if(report.Map("model").Yes("probeSaved") && report.ContainsKey("savedReceipt"))
                     request=new {target=report.Str("target"),savedReceipt=report.Get("savedReceipt"),recreate=true,values=new {httpProbe="Enabled"}};
                 else if(report.Yes("probeEditable")) request=new {target=report.Str("target"),version=report.Get("version"),

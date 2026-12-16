@@ -943,6 +943,12 @@ class Handler(BaseHTTPRequestHandler):
                     result = compose.review(db,request,PROBES["Docker"])
                     result["fileEditable"] = bool(result.get("override") and deployment.canonical_service(
                         result["target"],result["policy"],result["fileChain"]))
+                    if result.get("aliasDraft") and result["health"]=="healthy" and deployment.canonical_service(
+                            result["target"],result["policy"],result["fileChain"]):
+                        service = result["target"].split("/")[-1]
+                        if (service in deployment.FILE_ALIASES and result["model"]["aliasChanges"]==[
+                                dict(network="local-ai-network",alias="local-"+service,side="Docker only")]):
+                            result.update(aliasEditable=True,aliasKey=deployment.FILE_ALIASES[service][0])
                     if result["model"].get("aliasChanges"):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/check-save":

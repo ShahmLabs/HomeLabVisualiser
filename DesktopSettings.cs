@@ -336,7 +336,7 @@ partial class Dashboard {
     }
     static string AwacValue(string key,object v) {
         if(v==null) return "—";
-        if(key=="awacProfile") return (string)v=="rp"?"RP":(string)v=="rp-intel"?"RP · Intel":Sentence((string)v);
+        if(key=="awacProfile") return (string)v=="rp"?"RP":(string)v=="rp-intel"?"RP · Intel":(string)v=="large"?"27B":Sentence((string)v);
         if(v is Obj) {
             var placement=(Obj)v;
             string device=placement.Str("device").Replace("CUDA0","CUDA 0").Replace("Vulkan","Vulkan ").Trim();

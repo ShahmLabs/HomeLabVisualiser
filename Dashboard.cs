@@ -355,7 +355,7 @@ partial class Dashboard : Form {
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
                         case "track + export": case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
-                        case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "changing": case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
                         case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
                         case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
@@ -368,6 +368,7 @@ partial class Dashboard : Form {
                         case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
+                        case "memory hold": case "not resident": case "unexpected":
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
                         case "no sample": case "conflict": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;

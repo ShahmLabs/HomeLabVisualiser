@@ -948,7 +948,7 @@ class Handler(BaseHTTPRequestHandler):
                         service = result["target"].split("/")[-1]
                         if (service in deployment.FILE_ALIASES and result["model"]["aliasChanges"]==[
                                 dict(network="local-ai-network",alias="local-"+service,side="Docker only")]):
-                            result.update(aliasEditable=True,aliasKey=deployment.FILE_ALIASES[service][0])
+                            result["aliasKey"] = deployment.FILE_ALIASES[service][0]
                     if result["model"].get("aliasChanges"):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])
                 elif self.path == "/api/compose/check-save":

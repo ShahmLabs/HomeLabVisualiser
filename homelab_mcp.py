@@ -1652,7 +1652,7 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
                                             creationHashMatches=checks.get("Compose hash"))
             if current[key]=="Omitted" and checks.get(check) is False:
                 result["reconciliation"]["filePreview"] = dict(target=target,values={key:"Included"},recreate=False)
-    if report.get("aliasEditable"):
+    if report.get("aliasKey"):
         result.update(readOnly=False,aliasEditable=True,aliasKey=report["aliasKey"],
                       fileActions=["Save "+model["aliasChanges"][0]["alias"]+" alias"])
     if report.get("probeEditable"):

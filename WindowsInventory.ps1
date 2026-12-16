@@ -382,6 +382,12 @@ try {
     })
 } catch { $serviceLinks = $null }
 $watch = try { & (Join-Path $PSScriptRoot 'UpdateWatch.ps1') } catch { @{ mode='Unavailable' } }
+if ($watch.mode -notin 'Unavailable','Off') {
+    try {
+        $watch.approved = Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\HomelabVisualizer\UpdateWatch' -Name Approved
+        $watch.boot = ([DateTimeOffset]$os.LastBootUpTime).ToUnixTimeSeconds()
+    } catch { $watch.Remove('approved') }
+}
 try {
     $filter = @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'; Id=43,19,20}
     foreach ($record in Get-WinEvent -FilterHashtable $filter -MaxEvents 50) {

@@ -33,7 +33,7 @@ import probe
 import seerr
 import settings
 
-VERSION = 14
+VERSION = 15
 LOCK = threading.Lock()
 RUN_PROGRESS = {}
 
@@ -2168,6 +2168,19 @@ def photo_checks(snapshot,compare=False):
     return checks
 
 
+def watcher_boot(watch):
+    approved,boot,checked = (watch.get(key) for key in ("approved","boot","checked"))
+    if not all(type(t) is int and 0<t<=time.time() for t in (approved,boot,checked)):
+        return "Unknown","Missing or inconsistent watcher timestamps"
+    if watch.get("mode")!="Enabled" or watch.get("conflict") or watch.get("drift")!=[]:
+        return "Review","Check watcher status and Windows Update policy"
+    if boot<=approved:
+        return "Unknown","Waiting for a natural restart after watcher approval"
+    if checked<=boot or time.time()-checked>1800:
+        return "Review","No recent watcher check after boot"
+    return "Passed","Watcher checked after boot and all three policy values match"
+
+
 def ffmpeg_policy(task):
     """Check eligibility separately from the outcome of the last scheduled run."""
     root = Path.home()/"AppData/Local"
@@ -2259,7 +2272,13 @@ def run(db, root, snapshot, probes):
                                       fingerprint=fingerprint,observed=now)
         if status=="Passed":
             checks["launchers"] = dict(name="Windows shortcuts",source="Local",observed=time.time(),**launchers(root))
-        updates = snapshot.get("sources",{}).get("Windows",{}).get("nodes",{}).get("task:"+discovery.UPDATE_TASK)
+        windows = snapshot.get("sources",{}).get("Windows",{})
+        watch = windows.get("updateWatch",{})
+        if watch.get("mode") not in (None,"Off"):
+            status,detail = watcher_boot(watch)
+            checks["watcherBoot"] = dict(name="Update watcher after boot",source="Windows",observed=windows.get("observed"),
+                                         status=status,detail=detail)
+        updates = windows.get("nodes",{}).get("task:"+discovery.UPDATE_TASK)
         if updates:
             status,detail = ffmpeg_policy(updates)
             checks["ffmpeg"] = dict(name="FFmpeg update eligibility",source="Windows",observed=time.time(),
@@ -2434,6 +2453,8 @@ def report(db, root, snapshot):
         elif row["source"] != "Local" and (snapshot.get("collectorError") or source.get("pending") or
                 source.get("error") or not -5<=now-source.get("observed",0)<=freshness):
             row["invalid"] = "Collector unavailable"
+        elif uid=="watcherBoot" and watcher_boot(source.get("updateWatch",{}))!=(row["status"],row["detail"]):
+            row["invalid"] = "Watcher or boot evidence changed"
         elif row["source"]=="Backups" and current.get(uid,{}).get("fingerprint")!=row["fingerprint"]:
             row["invalid"] = "Backup pair changed"
         elif uid.startswith("backup:") and row["source"]=="Media" and "archiveStamp" in row and not media_archive_current(uid[7:],row):

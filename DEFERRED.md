@@ -1,5 +1,11 @@
 # Homelab Visualizer follow-up
 
+## 0.382.8 - December 16 acceptance status at 19:14 Amman
+
+- Portable upgrade from 9FF6805C83F3B7C2 to 4FECC5A0270D1161, rollback and re-upgrade passed. Each activation matched all 38 installed file hashes and the shortcut target. The production manifest stayed unchanged. The ZIP passed 80 checksums, 282 Python tests, 10 topology tests and the isolated update policy checks.
+- Windows logged four failed launches during shutdown at 18:45:17 and 18:45:22. Process creation records identified AWAC Desktop as the parent of both Python and NVIDIA commands. The current tray build uses NVML. The Python shutdown guard and idle WebUI memory task still await deployment. Verify the live tray version before restarting.
+- Docker came online at 18:54:14. Kuma received HTTP 502 during startup. AWAC began loading at 18:57:10 and restored residency at 18:58:24. The first inference push passed at 18:59:03 and the 19:13 check took 0.34 seconds. The coordinated AWAC launcher and WUD change passed locked readiness at 19:05. Measure the next cold start from Docker availability to the first successful API check and inference push. Check the shutdown event log for repeat popups.
+
 ## 0.382.7 · December 16 acceptance status at 18:21 Amman
 
 This section supersedes the older restart and maintenance notes below.

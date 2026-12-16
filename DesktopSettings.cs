@@ -992,7 +992,7 @@ partial class Dashboard {
         var f=Details("Windows PATH","Windows search path",ready?
             machine.Length+" machine entries   ·   "+user.Length+" user entries   ·   "+(report.Yes("matches")?"New session verified":"New session differs"):
             status=="Unavailable"?"Review requires plain, absolute paths in both Windows registry values.":"PATH changed during review. Reopen to refresh.",
-            ready?status:"Unavailable","Environment","Windows searches folders in order. Check for duplicate commands before moving a user entry. Open a new terminal after applying a change.");
+            ready?status:"Unavailable","Environment","Windows searches folders in order. Check for duplicate commands before moving a user entry. On Machine, choose Edit as admin and select Path under System variables. Changes apply to new processes.");
         var history=Command(f,"History",22,463,105); history.BringToFront();
         history.Click+=delegate { f.Close(); Navigate("History",ownerId:"user/PATH"); };
         if(!ready) return f;
@@ -1004,7 +1004,7 @@ partial class Dashboard {
         remove.Visible=canRemove; remove.Enabled=false; remove.BringToFront();
         var both=Command(f,"Review both…",448,463,132);
         both.Visible=combined; both.Enabled=missing.Length==1; both.BringToFront(); Accent(both);
-        Table userList=null;
+        Table userList=null,machineList=null;
         Action<int,bool,int,bool,string> reviewPath=async (position,duplicates,destination,existing,folder)=>{
             f.Enabled=false;
             try {
@@ -1030,6 +1030,7 @@ partial class Dashboard {
             bool review=scope=="Review";
             var list=DetailPage(f,Sentence(scope),review?"Entry":"Order","Folder","Finding");
             if(scope=="user") userList=list;
+            if(scope=="machine") machineList=list;
             list.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
             list.Columns[1].DefaultCellStyle.WrapMode=DataGridViewTriState.False;
             list.Columns[0].FillWeight=65; list.Columns[1].FillWeight=235;
@@ -1088,6 +1089,9 @@ partial class Dashboard {
         var destinationBox=new NumericUpDown {AccessibleName="Final user position",Minimum=1,Maximum=user.Length};
         destinationBox.SetBounds(D(382),D(467),D(66),D(30));
         f.Controls.AddRange(new Control[]{moveLabel,destinationBox});
+        var systemPath=Command(f,"Edit as admin…",408,463,172);
+        systemPath.BringToFront();
+        systemPath.Click+=delegate { if(OpenWindowsEnvironment(true)) f.Close(); };
         var move=Command(f,"Review move…",456,463,124);
         Accent(move);
         moveLabel.BringToFront(); destinationBox.BringToFront(); move.BringToFront();
@@ -1111,16 +1115,19 @@ partial class Dashboard {
             move.Enabled=false;
             note.Visible=tools.Visible;
             add.Visible=userList.Visible && report.Yes("matches") && !recovery && status!="Pending";
-            history.Visible=!tools.Visible && !add.Visible;
+            history.Visible=!tools.Visible && !machineList.Visible && !add.Visible;
             unlink.Visible=show && !missing.Contains(start);
             unlink.Enabled=destinationBox.Enabled;
             unlink.Text=unlink.Enabled?"Remove entry "+start+"…":"Remove folder…";
-            remove.Visible=!tools.Visible && canRemove && !unlink.Visible;
-            both.Visible=!tools.Visible && !show && combined;
-            if(preview!=null) preview.Visible=!tools.Visible && !show;
+            systemPath.Visible=machineList.Visible;
+            bool userActions=!tools.Visible && !machineList.Visible;
+            remove.Visible=userActions && canRemove && !unlink.Visible;
+            both.Visible=userActions && !show && combined;
+            if(preview!=null) preview.Visible=userActions && !show;
         };
         userList.SelectionChanged+=refreshMove;
         userList.VisibleChanged+=refreshMove;
+        machineList.VisibleChanged+=refreshMove;
         tools.VisibleChanged+=refreshMove;
         refreshMove(null,EventArgs.Empty);
         destinationBox.ValueChanged+=delegate { move.Enabled=destinationBox.Enabled && start!=destinationBox.Value; };
@@ -2023,17 +2030,23 @@ partial class Dashboard {
         }
     }
     void OpenWindowsEnvironment(Obj field) {
-        if(training || NativeEnvironmentAction(field)==null) return;
+        string action=NativeEnvironmentAction(field);
+        if(action!=null) OpenWindowsEnvironment(action=="Edit as admin");
+    }
+    bool OpenWindowsEnvironment(bool admin) {
+        if(training) return false;
         try {
             using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                 FileName=Path.Combine(Environment.SystemDirectory,"rundll32.exe"),
                 Arguments="\""+Path.Combine(Environment.SystemDirectory,"sysdm.cpl")+"\",EditEnvironmentVariables",
                 WorkingDirectory=Environment.SystemDirectory,UseShellExecute=true,
-                Verb=NativeEnvironmentAction(field)=="Edit as admin"?"runas":"open"
+                Verb=admin?"runas":"open"
             })) {}
             footer.Text="Refresh after saving in Windows. Changes apply to new processes.";
+            return true;
         } catch(System.ComponentModel.Win32Exception ex) {
             footer.Text=ex.NativeErrorCode==1223?"UAC canceled. Nothing changed.":"Windows could not open Environment Variables.";
+            return false;
         }
     }
     bool HasVariableSources(Obj field) {

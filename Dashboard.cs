@@ -134,6 +134,9 @@ partial class Dashboard : Form {
                 if(value=="linked directory" || value=="missing or linked path" || value=="analysis unavailable" ||
                    value=="over size limit" || value=="fingerprint only") return Amber;
             }
+            if(column=="Finding" && (value.StartsWith("copy of ") || value=="linked" || value=="not checked" || value=="not a folder")) return Amber;
+            if(column=="Folder" && value=="no confirmed match") return Hint;
+            if(column=="Skipped" && value.All(Char.IsDigit)) return value=="0"?Hint:Amber;
             if(column=="Relationship") {
                 if(value=="input candidate" || value=="possible use") return Amber;
                 if(value=="same env file") return Blue;

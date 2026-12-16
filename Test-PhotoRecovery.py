@@ -14,12 +14,13 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 
 import discovery
 import settings
 import verification
 
-RECOVERY = Path('F:/HomelabVisualizer-Recovery')
+RECOVERY = discovery.PHOTO_EXTERNAL / "Full"
 CHUNK = 4*1024**2
 
 APP_IMAGE = "sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719"
@@ -42,13 +43,14 @@ def docker(*args,data=None,timeout=90):
 
 def dump(folder):
     require(discovery.photo_policy()[1],"Backup disk identity changed")
-    dumps = []
-    for root in (discovery.PHOTO_EXTERNAL,discovery.PHOTO_LOCAL):
-        path,identity = discovery.photo_sql(root/folder.name)
-        dumps.append(verification.photo_dump_digest(root,folder.name,identity))
-    require(dumps[0]==dumps[1],"SQL pair differs")
-    data = (folder/"database/photoprism.sql").read_bytes()
-    require(hashlib.sha256(data).digest()==dumps[0],"SQL changed")
+    path,identity = discovery.photo_sql(folder)
+    checksum = path.with_suffix(".sql.sha256")
+    require(checksum.resolve(strict=True)==checksum and checksum.stat().st_size<=68,"Invalid SQL checksum file")
+    expected = checksum.read_text(encoding="ascii").strip().lower()
+    require(verification.photo_dump_digest(discovery.PHOTO_EXTERNAL,folder.name,identity).hex()==expected,
+            "SQL checksum mismatch")
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest()==expected,"SQL changed")
     return data
 
 
@@ -200,7 +202,7 @@ def media_chunks(stream,files,identity,*,sources=None):
 
 def recovery_disk():
     reply = subprocess.check_output([verification.PS,"-NoProfile","-NonInteractive","-File",
-                                    str(Path(__file__).with_name("Backup.ps1")),"-Targets"],timeout=20)
+                                    str(Path(__file__).with_name("Backup.ps1")),"-Targets","-PhotoRecovery"],timeout=20)
     disks = [d for d in json.loads(reply) if Path(d["folder"])==RECOVERY and d["dockerDisk"]!=d["disk"]
              and d["dockerDisk"] is not None]
     require(len(disks)==1 and RECOVERY.resolve(strict=True)==RECOVERY,"Private recovery disk unavailable")
@@ -238,13 +240,23 @@ def header(stream,parts=None):
         for offset in range(0,length,CHUNK):
             context = f"HV-Photo-Header-1/{index}/{length}/{offset}".encode()
             if parts:
-                block = crypt(data[offset:offset+CHUNK],context)
+                raw = data[offset:offset+CHUNK]
+                compressed = zlib.compress(raw)
+                block = crypt(compressed if len(compressed)<len(raw) else raw,context)
                 stream.write(len(block).to_bytes(4,"little"))
                 stream.write(block)
             else:
                 size = int.from_bytes(stream.read(4),"little")
                 require(0<size<=CHUNK+4096,"Invalid encrypted header")
-                output.extend(crypt(stream.read(size),context,True))
+                block = crypt(stream.read(size),context,True)
+                expected = min(CHUNK,length-offset)
+                # Legacy blocks are always full length. Only shorter blocks are compressed.
+                if len(block)<expected:
+                    decoder = zlib.decompressobj()
+                    block = decoder.decompress(block,expected+1)
+                    require(decoder.eof and not decoder.unused_data,"Invalid compressed recovery block")
+                require(len(block)==expected,"Invalid recovery block size")
+                output.extend(block)
         if not parts:
             require(len(output)==length,"Truncated recovery section")
             result.append(bytes(output))
@@ -423,7 +435,7 @@ def main():
     parser.add_argument("--retain",action="store_true",help="Review permanent retention of a verified copy")
     parser.add_argument("--restore",help="Rehearse from a retained auto-YYYYMMDD-HHMMSS.hvmedia file")
     parser.add_argument("--application",action="store_true",help="Start an isolated PhotoPrism from the new set")
-    parser.add_argument("--nightly",metavar="DISK_ID",help="Run the approved nightly three-copy rotation")
+    parser.add_argument("--nightly",metavar="DISK_ID",help="Keep the latest verified nightly archive")
     args = parser.parse_args()
     started = time.monotonic()
     if args.nightly is not None:
@@ -490,7 +502,7 @@ def main():
                 require(recovery_disk()["id"]==args.nightly and current.st_ino==verified.st_ino and
                         current.st_nlink==1 and current.st_size==verified.st_size and
                         current.st_mtime_ns==verified.st_mtime_ns and path.resolve()==path,"Staged archive changed")
-                publish_nightly(path,target,args.nightly,3)
+                publish_nightly(path,target,args.nightly,1)
                 print("Nightly verification and rotation seconds",round(time.monotonic()-started,1))
             if args.retain:
                 target = RECOVERY/(folder.name+".hvmedia")

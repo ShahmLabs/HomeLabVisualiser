@@ -467,7 +467,7 @@ def inventory(snap):
             if n["kind"]=="wsl":
                 rows[uid].update(fields(n,"version defaultDistribution defaultUid flavor osVersion diskStatus dataStatus"))
             if n["kind"]=="backup":
-                rows[uid].update(fields(n,"snapshotName location modified originals namedAt coverage sections keep rank peerCopy copyDisks sqlBytes integrity verifiedFiles verifiedLocalTime restoreTest sharedDrive"))
+                rows[uid].update(fields(n,"snapshotName location modified originals namedAt coverage sections keep rank copyDisks sqlBytes integrity verifiedFiles verifiedLocalTime restoreTest sharedDrive"))
             if n["kind"]=="volume":
                 rows[uid].update(fields(n,"driver scope consumers"))
                 rows[uid]["coverage"] = source.get("volumeCoverage","Mounts only")
@@ -1103,7 +1103,7 @@ def homelab_maintenance(run: bool=False, query: str="", offset: int=0, waits_onl
 
 @mcp.tool(annotations=LOCAL)
 def homelab_verify(run: bool=False, include_passed: bool=False, offset: int=0, component_id: str="", local_only: bool=False) -> dict[str,Any]:
-    """Get verification exceptions and counts. local_only includes all local installation, shortcut, database and settings results. Shortcut source cannot prove automatic logon. Pass a container, monitor, WSL, DNS, local PhotoPrism backup or proxy component_id to include its passes. Running WSL 2 guests report shared CPU count, usable memory and swap. Docker engine totals are compared only for Docker Desktop. Configured memory cap and reclamation policy remain unverified. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering, including SHA256 comparisons for up to three local and external PhotoPrism SQL pairs. Invalid results retain recordedStatus."""
+    """Get verification exceptions and counts. local_only includes all local installation, shortcut, database and settings results. Shortcut source cannot prove automatic logon. Pass a container, monitor, WSL, DNS, external PhotoPrism backup or proxy component_id to include its passes. Running WSL 2 guests report shared CPU count, usable memory and swap. Docker engine totals are compared only for Docker Desktop. Configured memory cap and reclamation policy remain unverified. DNS checks local wildcard answers and TTL in seconds over UDP and TCP. Proxy checks configured certificate names and dates only. Run refreshes the full report before filtering, including SHA256 comparisons for up to three PhotoPrism SQL dumps against the checksums on F:. Invalid results retain recordedStatus."""
     if local_only and component_id:
         raise ToolError("Choose local checks or one component.")
     report = api("verification",{"run":True} if run else None)
@@ -1181,16 +1181,23 @@ def run_backup(request):
 
 @mcp.tool(annotations=LOCAL)
 async def homelab_create_backup(ctx: Context) -> dict[str,Any]:
-    """Request operator confirmation to create and verify one encrypted local visualizer archive. Never overwrites files."""
-    listing = api("backups")
+    """Request confirmation to create and verify a new encrypted visualizer archive on F:. Never overwrites files."""
+    disks = api("backups",dict(action="disks"))["disks"]
+    if len(disks)!=1:
+        return dict(created=False,blocked="F: recovery folder unavailable")
+    disk = disks[0]["id"]
+    listing = backup_listing(disk)
     if listing["blocked"]:
         return dict(created=False,blocked=listing["blocked"],replaceCount=len(listing.get("replace",[])),
                     nextTool="homelab_preview_recovery_copy" if listing.get("replace") else "homelab_backups")
-    details = dict(destination="Homelab Visualizer data folder",encryption="Windows DPAPI for this user",
+    approval = api("backups",dict(action="plan",disk=disk))
+    if approval["plan"]["replace"]:
+        return dict(created=False,blocked="Review rotation first",nextTool="homelab_preview_recovery_copy")
+    details = dict(destination=listing["folder"],encryption="Windows DPAPI for this user",
                    archives=listing["count"],usedBytes=listing["size"],limits=listing["limits"]["values"])
-    if not await confirm(ctx,"Create and check one local inventory backup?",details):
+    if not await confirm(ctx,"Create and check one inventory backup on F:?",details):
         return dict(created=False)
-    return dict(run_backup(dict(action="create")),created=True)
+    return dict(run_backup(dict(action="store",disk=disk,**approval)),created=True)
 
 
 @mcp.tool(annotations=LOCAL)
@@ -1201,7 +1208,7 @@ def homelab_check_backup(name: str, disk: str="") -> dict[str,Any]:
 
 @mcp.tool(annotations=READ)
 def homelab_preview_recovery_copy(disk: str="") -> dict[str,Any]:
-    """Preview an encrypted backup on a recovery disk, or omit disk for local rotation at capacity. Review replace before homelab_apply. Only listed files are removed after verification. No preview writes."""
+    """Preview an encrypted backup using the F: recovery disk id. Review replace before homelab_apply. Only listed files are removed after verification. No preview writes."""
     return remember("recovery",api("backups",dict(action="plan",disk=disk)))
 
 

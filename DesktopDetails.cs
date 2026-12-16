@@ -627,7 +627,7 @@ partial class Dashboard {
                 if(node.Get("location")!=null) {
                     show("SQL dump",Capacity(node.Get("sqlBytes")));
                     show("Retention",node.Get("keep")==null?"Unknown":"Rank "+node.Str("rank")+"    ·    Keep newest "+node.Str("keep"));
-                    show(node.Str("location")=="Local"?"External copy":"Local copy",Fresh("Backups")?node.Str("peerCopy"):"Stale");
+                    show("SQL checksum",Fresh("Backups")?(node.Get("sqlSha256")!=null?"Recorded":"Missing"):"Stale");
                     if(node.Get("copyDisks")!=null && Fresh("Windows") && Fresh("Backups"))
                         show("Copy locations",node.Str("copyDisks")=="Same"?"Same reported disk":"Different reported disks");
                     if(node.Get("sharedDrive")!=null && Fresh("Windows") && Fresh("Docker") && Fresh("Backups"))

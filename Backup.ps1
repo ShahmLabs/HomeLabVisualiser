@@ -4,6 +4,7 @@ param(
     [Parameter(ParameterSetName='Check',Mandatory)]
     [Parameter(ParameterSetName='Restore',Mandatory)][string]$Path,
     [Parameter(ParameterSetName='Targets',Mandatory)][switch]$Targets,
+    [Parameter(ParameterSetName='Targets')][switch]$PhotoRecovery,
     [Parameter(ParameterSetName='Backup')][string]$RecoveryId,
     [Parameter(ParameterSetName='Backup')][switch]$Portable,
     [Parameter(ParameterSetName='Backup')][long]$MaxBytes = 129MB,
@@ -12,6 +13,9 @@ param(
     [Parameter(ParameterSetName='Restore',Mandatory)][string]$RestoreDirectory
 )
 $ErrorActionPreference = 'Stop'
+if ($PSCmdlet.ParameterSetName -eq 'Backup' -and !$RecoveryId -and !$Portable) {
+    throw 'Select the F: recovery disk before creating an archive.'
+}
 if ($Targets -or $RecoveryId) {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $acl = [Security.AccessControl.DirectorySecurity]::new()
@@ -44,7 +48,7 @@ if ($Targets -or $RecoveryId) {
     }
     $eligible = @()
     if ($source.UniqueId -and $source.BusType -in 'NVMe','SATA','SAS','ATA') {
-        foreach ($part in Get-Partition | Where-Object { $_.DriveLetter -match '^[A-Z]$' -and $_.DiskNumber -ne $source.Number }) {
+        foreach ($part in Get-Partition | Where-Object { $_.DriveLetter -eq 'F' -and $_.DiskNumber -ne $source.Number }) {
             $disk = $part | Get-Disk
             if (!$disk.UniqueId -or $disk.UniqueId -eq $source.UniqueId -or $disk.IsOffline -or $disk.IsReadOnly -or
                 $disk.BusType -notin 'NVMe','SATA','SAS','ATA' -or $part.IsReadOnly -or $part.IsOffline) { continue }
@@ -52,7 +56,13 @@ if ($Targets -or $RecoveryId) {
             if (!$volume.UniqueId -or $volume.DriveType -ne 'Fixed' -or $volume.FileSystem -ne 'NTFS' -or
                 $volume.HealthStatus -ne 'Healthy') { continue }
             $drive = "$($part.DriveLetter):"
-            $folder = "$drive\HomelabVisualizer-Recovery"
+            $folder = if ($PhotoRecovery) { "$drive\Backups\PhotoPrism\Full" } else { "$drive\Backups\HomelabVisualizer" }
+            $parent = [IO.DirectoryInfo]::new($folder).Parent
+            while ($parent -and $parent.Parent) {
+                if (!$parent.Exists -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint)) { break }
+                $parent = $parent.Parent
+            }
+            if ($parent.Parent) { continue }
             if ((Test-Path -LiteralPath $folder) -and !(Test-RecoveryDirectory $folder)) { continue }
             $identity = "$($source.UniqueId)|$($disk.UniqueId)|$($volume.UniqueId)|$folder|$sid"
             $eligible += @{

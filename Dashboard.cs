@@ -934,9 +934,10 @@ partial class Dashboard : Form {
         };
         primary.Click+=delegate {
             if(page=="Verification") LoadSection(true);
-            else if(page=="Backups" && (variableOwner!="" || extra.Items("replace").Length>0)) PreviewRecoveryCopy();
+            else if(page=="Backups" && variableOwner=="") SelectRecoveryDisk();
+            else if(page=="Backups" && extra.Items("replace").Length>0) PreviewRecoveryCopy();
             else if(page=="Backups" && extra.Get("suggestedLimits")!=null) PreviewBackupLimits();
-            else if(page=="Backups") Run("backups",new {action="create"});
+            else if(page=="Backups") PreviewRecoveryCopy();
             else if(page=="Environment" && !showOwners && Selected!=null) Inspect(Selected);
             else OpenRow();
         };
@@ -2352,7 +2353,7 @@ partial class Dashboard : Form {
             environment.Text=r!=null && Watched(r.id)?"Unwatch":"Watch";
         }
         if(page=="Backups") {
-            review.Visible=true; review.Text=variableOwner==""?"Other disk":"Data folder";
+            review.Visible=variableOwner!=""; review.Text="Data folder";
             environment.Visible=true; environment.Text="Limits";
             environment.Enabled=extra.ContainsKey("limits");
         }
@@ -2374,6 +2375,7 @@ partial class Dashboard : Form {
             page=="Windows" || page=="Startup"?"Edit":page=="Compose"?"Edit draft":page=="Media apps"?"Preferences":"Inspect";
         if(rotate) primary.Text="Review rotation";
         primary.Enabled=page=="Backups"?extra.ContainsKey("rows") && (rotate || increase || extra.Get("blocked")==null):r!=null || page=="Verification";
+        if(page=="Backups" && variableOwner=="") { primary.Text="Open F: backups"; primary.Enabled=!backupBusy; }
         if(page=="Verification" && verificationRun!=null && !verificationRun.IsCompleted) primary.Enabled=false;
         if(page=="Settings" && variableOwner=="latency" && r!=null && r.record.Str("access")=="Read only") primary.Enabled=false;
         if(page=="Startup" && r!=null) {

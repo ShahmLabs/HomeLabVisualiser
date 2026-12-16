@@ -34,14 +34,15 @@ class InventoryTests(unittest.TestCase):
         name = "auto-20261214-234506"
         receipt = discovery.photo_receipts(start+verified+end)[name]
         self.assertEqual(receipt["verifiedFiles"],4814)
-        nodes = {"backup:"+location:dict(receipt,snapshotName=name,location=location,sqlIdentity=[1,2,3000,4])
-                 for location in ("Local","External")}
+        node = dict(receipt,snapshotName=name,location="External",sqlIdentity=[1,2,3000,4],sqlSha256="ab"*32)
+        nodes = {"backup:External":node}
         snap = {"sources":{"Backups":{"nodes":nodes}}}
         with patch("discovery.photo_policy",return_value=({},True)), \
-             patch("verification.photo_dump_digest",side_effect=[b"a",b"b"]) as read:
-            self.assertEqual(verification.photo_checks(snap,True)["backup:Local"]["status"],"Failed")
-            del nodes["backup:External"]
-            self.assertEqual(verification.photo_checks(snap,True)["backup:Local"]["status"],"Unknown")
+             patch("verification.photo_dump_digest",side_effect=[bytes.fromhex("ab"*32),bytes(32)]) as read:
+            self.assertEqual(verification.photo_checks(snap,True)["backup:External"]["status"],"Passed")
+            self.assertEqual(verification.photo_checks(snap,True)["backup:External"]["status"],"Failed")
+            del node["sqlSha256"]
+            self.assertEqual(verification.photo_checks(snap,True)["backup:External"]["status"],"Unknown")
             self.assertEqual(read.call_count,2)
 
     def test_detached_volumes_require_agreement_with_stopped_container_mounts(self):
@@ -1857,14 +1858,12 @@ class InventoryTests(unittest.TestCase):
                     return
                 return verification.subprocess.CompletedProcess(command,0,json.dumps(dict(
                     sha256=hashlib.sha256(path.read_bytes()).hexdigest().upper(),marks=marks,startup=dict(status=status))))
-            with patch("verification.subprocess.run",side_effect=snapshot):
-                verification.backup(self.db,root,dict(action="verify",name=old.name))
-                space = verification.archive_capacity(self.db,root.parent,settings.read(self.db))
-                self.assertEqual(space["replaceCount"],1)
-                self.assertNotIn(old.name,str(space))
-                approval = verification.backup(self.db,root,dict(action="plan",disk=""))
+            disk = dict(id="A"*64,folder=str(root.parent),disk=1,sourceDisk=0)
+            with patch("verification.recovery_disks",return_value=[disk]), patch("verification.subprocess.run",side_effect=snapshot):
+                verification.backup(self.db,root,dict(action="verify",name=old.name,disk=disk["id"]))
+                approval = verification.backup(self.db,root,dict(action="plan",disk=disk["id"]))
                 self.assertEqual([r["name"] for r in approval["plan"]["replace"]],[old.name])
-                request = dict(action="store",disk="",**approval)
+                request = dict(action="store",disk=disk["id"],**approval)
                 status = "Review"
                 result = verification.backup(self.db,root,request)
                 self.assertFalse(result["rotationComplete"])

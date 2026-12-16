@@ -1091,17 +1091,15 @@ def update_report(modified, rows, reports=(), api=("Unavailable",{})):
 
 
 PHOTO_OWNER = Path("D:/Docker/Maintenance/PhotoPrismBackup")
-PHOTO_LOCAL = Path("D:/Docker/Backups/PhotoPrism")
 PHOTO_EXTERNAL = Path("F:/Backups/PhotoPrism")
 
 
 def photo_policy():
     try:
         config = json.loads(network.read_config(PHOTO_OWNER/"config.json")[0])
-        if Path(config["LocalRoot"])!=PHOTO_LOCAL or Path(config["ExternalRoot"])!=PHOTO_EXTERNAL:
+        if Path(config["ExternalRoot"])!=PHOTO_EXTERNAL:
             return {},False
-        keep = {k:config[k+"Retention"] for k in ("Local","External")
-                if type(config.get(k+"Retention")) is int and config[k+"Retention"]>0}
+        keep = {"External":config["ExternalRetention"]}
         volume = ctypes.create_unicode_buffer(64)
         kernel = ctypes.WinDLL("kernel32")
         matches = (kernel.GetDriveTypeW(PHOTO_EXTERNAL.anchor)==3 and
@@ -1132,7 +1130,7 @@ def photo_sql(path):
     return file,[info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns]
 
 
-def photo_copies(root,location,keep,receipts):
+def photo_copies(root,keep,receipts):
     if root.resolve(strict=True)!=root:
         raise ValueError("Unexpected backup root")
     candidates = list(itertools.islice(root.iterdir(),101))
@@ -1144,8 +1142,7 @@ def photo_copies(root,location,keep,receipts):
             continue
         sections = [name for name in ("database","storage","deployment")
                     if (path/name).is_dir() and (path/name).resolve()==path/name]
-        label = "PhotoPrism" if location=="Local" else "PhotoPrism external"
-        row = dict(name=label+" / "+path.name,path=str(path),snapshotName=path.name,location=location,
+        row = dict(name="PhotoPrism external / "+path.name,path=str(path),snapshotName=path.name,location="External",
                    sections=sections,modified=path.stat().st_mtime,state="Present",
                    integrity="Unknown",restoreTest="Unknown")
         if keep:
@@ -1157,9 +1154,14 @@ def photo_copies(root,location,keep,receipts):
         try:
             _,identity = photo_sql(path)
             row.update(sqlIdentity=identity,sqlBytes=identity[2])
+            checksum = path/"database"/"photoprism.sql.sha256"
+            if checksum.resolve(strict=True)==checksum and checksum.stat().st_size<=68:
+                value = checksum.read_text(encoding="ascii").strip().lower()
+                if re.fullmatch("[0-9a-f]{64}",value):
+                    row["sqlSha256"] = value
         except (OSError,ValueError):
             pass
-        if len(sections)!=3 or row.get("sqlBytes",0)<1024:
+        if len(sections)!=3 or row.get("sqlBytes",0)<1024 or not row.get("sqlSha256"):
             row["state"] = "Review"
         rows.append(row)
     return rows
@@ -1204,27 +1206,19 @@ def backups():
             receipts = photo_receipts(stream.read(131072).decode("utf8","replace").replace("\r\n","\n"))
     except (OSError,ValueError):
         receipts = {}
-    local = photo_copies(PHOTO_LOCAL,"Local",keep.get("Local"),receipts)
     external = []
     if matched:
         try:
-            external = photo_copies(PHOTO_EXTERNAL,"External",keep.get("External"),receipts)
+            external = photo_copies(PHOTO_EXTERNAL,keep.get("External"),receipts)
         except (OSError,ValueError):
             matched = False
-    for rows,other in ((local,external),(external,local)):
-        names = {r["snapshotName"] for r in other}
-        for row in rows:
-            row["peerCopy"] = ("Unavailable" if not matched else
-                               "Present" if row["snapshotName"] in names else "Missing")
-            if row["peerCopy"]!="Present" and row["state"]=="Present":
-                row["state"] = "Review"
     originals = []
     if matched:
         try:
             originals = originals_copies()
         except (OSError,ValueError):
             pass
-    return local+external+originals
+    return external+originals
 
 
 def tailscale():

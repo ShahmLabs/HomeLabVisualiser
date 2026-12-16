@@ -587,7 +587,6 @@ def correlate(sources):
     windows = sources.get("Windows", {})
     backups = sources.get("Backups", {})
     if not backups.get("error") and not windows.get("error"):
-        pairs = {}
         originals = {}
         if not docker.get("error"):
             for edge in docker.get("edges",[]):
@@ -617,10 +616,6 @@ def correlate(sources):
                         if origin==source:
                             backup["sharedDrive"] = "Same reported disk as the originals job source."
                     continue
-                if origin and backup.get("snapshotName"):
-                    peer = pairs.setdefault(backup["snapshotName"],(origin,backup))
-                    if peer[1] is not backup:
-                        peer[1]["copyDisks"] = backup["copyDisks"] = ("Same" if peer[0]==origin else "Different")
                 for cid, service in docker.get("nodes", {}).items():
                     if docker.get("error") or service["kind"] != "container" or service["name"] not in ("photoprism","photoprism-mariadb"):
                         continue

@@ -940,10 +940,10 @@ def backup(db,root,request):
         if create:
             if listing["blocked"] and not replace:
                 raise ValueError(listing["blocked"])
+            if not disk:
+                raise ValueError("Select the F: recovery disk to create a backup.")
             name = time.strftime("homelab-%Y%m%dT%H%M%SZ.dpapi",time.gmtime())
             if action in ("plan","store"):
-                if not disk and not replace:
-                    raise ValueError("No local rotation needed. Use Create backup.")
                 state = dict(disk=disk["id"] if disk else "",folder=listing["folder"],replace=replace,
                              revision=listing["limits"]["revision"],release=root.name,
                              count=listing["count"],size=listing["size"],settings=digest(settings.recovery_marks(db)))
@@ -2140,31 +2140,30 @@ def photo_checks(snapshot,compare=False):
     copies = {}
     for uid,node in source.get("nodes",{}).items():
         name = node.get("snapshotName","")
-        if re.fullmatch(r"auto-\d{8}-\d{6}",name):
-            copies.setdefault(name,{})[node["location"]] = (uid,node)
+        if node.get("location")=="External" and re.fullmatch(r"auto-\d{8}-\d{6}",name):
+            copies[name] = (uid,node)
     checks = {}
     if not copies or source.get("error") or source.get("pending"):
         return checks
     matched = compare and discovery.photo_policy()[1]
     for name in sorted(copies,reverse=True)[:3]:
-        pair = copies[name]
-        uid,_ = pair.get("Local") or pair["External"]
-        identities = [pair.get(key,(None,{}))[1].get("sqlIdentity") for key in ("Local","External")]
+        uid,node = copies[name]
+        identity = node.get("sqlIdentity")
+        expected = node.get("sqlSha256")
         row = checks[uid] = dict(name="PhotoPrism SQL · "+name[5:],source="Backups",status="Unknown",
-                                 observed=time.time(),fingerprint=digest(identities),
-                                 detail="Both SQL copies and a matching external volume are required")
-        if not matched or not all(identities):
+                                 observed=time.time(),fingerprint=digest([identity,expected]),
+                                 detail="The SQL checksum and matching external volume are required")
+        if not matched or not identity or not expected:
             continue
         try:
-            local = photo_dump_digest(discovery.PHOTO_LOCAL,name,identities[0])
-            external = photo_dump_digest(discovery.PHOTO_EXTERNAL,name,identities[1])
+            external = photo_dump_digest(discovery.PHOTO_EXTERNAL,name,identity)
         except (OSError,ValueError):
             row["detail"] = "Dump unavailable, changed or outside 1 KiB to 64 MiB"
             continue
-        if local==external:
-            row.update(status="Passed",detail="Local and external SQL match by SHA256 · Restore untested")
+        if external.hex()==expected:
+            row.update(status="Passed",detail="SQL matches saved SHA256 · Restore untested")
         else:
-            row.update(status="Failed",detail="Local and external SQL differ · Check the backup job")
+            row.update(status="Failed",detail="SQL checksum mismatch · Check the backup job")
     return checks
 
 
@@ -2439,7 +2438,7 @@ def service_assessments(snapshot,checks):
                 continue
             node = backups["nodes"].get(edge["a"],{})
             check = checks.get(edge["a"],{})
-            if (node.get("location")=="Local" and node.get("rank")==1 and
+            if (node.get("location")=="External" and node.get("rank")==1 and
                     check.get("source")=="Backups" and not check.get("invalid")):
                 services[edge["b"]]["sqlPair"] = dict(snapshotName=node.get("snapshotName"),
                     **{k:check[k] for k in ("status","observed","detail")})

@@ -257,8 +257,8 @@ async def check(entry):
             assert not tools["homelab_create_backup"].inputSchema["properties"]
             count = len(prompts)
             backup = await call("create_backup")
-            assert not backup["created"] and backup.get("blocked")==archives["blocked"]
-            assert len(prompts)==count+(0 if archives["blocked"] else 1)
+            assert not backup["created"]
+            assert len(prompts)==count+(0 if backup.get("blocked") else 1)
             assert (await call("backups"))["count"]==archives["count"]
             disks = (await call("recovery_disks"))["disks"]
             if disks:

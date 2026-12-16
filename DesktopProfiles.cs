@@ -152,7 +152,9 @@ partial class Dashboard {
                         text=ReadEnvironmentFile(picker.FileName);
                     }
                     table.Enabled=checkFile.Enabled=save.Enabled=false;
-                    var result=await RunLocalModule(new {action="inputs",uid,text,links=links.Where(link=>link.Str("uid")==uid).ToArray()});
+                    Obj result;
+                    using(var progress=new BusyLine(status,"Checking Compose inputs…",status.Height))
+                        result=await RunLocalModule(new {action="inputs",uid,text,links=links.Where(link=>link.Str("uid")==uid).ToArray()});
                     if(!f.Visible) return;
                     if(result.ContainsKey("error")) { status.Text=result.Str("error"); return; }
                     if(sender==save) {
@@ -445,7 +447,9 @@ partial class Dashboard {
                         string text;
                         try { text=ReadEnvironmentFile(picker.FileName); }
                         catch(InvalidDataException) { summary.Text="Choose a file no larger than 256 KiB."; return; }
-                        var result=await RunLocalModule(new {action="environment",text,keys=node.Items("environment"),
+                        Obj result;
+                        using(var progress=new BusyLine(summary,"Comparing environment values…",summary.Height))
+                            result=await RunLocalModule(new {action="environment",text,keys=node.Items("environment"),
                             emptyKeys=node.Items("emptyKeys"),observed,choices=Sources.Map("Docker").Map("choices")});
                         if(!f.Visible) return;
                         if(result.ContainsKey("error")) { summary.ForeColor=Amber; summary.Text=result.Str("error"); return; }

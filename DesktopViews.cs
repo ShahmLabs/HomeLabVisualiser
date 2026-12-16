@@ -240,7 +240,7 @@ partial class Dashboard {
                 SendMessage(query.Handle,0x1501,(IntPtr)1,"Find a component, note, variable, setting or view");
                 render(); query.Focus();
                 try {
-                    var notes=(await Api("notes")).Map("notes");
+                    var notes=(await PopupRead(info,"Reading operator notes…","notes")).Map("notes");
                     if(!f.Visible) return;
                     foreach(var p in notes) {
                         string id=p.Key;
@@ -251,7 +251,7 @@ partial class Dashboard {
                         add(2,label,nodes.ContainsKey(id)?"Operator note":"Note · Missing component",
                             "notes "+note.Str("text")+" "+String.Join(" ",MapLabels.Select(key=>note.Str(key))),()=>OpenNote(id,label));
                     }
-                    var saved=await Api("views");
+                    var saved=await PopupRead(info,"Reading saved views…","views");
                     if(!f.Visible) return;
                     foreach(var view in saved.Rows("views")) {
                         string title=view.Str("name");

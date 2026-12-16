@@ -556,9 +556,15 @@ partial class Dashboard : Form {
             b.SetBounds(D(x),D(y),D(width),D(35)); f.Controls.Add(b); return b;
         };
         var options=new Dictionary<string,CheckBox>();
-        Action<string,string,int,int,bool> add=(key,text,x,y,invert)=>{
+        var tips=new ToolTip {ShowAlways=true,AutoPopDelay=10000};
+        f.Disposed+=delegate { tips.Dispose(); };
+        Action<Control,string> describe=(control,hint)=>{
+            control.AccessibleDescription=hint;
+            tips.SetToolTip(control,hint);
+        };
+        Action<string,string,int,int,bool,string> add=(key,text,x,y,invert,hint)=>{
             var c=new CheckBox {Text=text,ForeColor=Ink,Checked=display.Yes(key)!=invert,Tag=invert};
-            c.SetBounds(D(x),D(y),D(271),D(33)); options[key]=c; f.Controls.Add(c);
+            c.SetBounds(D(x),D(y),D(271),D(33)); options[key]=c; f.Controls.Add(c); describe(c,hint);
         };
         var mapTitle=Caption("Topology",Section,Ink);
         var chartsTitle=Caption("Charts",Section,Ink);
@@ -567,22 +573,22 @@ partial class Dashboard : Form {
         var note=Caption("",Small,Hint);
         note.SetBounds(D(22),D(181),D(545),D(44));
         f.Controls.AddRange(new Control[]{mapTitle,chartsTitle,note});
-        add("accelerate","Use hardware acceleration",22,48,false);
-        add("focusOnly","Hide unrelated links on focus",300,48,false);
-        add("hideArrows","Show arrowheads",22,81,true);
-        add("hideRatios","Show relationship ratios",300,81,true);
-        add("spread","Start with all nodes expanded",22,114,false);
-        add("hideCounts","Show group counts",300,114,true);
-        add("hideMinimap","Show minimap when zoomed",22,147,true);
-        add("mapHealth","Color nodes by health",300,147,false);
-        add("expandOverview","Expand Overview charts",22,269,false);
-        add("expandContainers","Expand Containers charts",300,269,false);
-        add("hidePower","Show power readings",22,302,true);
-        add("hideTemps","Show temperature readings",300,302,true);
-        add("hideDisks","Show disk activity",22,335,true);
-        add("hideNetwork","Show host network activity",300,335,true);
-        add("showLatency","Show monitor latency graph",22,368,false);
-        add("hidePeaks","Show chart peaks",300,368,true);
+        add("accelerate","Use hardware acceleration",22,48,false,"Use the GPU for topology when available. Turn off to use software rendering.");
+        add("focusOnly","Hide unrelated links on focus",300,48,false,"Keep only links to the selected node visible.");
+        add("hideArrows","Show arrowheads",22,81,true,"Show which way each connection points.");
+        add("hideRatios","Show relationship ratios",300,81,true,"Show whether each end represents one or many resources.");
+        add("spread","Start with all nodes expanded",22,114,false,"Open the map with individual resources instead of groups.");
+        add("hideCounts","Show group counts",300,114,true,"Show the number of resources in each group.");
+        add("hideMinimap","Show minimap when zoomed",22,147,true,"Use the small map to locate the visible area.");
+        add("mapHealth","Color nodes by health",300,147,false,"Use health colors to identify resources that need attention.");
+        add("expandOverview","Expand Overview charts",22,269,false,"Open Overview with extra host readings visible.");
+        add("expandContainers","Expand Containers charts",300,269,false,"Show extra Windows host readings alongside container charts.");
+        add("hidePower","Show power readings",22,302,true,"Include available power measurements in watts.");
+        add("hideTemps","Show temperature readings",300,302,true,"Include temperature charts when sensors report readings.");
+        add("hideDisks","Show disk activity",22,335,true,"Include read and write rates for each drive.");
+        add("hideNetwork","Show host network activity",300,335,true,"Plot downloads and uploads together.");
+        add("showLatency","Show monitor latency graph",22,368,false,"Show response times alongside the 24-hour status history.");
+        add("hidePeaks","Show chart peaks",300,368,true,"Show maximum values for the displayed time range.");
         Action explain=()=>note.Text=!options["accelerate"].Checked?"Software rendering. Uses no dedicated GPU surface.":
             graphFallback || SystemInformation.TerminalServerSession || System.Windows.Media.RenderCapability.Tier==0?
             "Hardware rendering unavailable. The map will use software.":
@@ -597,6 +603,13 @@ partial class Dashboard : Form {
         var monitor=command("Monitoring",131,475,144);
         var ai=command("Local AI",285,475,109);
         var admin=command("Admin session",404,475,162);
+        describe(defaults,"Preview the original display settings. Choose Save to keep them.");
+        describe(cancel,"Undo unsaved changes to these options.");
+        describe(save,"Apply these display settings to your Windows profile.");
+        describe(notice,"Choose which incidents trigger desktop notifications.");
+        describe(monitor,"Open monitoring intervals in Configuration.");
+        describe(ai,"Open assistant settings in Configuration.");
+        describe(admin,"Check, start or end a restricted administrator session.");
         if(training) {
             options["expandOverview"].Click+=delegate { if(lessonStep==0) TourAction(); };
             save.Click+=delegate { if(lessonStep==1) TourAction(); };

@@ -604,7 +604,9 @@ partial class Dashboard {
         f.Disposed+=delegate { timer.Dispose(); };
         Func<Task> check=async delegate {
             try {
-                var state=await Api("startup",null,true);
+                Obj state;
+                using(var progress=new BusyLine(status,"Checking administrator access…",status.Height))
+                    state=await Api("startup",null,true);
                 if(f.IsDisposed || !f.Visible) return;
                 bool online=state.Yes("broker");
                 if(schedules && online && state.Str("sessionMode")!="single") {
@@ -649,7 +651,7 @@ partial class Dashboard {
                 status.Text="Waiting for Windows approval…"; status.Refresh();
                 RequestBroker(broker,false);
                 status.Text="Waiting for the broker…"; detail.Text="";
-                await Task.Delay(1500);
+                using(var progress=new BusyLine(status,"Waiting for the broker…",status.Height)) await Task.Delay(1500);
                 if(!f.IsDisposed && f.Visible) await check();
             } catch(System.ComponentModel.Win32Exception ex) {
                 start.Enabled=true; status.Text="Admin session offline";
@@ -661,6 +663,7 @@ partial class Dashboard {
             try {
                 string broker=ReviewedBroker();
                 if(!SessionBroker(broker)) return;
+                using(var progress=new BusyLine(status,"Ending administrator access…",status.Height))
                 using(var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
                     FileName=PowerShellPath,UseShellExecute=false,CreateNoWindow=true,
                     Arguments="-NoLogo -NoProfile -File \""+broker+"\" -EndSession"
@@ -1136,7 +1139,7 @@ partial class Dashboard {
             if(target=="compose/standalone-migration/photoprism")
                 file.DropDownItems.Add("Thumbnail sizes…",null,async delegate {
                     try {
-                        var settings=(await Api("registry")).Map("editors").Map("options/standalone-migration/photoprism");
+                        var settings=(await PopupRead(details.Controls["Context"]??(Control)footer,"Reading PhotoPrism settings…","registry")).Map("editors").Map("options/standalone-migration/photoprism");
                         if(details.IsDisposed) return;
                         if(settings.Str("uid")!=uid) { footer.Text="Refresh PhotoPrism and check access to options.yml."; return; }
                         if(details!=this) details.Close();
@@ -3179,7 +3182,7 @@ partial class Dashboard {
                 if(!form.Enabled || selected!=index) return;
                 var old=status.Text;
                 try {
-                    var issue=await Api("deploy/syntax",new {text,kind=index==2?"inputs":"compose"});
+                    var issue=await PopupRead(status,"Checking syntax…","deploy/syntax",new {text,kind=index==2?"inputs":"compose"});
                     if(form.IsDisposed || !form.Enabled || selected!=index || box.Text!=text || status.Text!=old) return;
                     if(issue.ContainsKey("error")) {
                         status.ForeColor=Amber;
@@ -4634,7 +4637,7 @@ partial class Dashboard {
                         var broker=ReviewedBroker();
                         if(!SessionBroker(broker) || broker!=installed) return;
                         RequestBroker(broker,true);
-                        await Task.Delay(1500);
+                        using(var progress=new BusyLine(rollback,"Waiting for the broker…",rollback.Height)) await Task.Delay(1500);
                         if(!review.IsDisposed) review.DialogResult=DialogResult.Retry;
                     } catch(System.ComponentModel.Win32Exception ex) {
                         rollback.Text=ex.NativeErrorCode==1223?"UAC canceled. Nothing changed.":"Windows could not start the broker.";

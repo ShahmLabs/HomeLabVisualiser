@@ -1369,11 +1369,17 @@ partial class Dashboard {
             } else if(page=="Verification") {
                 if(n.ContainsKey("invalid")) show("Recheck",n.Str("invalid"));
                 show("Recorded result",n.Str("status"));
+                Action showEvidence=delegate {
+                    if(String.IsNullOrWhiteSpace(n.Str("detail")) || n.Str("detail")=="—") return;
+                    int index=summary.Rows.Add("Evidence",n.Str("detail"));
+                    var style=summary.Rows[index].Cells[1].Style;
+                    style.ForeColor=style.SelectionForeColor=Table.ValueColor("Status",state);
+                };
                 if(row.id.StartsWith("wsl:")) action("WSL settings",136,()=>Navigate("Settings",ownerId:"wsl"));
                 if(n.Map("guest").Count>0) {
                     var guest=n.Map("guest");
                     var saved=guest.Map("configured");
-                    show("Evidence",n.Str("detail"));
+                    showEvidence();
                     show("Guest boot",When(guest.Get("boot")));
                     if(guest.ContainsKey("kernel")) show("Kernel",guest.Str("kernel"));
                     if(guest.ContainsKey("loadAverage")) {
@@ -1401,7 +1407,7 @@ partial class Dashboard {
                     show("Valid from",When(n.Get("validFrom")));
                     show("Expires",When(n.Get("expires")));
                     show("Scope","Configured certificate only. Trust and the live TLS connection are untested.");
-                } else show("Evidence",n.Str("detail"));
+                } else showEvidence();
                 if(id=="launchers") {
                     show("Collector mode",n.Str("launchMode","Unknown"));
                     show("Shortcut source",n.Str("shortcutSource","Unknown"));
@@ -1487,7 +1493,7 @@ partial class Dashboard {
                     if(n.ContainsKey("editGuidance")) show("Editing",n.Str("editGuidance"));
                     if(container) {
                         var declaration=n.Rows("declarations").FirstOrDefault(d=>d.Str("rank")=="Highest observed");
-                        if(declaration!=null) show("Highest observed",declaration.Str("scope")+"    ·    "+declaration.Str("path"));
+                        if(declaration!=null) show("Highest observed",VariableSource(declaration.Str("scope"))+"    ·    "+declaration.Str("path"));
                         var uses=extra.Rows("inputs").Where(link=>link.Str("uid")==n.Str("uid") && link.Str("rank")=="Highest observed").ToArray();
                         foreach(var link in uses.Where(link=>link.Str("key")==n.Str("key")))
                             show("Input",link.Str("input")+"    ·    "+link.Str("rule")+"\nProject .env    "+link.Str("candidate"));
@@ -1618,7 +1624,7 @@ partial class Dashboard {
                     files.Columns[0].FillWeight=210;
                     files.BaseFile=index=>Convert.ToString(files.Rows[index].Cells[0].Value);
                     foreach(var d in n.Rows("declarations"))
-                        files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+d.Str("scope"),Declaration(d));
+                        files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+VariableSource(d.Str("scope")),Declaration(d));
                     if(env) VariableUsage(f,n);
                 }
                 var origin=DetailPage(f,"Source");
@@ -1632,7 +1638,7 @@ partial class Dashboard {
                 if(!env) foreach(string key in new[]{"stored","effective","desired","default"})
                     if(n.ContainsKey(key)) Fact(origin,Sentence(key),n.Str("adapter")=="ram" || n.Str("adapter")=="latency" || n.Str("adapter")=="awac"?SettingValue(n,key):Val(n.Get(key)));
                 if(n.Str("adapter")=="awac") Fact(origin,"Model digest",n.Str("modelDigest"));
-                if(n.Get("source")!=null) Fact(origin,"Source",Val(n.Get("source")));
+                if(n.Get("source")!=null) Fact(origin,"Source",env?VariableSource(n.Str("source")):Val(n.Get("source")));
                 Fact(origin,"Runtime",n.Str("runtimeSource")); Fact(origin,"Registry",n.Str("path"));
                 if(n.Str("adapter")=="windows") Fact(origin,"Purpose",n.Str("label"));
                 foreach(string key in new[]{"machine","user","process","precedence"})
@@ -1779,7 +1785,8 @@ partial class Dashboard {
                     }
                     Fact(traffic,"Handshake",sockets.Str("SynSent","0")+" SYN sent    ·    "+sockets.Str("SynReceived","0")+" SYN received");
                     Fact(traffic,"Close wait",sockets.Str("CloseWait","0"));
-                    Fact(traffic,"Bindings",sockets.Str("Listen","0")+" TCP listeners    ·    "+sockets.Str("UDP","0")+" UDP bindings");
+                    Fact(traffic,"Bindings",sockets.Str("Listen","0")+(sockets.Num("Listen")==1?" TCP listener":" TCP listeners")+
+                        "    ·    "+sockets.Str("UDP","0")+(sockets.Num("UDP")==1?" UDP binding":" UDP bindings"));
                     Fact(traffic,"Local peers",kind=="service"?"Inspect the hosting process for matched peers.":
                         "See Connections for matching local endpoints. Client direction and request contents are unknown.");
                 }

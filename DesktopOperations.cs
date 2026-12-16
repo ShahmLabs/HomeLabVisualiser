@@ -459,6 +459,8 @@ partial class Dashboard {
             string enabled=trigger.Get("enabled")==null?"Unknown":trigger.Yes("enabled")?"Enabled":"Disabled";
             string start=DateLabel(trigger.Str("start"),true),repeat=TaskDuration(trigger.Str("repeat"));
             Fact(schedule,kind,enabled+(start=="—"?"":"   ·   from "+start)+(repeat=="—"?"":"   ·   every "+repeat));
+            var style=schedule.Rows[schedule.Rows.Count-1].Cells[1].Style;
+            style.ForeColor=style.SelectionForeColor=Table.ValueColor("Enabled",enabled);
         }
         if(task.Items("schedule").Length==0) Fact(schedule,"Triggers","None reported");
         string overlap=task.Str("overlap");

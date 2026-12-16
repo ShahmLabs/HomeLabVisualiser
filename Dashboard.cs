@@ -98,10 +98,29 @@ partial class Dashboard : Form {
             if(value=="—" || value=="not applicable") return Hint;
             if(value=="" || value.Length>160) return Color.Empty;
             if(column=="Relationship") {
+                if(value=="input candidate" || value=="possible use") return Amber;
+                if(value=="same env file") return Blue;
                 if(value.StartsWith("←")) return Blue;
                 if(value.StartsWith("→")) return Sea;
                 if(value.StartsWith("↔")) return Amber;
             }
+            if(column=="Priority" && value.Contains("\n")) {
+                string rank=value.Split('\n')[0].Trim();
+                if(rank=="highest observed") return Sea;
+                if(rank=="candidate") return Amber;
+                if(rank=="overridden") return Hint;
+            }
+            if(column=="Job source and copy") return value=="different reported disks"?Sea:Amber;
+            if(column=="Originals scope") return value=="root matches"?Sea:Amber;
+            if(column=="Shortcut source") return value=="dashboard link" || value=="startup link"?Blue:Amber;
+            if(column=="Collector mode") return value=="unknown"?Amber:Blue;
+            if(column=="Task definitions") return Blue;
+            if(column=="UDP" || column=="TCP") {
+                if(value.StartsWith("address matches ")) return Sea;
+                if(value.StartsWith("different address ") || value=="no verified answer") return Amber;
+            }
+            if(column.EndsWith(" endpoint",StringComparison.Ordinal)) return ValueColor("Status",value.Split('·')[0]);
+            if(column=="Default" && (value=="on" || value=="off")) return ValueColor("Enabled",value);
             if(column=="Running" || column=="Readiness" || column=="Passed / total") {
                 string[] counts=value.Split('/');
                 int passed,total;
@@ -137,10 +156,15 @@ partial class Dashboard : Form {
                     return value=="unknown"?Hint:Blue;
                 case "default in": case "default out":
                     return value=="block"?Blue:value=="allow"?Sea:Hint;
-                case "scope": case "source": case "owner / scope": case "basis": case "evidence": case "collector":
+                case "scope": case "source": case "owner / scope": case "basis": case "evidence": case "collector": case "endpoint evidence":
                     if(value.EndsWith("· stale") || value.StartsWith("wud wait in ")) return Amber;
                     if(value.StartsWith("no probe") || value.StartsWith("no docker health probe")) return Amber;
                     switch(value) {
+                        case "candidate": case "partial": return Amber;
+                        case "overridden": return Hint;
+                        case "highest observed": case "catalog and residency apis responded": return Sea;
+                        case "docker and deployment map": case "docker and image defaults": case "docker inspect":
+                        case "awac telemetry": case "ollama gateway": case "interpolation candidate": return Blue;
                         case "observed": case "0 unresolved attempts": case "kuma heartbeat · up": case "docker probe · healthy":
                         case "http responder online": case "no issues reported": case "read access at check": return Sea;
                         case "busy task": case "auto updates off": case "source pending": case "no matching policy": return Amber;
@@ -159,7 +183,7 @@ partial class Dashboard : Form {
                         default: return Color.Empty;
                     }
                     break;
-                case "binding": case "trigger": case "run level": case "recorded result": case "restart policy": case "recovery":
+                case "hostname": case "binding": case "trigger": case "run level": case "recorded result": case "restart policy": case "recovery":
                 case "privileged mode": case "windows disk health": case "color vision accessibility":
                 case "event": case "change": case "analysis": case "policy": case "saved file": case "startup": case "review":
                 case "docker health": case "settings": case "db startup": case "firewall": case "backup": case "config": case "integrity": case "connection": case "local access":
@@ -879,6 +903,8 @@ partial class Dashboard : Form {
         };
         grid.CellFormatting+=delegate(object s,DataGridViewCellFormattingEventArgs e) {
             var value=Convert.ToString(e.Value).ToLowerInvariant();
+            if(page=="Verification" && e.ColumnIndex==3 && e.RowIndex>=0 && e.RowIndex<visible.Count)
+                e.CellStyle.ForeColor=e.CellStyle.SelectionForeColor=Table.ValueColor("Status",visible[e.RowIndex].cells[2]);
             if(page=="Overview" && e.ColumnIndex==2 && e.RowIndex>=0 && e.RowIndex<visible.Count && visible[e.RowIndex].reports>1)
                 e.Value+="  ·  "+visible[e.RowIndex].reports+" reports";
             if(page=="Media apps" && e.ColumnIndex==4 && value!="—")

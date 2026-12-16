@@ -76,6 +76,9 @@ partial class Dashboard {
         if(controls.All(a=>a=="Draft")) return "Stage "+controls.Length+(controls.Length==1?" key":" keys");
         return controls.Distinct().Count()==1?controls[0]:controls.Length+" controls";
     }
+    static string VariableSource(string source) {
+        return source=="environment"?"Compose":source=="env_file"?"Env file":source=="interpolation candidate"?"Interpolation candidate":source;
+    }
     static string SourceStatus(string status) {
         return status=="Outside allowed roots"?"Outside scan folders":status;
     }
@@ -175,7 +178,7 @@ partial class Dashboard {
                 if(image && status=="Differs") status=source=="Saved stack"?"Differs from stack":"Differs from file";
                 string declared=mapped && n.ContainsKey("mapStatus")?
                     (n.Str("mapped")=="No declaration"?"—":SettingValue(n,"mapped")):SettingValue(n,"declared");
-                Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):source=="environment"?"Compose":source=="env_file"?"Env file":source,
+                Row(id,n,key,EnvironmentOwner(n),image?SettingValue(n,"imageDefault"):VariableSource(source),
                     declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status,
                     n.ContainsKey("applicationOverride")?"App · "+n.Map("applicationOverride").Str("stored")+" px":
                     IsWindowsPath(n)?"Review PATH":n.ContainsKey("savedReceipt")?"Deploy saved":n.ContainsKey("fileValue")?"Edit file":

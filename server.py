@@ -1086,13 +1086,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def open_window():
+def open_window(background=False):
+    if background and ROOT.parent!=Path(os.environ["LOCALAPPDATA"])/"HomelabVisualizer":
+        return
     desktop = ROOT/"HomelabVisualizer.exe"
     if not desktop.is_file():
         raise RuntimeError("Run Build-Desktop.ps1 first or use --background for collection only")
     if DATA == ROOT.parent and verification.installed(ROOT)[0] != "Passed":
         raise RuntimeError("Unable to verify installed application files")
-    subprocess.Popen([desktop],cwd=ROOT,close_fds=True)
+    subprocess.Popen([desktop,"--tray"] if background else [desktop],cwd=ROOT,close_fds=True)
 
 
 def launch():
@@ -1110,8 +1112,7 @@ def launch():
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            if not background:
-                open_window()
+            open_window(background)
             return
         session.unlink(missing_ok=True)
         serve(session, background)
@@ -1136,8 +1137,7 @@ def serve(session, background):
             draft = session.with_suffix(".new")
             draft.write_text(json.dumps(dict(port=server.server_port, protected=control.protect_token(TOKEN), pid=os.getpid())))
             draft.replace(session)
-            if not background:
-                open_window()
+            open_window(background)
             server.serve_forever()
         except KeyboardInterrupt:
             pass

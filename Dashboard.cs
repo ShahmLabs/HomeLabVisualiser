@@ -352,7 +352,7 @@ partial class Dashboard : Form {
         views = ActionButton("Views"), inputs=ActionButton("Inputs"), alerts=ActionButton("Alerts off"), impact=ActionButton("Impact"),
         searchPath=ActionButton("PATH"), serviceAlerts=ActionButton("Bulk alerts"), editFile=ActionButton("Edit file"),
         testProbe=ActionButton("Test probe");
-    readonly NotifyIcon tray=new NotifyIcon { Text="Homelab Visualizer" };
+    NotifyIcon tray;
     AlertSession notifications=new AlertSession();
     double nextResume;
     string initialIncident;
@@ -414,7 +414,8 @@ partial class Dashboard : Form {
     int D(int n) { return (int)Math.Round(n*scale); }
 
     [STAThread]
-    static void Main() {
+    static void Main(string[] args) {
+        bool trayOnly=args.Contains("--tray");
         using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent()) {
             var user=new System.Security.Principal.WindowsPrincipal(identity);
             if(user.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) {
@@ -429,11 +430,11 @@ partial class Dashboard : Form {
         bool first;
         string suffix = BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(Root))).Substring(0,20);
         using (var wake = new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabWindow-"+suffix,out first)) {
-            if (!first) { wake.Set(); return; }
+            if (!first) { if(!trayOnly) wake.Set(); return; }
             string dataId=BitConverter.ToString(SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(DataFolder.ToUpperInvariant()))).Replace("-","").Substring(0,24).ToLowerInvariant();
             using (var updated=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabData-"+dataId))
             using (var idleExit=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\HomelabIdleExit-"+System.Diagnostics.Process.GetCurrentProcess().Id))
-            using (var session = new DesktopSession())
+            using (var session = new DesktopSession(trayOnly))
             using (var sync = new WindowsFormsSynchronizationContext()) {
                 var listener=ThreadPool.RegisterWaitForSingleObject(wake,delegate {
                     sync.Post(delegate { session.Open(null); },null);
@@ -456,7 +457,9 @@ partial class Dashboard : Form {
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         AlertSession background;
         CollectorClient feed;
-        public DesktopSession() : base(new Dashboard()) {
+        public DesktopSession(bool trayOnly) {
+            if(trayOnly) background=new AlertSession();
+            else MainForm=new Dashboard { tray=icon };
             menu.Items.Add("Open dashboard",null,delegate { Open(null); });
             menu.Items.Add("Incidents",null,delegate { Open(""); });
             var mute=menu.Items.Add("Mute for one hour");
@@ -466,11 +469,15 @@ partial class Dashboard : Form {
             };
             mute.Click+=delegate { if(background!=null) background.mutes[""]=background.Until("")>Now?Now:Now+3600; };
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit dashboard",null,delegate { if(background!=null) ExitThread(); });
+            menu.Items.Add("Exit dashboard",null,delegate {
+                if(MainForm!=null) MainForm.Close();
+                if(MainForm==null) ExitThread();
+            });
             icon.ContextMenuStrip=menu;
             icon.MouseClick+=delegate(object sender,MouseEventArgs e) { if(e.Button==MouseButtons.Left) Open(null); };
-            icon.BalloonTipShown+=delegate { if(background!=null) background.shown++; };
-            icon.BalloonTipClicked+=delegate { if(background!=null) Open(background.notifiedIncident); };
+            icon.BalloonTipShown+=delegate { (background??((Dashboard)MainForm).notifications).shown++; };
+            icon.BalloonTipClicked+=delegate { Open((background??((Dashboard)MainForm).notifications).notifiedIncident); };
+            icon.Visible=true;
             poll.Tick+=delegate { Check(); };
         }
         protected override void OnMainFormClosed(object sender,EventArgs e) {
@@ -491,7 +498,7 @@ partial class Dashboard : Form {
         public void DataChanged() {
             var window=MainForm as Dashboard;
             if(window!=null && !window.IsDisposed) {
-                if(window.WindowState!=FormWindowState.Minimized || window.tray.Visible) window.Reload(false);
+                if(window.WindowState!=FormWindowState.Minimized || window.notifications.scope!="") window.Reload(false);
             } else if(feed!=null && poll.Enabled) Check();
         }
         async void Check() {
@@ -516,16 +523,16 @@ partial class Dashboard : Form {
             if(MainForm!=null) {
                 if(MainForm.WindowState==FormWindowState.Minimized) MainForm.WindowState=FormWindowState.Normal;
                 MainForm.Activate();
+                if(incident!=null && MainForm.Enabled) ((Dashboard)MainForm).Navigate("Incidents",selectId:incident);
                 return;
             }
             if(background==null) return;
             poll.Stop();
             if(feed!=null) { feed.Dispose(); feed=null; }
-            icon.Visible=false;
-            var window=new Dashboard { notifications=background,initialIncident=incident };
+            icon.Text="Homelab Visualizer";
+            var window=new Dashboard { tray=icon,notifications=background,initialIncident=incident };
             background=null;
             MainForm=window;
-            window.tray.Visible=window.notifications.scope!="";
             window.Show();
             window.Activate();
         }
@@ -736,15 +743,6 @@ partial class Dashboard : Form {
         serviceAlerts.Click+=delegate { using(var sheet=AlertGroupSheet(false,true)) sheet.ShowDialog(this); };
         impact.Click+=delegate { if(Selected!=null) Impact(Selected.id); };
         ownerList.Click+=delegate { if(page=="History") Navigate("History"); else FilterVariables(""); };
-        tray.Icon=Icon;
-        Action<string> showLog=delegate(string selection) {
-            if(!Enabled) return;
-            if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
-            Activate(); Navigate("Incidents",selectId:selection);
-        };
-        tray.BalloonTipShown+=delegate { notifications.shown++; };
-        tray.BalloonTipClicked+=delegate { showLog(notifications.notifiedIncident); };
-        tray.DoubleClick+=delegate { showLog(""); };
         views.Click+=delegate { ViewPicker(); };
         inputs.Click+=delegate {
             if(page=="Compose") { using(var editor=DeploymentSheet()) editor.ShowDialog(this); return; }
@@ -995,14 +993,14 @@ partial class Dashboard : Form {
         Shown+=delegate {
             SendMessage(search.Handle,0x1501,(IntPtr)1,"Filter  ·  Ctrl+F");
             if(training) return;
-            if(tray.Visible) AlertLabel();
+            if(notifications.scope!="") AlertLabel();
             Navigate(initialIncident==null?"Overview":"Incidents",selectId:initialIncident??"");
             timer.Start();
             OfferTour();
         };
         timer.Tick+=delegate {
             if(nextResume>0 && Now>=nextResume) AlertLabel();
-            if(WindowState!=FormWindowState.Minimized || tray.Visible) Reload(false);
+            if(WindowState!=FormWindowState.Minimized || notifications.scope!="") Reload(false);
         };
         Resize+=delegate {
             bool restore=timer.Interval==15000 && WindowState!=FormWindowState.Minimized;
@@ -1011,7 +1009,7 @@ partial class Dashboard : Form {
         };
         FormClosed+=delegate(object s,FormClosedEventArgs e) {
             keepOnClose=e.CloseReason==CloseReason.UserClosing;
-            StopSensors(); tray.Dispose(); timer.Dispose(); connection.Dispose();
+            StopSensors(); timer.Dispose(); connection.Dispose();
         };
         KeyDown+=delegate(object s,KeyEventArgs e) {
             if(tourHost!=null) return;
@@ -1462,14 +1460,14 @@ partial class Dashboard : Form {
             option.Click+=delegate {
                 if(training || scope==notifications.scope) return;
                 notifications=new AlertSession {scope=scope,quietMinutes=notifications.quietMinutes,keep=scope!="" && notifications.keep};
-                tray.Visible=scope!=""; AlertLabel(); Notify(tray,notifications,snapshot);
+                AlertLabel(); Notify(tray,notifications,snapshot);
             };
             if(scope=="" || scope=="All") menu.Items.Add(option);
             else sources.DropDownItems.Add(option);
         }
         menu.Items.Add(sources);
         menu.Items.Add(new ToolStripSeparator());
-        var keep=new ToolStripMenuItem("Keep alerts in tray on close") { Checked=notifications.keep,Enabled=tray.Visible };
+        var keep=new ToolStripMenuItem("Keep alerts in tray on close") { Checked=notifications.keep,Enabled=notifications.scope!="" };
         keep.Click+=delegate { notifications.keep=!notifications.keep; };
         menu.Items.Add(keep);
         var cooldown=new ToolStripMenuItem("Cooldown   "+notifications.quietMinutes+" min");
@@ -1505,7 +1503,7 @@ partial class Dashboard : Form {
             menu.Items.Add(resume);
         }
         var mute=menu.Items.Add(notifications.Until("")>Now?"End global mute":"Mute all for 1 hour");
-        mute.Enabled=training || tray.Visible;
+        mute.Enabled=training || notifications.scope!="";
         mute.Click+=delegate {
             notifications.mutes[""]=notifications.Until("")>Now?Now:Now+3600;
             AlertLabel();
@@ -1516,7 +1514,7 @@ partial class Dashboard : Form {
             return menu;
         }
         var test=menu.Items.Add("Test notification");
-        test.Enabled=tray.Visible && notifications.Until("")<=Now;
+        test.Enabled=notifications.scope!="" && notifications.Until("")<=Now;
         test.Click+=delegate { notifications.Send(tray,"","Test notification. Click to open Incidents.",true); };
         if(notifications.requested>0) {
             menu.Items.Add(new ToolStripSeparator());
@@ -1525,7 +1523,7 @@ partial class Dashboard : Form {
         return menu;
     }
     static void Notify(NotifyIcon tray,AlertSession notifications,Obj data) {
-        if(!tray.Visible) return;
+        if(notifications.scope=="" || tray==null) return;
         var changes=notifications.Changes(data,Now);
         if(changes.Count>0) {
             var lines=changes.GroupBy(i=>i.Str("source")+(i.Get("ended")!=null?" recovered":" open")).Select(g=>g.Key+" · "+g.Count());
@@ -1555,7 +1553,7 @@ partial class Dashboard : Form {
         bool fetching=true;
         var progress=force || snapshot.Count==0?BeginRead(snapshot.Count==0?"Loading local inventory…":"Refreshing "+PageName(page)+"…"):null;
         try {
-            bool compact=!force && WindowState==FormWindowState.Minimized && tray.Visible;
+            bool compact=!force && WindowState==FormWindowState.Minimized && notifications.scope!="";
             var timer=System.Diagnostics.Stopwatch.StartNew();
             var data=await Api(compact?"alerts":"topology",null,force);
             fetching=false;

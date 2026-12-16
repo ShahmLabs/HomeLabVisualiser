@@ -11,8 +11,21 @@ for ($part=$path; $part; $part=[IO.Path]::GetDirectoryName($part)) {
 $file = [IO.File]::OpenRead($path)
 try {
     if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($file)) -cne $expected) { exit 2 }
-    [void][Reflection.Assembly]::LoadFrom($path)
-    $computer = [LibreHardwareMonitor.Hardware.Computer]::new()
+    # FanControl needs AccessControl 11 while PowerShell 7.6 already uses version 10.
+    $context = [Runtime.Loader.AssemblyLoadContext]::new('CpuSensors')
+    $dependencies = @{
+        'System.Threading.AccessControl.dll'='77B68DAB3BDFC59F897C4CBBDDAE7C5103E341F6683CD75DEA99655B7C1CF961'
+        'Mono.Posix.NETStandard.dll'='BE0215D90462ADBAE5F03D6E5C3A969C9842A866B013DF7A395769C5C352FA7E'
+    }
+    foreach ($entry in $dependencies.GetEnumerator()) {
+        $dll = [IO.Path]::Combine([IO.Path]::GetDirectoryName($path),$entry.Key)
+        if ([IO.File]::GetAttributes($dll) -band [IO.FileAttributes]::ReparsePoint) { exit 2 }
+        $bytes = [IO.File]::ReadAllBytes($dll)
+        if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $entry.Value) { exit 2 }
+        [void]$context.LoadFromStream([IO.MemoryStream]::new($bytes))
+    }
+    $library = $context.LoadFromAssemblyPath($path)
+    $computer = $library.CreateInstance('LibreHardwareMonitor.Hardware.Computer')
     $computer.IsCpuEnabled = $true
     $computer.Open()
     $cpus = @($computer.Hardware.Where({$_.HardwareType -eq 'Cpu'}))

@@ -171,6 +171,12 @@ def environment(snapshot, index, managed=None):
                 missing.append(name)
 
     docker = sources.get("Docker",{})
+    aio = any(e["relation"]=="publishes" and e["b"]=="port:[127.0.0.1]:8080/tcp"
+              and e.get("internal")=="8080/tcp"
+              and docker["nodes"][e["a"]]["name"]=="nextcloud-aio-mastercontainer"
+              and docker["nodes"][e["a"]].get("state")=="running"
+              and docker["nodes"][e["a"]].get("tag","").startswith("ghcr.io/nextcloud-releases/all-in-one:")
+              for e in docker.get("edges",[]))
     images = {e["a"]:e["b"][6:] for e in docker.get("edges",[])
               if e["relation"]=="uses image" and re.fullmatch(r"image:sha256:[0-9a-f]{64}",e["b"])}
     ollama_ids = tuple(sorted({images[uid] for uid,key in ollama if uid in images and "Docker" not in missing}))
@@ -332,6 +338,9 @@ def environment(snapshot, index, managed=None):
             if row["access"]=="Read only":
                 if status=="Stale":
                     reason = "Refresh Docker before checking the owner and its editable settings."
+                elif aio and node["name"].startswith("nextcloud-aio-"):
+                    row["aioConsole"] = True
+                    reason = "Use Nextcloud AIO for supported settings. AIO generates the container environment."
                 elif gaps:
                     reason = "Deployment sources are incomplete. Check the missing files with the stack owner."
                 elif status=="Candidate" or "inputs" in row:

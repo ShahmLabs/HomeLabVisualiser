@@ -1593,6 +1593,7 @@ partial class Dashboard {
                 }
                 if(env && IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
                 else if(env && NativeEnvironmentAction(n)!=null) action(NativeEnvironmentAction(n),158,()=>OpenWindowsEnvironment(n));
+                else if(env && n.Yes("aioConsole")) action("AIO console",135,OpenAioConsole);
                 else if(env && HasVariableSources(n)) action("Source files",135,()=>ShowEnvironmentSources(n.Str("uid")));
                 else if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));
                 else if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)

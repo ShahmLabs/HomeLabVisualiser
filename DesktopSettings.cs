@@ -59,6 +59,7 @@ partial class Dashboard {
         }
     }
     static string SettingAccess(Obj n) {
+        if(n.Yes("aioConsole")) return "AIO console";
         if(n.ContainsKey("connectionAction")) return n.Str("connectionAction");
         if(n.ContainsKey("savedReceipt")) return "Deploy saved";
         if(n.Str("adapter")=="config" && n.Yes("canRecreate")) return "File + deploy";
@@ -105,8 +106,10 @@ partial class Dashboard {
                     }
                 }
                 if(first.ContainsKey("stack")) owner["managedService"]=first;
+                if(first.Yes("aioConsole")) owner["aioConsole"]=true;
                 Row(group.Key,owner,EnvironmentOwner(first),
-                    group.Count().ToString(),compared.ToString(),owner.ContainsKey("managedService")?"Service settings":OwnerAccess(group),reason==""?"—":reason);
+                    group.Count().ToString(),compared.ToString(),owner.ContainsKey("managedService")?"Service settings":
+                    owner.Yes("aioConsole")?"AIO console":OwnerAccess(group),reason==""?"—":reason);
             }
         } else if(CompareWindows) {
             Columns("Windows scopes","Variable","Owner","Machine","User","New session","Probe","Source","Collector");
@@ -1987,7 +1990,14 @@ partial class Dashboard {
         return field.Str("access","Read only")=="Read only" && field.ContainsKey("uid") &&
             extra.Rows("files").Any(file=>file.Str("uid")==field.Str("uid"));
     }
+    void OpenAioConsole() {
+        if(training || disconnected || !Fresh("Docker")) { footer.Text="Refresh Docker before opening Nextcloud AIO."; return; }
+        try {
+            using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://127.0.0.1:8080/"){UseShellExecute=true})) {}
+        } catch(System.ComponentModel.Win32Exception) { footer.Text="Could not open Nextcloud AIO in the default browser."; }
+    }
     void OpenAccess(Entry entry) {
+        if(page=="Environment" && entry.record.Yes("aioConsole")) { OpenAioConsole(); return; }
         if(page=="Environment" && NativeEnvironmentAction(entry.record)!=null) OpenWindowsEnvironment(entry.record);
         else if(entry.record.ContainsKey("applicationOverride")) {
             var settings=extra.Map("editors").Map("options/standalone-migration/photoprism");

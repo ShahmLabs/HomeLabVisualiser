@@ -189,7 +189,7 @@ partial class Dashboard : Form {
                         case "scan started":
                         case "time trigger": case "user launch": case "action started": case "action finished":
                         case "powershell ast": case "python ast": case "vbscript paths": case "editable": case "preview": case "edit draft":
-                        case "source files": case "optional file absent":
+                        case "aio console": case "source files": case "optional file absent":
                         case "edit as admin": case "edit in windows": case "edit defaults":
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
@@ -931,6 +931,7 @@ partial class Dashboard : Form {
             if(showOwners && e.RowIndex>=0 && e.ColumnIndex==3) {
                 var owner=visible[e.RowIndex];
                 if(owner.record.ContainsKey("managedService")) ManageStack(owner.id,owner.record.Map("managedService"));
+                else if(owner.record.Yes("aioConsole")) OpenAioConsole();
                 else FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
                 return;
             }
@@ -996,6 +997,7 @@ partial class Dashboard : Form {
             else if(showOwners) FilterVariables("",true);
             else if(CompareWindows && row!=null && row.record.Str("access")=="Remove empty") PreviewEmptyOverride(row.record);
             else if(page=="Environment" && row!=null && NativeEnvironmentAction(row.record)!=null) OpenWindowsEnvironment(row.record);
+            else if(page=="Environment" && row!=null && row.record.Yes("aioConsole")) OpenAioConsole();
             else if(page=="Environment" && row!=null && HasVariableSources(row.record)) ShowEnvironmentSources(row.record.Str("uid"));
             else if(page=="Environment") OpenRow();
             else if(page=="Compose" && row!=null) {
@@ -1793,7 +1795,7 @@ partial class Dashboard : Form {
             string textFilter=term;
             if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
                 query=query.Where(r=>r.record.Str("access","Read only")!="Read only" || r.record.ContainsKey("connectionAction") ||
-                    page=="Environment" && NativeEnvironmentAction(r.record)!=null);
+                    page=="Environment" && (NativeEnvironmentAction(r.record)!=null || r.record.Yes("aioConsole")));
                 textFilter=term.Substring(7);
             }
             var tokens=textFilter.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
@@ -2556,6 +2558,7 @@ partial class Dashboard : Form {
             else if(!showOwners && r!=null && NativeEnvironmentAction(r.record)!=null) {
                 environment.Visible=true; environment.Text=NativeEnvironmentAction(r.record);
             }
+            else if(!showOwners && r!=null && r.record.Yes("aioConsole")) { environment.Visible=true; environment.Text="AIO console"; }
             else if(!showOwners && r!=null && HasVariableSources(r.record)) environment.Text="Source files";
             else if(!showOwners && access=="Read only") environment.Visible=false;
             environment.Enabled=environment.Visible;

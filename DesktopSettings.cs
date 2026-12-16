@@ -3867,6 +3867,7 @@ partial class Dashboard {
                 lines.Add("Aliases    ·    "+String.Join(", ",model.Rows("aliasChanges").Select(a=>a.Str("alias")+" ("+a.Str("side")+")")));
             if(history.Count!=0) lines.Insert(Math.Min(lines.Count,1),"Earlier hash match    ·    "+EarlierFields(history));
             if(lines.Count==0) lines.Add("All "+checks.Count+" model checks match.");
+            if(model.ContainsKey("memoryDefault")) lines.Add(model.Str("memoryDefault"));
             if(model.ContainsKey("projectInput")) lines.Add(ProjectInputResult(model));
             string status=item.Str("recoveryEvidence");
             if(item.ContainsKey("database")) lines.Add("Archived database    ·    "+item.Str("database")+"    ·    App startup untested");
@@ -4167,6 +4168,7 @@ partial class Dashboard {
                     show("Docker creation","Earlier memory settings reproduce the hash using Docker's file list. Current limits match.");
                 if(history.Count>0 && report.Str("fileChain")=="External override")
                     show("Creation hash","Earlier name and network settings reproduce the Docker hash. The original override remains unchecked.");
+                if(model.ContainsKey("memoryDefault")) show("Memory limits",model.Str("memoryDefault"));
                 if(model.ContainsKey("projectInput")) show("Project input",ProjectInputResult(model));
                 if(appConfig.Count>0) {
                     if(!prefs.Columns.Contains("PhotoPrism")) prefs.Columns.Add("PhotoPrism","PhotoPrism");

@@ -1415,6 +1415,23 @@ class ComposeOverrides(unittest.TestCase):
             self.assertIn("--no-interpolate",call.args[0])
             self.assertIn("--no-env-resolution",call.args[0])
 
+    def test_implicit_swap_needs_matching_hash_and_docker_default(self):
+        self.row[6] = "whispersubs-worker"
+        self.row.extend(["a"*64,2**31,2**32,"no"])
+        path = compose.ROOTS[0]/self.row[6]/"compose.yaml"
+        item = dict(owner=dict(files=[str(path)]),observed={})
+        spec = dict(image="tag",container_name="web",mem_limit="2g",environment={"TZ":"UTC","TOKEN":"masked"})
+        base = dict(services=dict(web=spec))
+        def review():
+            return compose.compare_project(self.row,item,{},cache={(path,):(base,{"web":"a"*64},0)})
+        result = review()
+        self.assertIs(result["checks"]["Memory limits"],True)
+        self.assertIn("4096 MiB",result["memoryDefault"])
+        self.row[19] = "b"*64
+        self.assertIsNone(review()["checks"]["Memory limits"])
+        self.row[19],self.row[21] = "a"*64,2**33
+        self.assertIsNone(review()["checks"]["Memory limits"])
+
     def test_webui_project_input_is_only_used_for_a_bounded_hash_check(self):
         path = compose.ROOTS[0]/"open-webui"/"compose.yaml"
         def check(**kwargs):

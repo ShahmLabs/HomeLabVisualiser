@@ -1191,7 +1191,11 @@ def compare_project(row,item,values,cache=None):
         notes.append("Environment references were left unresolved. The Compose hash cannot be verified.")
     if checks["Memory limits"] is None:
         combined = "unlimited" if row[21]==-1 else f"{row[21]/2**20:g} MiB"
-        notes.append(f"RAM matches. Docker reports {combined} for RAM and swap combined. The map omits this limit.")
+        if checks["Compose hash"] is True and row[20]>0 and row[21]==2*row[20]:
+            checks["Memory limits"] = True
+            result["memoryDefault"] = f"RAM and swap match the Docker default of {combined} combined."
+        else:
+            notes.append(f"RAM matches. Docker reports {combined} for RAM and swap combined. The map omits this limit.")
     if checks["Mounts"] is None:
         notes.append("Docker Desktop and Windows drive paths align after translation. The mount source is unverified.")
     if notes:

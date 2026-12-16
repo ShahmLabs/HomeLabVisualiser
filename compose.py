@@ -263,8 +263,8 @@ def bindings(rows, *, review=False):
             owner = owner_files(entry,"ollama" if project_only else row[7],paths)
             if flare_migration(row,paths,hashes,owner):
                 owner["state"] = "Reviewed migration"
-            if (review and not entry and target=="compose/pocketrisu/pocketrisu"
-                    and paths==[REVIEW_PROJECTS["pocketrisu"]]):
+            if (review and not entry and target in ("compose/pocketrisu/pocketrisu","compose/dashboarr/dashboarr-backend")
+                    and paths==[REVIEW_PROJECTS[row[6]]]):
                 owner = dict(state="Runtime file only")
                 values = {}
             if external:
@@ -633,7 +633,7 @@ def yaml_inputs(data,project=None):
             if isinstance(value,str) and "$" in value:
                 if project=="wud" and value.endswith("$") and value.count("$")==1:
                     continue
-                if project=="wud" and re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^{}$\r\n]*\}",value):
+                if project in ("wud","dashboarr") and re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^{}$\r\n]*\}",value):
                     unresolved += 1
                     continue
                 if not re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}",value):
@@ -998,7 +998,7 @@ def compare_project(row,item,values,cache=None):
         first = ROOTS[0]/project/"compose.canonical.json"
     else:
         return dict(reason="Review with the stack owner. This project is outside the supported stacks.")
-    runtime = project=="pocketrisu" and item["owner"]["state"]=="Runtime file only"
+    runtime = project in ("pocketrisu","dashboarr") and item["owner"].get("state")=="Runtime file only"
     paths = tuple(Path(name) for name in (item["files"] if runtime else item["owner"].get("files",[])))
     if not paths or paths[0] != first:
         return dict(reason="The canonical project file is unavailable or unrecognized.")

@@ -1434,6 +1434,23 @@ class ComposeOverrides(unittest.TestCase):
         owner["Services"] = ["other"]
         self.assertEqual(compare()["status"],"Service not listed")
 
+    def test_dashboarr_review_keeps_required_secrets_unresolved_and_runtime_file_read_only(self):
+        path = compose.REVIEW_PROJECTS["dashboarr"]
+        self.row[1],self.row[6],self.row[7] = "/dashboarr-backend","dashboarr","dashboarr-backend"
+        self.row[15] = str(path)
+        target = "compose/dashboarr/dashboarr-backend"
+        self.enterContext(patch("compose.deployment_map",return_value={}))
+        item = compose.bindings(self.docker(),review=True)[target]
+        self.assertEqual(item["owner"],{"state":"Runtime file only"})
+        self.assertEqual(item["observed"],{})
+        self.read.return_value = ('services:\n  dashboarr-backend:\n    environment:\n      WEB_UI_PASSWORD: "${WEB_UI_PASSWORD:?required}"\n',"hash")
+        with patch("compose.project_config",return_value={"name":"dashboarr"}) as render:
+            _,hashes,unresolved = compose.read_project("dashboarr",(path,))
+            self.assertEqual((hashes,unresolved),({},1))
+            render.assert_called_once_with("dashboarr",(path,))
+        self.row[15] = str(path.with_name("other.yaml"))
+        self.assertNotEqual(compose.bindings(self.docker(),review=True)[target]["owner"]["state"],"Runtime file only")
+
     def test_gateway_project_comparison_never_reads_or_approves_external_override(self):
         base = compose.REVIEW_PROJECTS["local-ai"]
         external = compose.Path("C:/Private/compose.native-relay-image.yaml")

@@ -201,7 +201,7 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     state = api("startup")
     broker = reviewed_broker()
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
-                  canRequest=bool(broker and not state["broker"]),
+                  canRequest=bool(broker and broker[1] in BROKER_HASHES[:6] and not state["broker"]),
                   wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:5]),
                   jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:4]),
                   everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:3]),
@@ -240,14 +240,11 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
     if not status["canRequest"]:
         return dict(status,requested=False)
     deadline = time.monotonic()+120
-    if single_action and status["installed"]!="Current":
-        raise ToolError("One-action access requires the current protected broker.")
     details = dict(minutes=5 if single_action else minutes,singleAction=single_action,scriptSha256=status["scriptSha256"],broker=status["installed"],
                    permissions="One supported Windows action." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
                    searchService=status["searchServiceInstalled"],everythingService=status["everythingServiceInstalled"],jellyfinService=status["jellyfinServiceInstalled"],jellyfinDelay=status["installed"]=="Current",wudSchedule=status["wudScheduleInstalled"],
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
-                   stop="Use homelab_end_admin_session to end early." if status["installed"]=="Current"
-                        else "Close the broker console to end early.")
+                   stop="Use homelab_end_admin_session to end early.")
     if not await confirm(ctx,"Request Windows administrator permission for Homelab Visualizer?",details):
         return dict(requested=False,reason="Confirmation declined")
     if api("startup")["broker"]:
@@ -258,9 +255,7 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
     script = broker[0]
     try:
         mode = "-SingleAction" if single_action else "-Minutes 60"
-        background = status["installed"]=="Current"
-        window = "-WindowStyle Hidden " if background else ""
-        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile {window}-File "{script}" {mode}',str(script.parent),0 if background else 7)
+        os.startfile(str(POWERSHELL),"runas",f'-NoLogo -NoProfile -WindowStyle Hidden -File "{script}" {mode}',str(script.parent),0)
     except OSError as exc:
         if exc.winerror==1223:
             return dict(requested=False,reason="Windows confirmation cancelled")

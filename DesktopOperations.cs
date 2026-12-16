@@ -119,7 +119,7 @@ partial class Dashboard {
                 var state=await Api("startup",null,true);
                 if(token!=generation || IsDisposed) return;
                 if(!state.Yes("broker") || state.Str("sessionMode")=="single") {
-                    using(var sheet=AdminSheet(false,true)) {
+                    using(var sheet=AdminSheet(schedules:true)) {
                         if(sheet.ShowDialog(this)!=DialogResult.OK) {
                             if(token==generation && !IsDisposed) footer.Text="Protected schedules were not refreshed.";
                             return;

@@ -488,7 +488,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         if((page=="Compose" || PracticeRoute!="") && lessonStep==1) {
             TourPrompt();
             if(page=="Compose") practiceEditor=DeploymentSheet();
-            else if(PracticeRoute=="admin") practiceEditor=AdminSheet(false);
+            else if(PracticeRoute=="admin") practiceEditor=AdminSheet();
             else if(PracticeRoute=="media") practiceEditor=ConnectionSheet(Selected.record);
             else if(PracticeRoute=="inspect") {
                 practiceEditor=InspectionSheet(Selected);

@@ -122,9 +122,8 @@ partial class Dashboard {
         status.Name="State";
         status.TextAlign=ContentAlignment.MiddleRight;
         status.SetBounds(D(512),D(12),D(190),D(40));
-        if(new[]{"Running","Healthy","Up","Passed","Recovered","Current","Verified","Matches","Matches file","Matches image"}.Contains(state)) status.ForeColor=Sea;
-        if(new[]{"Open","Unhealthy","Down","Failed","Stale","Unavailable","Pending","Partial","Drift","Blocked","Preflight blocked","Trial failed or withheld","Unverified","Action needs review","Differs","Differs from file"}.Contains(state))
-            status.ForeColor=Amber;
+        var stateColor=Table.ValueColor("State",state);
+        if(!stateColor.IsEmpty) status.ForeColor=stateColor;
         var divider=new Panel { BackColor=Line };
         divider.SetBounds(D(22),D(117),D(682),D(1));
         var foot=new Panel { BackColor=Paper,Visible=!training };
@@ -564,6 +563,7 @@ partial class Dashboard {
                 }
                 break;
             case "backup":
+                show("Backup folder",node.Str("path"));
                 if(node.Yes("originals")) {
                     show("Snapshot name date",When(node.Get("namedAt")));
                     if(node.Get("keep")!=null) show("Retention","Rank "+node.Str("rank")+"    ·    Keep newest "+node.Str("keep"));
@@ -615,6 +615,7 @@ partial class Dashboard {
                 if(node.Get("sentMbps")!=null) show("Sent",node.Str("sentMbps")+" Mbps");
                 break;
             case "script":
+                show("Path",node.Str("name"));
                 show("Analysis",node.Str("analysis"));
                 if(node.Get("workerResult")!=null) show("Launcher script",node.Str("workerResult"));
                 show("Direct tasks",node.Str("directTasks"));
@@ -630,6 +631,7 @@ partial class Dashboard {
                 show("Context",node.Str("context"));
                 break;
             default:
+                if(node.Str("kind")=="program" || node.Str("kind")=="bind") show("Path",node.Str("name"));
                 foreach(string key in new[]{"description","address","port","mapping","publisher","availability","residency"})
                     if(node.Get(key)!=null) show(LabelFor(key),Val(node.Get(key)));
                 break;
@@ -1551,6 +1553,7 @@ partial class Dashboard {
                 if(n.Items("declarations").Length>0) {
                     var files=DetailPage(f,"Declarations","File","Priority","Value");
                     files.Columns[0].FillWeight=210;
+                    files.BaseFile=index=>Convert.ToString(files.Rows[index].Cells[0].Value);
                     foreach(var d in n.Rows("declarations"))
                         files.Rows.Add(d.Str("path"),d.Str("rank")+"\n"+d.Str("scope"),Declaration(d));
                     if(env) VariableUsage(f,n);

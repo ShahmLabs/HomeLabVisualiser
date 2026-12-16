@@ -150,7 +150,9 @@ In **Containers**, select **Manage**, right-click a row or press **Shift+F10** o
 
 Inventory opens by component type and source. Click a type to open its components. Select **Count** or **Memory (MiB)** to bring the largest values to the top. Within a group, the footer shows when the source was observed. **By kind** or Escape returns to groups. Type in the grouped view to search all components, or use **Show all** for the full list.
 
-In native tables, right-click a value to copy its displayed text. Click a blue file path or HTTP(S) URL to see available actions. Relative paths need a known source file. Show in Explorer selects files and opens folders. A network share is contacted only when you explicitly choose that action.
+Right-click a table cell or use Shift+F10 or the Menu key. Copy value copies the cell. Copy row keeps the displayed column order, hides excluded columns and preserves masking. Ctrl+Home and Ctrl+End jump across pages in the main table. Esc clears a search before leaving a filtered inventory view.
+
+Click a blue path or HTTP(S) URL to see available actions. Relative paths need a known source file. Use Copy full path for a resolved declaration. Show in Explorer selects files and opens folders. Open in default app supports local text, logs, Markdown, JSON, YAML, INI, TOML, CONF, CONFIG, ENV and XML files on fixed drives. Scripts and executables have no launch action. Network shares require an explicit Explorer action.
 
 Reopening Environment, Configuration or Compose within one minute can reuse the same scan. The footer shows when cached data was read. Refresh or F5 forces a new read. A new scan, a disconnected collector or an apply request invalidates these entries. Change previews and verification always query the collector.
 

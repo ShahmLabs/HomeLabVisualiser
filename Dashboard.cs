@@ -87,7 +87,19 @@ partial class Dashboard : Form {
                     String.Equals(item.Replace(" ",""),raw,StringComparison.OrdinalIgnoreCase));
                 e.Value=state??"Unknown";
             }
-            string value=(Convert.ToString(e.Value)??"").Trim().ToLowerInvariant();
+            Color color=ValueColor(column,Convert.ToString(e.Value));
+            if(color.IsEmpty) return;
+            e.CellStyle.ForeColor=color;
+            e.CellStyle.SelectionForeColor=color;
+        }
+
+        public static Color ValueColor(string column,string text) {
+            string value=(text??"").Trim().ToLowerInvariant();
+            if(column=="Result" || column=="Last result" || column=="Task result") {
+                if(value=="0") return Sea;
+                if(value.StartsWith("0x8007",StringComparison.Ordinal)) return Color.FromArgb(255,132,132);
+                if(value.StartsWith("exit ",StringComparison.Ordinal) && value!="exit 0") return Amber;
+            }
             Color color;
             switch(column.ToLowerInvariant()) {
                 case "scope": case "source": case "owner / scope":
@@ -97,34 +109,44 @@ partial class Dashboard : Form {
                         case "machine": case "system": case "docker": case "compose": case "awac": case "ollama":
                         case "wud": case "media": case "wsl": case "stats": case "events": case "backups": color=Sea; break;
                         case "unknown": case "unset": case "absent": color=Hint; break;
-                        default: return;
+                        default: return Color.Empty;
                     }
                     break;
+                case "docker health": case "settings": case "db startup": case "firewall": case "backup": case "config": case "integrity": case "connection": case "local access":
+                case "service state": case "worker": case "sonarr log": case "task result": case "task state":
+                case "effective": case "tracking status": case "last check": case "finding": case "verification":
                 case "winget result": case "result": case "last outcome": case "scheduler result": case "last task result":
                 case "enabled": case "active": case "readiness": case "definition": case "restore test":
                 case "comparison": case "staged": case "access": case "alert": case "tracking": case "outcome": case "evidence status":
                 case "state": case "status": case "last result": case "stored": case "desired":
                 case "new session": case "probe": case "docker now": case "wud update": case "health":
                     switch(value) {
+                        case "scan completed": case "reported up": case "sql passed": case "verified": case "recovered":
+                        case "connected": case "present": case "protected": case "2 clear": case "scheduler completed":
                         case "ready": case "healthy": case "passed": case "up": case "enabled":
                         case "exit 0": case "ok": case "on": case "true": case "yes": color=Sea; break;
                         case "matches": case "matches file": case "matches image": case "matched": case "current":
                         case "action returned zero": case "target matched": case "restored": case "clear": case "resolved": color=Sea; break;
-                        case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
+                        case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "privileged": case "socket": case "open": case "blocked": case "unlinked": case "missing":
+                        case "recheck": case "unchecked": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
+                        case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
                         case "no sample": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
+                        case "read only": case "disconnected": case "unset": case "inactive": case "exited": case "expired":
                         case "never run": case "stopped": case "paused": case "idle": case "stale": case "not in report": case "unlisted": case "none reported": case "absent": color=Hint; break;
-                        case "shared aliases": case "removal failed": case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
-                        default: return;
+                        case "access denied": case "start failed": case "terminated": case "reported down": case "scan stale (>35 min)":
+                        case "sql failed": case "action needs review": case "shared aliases": case "removal failed": case "failed": case "down": case "unhealthy": case "error": case "refused": case "file missing": case "dead": color=Color.FromArgb(255,132,132); break;
+                        default: return Color.Empty;
                     }
                     break;
-                default: return;
+                default: return Color.Empty;
             }
-            e.CellStyle.ForeColor=color;
-            e.CellStyle.SelectionForeColor=color;
+            return color;
         }
 
         protected override void OnCellMouseClick(DataGridViewCellMouseEventArgs e) {
@@ -137,26 +159,67 @@ partial class Dashboard : Form {
             if(menu!=null) menu.Show(this,PointToClient(System.Windows.Forms.Cursor.Position));
         }
 
+        protected override void OnKeyDown(KeyEventArgs e) {
+            if((e.KeyData==(Keys.Shift|Keys.F10) || e.KeyData==Keys.Apps) && CurrentCell!=null && !IsCurrentCellInEditMode) {
+                e.SuppressKeyPress=true;
+                var bounds=GetCellDisplayRectangle(CurrentCell.ColumnIndex,CurrentCell.RowIndex,true);
+                var menu=CellMenu(CurrentCell.RowIndex,CurrentCell.ColumnIndex);
+                if(menu!=null) menu.Show(this,new Point(bounds.Left,bounds.Bottom));
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        void CopyText(string text) {
+            try { Clipboard.SetText(text); }
+            catch(ExternalException) { MessageBox.Show(this,"Clipboard busy. Try again.","Copy"); }
+        }
+
+        string RowText(int row) {
+            return String.Join("\t",Columns.Cast<DataGridViewColumn>().Where(c=>c.Visible).OrderBy(c=>c.DisplayIndex)
+                .Select(c=>Convert.ToString(Rows[row].Cells[c.Index].FormattedValue).Replace('\t',' ').Replace('\r',' ').Replace('\n',' ')));
+        }
+
+        static bool TextDocument(string target) {
+            return Regex.IsMatch(target,@"^[a-z]:[\\/].*\.(txt|log|md|json|ya?ml|ini|toml|conf|config|env|xml)\z",
+                RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        }
+
         public ContextMenuStrip CellMenu(int row,int column) {
             var cell=Rows[row].Cells[column];
             string text=Columns[column].Name=="Address" && Address!=null?
                 Address(row):Convert.ToString(cell.FormattedValue);
             var menu=RowMenu==null?null:RowMenu(row);
             if(menu==null) {
-                if(String.IsNullOrWhiteSpace(text)) return null;
                 menu=new ContextMenuStrip {Font=TextFont};
                 menu.Closed+=delegate { if(!IsDisposed) BeginInvoke(new Action(menu.Dispose)); };
             }
+            string line=RowText(row);
+            if(menu.Items.Count>0) menu.Items.Add(new ToolStripSeparator());
+            if(!String.IsNullOrWhiteSpace(text))
+                menu.Items.Add("Copy value").Click+=delegate { CopyText(text); };
+            if(!String.IsNullOrWhiteSpace(line) && line!=text)
+                menu.Items.Add("Copy row").Click+=delegate { CopyText(line); };
+            if(menu.Items.Count==0) { menu.Dispose(); return null; }
             if(!String.IsNullOrWhiteSpace(text)) {
-                if(menu.Items.Count>0) menu.Items.Add(new ToolStripSeparator());
-                menu.Items.Add("Copy value").Click+=delegate {
-                    try { Clipboard.SetText(text); }
-                    catch(ExternalException) { MessageBox.Show(this,"Clipboard busy. Try again.","Copy value"); }
-                };
                 string target=Target(row,text);
                 if(target!=null && Application.OpenForms.OfType<Dashboard>().Any(f=>!f.training)) {
                     bool web=target.StartsWith("http",StringComparison.OrdinalIgnoreCase);
+                    if(!web && target!=text) menu.Items.Add("Copy full path").Click+=delegate { CopyText(target); };
                     Uri url=web?new Uri(target):null;
+                    if(!web && TextDocument(target)) {
+                        menu.Items.Add("Open in default app").Click+=delegate {
+                            try {
+                                var file=new FileInfo(target);
+                                if(new DriveInfo(file.FullName.Substring(0,3)).DriveType!=DriveType.Fixed) throw new IOException();
+                                if(!file.Exists || !TextDocument(file.FullName) || (file.Attributes & FileAttributes.ReparsePoint)!=0)
+                                    throw new IOException();
+                                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file.FullName) {
+                                    UseShellExecute=true,Verb="open"
+                                })) {}
+                            } catch(Exception) { MessageBox.Show(this,"The file could not be opened. Try Show in Explorer.","Open"); }
+                        };
+                    }
                     menu.Items.Add(web?"Open "+url.Host:"Show in Explorer").Click+=delegate {
                         try {
                             var info=web?new System.Diagnostics.ProcessStartInfo(url.AbsoluteUri){UseShellExecute=true}:
@@ -712,6 +775,7 @@ partial class Dashboard : Form {
                 var item=visible[e.RowIndex];
                 string field=grid.Columns[e.ColumnIndex].HeaderText;
                 if(field=="State" && item.record.Get("state")!=null) e.ToolTipText=item.record.Str("state");
+                if(field=="Last run" || field=="Next run") e.ToolTipText=DateLabel(item.record.Str(field=="Last run"?"lastRun":"nextRun"),true);
                 if(field=="Last result" && item.record.Get("lastResult")!=null) e.ToolTipText=SchedulerResult(item.record,true);
             }
             if(page!="Compose" || e.RowIndex<0 || e.RowIndex>=visible.Count) return;
@@ -806,13 +870,6 @@ partial class Dashboard : Form {
         grid.BaseFile=i=>i<visible.Count && visible[i].record!=null?visible[i].record.Str("path"):"";
         grid.RowMenu=i=>page=="Containers"?ContainerMenu(visible[i].id,visible[i].record,row:visible[i]):null;
         grid.KeyDown+=delegate(object s,KeyEventArgs e) {
-            if(e.KeyData==(Keys.Shift|Keys.F10) && Selected!=null) {
-                e.SuppressKeyPress=true;
-                var bounds=grid.GetCellDisplayRectangle(0,grid.CurrentCell.RowIndex,true);
-                var menu=grid.CellMenu(grid.CurrentCell.RowIndex,grid.CurrentCell.ColumnIndex);
-                if(menu!=null) menu.Show(grid,new Point(bounds.Left,bounds.Bottom));
-                return;
-            }
             if(e.KeyCode!=Keys.Enter) return;
             e.SuppressKeyPress=true;
             if(page=="Compose" && grid.CurrentCell!=null && grid.CurrentCell.OwningColumn.Name=="Tracking" && Selected!=null)
@@ -964,11 +1021,16 @@ partial class Dashboard : Form {
             else if(e.Control && e.KeyCode==Keys.I && page=="Containers" && Selected!=null) ComponentBrief(Selected.id);
             else if(e.Control && e.KeyCode==Keys.I && brief.Visible) brief.PerformClick();
             else if(e.Alt && e.KeyCode==Keys.Left && map.Visible) mapBack.PerformClick();
+            else if(e.Control && grid.Focused && e.KeyCode==Keys.Home && priorPage.Enabled) Filter(-offset/PageSize,true);
+            else if(e.Control && grid.Focused && e.KeyCode==Keys.End && nextPage.Enabled) {
+                Filter(rows.Count/PageSize,true);
+                if(grid.RowCount>0) grid.CurrentCell=grid[0,grid.RowCount-1];
+            }
             else if(e.Control && e.KeyCode==Keys.PageDown && nextPage.Enabled) Filter(1);
             else if(e.Control && e.KeyCode==Keys.PageUp && priorPage.Enabled) Filter(-1);
             else if(e.KeyCode==Keys.F5) Reload(true);
-            else if(e.KeyCode==Keys.Escape && viewFilter!=null) Navigate("Inventory");
             else if(e.KeyCode==Keys.Escape && search.Text!="") search.Clear();
+            else if(e.KeyCode==Keys.Escape && viewFilter!=null) Navigate("Inventory");
             else if(e.KeyCode==Keys.Escape && page=="Environment" && !showOwners) FilterVariables("");
             else if(e.KeyCode==Keys.Escape && page=="Settings" && !showOwners) FilterVariables("");
             else if(e.KeyCode==Keys.Escape && page=="History" && variableOwner!="") Navigate("History");
@@ -1689,6 +1751,38 @@ partial class Dashboard : Form {
                     r.record.Str("kind")=="coordinator"?r.record.Num("finished"):
                     Sources.Map(owners.Str(r.id)).Num("observed");
                 query=reverse?query.OrderByDescending(key):query.OrderBy(key);
+            }
+            else if(col.Name=="Next run" || col.Name=="Last run") {
+                string field=col.Name=="Next run"?"nextRun":"lastRun";
+                Func<Entry,DateTime> key=r=>{
+                    DateTime time;
+                    return DateTime.TryParse(r.record.Str(field),Inv,System.Globalization.DateTimeStyles.AssumeLocal,out time)?
+                        time.ToUniversalTime():DateTime.MinValue;
+                };
+                var ranked=query.OrderBy(r=>r.cells[i]=="—");
+                query=reverse?ranked.ThenByDescending(key):ranked.ThenBy(key);
+            }
+            else if(col.Name=="Latency" || col.Name=="Response" || col.Name=="Last heartbeat" || col.Name=="Heartbeat" ||
+                    col.Name=="Last event" || col.Name=="TTL" || col.Name=="RAM used / limit" ||
+                    Board=="Storage and backups" && (col.Name=="Size" || col.Name=="Free") ||
+                    page=="Backups" && (col.Name=="Modified" || col.Name=="MiB") ||
+                    col.Name=="Observed" && (Board=="Collectors" || Board=="Recent changes")) {
+                Func<Entry,double> key=r=>{
+                    switch(col.Name) {
+                        case "Latency": case "Response": return r.record.Num("pingMs");
+                        case "Heartbeat": case "Last heartbeat": return r.record.Num("heartbeat");
+                        case "Last event": return r.record.Num("lastEvent");
+                        case "TTL": return r.record.Num("ttl");
+                        case "RAM used / limit": return Stats.Map("samples").Map(r.id).Num("usedBytes");
+                        case "Size": return r.record.Num(r.record.Str("kind")=="vhdx"?"allocatedBytes":"Size");
+                        case "Free": return r.record.Num("FreeSpace");
+                        case "Modified": return r.record.Num("modified");
+                        case "MiB": return r.record.Num("size");
+                        default: return r.record.Num("observed");
+                    }
+                };
+                var ranked=query.OrderBy(r=>r.cells[i]=="—");
+                query=reverse?ranked.ThenByDescending(key):ranked.ThenBy(key);
             }
             else if(ScopedInventory && viewFilter.Str("kind")=="process" && i>0) {
                 var ranked=query.OrderBy(r=>r.cells[i]=="—");

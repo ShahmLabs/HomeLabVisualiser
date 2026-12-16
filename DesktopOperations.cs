@@ -24,10 +24,10 @@ partial class Dashboard {
         };
         FormClosed+=delegate { activityTimer.Dispose(); };
     }
-    static string DateLabel(string value,bool year=false) {
+    static string DateLabel(string value,bool year=false,bool compact=false) {
         DateTime time;
         return DateTime.TryParse(value,Inv,System.Globalization.DateTimeStyles.AssumeLocal,out time) && time.Year>=1970?
-            time.ToLocalTime().ToString(year?"dd MMM yyyy  HH:mm:ss":"dd MMM  HH:mm:ss"):"—";
+            time.ToLocalTime().ToString(year?"dd MMM yyyy  HH:mm:ss":compact?"dd MMM HH:mm":"dd MMM  HH:mm:ss"):"—";
     }
     Obj IncidentRun(Obj incident,Obj node) {
         if(node.Str("kind")!="execution" || !CurrentIncident(incident)) return null;
@@ -38,6 +38,11 @@ partial class Dashboard {
         string raw=task.Str("lastResult","—"),label;
         switch(raw) {
             case "0x00000000": label="Exit 0"; break;
+            case "0x00041300": label="Ready"; break;
+            case "0x00041302": label="Disabled"; break;
+            case "0x00041306": label="Terminated"; break;
+            case "0x00041325": label="Queued"; break;
+            case "0x80070005": label="Access denied"; break;
             case "0x00041301": label="Running"; break;
             case "0x00041303": label="Never run"; break;
             case "0x80070002": label="File missing"; break;
@@ -67,7 +72,10 @@ partial class Dashboard {
     static string Capacity(object value) {
         if(value==null) return "—";
         double bytes=Convert.ToDouble(value);
-        return bytes>=1073741824?(bytes/1073741824).ToString("0.##")+" GiB":(bytes/1048576).ToString("0.##")+" MiB";
+        if(bytes>=1099511627776d) return (bytes/1099511627776d).ToString("0.##")+" TiB";
+        if(bytes>=1073741824) return (bytes/1073741824).ToString("0.##")+" GiB";
+        if(bytes>=1048576) return (bytes/1048576).ToString("0.##")+" MiB";
+        return bytes>=1024?(bytes/1024).ToString("0.##")+" KiB":bytes.ToString("0")+" B";
     }
     static Obj ServiceCheck(Obj service,string key) {
         var row=service.Map(key);
@@ -253,9 +261,12 @@ partial class Dashboard {
             .ThenByDescending(p=>p.n.Yes("review")).ThenBy(p=>p.n.Str("name"));
         if(Board=="Scheduled tasks") {
             Columns("","Task","State","Last result","Last run","Next run","Source");
-            grid.Columns[3].FillWeight=121; grid.Columns[4].FillWeight=121;
+            grid.Columns[2].MinimumWidth=D(104);
+            grid.Columns[5].MinimumWidth=D(83);
+            grid.Columns[3].MinimumWidth=grid.Columns[4].MinimumWidth=D(113);
+            grid.Columns[3].FillWeight=grid.Columns[4].FillWeight=120;
             foreach(var task in extra.Rows("rows")) Row("broker/"+task.Str("name"),task,DisplayName(task.Str("name")),
-                task.Str("state"),SchedulerResult(task),DateLabel(task.Str("lastRun")),DateLabel(task.Str("nextRun")),"Broker");
+                task.Str("state"),SchedulerResult(task),DateLabel(task.Str("lastRun"),compact:true),DateLabel(task.Str("nextRun"),compact:true),"Broker");
         } else if(Board=="Task verification") {
             Columns("","Task","Last outcome","Runs","Review","Last event","Definition");
             grid.Columns[0].FillWeight=180; grid.Columns[1].FillWeight=174;
@@ -295,7 +306,7 @@ partial class Dashboard {
             var n=p.n;
             string kind=n.Str("kind"),name=ComponentName(n),source=owners.Str(p.id),state=Sentence(State(p.id));
             if(Board=="Scheduled tasks" && kind=="task") {
-                Row(p.id,n,name,state,SchedulerResult(n),DateLabel(n.Str("lastRun")),DateLabel(n.Str("nextRun")),source);
+                Row(p.id,n,name,state,SchedulerResult(n),DateLabel(n.Str("lastRun"),compact:true),DateLabel(n.Str("nextRun"),compact:true),source);
             } else if(Board=="Task verification" && kind=="execution") {
                 string binding=n.Str("binding");
                 string status=!Fresh("Windows") || !Fresh("Events")?"Stale":binding=="Matched at observation"?"Matched":

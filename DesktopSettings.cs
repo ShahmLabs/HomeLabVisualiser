@@ -176,7 +176,7 @@ partial class Dashboard {
                     declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status,
                     n.ContainsKey("applicationOverride")?"App · "+n.Map("applicationOverride").Str("stored")+" px":
                     IsWindowsPath(n)?"Review PATH":n.ContainsKey("savedReceipt")?"Deploy saved":n.ContainsKey("fileValue")?"Edit file":
-                    n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":SettingAccess(n));
+                    n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":NativeEnvironmentAction(n)??SettingAccess(n));
             }
         }
         if(!showOwners) grid.Columns[1].Visible=variableOwner=="";
@@ -1955,12 +1955,40 @@ partial class Dashboard {
         return !field.ContainsKey("uid") && field.Str("owner")=="Windows" &&
             field.Str("key").Equals("PATH",StringComparison.OrdinalIgnoreCase);
     }
+    static string NativeEnvironmentAction(Obj field) {
+        if(field.ContainsKey("uid") || field.Str("owner")!="Windows" || field.Str("access")!="Read only" ||
+            field.Str("status")!="Name only" || IsWindowsPath(field)) return null;
+        if(field.Str("machine")=="Present") return "Edit as admin";
+        if(field.Str("user")=="Present") return "Edit in Windows";
+        if(field.ContainsKey("probe")) return "Edit defaults";
+        switch(field.Str("source")) {
+            case "Machine": return "Edit as admin";
+            case "User": return "Edit in Windows";
+            case "Probe process": return "Edit defaults";
+            default: return null;
+        }
+    }
+    void OpenWindowsEnvironment(Obj field) {
+        if(training || NativeEnvironmentAction(field)==null) return;
+        try {
+            using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                FileName=Path.Combine(Environment.SystemDirectory,"rundll32.exe"),
+                Arguments="\""+Path.Combine(Environment.SystemDirectory,"sysdm.cpl")+"\",EditEnvironmentVariables",
+                WorkingDirectory=Environment.SystemDirectory,UseShellExecute=true,
+                Verb=NativeEnvironmentAction(field)=="Edit as admin"?"runas":"open"
+            })) {}
+            footer.Text="Refresh after saving in Windows. Changes apply to new processes.";
+        } catch(System.ComponentModel.Win32Exception ex) {
+            footer.Text=ex.NativeErrorCode==1223?"UAC canceled. Nothing changed.":"Windows could not open Environment Variables.";
+        }
+    }
     bool HasVariableSources(Obj field) {
         return field.Str("access","Read only")=="Read only" && field.ContainsKey("uid") &&
             extra.Rows("files").Any(file=>file.Str("uid")==field.Str("uid"));
     }
     void OpenAccess(Entry entry) {
-        if(entry.record.ContainsKey("applicationOverride")) {
+        if(page=="Environment" && NativeEnvironmentAction(entry.record)!=null) OpenWindowsEnvironment(entry.record);
+        else if(entry.record.ContainsKey("applicationOverride")) {
             var settings=extra.Map("editors").Map("options/standalone-migration/photoprism");
             if(disconnected || !Fresh("Docker") || settings.Str("uid")!=entry.record.Str("uid")) {
                 footer.Text="Refresh PhotoPrism before editing options.yml."; return;

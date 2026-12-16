@@ -1475,7 +1475,10 @@ partial class Dashboard {
                         if(field.Str("access")=="Read only") continue;
                         action(field.Str("scope")+" setting",158,()=>OpenEntry(new Entry {record=field,id=field.Str("target")}));
                     }
-                } else show("Coverage","Values are masked. A shared name alone cannot establish inheritance.");
+                } else {
+                    show("Coverage","Values are masked. A shared name alone cannot establish inheritance.");
+                    if(NativeEnvironmentAction(n)!=null) action(NativeEnvironmentAction(n),158,()=>OpenWindowsEnvironment(n));
+                }
                 action("Same key",116,()=>FilterVariables("="+n.Str("key")));
             } else if(page=="Settings" || page=="Environment") {
                 bool env=page=="Environment";
@@ -1589,6 +1592,7 @@ partial class Dashboard {
                     action(n.Str("connectionAction"),130,()=>OpenEntry(row,true));
                 }
                 if(env && IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
+                else if(env && NativeEnvironmentAction(n)!=null) action(NativeEnvironmentAction(n),158,()=>OpenWindowsEnvironment(n));
                 else if(env && HasVariableSources(n)) action("Source files",135,()=>ShowEnvironmentSources(n.Str("uid")));
                 else if(n.Str("adapter")=="deploy") action("Edit service",133,()=>OpenEntry(row));
                 else if(n.Str("access","Read only")!="Read only" && extra.Map("editors").Map(n.Str("target")).Count>0)

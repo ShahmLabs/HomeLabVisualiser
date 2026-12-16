@@ -1625,6 +1625,19 @@ def homelab_compose_review(target: str, values: dict[str,str | None] | None=None
     report = api("compose/review",draft)
     model = report["model"]
     result = fields(report,"target status checked version policy baseline observed values health fileChain deployable readOnly restrictions links linksCompared steps maintenance recoveryEvidence applicationConfig imageProbe")
+    alignment = {
+        "compose/local-proxy/nginx-proxy-manager": ("portOverride","Published ports"),
+        "compose/standalone-migration/flaresolverr": ("flareAlias","Network aliases"),
+    }.get(target)
+    if alignment and values is None and not report.get("values"):
+        key,check = alignment
+        current = api("compose").get(target,{})
+        if current.get("uid")==report["uid"] and current.get("source")==report["source"] and key in current:
+            checks = model.get("checks",{})
+            result["reconciliation"] = dict(setting=key,saved=current[key],matchesDocker=checks.get(check),
+                                            creationHashMatches=checks.get("Compose hash"))
+            if current[key]=="Omitted" and checks.get(check) is False:
+                result["reconciliation"]["filePreview"] = dict(target=target,values={key:"Included"},recreate=False)
     if report.get("aliasEditable"):
         result.update(readOnly=False,aliasEditable=True,fileActions=["Save local-ollama-cpu alias"])
     if report.get("probeEditable"):

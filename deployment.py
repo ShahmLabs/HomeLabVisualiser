@@ -2088,8 +2088,10 @@ def compose_settings(db,rows):
             row = runtime.get(item.get("uid"))
             if not row or row[5]!="healthy" or row[17]:
                 continue
-            if item["owner"]["state"]=="Reviewed migration" and spec.get("networks")==FLARE_NETWORKS["Omitted"]:
-                item["flareAlias"] = "Omitted"
+            if item["owner"]["state"]=="Reviewed migration":
+                for state,networks in FLARE_NETWORKS.items():
+                    if spec.get("networks")==networks:
+                        item["flareAlias"] = state
             if target in pending:
                 receipt,plan,current = pending[target]
                 running = (current_probe(row,item,plan["after"].keys()) if "interval" in plan["after"] else

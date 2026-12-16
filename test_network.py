@@ -149,6 +149,7 @@ class NetworkTests(unittest.TestCase):
                     connections=[dict(pid=i,state="Established",address="127.0.0.1",port=i,
                                       peer="127.0.0.1",peerPort=3-i) for i in (1,2)])
         rows["connections"].append(dict(pid=1,state="Established",address="10.0.0.1",port=4,peer="203.0.113.9",peerPort=80))
+        rows["interfaces"] = [dict(id="ethernet",index=1,name="Ethernet",addresses=["10.0.0.1"])]
         windows = dict(nodes={str(i):dict(kind="process",pid=i,created="2026-01-01") for i in (1,2)})
         def check():
             local = network.local_graph(rows)
@@ -161,6 +162,9 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(nodes["1"]["sockets"]["Established"],2)
         self.assertEqual(nodes["1"]["sockets"]["loopback"],1)
         self.assertEqual(nodes["1"]["sockets"]["UDP"],2)
+        self.assertEqual(nodes["1"]["sockets"]["interfaces"],[dict(name="Ethernet",established=1)])
+        rows["interfaces"].append(dict(id="second",index=2,name="Second",addresses=["10.0.0.1"]))
+        self.assertEqual(check()[0]["1"]["sockets"]["interfaces"],[])
         rows["connections"].append(rows["connections"][0])
         self.assertEqual(check()[1],["opened by"])
         rows["connections"].pop()

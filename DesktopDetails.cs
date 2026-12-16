@@ -310,6 +310,27 @@ partial class Dashboard {
             if(process==node) list.Rows[i].Cells[0].Style.ForeColor=Sea;
             list.Rows[i].Cells[0].ToolTipText="Double-click or press Enter to locate this process in the topology.";
         }
+        LinkProcesses(f,list);
+    }
+    void SocketOwners(Form f) {
+        var owners=Sources.Map("Windows").Map("nodes");
+        var ids=owners.Keys.Where(k=>owners.Map(k).Map("sockets").Num("Established")>0)
+            .OrderByDescending(k=>owners.Map(k).Map("sockets").Num("Established")).Take(20).ToArray();
+        if(ids.Length==0) return;
+        var list=DetailPage(f,"Top TCP","Process","Established","Loopback","Close wait","Listeners");
+        list.Columns[0].FillWeight=195;
+        list.Columns[1].ToolTipText="Current TCP connections, including loopback. Counts do not measure bandwidth.";
+        foreach(string uid in ids) {
+            var process=owners.Map(uid);
+            var counts=process.Map("sockets");
+            int i=list.Rows.Add(ComponentName(process)+"  ·  "+process.Str("pid"),counts.Str("Established"),
+                counts.Str("loopback","0"),counts.Str("CloseWait","0"),counts.Str("Listen","0"));
+            list.Rows[i].Tag=uid;
+            list.Rows[i].Cells[0].ToolTipText="Double-click or press Enter to locate this process in the topology.";
+        }
+        LinkProcesses(f,list);
+    }
+    void LinkProcesses(Form f,Table list) {
         Action<int> locate=delegate(int i) {
             if(i<0) return;
             string target=(string)list.Rows[i].Tag;
@@ -1736,6 +1757,7 @@ partial class Dashboard {
                 {
                     ResourceOwners(f,node);
                     if(kind=="host") ResourceOwners(f,node,true);
+                    if(kind=="host" && Fresh("Network")) SocketOwners(f);
                 }
                 var sockets=node.Map(kind=="service"?"processSockets":"sockets");
                 if(sockets.Count>0 && Fresh("Windows") && Fresh("Network")) {
@@ -1743,6 +1765,13 @@ partial class Dashboard {
                     Fact(traffic,"Observed",When(sockets.Get("observed")));
                     if(kind=="service") Fact(traffic,"Scope","All sockets in process "+node.Str("pid")+". Other services may share this process.");
                     Fact(traffic,"TCP",sockets.Str("Established","0")+" established    ·    "+sockets.Str("loopback","0")+" over loopback");
+                    if(sockets.ContainsKey("hostedServices")) Fact(traffic,"Hosted services",sockets.Str("hostedServices")+" in this process");
+                    if(sockets.ContainsKey("interfaces")) {
+                        Fact(traffic,"Peer addresses",sockets.Str("hostAddress","0")+" on this host    ·    "+sockets.Str("linkLocal","0")+" link-local    ·    "+
+                            sockets.Str("globalAddress","0")+" global    ·    "+sockets.Str("otherAddress","0")+" other");
+                        foreach(var binding in sockets.Rows("interfaces"))
+                            Fact(traffic,binding.Str("name"),binding.Str("established")+" established on this local address");
+                    }
                     Fact(traffic,"Handshake",sockets.Str("SynSent","0")+" SYN sent    ·    "+sockets.Str("SynReceived","0")+" SYN received");
                     Fact(traffic,"Close wait",sockets.Str("CloseWait","0"));
                     Fact(traffic,"Bindings",sockets.Str("Listen","0")+" TCP listeners    ·    "+sockets.Str("UDP","0")+" UDP bindings");

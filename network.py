@@ -659,12 +659,20 @@ def correlate(sources):
                          and windows["nodes"][processes[r["pid"]]]["created"]==r["created"]}
             for r in evidence["owners"]:
                 if r["pid"] in processes:
-                    windows["nodes"][processes[r["pid"]]]["sockets"] = dict(r["counts"],observed=local["observed"])
+                    sockets = dict(r["counts"],observed=local["observed"])
+                    sockets["interfaces"] = [dict(name=local["nodes"]["interface:"+key]["name"],established=count)
+                                             for key,count in r.get("interfaces",{}).items()]
+                    windows["nodes"][processes[r["pid"]]]["sockets"] = sockets
+            hosted = defaultdict(int)
             for edge in windows.get("edges",[]):
                 if edge["relation"]=="hosted by":
+                    hosted[edge["b"]] += 1
                     owner = windows["nodes"][edge["b"]]
                     if "sockets" in owner:
                         windows["nodes"][edge["a"]]["processSockets"] = owner["sockets"]
+            for uid,total in hosted.items():
+                if "sockets" in windows["nodes"][uid]:
+                    windows["nodes"][uid]["sockets"]["hostedServices"] = total
             for a,b,count in evidence["pairs"]:
                 if a in processes and b in processes:
                     for left,right in ((a,b),(b,a)):
@@ -747,6 +755,17 @@ def socket_observations(rows):
     started = rows["socketStart"]
     identities = {p["pid"]:p["created"] for p in rows["owners"] if p["created"]<=started}
     counts,tuples = defaultdict(lambda:defaultdict(int)),defaultdict(list)
+    bindings = defaultdict(set)
+    interfaces = defaultdict(lambda:defaultdict(int))
+    def address(value):
+        ip = ipaddress.ip_address(value)
+        return getattr(ip,"ipv4_mapped",None) or ip
+    for item in rows["interfaces"]:
+        for value in item["addresses"]:
+            try:
+                bindings[address(value)].add(item["id"])
+            except ValueError:
+                continue
     for sock in rows["listeners"]:
         counts[sock["OwningProcess"]]["Listen"] += 1
     for sock in rows.get("udp",[]):
@@ -757,18 +776,22 @@ def socket_observations(rows):
         if sock["state"]!="Established":
             continue
         try:
-            local,remote = (ipaddress.ip_address(sock[k]) for k in ("address","peer"))
+            local,remote = (address(sock[k]) for k in ("address","peer"))
         except ValueError:
             continue
-        if remote.is_loopback:
-            counts[pid]["loopback"] += 1
+        scope = ("loopback" if remote.is_loopback else "hostAddress" if remote in bindings else
+                 "linkLocal" if remote.is_link_local else "globalAddress" if remote.is_global and not remote.is_multicast
+                 else "otherAddress")
+        counts[pid][scope] += 1
+        if len(bindings.get(local,()))==1:
+            interfaces[pid][next(iter(bindings[local]))] += 1
         tuples[local,sock["port"],remote,sock["peerPort"]].append(pid)
     pairs = defaultdict(int)
     for (addr,port,peer,other),owners in tuples.items():
         reverse = tuples.get((peer,other,addr,port),[])
         if len(owners)==len(reverse)==1 and owners[0]<reverse[0]:
             pairs[owners[0],reverse[0]] += 1
-    return dict(owners=[dict(pid=pid,created=identities[pid],counts=totals)
+    return dict(owners=[dict(pid=pid,created=identities[pid],counts=totals,interfaces=interfaces[pid])
                         for pid,totals in counts.items() if pid in identities],
                 pairs=[[a,b,count] for (a,b),count in pairs.items() if a in identities and b in identities])
 

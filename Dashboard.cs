@@ -110,7 +110,27 @@ partial class Dashboard : Form {
                 if(rank=="candidate") return Amber;
                 if(rank=="overridden") return Hint;
             }
-            if(column=="Job source and copy") return value=="different reported disks"?Sea:Amber;
+            if(column=="Policy" && value=="unavailable to the local collector") return Amber;
+            if(column=="Connection" && value=="api identity or connection unverified.") return Amber;
+            if(column=="Source" && value=="no declaration found in the inspected files.") return Hint;
+            if(column=="Scope" && value=="one wildcard name on the local coredns server") return Blue;
+            if(column=="Settings" && value.StartsWith("check this archive")) return Hint;
+            if(column=="Comparison" && value.StartsWith("both values must be readable")) return Amber;
+            if(column=="Last Docker probe") return value.EndsWith(" stale")?Amber:Hint;
+            if(column=="Docker socket bind") return value=="not observed"?Hint:Amber;
+            if(column=="SQL checksum") return value=="recorded"?Blue:Amber;
+            if(column=="Database startup") {
+                if(value.StartsWith("failed during ") || value.StartsWith("unavailable.")) return ValueColor("Status","Failed");
+                if(value.StartsWith("check archive")) return Hint;
+                return value.EndsWith("·    0 pending recoveries")?Sea:Amber;
+            }
+            if(column=="Controller" && value.Contains("·    stable placement")) return Blue;
+            if(column=="Controller" && value.Contains("·    placement unsettled")) return Amber;
+            if(column=="Restart") return value.StartsWith("no windows update restart")?Sea:Amber;
+            if(column=="Local policy") return value.StartsWith("review")?Amber:Blue;
+            if(column=="Restart policy" && value.StartsWith("watcher enabled")) return Sea;
+            if(column.StartsWith("Rule #")) return value.EndsWith("· enabled")?Blue:Hint;
+            if(column=="Job source and copy" || column=="Copy locations") return value=="different reported disks"?Sea:Amber;
             if(column=="Originals scope") return value=="root matches"?Sea:Amber;
             if(column=="Shortcut source") return value=="dashboard link" || value=="startup link"?Blue:Amber;
             if(column=="Collector mode") return value=="unknown"?Amber:Blue;
@@ -154,7 +174,7 @@ partial class Dashboard : Form {
             switch(column.ToLowerInvariant()) {
                 case "kind": case "component type": case "layer": case "first change":
                     return value=="unknown"?Hint:Blue;
-                case "default in": case "default out":
+                case "default in": case "default out": case "default inbound": case "default outbound":
                     return value=="block"?Blue:value=="allow"?Sea:Hint;
                 case "scope": case "source": case "owner / scope": case "basis": case "evidence": case "collector": case "endpoint evidence":
                     if(value.EndsWith("· stale") || value.StartsWith("wud wait in ")) return Amber;
@@ -183,6 +203,7 @@ partial class Dashboard : Form {
                         default: return Color.Empty;
                     }
                     break;
+                case "profile": case "outage alert": case "accepts stop": case "block all inbound": case "model digest":
                 case "hostname": case "binding": case "trigger": case "run level": case "recorded result": case "restart policy": case "recovery":
                 case "privileged mode": case "windows disk health": case "color vision accessibility":
                 case "event": case "change": case "analysis": case "policy": case "saved file": case "startup": case "review":
@@ -232,7 +253,7 @@ partial class Dashboard : Form {
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":
-                        case "no sample": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
+                        case "no sample": case "conflict": case "alert": case "changed": case "rolled back": case "restarting": color=Amber; break;
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
                         case "never": case "inherit": case "inherited": case "unchanged": case "not compared": case "no draft": case "untracked":
                         case "name only": case "external": case "default": case "tracking only": case "track only": case "inspect only":

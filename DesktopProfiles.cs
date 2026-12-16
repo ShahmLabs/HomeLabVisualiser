@@ -65,18 +65,72 @@ partial class Dashboard {
                 if(!form.IsDisposed) form.Controls["Context"].Text=ex is ApiError?ex.Message:"Refresh the service and check History.";
             } finally { if(!form.IsDisposed) form.Enabled=true; }
         };
+        bool editOverride=ollama && !training && item.Map("overrideChoices").Count>0;
+        if(editOverride) add("Edit override…",128).Click+=delegate {
+            using(var sheet=RunnerOverrideSheet(row,title)) sheet.ShowDialog(form);
+        };
         if(observed.Count>0 && status!="Matches" && (!ollama || item.Yes("canTrack"))) {
-            var track=add(tracked.Count==0?"Track values":"Update baseline",151);
+            var track=editOverride?add(tracked.Count==0?"Track":"Update",82):add(tracked.Count==0?"Track values":"Update baseline",151);
             track.Tag="adopt"; track.Click+=preview; Accent(track);
         }
         if(!ollama && status=="Drift" && !item.Yes("sourceChanged") && tracked.Keys.All(k=>observed.ContainsKey(k))
             && tracked.Any(p=>!Object.Equals(p.Value,observed.Get(p.Key))))
             add("Load tracked",130).DialogResult=DialogResult.Retry;
         if(tracked.Count>0) {
-            var stop=add("Stop tracking",135); stop.Tag="external"; stop.Click+=preview;
+            var stop=add("Stop tracking",editOverride?118:135); stop.Tag="external"; stop.Click+=preview;
         }
-        if(item.ContainsKey("trackingVersion")) add("History",91).DialogResult=DialogResult.Yes;
-        if(ollama && !training && item.Str("uid")!="") add("Source files",130).DialogResult=DialogResult.OK;
+        if(item.ContainsKey("trackingVersion")) add("History",editOverride?81:91).DialogResult=DialogResult.Yes;
+        if(ollama && !training && item.Str("uid")!="") add("Source files",editOverride?109:130).DialogResult=DialogResult.OK;
+        return form;
+    }
+    Form RunnerOverrideSheet(Entry row,string title) {
+        var item=row.record;
+        var choices=item.Map("overrideChoices");
+        int bottom=122+choices.Count*37;
+        var form=Sheet(title+" · Edit override",bottom+95,topic:"Compose");
+        var note=Caption("Save a separate Compose file for review. Docker and AWAC stay unchanged. Device or address changes can interrupt routing if deployed.",TextFont,Hint);
+        note.SetBounds(D(20),D(12),D(550),D(61)); form.Controls.Add(note);
+        var controls=new Dictionary<string,ComboBox>();
+        int y=81;
+        foreach(var key in choices.Keys.OrderBy(k=>k)) {
+            var label=Caption(LabelFor(key),TextFont,Ink);
+            label.SetBounds(D(20),D(y),D(275),D(30)); form.Controls.Add(label);
+            var box=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=label.Text};
+            box.SetBounds(D(302),D(y),D(266),D(30));
+            box.Items.Add("Inherit · "+LimitValue(key,item.Map("mapped").Get(key)??item.Map("observed").Get(key)));
+            foreach(string value in choices.Items(key)) {
+                string text=LimitValue(key,value);
+                box.Items.Add(text==value?text:text+" · "+value);
+            }
+            box.SelectedIndex=0;
+            controls[key]=box; form.Controls.Add(box); y+=37;
+        }
+        var status=Caption("Only selected changes are exported.",Small,Hint);
+        status.SetBounds(D(20),D(y),D(550),D(65)); form.Controls.Add(status);
+        var save=Command(form,"Check and save…",284,bottom+40,166); Accent(save);
+        var cancel=Command(form,"Cancel",459,bottom+40,109);
+        cancel.DialogResult=DialogResult.Cancel; form.CancelButton=cancel;
+        save.Click+=async delegate {
+            var values=new Obj();
+            foreach(var pair in controls) {
+                int index=pair.Value.SelectedIndex-1;
+                if(index>=0 && !Object.Equals(choices.Items(pair.Key)[index],item.Map("mapped").Get(pair.Key)))
+                    values[pair.Key]=choices.Items(pair.Key)[index];
+            }
+            if(values.Count==0) { status.Text="Choose a value that differs from the deployment map."; return; }
+            form.Enabled=false;
+            try {
+                var result=await PopupRead(status,"Checking the override against the mapped project…","compose/runner-override",
+                    new {target=row.id,source=item.Str("source"),values});
+                if(form.IsDisposed || !form.Visible) return;
+                form.Enabled=true;
+                status.Text="Only the selected settings changed in the mapped project. External AWAC overrides are outside this check.";
+                if(SaveEnvironmentFile(form,row.id.Split('/')[1]+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"),
+                        ".override.json","Ollama Compose override",result.Str("override"))) form.Close();
+            } catch(Exception ex) {
+                if(!form.IsDisposed) status.Text=ex is ApiError?ex.Message:"Could not verify the override. Refresh Docker and retry.";
+            } finally { if(!form.IsDisposed) form.Enabled=true; }
+        };
         return form;
     }
     void ComposeInputs() {

@@ -1192,6 +1192,12 @@ class ComposeOverrides(unittest.TestCase):
         self.assertEqual(service["fileChain"],"Different paths")
         self.assertEqual(service["mapped"],{key:"5m"})
         self.assertEqual(service["observed"],{key:"10m"})
+        self.assertEqual(set(service["overrideChoices"]),{key})
+        for values in ({"TOKEN":"other"},{key:"unsupported"}):
+            with self.assertRaises(ValueError):
+                compose.runner_override(self.db,dict(target=target,source=service["source"],values=values),self.docker)
+        with self.assertRaises(ValueError):
+            compose.runner_override(self.db,dict(target=target,source="stale",values={key:"1m"}),self.docker)
         approval = preview()
         self.assertNotIn("private",json.dumps([service,approval]))
         self.assertNotIn(key,compose.PREFERENCES)

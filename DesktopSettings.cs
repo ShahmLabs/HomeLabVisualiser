@@ -184,7 +184,7 @@ partial class Dashboard {
                     declared,SettingValue(n,"observed"),status=="Masked"?"Not compared":status,
                     n.ContainsKey("applicationOverride")?"App · "+n.Map("applicationOverride").Str("stored")+" px":
                     IsWindowsPath(n)?"Review PATH":n.ContainsKey("savedReceipt")?"Deploy saved":n.ContainsKey("fileValue")?"Edit file":
-                    n.Str("adapter")=="ollama"?"Track":n.Str("access")=="Draft"?"Edit draft":
+                    n.Str("adapter")=="ollama"?n.Str("access")=="Track + export"?"Track + export":"Track":n.Str("access")=="Draft"?"Edit draft":
                     HasVariableSources(n)?"Source files":NativeEnvironmentAction(n)??SettingAccess(n));
             }
         }

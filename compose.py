@@ -116,6 +116,8 @@ def ollama_settings(db,rows):
         result["ollama/"+service] = dict(uid="container:"+row[0],observed=values,mapped=mapped,files=files,
             fileChain=chain,canTrack=bool(keys) and keys==observed.keys(),
             source=hashlib.sha256(source.encode()).hexdigest())
+        if chain!="Unverified" and keys and keys==observed.keys():
+            result["ollama/"+service]["overrideChoices"] = {k:OLLAMA_READINGS[k] for k in values if mapped.get(k)!="Masked"}
     for target in ("ollama/ollama","ollama/ollama-cpu"):
         last = control.latest(db,target)
         if not last:
@@ -332,6 +334,31 @@ def registry(db, rows, *, review=False):
                       else "Replaced" if replaced else "Matches")
             item.update(tracked=plan["after"],trackingStatus=status,replaced=replaced)
     return current
+
+
+def runner_override(db,draft,docker):
+    target,values = draft.get("target"),draft.get("values")
+    if (set(draft)!={"target","source","values"} or target not in ("ollama/ollama","ollama/ollama-cpu")
+            or not isinstance(values,dict) or not values):
+        raise ValueError("Select at least one Ollama preference for export.")
+    rows = docker()
+    item = ollama_settings(db,rows).get(target,{})
+    if not item.get("overrideChoices") or draft["source"]!=item["source"] or any(
+            v not in item["overrideChoices"].get(k,()) for k,v in values.items()):
+        raise ValueError("Refresh Ollama and choose supported values for the current runner.")
+    service = CPU_TARGET if target=="ollama/ollama-cpu" else OLLAMA_TARGET
+    owner = bindings(rows,review=True).get(service,{})
+    row = next((r for r in rows if "container:"+r[0]==item["uid"]),None)
+    if not row or owner.get("uid")!=item["uid"]:
+        raise ValueError("The Compose service identity is unavailable.")
+    model = safe_comparison(row,owner,values)
+    if set(model.get("changed",[]))!=set(values):
+        raise ValueError("Only changes verified against the mapped project can be exported.")
+    validate_override(service,values)
+    confirmed = docker()
+    if row not in confirmed or bindings(confirmed,review=True).get(service)!=owner:
+        raise ValueError("Docker or the mapped project changed. Refresh before exporting.")
+    return dict(override=json.dumps(document(service,values),indent=2,sort_keys=True)+"\n")
 
 
 def checked_service(draft, services):

@@ -626,7 +626,7 @@ def read(db, docker, snapshot, variables_only=False):
                 "taskage": ("uid","version","sha256","values","choices"),
                 "wsl": ("version","sha256","values","choices"),
                 "dns": ("uid","name","sha256","ttl"),
-                "ollama": ("uid","source","observed","mapped","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
+                "ollama": ("uid","source","observed","mapped","overrideChoices","fileChain","canTrack","trackingVersion","tracked","trackingStatus","replaced"),
                 "config": ("uid","source","version","fileMemory","memoryChoices","runningMemory","fileProbe","probeChoices","runningProbe","deployProbe",
                            "photoValues","photoChoices","photoDocker"),
                 "restart": ("uid","policy","basePolicy"),
@@ -1089,6 +1089,7 @@ def read(db, docker, snapshot, variables_only=False):
             row["brokerReady"] = state["broker"]
         row["access"] = ("Read only" if "access" in row or row["status"] in ("Unavailable","Pending") else
                          "Draft" if adapter=="compose" else "Adopt only" if row["status"]=="Recovery required" else
+                         "Track + export" if adapter=="ollama" and row["key"] in editors.get(row["target"],{}).get("overrideChoices",{}) else
                          "Tracking only" if adapter=="ollama" or row.get("trackingOnly") or row.get("busy") or row["status"]=="Source changed" else
                          "Preview" if row.get("brokerReady") is False
                          else "Edit")

@@ -354,7 +354,7 @@ partial class Dashboard : Form {
                         case "edit as admin": case "edit in windows": case "edit defaults":
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
-                        case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
+                        case "track + export": case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
                         case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
                         case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
@@ -2639,7 +2639,7 @@ partial class Dashboard : Form {
             secondary.Text="Model profile ▾";
         }
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="ollama")
-            primary.Text=r.record.Str("access")=="Tracking only"?"Compare":"Inspect";
+            primary.Text=r.record.Str("access")=="Read only"?"Inspect":"Compare";
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="watch") primary.Text="Unwatch";
         if(page=="Settings" && !showOwners && r!=null && r.record.ContainsKey("connectionAction"))
             primary.Text=r.record.Yes("trackingOnly")?"Track":r.record.Str("connectionAction");
@@ -2714,7 +2714,7 @@ partial class Dashboard : Form {
             if(showOwners) primary.Text="Open";
             bool scoped=variableOwner.StartsWith("container:");
             secondary.Text=showOwners && extra.Items("files").Length>0?"Source files":scoped?"Files ▾":compareFiles?"Variables":variableOwner=="windows"?"Compare scopes":"Compare files";
-            environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Tracking only" || access=="Adopt only"?"Track":access=="Preview"?"Preview":CompareWindows?"Edit user":"Edit";
+            environment.Text=showOwners?"All variables":access=="Draft"?"Edit draft":access=="Track + export"?"Compare":access=="Tracking only" || access=="Adopt only"?"Track":access=="Preview"?"Preview":CompareWindows?"Edit user":"Edit";
             if(CompareWindows && access=="Remove empty") environment.Text="Remove empty";
             else if(!showOwners && r!=null && IsWindowsPath(r.record)) environment.Text="Review PATH";
             else if(!showOwners && r!=null && NativeEnvironmentAction(r.record)!=null) {

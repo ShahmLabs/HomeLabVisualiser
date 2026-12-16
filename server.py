@@ -771,7 +771,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/restart/preview", "/api/restart/apply",
                              "/api/memory/preview", "/api/memory/apply",
                              "/api/config/preview", "/api/config/apply",
-                             "/api/compose/check-save", "/api/compose/save-backup", "/api/deploy/backup",
+                             "/api/compose/runner-override", "/api/compose/check-save", "/api/compose/save-backup", "/api/deploy/backup",
                              "/api/guard/preview", "/api/guard/apply",
                              "/api/vhdx/preview", "/api/vhdx/apply",
                              "/api/winget/preview", "/api/winget/apply",
@@ -939,6 +939,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif self.path == "/api/deploy/apply":
                     result = deployment.apply(db,request,root=ROOT)
                     docker_changed.set()
+                elif self.path == "/api/compose/runner-override":
+                    result = compose.runner_override(db,request,PROBES["Docker"])
                 elif self.path == "/api/compose/review":
                     result = compose.review(db,request,PROBES["Docker"])
                     result["fileEditable"] = bool(result.get("override") and deployment.canonical_service(

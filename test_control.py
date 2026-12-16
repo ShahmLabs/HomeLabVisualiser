@@ -2728,6 +2728,14 @@ class NativeMediaRequest(unittest.TestCase):
             write.side_effect = lambda plan,fp: service.update(pid=14)
             self.assertEqual(media.service_apply(db,approval)["outcome"],"Verified")
             self.assertEqual(write.call_args.args[0]["key"],"everythingService")
+            service.update(name="WSearch")
+            request.update(service="WSearch")
+            self.assertNotIn("fingerprint",media.service_preview(db,request))
+            state["searchBroker"] = True
+            approval = media.service_preview(db,request)
+            write.side_effect = lambda plan,fp: service.update(pid=15)
+            self.assertEqual(media.service_apply(db,approval)["outcome"],"Verified")
+            self.assertEqual(write.call_args.args[0]["key"],"searchService")
 
     def test_jellyfin_service_rechecks_playback_and_pid_and_does_not_retry_failed_start(self):
         db = sqlite3.connect(":memory:")

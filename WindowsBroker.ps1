@@ -5,6 +5,7 @@ param(
     [Parameter(ParameterSetName='Check')][switch]$Check,
     [Parameter(ParameterSetName='Startup')][switch]$Startup,
     [Parameter(ParameterSetName='Startup')][switch]$Everything,
+    [Parameter(ParameterSetName='Startup')][switch]$Search,
     [Parameter(ParameterSetName='End')][switch]$EndSession,
     [Parameter(ParameterSetName='Server')][ValidateRange(1,60)][int]$Minutes=60,
     [Parameter(ParameterSetName='Server')][switch]$SingleAction
@@ -38,6 +39,27 @@ function Get-EverythingService {
         throw 'Unexpected Everything publisher'
     }
     @{name='Everything'; path=$path; state=$service.State; pid=$service.ProcessId; binding=(Get-FileHash -LiteralPath $path).Hash}
+}
+function Get-SearchService {
+    $service = Get-CimInstance Win32_Service -Filter "Name='WSearch'"
+    $path = 'C:\Windows\System32\SearchIndexer.exe'
+    $config = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\WSearch'
+    if ($service.Name -cne 'WSearch' -or $service.StartMode -ne 'Auto' -or $service.StartName -ne 'LocalSystem' -or
+        $service.ServiceType -ne 'Own Process' -or $service.PathName -ne "$path /Embedding" -or
+        $config.ImagePath -ne $service.PathName -or $config.Type -ne 16 -or $config.Start -ne 2 -or
+        $config.ObjectName -ne 'LocalSystem' -or $service.State -notin 'Running','Stopped' -or
+        ($service.State -eq 'Running' -and !$service.AcceptStop) -or
+        ((Get-Service -Name WSearch -ErrorAction Stop).DependentServices | Where-Object Status -ne 'Stopped')) {
+        throw 'Unsupported Windows Search configuration or active dependents'
+    }
+    foreach ($entry in 'C:\Windows','C:\Windows\System32',$path) {
+        if ((Get-Item -LiteralPath $entry).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected service link' }
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $path
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName',$false) -cne 'Microsoft Windows') {
+        throw 'Unexpected SearchIndexer publisher'
+    }
+    @{name='WSearch'; path=$path; state=$service.State; pid=$service.ProcessId; binding=(Get-FileHash -LiteralPath $path).Hash}
 }
 function Get-JellyfinDelay {
     $service = Get-CimInstance Win32_Service -Filter "Name='JellyfinServer'"
@@ -177,7 +199,7 @@ function Read-BrokerMessage($Connection, [int]$Timeout, [int]$Limit=1024) {
     } finally { $cancel.Dispose() }
 }
 if ($Startup) {
-    $rows = if ($Everything) { Get-EverythingService } else {
+    $rows = if ($Search) { Get-SearchService } elseif ($Everything) { Get-EverythingService } else {
         foreach ($key in @($startupTasks.Keys | Sort-Object) + 'jellyfinDelay' + 'wudLater') {
             try {
                 $item = Get-StartupSetting $key
@@ -195,7 +217,7 @@ if ($Startup) {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
         $reply = Read-BrokerMessage $pipe 1500
-        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin(?:\+everything)?)?)?\|(\d{10})\|(single|session)$') {
+        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin(?:\+everything(?:\+search)?)?)?)?\|(\d{10})\|(single|session)$') {
             $expires = [long]$Matches[1]
             $mode = $Matches[2]
             $online = $expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -204,7 +226,8 @@ if ($Startup) {
     } catch { $online = $false } finally { $pipe.Dispose() }
     @{rows=@($rows); broker=$online; serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
       wudBroker=($online -and $reply.StartsWith('Ready+delay+wud')); jellyfinBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin'))
-      everythingBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything|')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
+      everythingBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything'))
+      searchBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything+search|')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
     return
 }
 if ($Client -or $Check -or $EndSession) {
@@ -363,6 +386,7 @@ function Test-Expired {
     return $limit.IsCancellationRequested -or [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $expires
 }
 function Get-ManagedService($Key) {
+    if ($Key -ceq 'searchService') { return Get-SearchService }
     if ($Key -ceq 'everythingService') { return Get-EverythingService }
     if ($Key -ceq 'jellyfinService') { return Get-JellyfinDelay }
     throw 'Unsupported service'
@@ -376,6 +400,9 @@ function Invoke-ManagedService($Plan) {
     if ($item.binding -cne $Plan.binding -or $item.state -cne $state -or $item.pid -ne $Plan.before) { return 'Stale' }
     $question = $Plan.before ? "Restart JellyfinServer (PID $($item.pid))? New streams may be interrupted." :
                                "Start JellyfinServer? This makes the server available to clients."
+    if ($Plan.key -ceq 'searchService') {
+        $question = $Plan.before ? "Restart Windows Search (PID $($item.pid))? Indexing and searches may pause." : "Start Windows Search indexing?"
+    }
     if ($Plan.key -ceq 'everythingService') {
         $question = $Plan.before ? "Restart Everything (PID $($item.pid))? Indexing may be interrupted." : "Start the Everything indexing service?"
     }
@@ -411,7 +438,7 @@ function Invoke-MachinePreference([string]$Body) {
     if (Test-Expired) { return 'Stale' }
     if ($Body -ceq 'end-session') { $limit.Cancel(); return 'Ended' }
     if ($Body -ceq 'status') { return 'Ready' }
-    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin+everything|$expires|$mode" }
+    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin+everything+search|$expires|$mode" }
     if ($Body -ceq 'schedules') {
         if ($SingleAction) { return 'Rejected' }
         return Get-MaintenanceSchedules
@@ -424,7 +451,7 @@ function Invoke-MachinePreference([string]$Body) {
         $plan.expires -le [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -or
         $plan.expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+300) { return 'Rejected' }
     if ((Test-Path -LiteralPath $journal) -and (Select-String -LiteralPath $journal -SimpleMatch $plan.fingerprint -Quiet)) { return 'Replay' }
-    if ($plan.key -cin 'jellyfinService','everythingService') { return Invoke-ManagedService $plan }
+    if ($plan.key -cin 'jellyfinService','everythingService','searchService') { return Invoke-ManagedService $plan }
     if ($plan.Contains('binding')) { return Invoke-StartupPreference $plan }
     if ($plan.Count -ne 5 -or $plan.key -cnotin $allow.Keys) { return 'Rejected' }
     foreach ($value in $plan.before,$plan.after) {

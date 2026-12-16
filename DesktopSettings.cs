@@ -472,6 +472,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
+    const string SearchBrokerHash="6BD7029A7000C87CD072D4C93887A7F42DF34020CEC7DEAE3876B102A0833988";
     const string EverythingBrokerHash="1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63";
     const string ServiceBrokerHash="4670DC454EC2F663AD834357AEC4F4DFA1CEE7CD748C3DA88C28C9009654CA29";
     const string ScheduleBrokerHash="027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5";
@@ -534,10 +535,11 @@ partial class Dashboard {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
-        return broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+        return broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
     }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(EverythingBrokerHash))?EverythingBrokerHash:
+        string hash=File.Exists(BrokerPath(SearchBrokerHash))?SearchBrokerHash:
+            File.Exists(BrokerPath(EverythingBrokerHash))?EverythingBrokerHash:
             File.Exists(BrokerPath(ServiceBrokerHash))?ServiceBrokerHash:
             File.Exists(BrokerPath(ScheduleBrokerHash))?ScheduleBrokerHash:
             File.Exists(BrokerPath(BrokerHash))?BrokerHash:LegacyBrokerHash;
@@ -4617,7 +4619,8 @@ partial class Dashboard {
             changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
         } else if(route=="service") {
             bool restart=plan.Str("action")=="restart";
-            impact=plan.Str("name")=="Everything"?(restart?"Indexing may pause. Confirm in Windows within 15 seconds.":"Start the Everything indexing service. Boot settings stay unchanged."):
+            impact=plan.Str("name")=="WSearch"?"Windows Search indexing and searches may pause. Active dependent services block this operation.":
+                plan.Str("name")=="Everything"?(restart?"Indexing may pause. Confirm in Windows within 15 seconds.":"Start the Everything indexing service. Boot settings stay unchanged."):
                 restart?"No playback detected. New streams may be interrupted. Confirm in Windows within 15 seconds.":
                 "Start Jellyfin and verify the local server. Boot settings stay unchanged.";
             changes.Rows.Add(plan.Str("name"),restart?"Running · PID "+plan.Str("before"):"Stopped",restart?"Restart":"Start");
@@ -4723,8 +4726,8 @@ partial class Dashboard {
                 var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
                 bool wud=plan.Str("setting")=="laterSchedule";
                 var installed=ReviewedBroker();
-                admin.Enabled=installed==BrokerPath(EverythingBrokerHash) ||
-                    (installed==BrokerPath(ServiceBrokerHash) && plan.Str("key")!="everythingService") ||
+                admin.Enabled=installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
+                    (installed==BrokerPath(ServiceBrokerHash) && (route!="service" || plan.Str("key")=="jellyfinService")) ||
                     (route!="service" && (!wud || installed==BrokerPath(ScheduleBrokerHash)));
                 once.Enabled=admin.Enabled && SessionBroker(installed);
                 once.Click+=async delegate {

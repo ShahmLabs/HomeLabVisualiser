@@ -1015,10 +1015,10 @@ def write_user(key, value, kind=winreg.REG_SZ):
             winreg.SetValueEx(handle, key, 0, kind, value)
 
 
-def startup_state(everything=False):
+def startup_state(everything=False,*,search=False):
     try:
         result = subprocess.run([PS, "-NoProfile", "-NonInteractive", "-File",
-                                 str(Path(__file__).with_name("WindowsBroker.ps1")), "-Startup", *(["-Everything"] if everything else [])],
+                                 str(Path(__file__).with_name("WindowsBroker.ps1")), "-Startup", *(["-Search"] if search else ["-Everything"] if everything else [])],
                                 encoding="utf8", timeout=12, capture_output=True, check=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         return json.loads(result.stdout)

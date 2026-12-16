@@ -164,7 +164,8 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63",
+BROKER_HASHES = ("6BD7029A7000C87CD072D4C93887A7F42DF34020CEC7DEAE3876B102A0833988",
+                 "1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63",
                  "4670DC454EC2F663AD834357AEC4F4DFA1CEE7CD748C3DA88C28C9009654CA29",
                  "027895246CDAF104AC6C7F34D7C3BB2EF91D95E4C36BCCDCBE149C8BD34097F5",
                  "51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A",
@@ -200,10 +201,11 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     broker = reviewed_broker()
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
                   canRequest=bool(broker and not state["broker"]),
-                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:3]),
-                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:2]),
-                  everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1]==BROKER_HASHES[0]),
-                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:4] else "Legacy")
+                  wudScheduleOnline=state.get("wudBroker",False),wudScheduleInstalled=bool(broker and broker[1] in BROKER_HASHES[:4]),
+                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:3]),
+                  everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:2]),
+                  searchServiceOnline=state.get("searchBroker",False),searchServiceInstalled=bool(broker and broker[1]==BROKER_HASHES[0]),
+                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:5] else "Legacy")
     if broker:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):
@@ -241,7 +243,7 @@ async def homelab_request_admin_session(ctx: Context, minutes: Literal[60]=60, s
         raise ToolError("One-action access requires the current protected broker.")
     details = dict(minutes=5 if single_action else minutes,singleAction=single_action,scriptSha256=status["scriptSha256"],broker=status["installed"],
                    permissions="One supported Windows action." if single_action else "Read protected schedules and review machine preferences and sign-in tasks.",
-                   everythingService=status["everythingServiceInstalled"],jellyfinService=status["jellyfinServiceInstalled"],jellyfinDelay=status["installed"]=="Current",wudSchedule=status["wudScheduleInstalled"],
+                   searchService=status["searchServiceInstalled"],everythingService=status["everythingServiceInstalled"],jellyfinService=status["jellyfinServiceInstalled"],jellyfinDelay=status["installed"]=="Current",wudSchedule=status["wudScheduleInstalled"],
                    changes="None. Each write still needs a signed plan and separate Windows confirmation.",
                    stop="Use homelab_end_admin_session to end early." if status["installed"]=="Current"
                         else "Close the broker console to end early.")
@@ -1380,6 +1382,8 @@ def remember(adapter, approval):
             view["impact"] = ("Your user override stays in effect. " if plan["originAfter"]=="User" else "") + "Affects new sessions for all users without an override."
     if adapter=="service":
         view.update(fields(plan,"playback connectionVersion"),rollback="No automatic reversal. Check the Windows service if startup fails.")
+        if plan["key"]=="searchService":
+            view["impact"] = "Windows Search indexing and searches may pause. Active dependents block this operation."
         if plan["key"]=="everythingService":
             view["impact"] = "Restart may interrupt indexing." if plan["action"]=="restart" else "Starts the Everything indexing service."
     if adapter=="startup":
@@ -1805,6 +1809,12 @@ def homelab_preview_jellyfin_service(action: Literal["start","restart"]) -> dict
 def homelab_preview_everything_service(action: Literal["start","restart"]) -> dict[str,Any]:
     """Preview starting or restarting the signed Everything indexing service. Requires the updated service broker."""
     return remember("service",api("service/preview",dict(action=action,service="Everything")))
+
+
+@mcp.tool(annotations=READ)
+def homelab_preview_search_service(action: Literal["start","restart"]) -> dict[str,Any]:
+    """Preview starting or restarting Windows Search. Requires the signed indexer and no active dependents."""
+    return remember("service",api("service/preview",dict(action=action,service="WSearch")))
 
 
 @mcp.tool(annotations=READ)

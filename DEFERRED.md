@@ -1,5 +1,11 @@
 # Homelab Visualizer follow-up
 
+## 0.382.5 · December 16 restart baseline
+
+- The 17:08 boot preceded the low-memory fix. Kuma inference returned HTTP 502 at 17:13 and 17:18. Five consecutive one-token checks passed from 17:23 through 17:43 with a 220 ms median. At 17:45 five sequential 64-token generations on the resident qwen3.5:4b-q4_K_M through the loopback gateway took 892, 566, 577, 593 and 569 ms end to end. Median throughput was 110.7 tokens/s including request overhead. These measurements cover a warm model outside gaming.
+- The new launcher and seven AWAC files verified on disk. The running process still uses the previous host. At next sign-in check controller survival, actual generation, Kuma recovery and any deferred work. The two-minute Docker cache task returned zero twice below 6 GiB. Reclaim under pressure remains unverified. The startup shortcut points to release-6E2D4DE2A6266708.
+- The new WUD preview checks the memory-aware launcher and host. Applying still needs the maintenance window and protected task access. The update watcher checked after boot with zero drift. The Windows notification task separately failed to find MusNotification.exe.
+
 ## 0.382.3 · December 16
 
 - Installed release 1B3652CBBA64FF8A. The startup shortcut targets this collector in background mode. Before restart, the update watcher was enabled with zero drift and Windows reported a pending restart. Confirm collector startup and watcher activity after the next sign-in.

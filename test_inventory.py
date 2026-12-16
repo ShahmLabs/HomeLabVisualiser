@@ -199,7 +199,8 @@ class InventoryTests(unittest.TestCase):
         refreshed = self.collect(probes["Docker"])
         node = refreshed["sources"]["Docker"]["nodes"]["container:first"]
         self.assertIn("restartWindow",node)
-        node.update(restartTarget="api",mappedRuntime=True,powerActions=["restart"],powerBlocker="peer")
+        node.update(restartTarget="api",mappedRuntime=True,powerActions=["restart"],powerBlocker="peer",
+                    stack="example",stackService="api",runtimeBlocker="Check deployment files")
         self.assertNotIn("invalid",verification.report(self.db,root,refreshed)["checks"]["container:first"])
         node["health"] = "unhealthy"
         self.assertEqual(verification.report(self.db,root,refreshed)["checks"]["container:first"]["invalid"],
@@ -238,6 +239,14 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(checks["container:ui"]["endpoint"]["status"],"Passed")
         self.assertTrue(checks[uid]["review"])
         self.assertNotIn("invalid",checks[uid])
+        def timeout():
+            raise TimeoutError("private connection details")
+        verification.run(self.db,root,snapshot,dict(probes,AWAC=timeout))
+        failed = results()[uid]
+        self.assertEqual((failed["status"],failed["invalid"]),("Unknown","AWAC read failed · retry"))
+        self.assertNotIn("private",str(failed))
+        verification.run(self.db,root,snapshot,probes)
+        self.assertNotIn("invalid",results()[uid])
         def live(online):
             return json.loads(scan(self.db,dict(probes,AWAC=lambda:dict(pocketRisuOnline=online))))
         offline = live(False)

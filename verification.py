@@ -1849,7 +1849,8 @@ def workload_checks(sources):
                     status, detail = "Unknown", health or "No Docker health probe"
                 observed = data["observed"]
                 # These fields are added after inspection and are absent from a direct Docker probe.
-                derived = {"restartWindow","restartTarget","mappedRuntime","powerActions","powerBlocker"}
+                derived = {"restartWindow","restartTarget","mappedRuntime","runtimeBlocker",
+                           "stack","stackService","powerActions","powerBlocker"}
                 identity = {k:v for k,v in node.items() if k not in derived}
             else:
                 status = {"up":"Passed","down":"Failed"}.get(node["state"],"Unknown")
@@ -2164,6 +2165,7 @@ def run(db, root, snapshot, probes):
     try:
         sources = {}
         checks = {}
+        failed_reads = set()
         collectors = [key for key in ("Docker","Kuma","AWAC","Ollama","DNS","Proxy") if key in probes]
         total = len(collectors) + sum(key in probes for key in ("Backups","WSL","DNS")) + 4
 
@@ -2179,7 +2181,7 @@ def run(db, root, snapshot, probes):
                 if key == "Docker":
                     checks.update(media_checks(rows))
             except (OSError,http.client.HTTPException,subprocess.SubprocessError,KeyError,TypeError,ValueError,IndexError,RuntimeError):
-                pass
+                failed_reads.add(key)
         stage("Checking workload health")
         checks.update(workload_checks(sources))
         if "Backups" in probes:
@@ -2218,6 +2220,10 @@ def run(db, root, snapshot, probes):
         checks["settings"] = dict(name="Monitoring settings",source="Local",status="Passed" if match else "Review",
                                   detail=f"Revision {saved['revision']} · " + ("in use" if match else "awaiting adoption"),
                                   fingerprint=digest([saved["revision"],saved["values"]]),observed=now)
+        for row in checks.values():
+            if row["source"] in failed_reads and row["status"]=="Unknown":
+                row["readFailed"] = True
+                row["detail"] = row["source"]+" read failed"
         stage("Saving verification results")
         with db:
             db.execute("INSERT INTO verification(checked,version,results) VALUES(?,?,?)",
@@ -2385,6 +2391,8 @@ def report(db, root, snapshot):
             row["invalid"] = "Application container changed"
         elif uid.startswith(("endpoint:","dns:")) and not -5<=now-snapshot["sources"].get("Docker",{}).get("observed",0)<=freshness:
             row["invalid"] = "Docker observation stale"
+        elif row.get("readFailed"):
+            row["invalid"] = row["source"]+" read failed · retry"
         elif uid.startswith("dns:") and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:
             row["invalid"] = "Corefile or DNS deployment changed"
         elif uid.startswith("proxy:") and current.get(uid,{}).get("fingerprint") != row["fingerprint"]:

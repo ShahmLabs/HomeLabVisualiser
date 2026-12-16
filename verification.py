@@ -2055,8 +2055,10 @@ def wsl_resources(snapshot):
                 os_name,total,kernel,cpus = engine.split("|")
                 if os_name!="Docker Desktop" or "WSL2" not in kernel.upper():
                     raise ValueError
-            if not any(r["name"]==name and r["version"]==2 and r["state"]=="Running" and r["key"]==uid[4:]
-                       for r in discovery.wsl()):
+            def still_running():
+                return any(r["name"]==name and r["version"]==2 and r["state"]=="Running" and r["key"]==uid[4:]
+                           for r in discovery.wsl())
+            if not still_running():
                 raise ValueError
             reading = probe.run(r"C:\Windows\System32\wsl.exe","-d",name,"--user","nobody","--exec",
                                 "/bin/cat","/proc/meminfo","/proc/stat",timeout=5)
@@ -2065,7 +2067,7 @@ def wsl_resources(snapshot):
             boot, = re.findall(r"(?m)^btime (\d+)$",reading)
             if (not 0<=memory["MemAvailable"]<=memory["MemTotal"] or not 0<=memory["SwapFree"]<=memory["SwapTotal"]
                     or not 0<int(boot)<=time.time() or not processors
-                    or wsl_fingerprint(node)!=row["fingerprint"]):
+                    or not still_running() or wsl_fingerprint(node)!=row["fingerprint"]):
                 raise ValueError
             row.update(guest=dict(memoryBytes=memory["MemTotal"],availableBytes=memory["MemAvailable"],
                                   swapBytes=memory["SwapTotal"],freeSwapBytes=memory["SwapFree"],boot=int(boot),
@@ -2080,6 +2082,8 @@ def wsl_resources(snapshot):
                 row.update(status="Review",detail="Settings file changed since guest startup")
             elif saved.get("processors","Default")!="Default" and int(saved["processors"])!=processors:
                 row.update(status="Review",detail="Guest processor count differs from the saved limit")
+            elif "memory" in saved and memory["MemTotal"]>int(saved["memory"][:-2])*2**30:
+                row.update(status="Review",detail="Usable guest memory exceeds the saved limit")
             elif "swap" in saved and int(saved["swap"][:-2])*2**30!=memory["SwapTotal"]:
                 row.update(status="Review",detail="Guest swap differs from the saved limit")
             else:

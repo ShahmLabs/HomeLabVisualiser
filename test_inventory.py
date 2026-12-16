@@ -74,6 +74,26 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(checks["wsl:changed"]["status"],"Unknown")
         self.assertNotIn("wsl:stopped",checks)
 
+    def test_wsl_checks_detect_excess_memory_and_replacement_during_read(self):
+        import time
+        from unittest.mock import patch
+        import discovery
+        import verification
+        guest = dict(name="example",key="original",version=2,state="Running")
+        source = dict(discovery.graph("WSL",[guest]),observed=time.time())
+        reading = "MemTotal: 3145728 kB\nMemAvailable: 23 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\ncpu0 1\nbtime 120\n"
+        with patch("discovery.wsl",side_effect=[[guest],[guest],[guest],[dict(guest,key="new")]]), \
+             patch("network.read_config",return_value=("[wsl2]\nmemory=2GB\n","stamp")), \
+             patch("verification.WSL_CONFIG") as config, patch("probe.run",return_value=reading):
+            config.stat.return_value.st_mtime = 100
+            snapshot = {"sources":{"WSL":source}}
+            first = verification.wsl_resources(snapshot)["wsl:original"]
+            self.assertEqual(first["status"],"Review")
+            self.assertIn("memory exceeds",first["detail"])
+            second = verification.wsl_resources(snapshot)["wsl:original"]
+            self.assertEqual(second["status"],"Unknown")
+            self.assertNotIn("guest",second)
+
     def test_wsl_disk_allocation_needs_both_completed_hours(self):
         from monitoring import summaries
         disk = dict(identity="test",hostVolume="D:",fileBytes=200,allocatedBytes=100,state="Present")

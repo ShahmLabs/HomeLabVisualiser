@@ -354,7 +354,7 @@ partial class Dashboard {
         MapDot dot;
         var target=Selected!=null && dots.TryGetValue(Selected.id,out dot)?(individual?dot:dot.group):KeyboardDot();
         keyboardId=target==null?"":target.id;
-        if(target!=null) RevealMapPoint(target.screen);
+        if(target!=null && !target.screen.IsEmpty) RevealMapPoint(target.screen);
         canvas.Focus();
         canvas.Invalidate();
     }
@@ -363,6 +363,11 @@ partial class Dashboard {
         var key=e.KeyCode;
         if(key==Keys.Home) {
             shift=PointF.Empty; zoom=1; hover=null; canvas.Invalidate(); e.SuppressKeyPress=true; return;
+        }
+        if(hover==null && keyboardId=="" && (key==Keys.Enter || key==Keys.Space ||
+            (e.Shift && !e.Control && (key==Keys.Left || key==Keys.Right || key==Keys.Up || key==Keys.Down)))) {
+            FocusGraphSelection();
+            e.SuppressKeyPress=true; return;
         }
         var current=hover??KeyboardDot();
         if(current==null) return;
@@ -451,6 +456,9 @@ partial class Dashboard {
         spreadMode.Click+=delegate {
             SetGraphMode(true,!spread);
         };
+        zoomOut.AccessibleName="Zoom out";
+        zoomIn.AccessibleName="Zoom in";
+        fitGraph.AccessibleName="Fit topology to view";
         zoomOut.Click+=delegate { ZoomGraph(.75f,GraphCenter()); };
         zoomIn.Click+=delegate { ZoomGraph(1.4f,GraphCenter()); };
         fitGraph.Click+=delegate { zoom=1; shift=PointF.Empty; canvas.Invalidate(); };

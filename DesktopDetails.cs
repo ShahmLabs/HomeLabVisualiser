@@ -1777,6 +1777,11 @@ partial class Dashboard {
                 });
                 if(page=="Containers" || page=="Monitors" || kind=="dns" || kind=="proxy" && node.Yes("tls"))
                     action("Checks",89,()=>Navigate("Verification",filter:node.Str("name"),selectId:id));
+                if(!incident && !training && !disconnected && left<=445) {
+                    if(kind=="proxy" && Fresh("Proxy")) action("Edit route",126,()=>ManageEndpoint(id,node));
+                    if(kind=="monitor" && Fresh("Kuma") && new[]{"http","ping","port"}.Contains(node.Str("check")))
+                        action("Edit monitor",134,()=>ManageEndpoint(id,node));
+                }
                 if(kind=="monitor" && page!="Monitors") action("Latency",95,()=>Navigate("Monitors",selectId:id));
                 if(kind=="monitor" && node.Str("check")=="push" && Fresh("Kuma") && (!incident || CurrentIncident(n))) {
                     string linked=node.Str("pushTarget");

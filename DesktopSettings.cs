@@ -2278,6 +2278,80 @@ partial class Dashboard {
             @"(?m)(?<comment>(?<!\S)#[^\r\n]*)|(?<key>(?<![\w.-])(?:[\w.-]+|""[^""\r\n]*"")(?=[ \t]*(?:=(?!=)|:(?:\s|$))))|""(?:\\.|[^""\\\r\n])*""|'[^'\r\n]*'|\$\{[^}\r\n]*\}|(?<number>\b(?:true|false|null|\d+(?:\.\d+)?)\b)");
     }
 
+    Form ManagementSheet(string id,Obj node) {
+        bool proxy=id.StartsWith("proxy:"),create=id=="";
+        string kind=proxy?"proxy":"kuma";
+        int number=create?0:Int32.Parse(id.Split(':')[1].Split('.')[0]);
+        string title=proxy?"Edit proxy route":create?"New HTTP monitor":"Edit monitor";
+        string hint=proxy?"This changes the upstream for every domain on this proxy host. Nginx reloads the configuration.":
+            create?"Enter a public or internal HTTP(S) address without secrets. GET checks accept 2xx, with no redirects or notifications.":
+            "Kuma restarts active checks after editing. The destination and notification assignments stay the same.";
+        var form=Sheet(title,502,explain:()=>hint+" Sign in to the local management API. Credentials are never saved.");
+        var heading=Caption(create?"Uptime Kuma":node.Str("name"),Section,Ink);
+        heading.SetBounds(D(22),D(10),D(546),D(34)); form.Controls.Add(heading);
+        var fields=new List<TextBox>();
+        Func<string,string,int,TextBox> input=(label,value,y)=>{
+            var caption=Caption(label,TextFont,Hint);
+            caption.SetBounds(D(22),D(y),D(163),D(31));
+            var box=new TextBox {Text=value,AccessibleName=label,BackColor=Rail,ForeColor=Ink,MaxLength=512};
+            box.SetBounds(D(188),D(y+3),D(378),D(29));
+            form.Controls.AddRange(new Control[]{caption,box}); fields.Add(box); return box;
+        };
+        var name=input(proxy?"Upstream host":"Monitor name",node.Str(proxy?"upstream":"name"),49);
+        var interval=input(proxy?"Upstream port":"Interval (seconds)",proxy?node.Str("port"):node.Str("intervalSeconds","60"),89);
+        var address=create || proxy?input(proxy?"Scheme":"URL",proxy?node.Str("scheme"):"",129):null;
+        var user=input(proxy?"Nginx account":"Kuma account","",181);
+        var password=input("Password","",221); password.UseSystemPasswordChar=true;
+        var code=proxy?null:input("2FA if enabled","",261);
+        if(code!=null) code.UseSystemPasswordChar=true;
+        var status=Caption(hint+" Sign-in is temporary.",Small,Hint);
+        status.SetBounds(D(22),D(302),D(545),D(134)); form.Controls.Add(status);
+        var close=Command(form,"Cancel",454,449,112); close.DialogResult=DialogResult.Cancel; form.CancelButton=close;
+        var submit=Command(form,"Review",22,449,158); Accent(submit);
+        Obj review=null;
+        Action reset=()=>{review=null; submit.Text="Review"; status.Text=hint; status.ForeColor=Hint;};
+        foreach(var box in fields) if(box!=code) box.TextChanged+=delegate {reset();};
+        bool busy=false;
+        form.FormClosing+=(sender,e)=>{if(busy && e.CloseReason==CloseReason.UserClosing) e.Cancel=true;};
+        submit.Click+=async delegate {
+            int amount;
+            if(!Int32.TryParse(interval.Text,out amount)) {status.Text="Enter a whole number."; return;}
+            bool apply=review!=null;
+            var values=proxy?new Obj{{"forward_host",name.Text.Trim()},{"forward_scheme",address.Text.Trim()},{"forward_port",amount}}:
+                new Obj{{"name",name.Text.Trim()},{"interval",amount}};
+            if(create) values["url"]=address.Text.Trim();
+            var body=new {kind,id=number,name=node.Str("name"),values,login=new {username=user.Text.Trim(),password=password.Text,token=code==null?"":code.Text.Trim()},
+                plan=review.Get("plan"),fingerprint=review.Str("fingerprint")};
+            busy=true; close.Enabled=submit.Enabled=false;
+            foreach(var field in fields) field.ReadOnly=true;
+            try {
+                var result=await PopupRead(status,apply?"Applying and checking the saved values…":"Checking sign-in and current settings…",apply?"management/apply":"management/preview",body);
+                if(apply) {
+                    review=null;
+                    status.Text="Receipt "+result.Str("id")+"  ·  "+result.Str("outcome")+(result.Str("resourceId")!=""?"  ·  ID "+result.Str("resourceId"):"  ·  Inspect the service before retrying.");
+                    submit.Visible=false; close.Text="Close"; return;
+                }
+                review=result;
+                var plan=result.Map("plan");
+                status.Text=Val(plan.Get("resource"))+"    ·    "+(create?"Create":Val(plan.Get("before")))+"  →  "+Val(plan.Get("after"))+
+                    "\n"+hint+"\n"+result.Str("fingerprint");
+                status.ForeColor=Ink; submit.Text=create?"Create monitor":"Apply changes";
+            } catch(Exception ex) {
+                reset(); status.ForeColor=Amber;
+                status.Text=ex is ApiError?ex.Message:apply?"Result unknown. Check History before retrying.":"Check the local API and sign-in.";
+            } finally {
+                busy=false; close.Enabled=submit.Enabled=true;
+                foreach(var field in fields) field.ReadOnly=!submit.Visible;
+            }
+        };
+        return form;
+    }
+
+    void ManageEndpoint(string id,Obj node) {
+        if(training || disconnected) return;
+        using(var form=ManagementSheet(id,node)) form.ShowDialog(this);
+    }
+
     Form TextDraft(string caption,Obj current,Dictionary<string,object[]> options,
                    Dictionary<string,int[]> bounds,Action<Obj> load) {
         var form=Sheet(caption+" · Text editor",480,explain:()=>

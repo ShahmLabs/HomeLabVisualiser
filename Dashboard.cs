@@ -942,6 +942,7 @@ partial class Dashboard : Form {
         };
         secondary.Click+=delegate { More(); };
         review.Click+=delegate {
+            if(page=="Monitors") { ManageEndpoint("",new Obj()); return; }
             if(page=="Backups") { SelectRecoveryDisk(); return; }
             if(page=="Inventory") {
                 if(showKinds) Navigate("Inventory",view:new Obj{{"name","All components"}});
@@ -1194,8 +1195,8 @@ partial class Dashboard : Form {
         priorPage.Enabled=nextPage.Enabled=priorPage.Visible=nextPage.Visible=false;
         reviewOnly=key=="Verification" && selectId=="";
         bool alertsPage=Board=="Container resources" || key=="Monitors" || key=="Settings" && ownerId=="latency";
-        review.Visible=alertsPage || key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
-        review.Text=alertsPage?"Bulk alerts":key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
+        review.Visible=key=="Monitors" && !training || alertsPage || key=="Settings" || key=="Environment" || key=="Compose" || key=="Incidents" || key=="Windows" || key=="Media apps";
+        review.Text=key=="Monitors"?"New HTTP":alertsPage?"Bulk alerts":key=="Media apps"?"Bulk edit":key=="Windows"?"User settings":key=="Compose"?"Review all":key=="Environment"?"Review":key=="Incidents"?"Open only":"Needs review";
         foreach(var pair in nav) {
             pair.Value.BackColor=pair.Key==page?Line:Rail;
             pair.Value.ForeColor=pair.Key==page?Color.White:NavText;

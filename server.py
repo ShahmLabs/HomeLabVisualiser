@@ -28,6 +28,7 @@ import local_ai
 import maintenance
 import media
 import network
+import management
 import qbittorrent
 import registry
 import seerr
@@ -778,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
                              "/api/ram/preview", "/api/ram/apply",
                              "/api/latency/preview", "/api/latency/apply",
                              "/api/watch/preview", "/api/watch/apply",
-                             "/api/startup/preview", "/api/service/preview", "/api/service/apply", "/api/maintenance", "/api/history", "/api/history/preview",
+                             "/api/startup/preview", "/api/service/preview", "/api/service/apply", "/api/management/preview", "/api/management/apply", "/api/maintenance", "/api/history", "/api/history/preview",
                              "/api/seerr/preview", "/api/seerr/apply", "/api/backups",
                              "/api/qbittorrent/preview", "/api/qbittorrent/apply",
                              "/api/jellyfin/preview", "/api/jellyfin/apply",
@@ -789,7 +790,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(415)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = (65536 if self.path in ("/api/config/preview","/api/config/apply","/api/deploy/syntax","/api/deploy/profiles","/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path=="/api/media/apply" else
+            limit = (65536 if self.path in ("/api/config/preview","/api/config/apply","/api/deploy/syntax","/api/deploy/profiles","/api/deploy/preview","/api/deploy/apply","/api/latency/apply","/api/ram/apply","/api/watch/preview","/api/watch/apply") else 32768 if self.path in ("/api/media/apply","/api/management/apply") else
                      16384 if self.path in ("/api/notes","/api/compose/preview","/api/compose/apply","/api/latency/preview","/api/ram/preview") else 4096)
             if not 0 < size <= limit:
                 return self.send_error(413)
@@ -956,6 +957,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = media.preview(db, request, PROBES["Docker"])
                 elif self.path == "/api/media/apply":
                     result = media.apply(db, request, PROBES["Docker"])
+                elif self.path in ("/api/management/preview","/api/management/apply"):
+                    result = management.manage(db,request,self.path.endswith("/apply"))
                 elif self.path == "/api/service/preview":
                     result = media.service_preview(db,request)
                 elif self.path == "/api/service/apply":

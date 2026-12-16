@@ -18,6 +18,34 @@ location / {
 
 
 class NetworkTests(unittest.TestCase):
+    def test_route_review_preserves_private_fields_and_rejects_drift(self):
+        import sqlite3
+        from unittest.mock import patch
+        import management
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        management.control.initialize(db)
+        old = dict(id=7,domain_names=["api.lab.test"],forward_scheme="http",forward_host="api",
+                   forward_port=8080,advanced_config="private",meta={"nginx_online":True})
+        values = dict(forward_scheme="http",forward_host="api",forward_port=8081)
+        request = dict(kind="proxy",id=7,name="api.lab.test",values=values,login=dict(username="admin",password="secret"))
+        with patch.object(management.deployment,"cli",side_effect=lambda a,*args:"2.17.1" if a=="exec" else "127.0.0.1:81"), \
+                patch.object(management,"Proxy") as proxy:
+            client = proxy.return_value
+            client.read.return_value = old
+            review = management.manage(db,request,False)
+            self.assertNotIn("secret",str(review))
+            self.assertNotIn("private",str(review))
+            client.read.return_value = dict(old,advanced_config="changed")
+            with self.assertRaises(management.Refused):
+                management.manage(db,dict(request,**review),True)
+            client.write.assert_not_called()
+            client.read.side_effect = [old,dict(old,**values)]
+            client.write.return_value = 7
+            self.assertEqual(management.manage(db,dict(request,**review),True)["outcome"],"Verified")
+            with self.assertRaises(management.Refused):
+                management.changes("kuma",0,{},dict(name="App",url="http://user:key@app",interval=60))
+
     def test_dependencies_count_distinct_consumers_and_preserve_compose_identity(self):
         sources = dict(Docker=dict(edges=[
             dict(a="compose:web",b="compose:db",relation="depends on"),

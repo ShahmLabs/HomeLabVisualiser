@@ -1798,6 +1798,15 @@ partial class Dashboard {
                             (level=="correlated"?"\nMatched across records. Runtime use is unverified.":"");
                         connections.Rows[i].Tag=link.other;
                     }
+                    if(training) connections.CellEnter+=delegate(object sender,DataGridViewCellEventArgs e) {
+                        if(lessonStep!=2 || e.RowIndex<0) return;
+                        switch((string)connections.Rows[e.RowIndex].Tag) {
+                            case "container:proxy": tourHint.Text="The proxy may lose its upstream during a restart. This link is inferred. Check the proxy configuration to confirm it."; break;
+                            case "container:worker": tourHint.Text="The worker depends on Cedar API. Check for active jobs before restarting the API."; break;
+                            case "container:cache": case "container:db":
+                                tourHint.Text="The arrow points away from Cedar API. The API uses this service. Restarting the API leaves the service running."; break;
+                        }
+                    };
                     if(!training) connections.CellDoubleClick+=delegate(object sender,DataGridViewCellEventArgs e) {
                         if(e.RowIndex<0) return;
                         string target=(string)connections.Rows[e.RowIndex].Tag;

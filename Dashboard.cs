@@ -1178,7 +1178,7 @@ partial class Dashboard : Form {
         if(preferences!=null) { preferences.Dispose(); preferences=null; }
         tours.Visible=!training && key=="Preferences";
         toolbar.Visible=grid.Visible=footer.Visible=refresh.Visible=key!="Preferences";
-        expandedCharts=key=="Overview" && display.Yes("expandOverview") || key=="Containers" && display.Yes("expandContainers");
+        expandedCharts=!training && (key=="Overview" && display.Yes("expandOverview") || key=="Containers" && display.Yes("expandContainers"));
         if(key=="Topology map" && wholeMap && display.Yes("spread") && !spread) {
             individual=spread=true; shift=PointF.Empty; zoom=1; spreadMode.Text="Compact"; detailMode.Text="Group nodes";
         }

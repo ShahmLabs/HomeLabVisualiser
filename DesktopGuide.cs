@@ -9,7 +9,7 @@ partial class Dashboard {
     readonly Button guide=ActionButton("?"), tours=ActionButton("Tours");
     bool training;
     static readonly string[][] Lessons=@"Overview|Start with an open incident. Compare the last scan with current health before acting. Select a resource chart to inspect its time range.|Cedar host|CPU usage|15m|CPU stayed below 30% in the last 15 minutes. Select 1h to check for an earlier spike.|1h|CPU reached 92% half an hour ago. Choose Expand and hover over the spike to compare disk, network and GPU activity.
-Containers|Select a container to compare memory, restart history and health. Manage can interrupt clients. Check the dependencies first.|Cedar API|Memory near its limit|Inspect|Cedar API uses 246 of 256 MiB. Select Connections to see which services rely on it.|Connections (4)|The proxy and worker point to the API. Check both before restarting it.
+Containers|Select a container to compare memory, restart history and health. Manage can interrupt clients. Check the dependencies first.|Cedar API|Memory near its limit|Inspect|Cedar API uses 246 of 256 MiB. Select Connections to see which services rely on it.|Connections (4)|Select the proxy and worker rows to see how restarting Cedar API would affect each one.
 Monitors|Choose a Kuma monitor to inspect heartbeats and latency. Local latency rules open Visualizer incidents. They leave Kuma configuration unchanged.|Cedar HTTPS|Three slow checks|Latency alert|Enter 400 ms, keep three readings and choose Preview change.|Preview change|The last three samples exceeded 400 ms. This rule would flag a slow response while HTTPS stays up.
 Incidents|Open a symptom and check the evidence time. Acknowledging changes local tracking. Only healthy evidence closes the incident automatically.|Cedar HTTPS|Open|Acknowledge|Acknowledged. The failed heartbeat still needs attention.|Refresh|A new healthy heartbeat closes the sample incident.
 Inventory|Find a host, listener or service. Inspect its owner and collection time. A stale listener cannot prove what owns a port today.|Cedar API|Docker inventory|Inspect|Select Evidence to see when Docker observed this component.|Evidence|The observation time tells you how current the record is. Check Connections before planning downtime.
@@ -244,17 +244,37 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             if(editor!=null && lessonStep!=2) editor.ScrollControlIntoView(target);
             var editBox=editor==null || reopen!=null?null:PracticeRoute=="admin"?editor.Controls["SessionState"]:editor.Controls.Cast<Control>().First(c=>c.Visible && c.Enabled &&
                 (inspection || page=="History" || PracticeRoute=="brief"?c is Table:viewsLesson?c.AccessibleName=="View name":c is TextBoxBase || c is NumericUpDown || c is ComboBox));
+            shade.Bounds=Bounds;
+            var focusControls=new System.Collections.Generic.List<Control>();
+            if(target!=tourNext) focusControls.Add(target);
+            if(editBox!=null) focusControls.Add(editBox);
+            if(inspection && lessonStep==2) {
+                focusControls.Add(editor.Controls.OfType<Button>().First(b=>b.Text==Lesson[6]));
+            } else if(editor==null) {
+                if(page=="Overview") {
+                    if(lessonStep==2) {
+                        focusControls.Add(chartScroll);
+                        focusControls.Add(hardware);
+                    } else focusControls.Add(halves[0]);
+                } else if(page=="Topology map") {
+                    focusControls.Add(mapCenter);
+                    if(lessonStep>0) focusControls.AddRange(links.Cast<Button>().Where(b=>b.Visible));
+                } else if(page=="Preferences") {
+                    focusControls.Add(preferences.Controls.Cast<Control>().First(c=>c.Text==Lesson[4]));
+                } else if(Lesson[0]=="Alerts") {
+                    if(lessonStep==2) focusControls.Add(alerts);
+                } else if(grid.Visible) focusControls.Add(grid);
+            }
             var queue=new System.Collections.Generic.Queue<Control>();
             queue.Enqueue(this);
             while(queue.Count>0) {
                 var parent=queue.Dequeue();
                 foreach(Control child in parent.Controls) {
-                    child.TabStop=child==target || child==editBox;
+                    child.TabStop=focusControls.Contains(child);
                     if(child.HasChildren) queue.Enqueue(child);
                 }
             }
-            shade.Bounds=Bounds;
-            var focus=RectangleToClient(target.RectangleToScreen(target.ClientRectangle));
+            var focus=Rectangle.Empty;
             var mask=new Region(ClientRectangle);
             var image=new Bitmap(Width,Height);
             DrawToBitmap(image,ClientRectangle);
@@ -262,9 +282,15 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             using(var tint=new SolidBrush(Color.FromArgb(lessonStep==2?118:172,0,0,0)))
             using(var border=new Pen(Amber,D(2))) {
                 g.FillRectangle(tint,ClientRectangle);
-                foreach(var control in new[]{target,editBox}) {
-                    if(control==null || control==tourNext) continue;
+                foreach(var control in focusControls.Distinct()) {
                     var bounds=RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+                    if(control==grid && grid.CurrentRow!=null && Lesson[0]!="Saved views") {
+                        var row=grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false);
+                        bounds.Height=Math.Min(bounds.Height,row.Bottom);
+                    }
+                    bounds.Intersect(ClientRectangle);
+                    if(bounds.IsEmpty) continue;
+                    focus=focus.IsEmpty?bounds:Rectangle.Union(focus,bounds);
                     bounds.Inflate(D(2),D(2));
                     mask.Exclude(bounds); g.DrawRectangle(border,bounds);
                 }
@@ -277,14 +303,13 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             int h=TextRenderer.MeasureText(tourHint.Text,TextFont,new Size(w-D(34),0),TextFormatFlags.WordBreak).Height+D(32);
             int x=Math.Max(D(12),Math.Min(Width-w-D(12),focus.Left+(focus.Width-w)/2));
             int y=focus.Bottom+D(12)+h<=Height?focus.Bottom+D(12):focus.Top-D(12)-h;
-            if(editor==null && lessonStep==0 && grid.Visible && grid.CurrentRow!=null) {
-                var row=RectangleToClient(grid.RectangleToScreen(grid.GetRowDisplayRectangle(grid.CurrentRow.Index,false)));
-                if(y<row.Bottom && y+h>row.Top && row.Bottom+D(12)+h<=Height) y=row.Bottom+D(12);
-            }
+            if(y<D(8)) y=Height-h-D(10);
             if(target==alerts) { x=Math.Max(D(12),Math.Min(focus.Left-D(12),Width-D(300))-w); y=focus.Top; }
-            if(inspection) y=Math.Min(Height-h-D(10),Math.Max(focus.Bottom,RectangleToClient(editBox.RectangleToScreen(editBox.ClientRectangle)).Bottom)+D(12));
+            if(inspection) y=Math.Min(Height-h-D(10),focus.Bottom+D(12));
             else if(PracticeRoute=="admin" || PracticeRoute=="media") y=focus.Bottom+D(12);
-            else if(editor!=null && page!="History" && PracticeRoute!="brief") { x=page=="Compose" || viewsLesson?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h; }
+            else if(editor!=null && page!="History" && PracticeRoute!="brief" && (focus.Left>=w+D(24) || Width-focus.Right>=w+D(24))) {
+                x=Width-focus.Right>=w+D(24)?focus.Right+D(12):focus.Left-w-D(12); y=focus.Bottom-h;
+            }
             coach.SetBounds(Math.Min(Width-w-D(10),x),Math.Max(D(8),Math.Min(Height-h-D(8),y)),w,h);
             tourHint.SetBounds(D(15),D(10),w-D(30),h-D(20));
             shade.BringToFront(); coach.BringToFront();

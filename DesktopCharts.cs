@@ -238,6 +238,7 @@ partial class Dashboard {
         activityStatus.Text=ioStatus.Text="";
         Arrange();
         if(expandedCharts) LoadActivity();
+        if(training) PositionCoach();
     }
 
     void LoadActivity() {

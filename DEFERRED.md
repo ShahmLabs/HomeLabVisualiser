@@ -1,5 +1,12 @@
 # Homelab Visualizer follow-up
 
+## 0.382.2 · December 16
+
+- The isolated Windows install used the packaged 0.382.1 and 0.382.2 ZIPs. Install, upgrade, rollback and re-upgrade each verified the shortcut target, running collector path, backup API, installed files and SQLite integrity. The 65-second preference survived at revision 1 throughout. The isolated collector stopped. Production kept its PID and 60-second interval during the exercise. Journal and checkpoint verified and Kuma stayed up at final readback.
+- The active per-user release is DB58B4B3ACD7A032 with F2A98F470BC90143 available for rollback. Its package passed 77 checksums, 282 Python tests and ten topology tests. The PhotoPrism schedule still points to its approved recovery release.
+- WUD returned 1 on December 16 at 10:32:31. The runner and readiness script expect four superseded AWAC hashes. The 0.382.2 preview verified the current six files and generated a matching package. Production WUD remains unchanged. Use Review-WudResume.ps1 with -RefreshMobilePins after the 18:00 HEVC job clears and before the next 22:32:30 run if possible. Applying requires the protected task check and fresh approval. Verify the next scheduled result separately.
+- The pinned AWAC verifier accepted the running gateway and the candidate runtime projected in memory. Both images have identical filesystem layers and differ only in Healthcheck configuration. Standard access could not verify the protected override or manifest. Activation also changes the launcher fingerprint used by WUD and the Visualizer. Coordinate all three checks before any cutover.
+
 ## 0.382 and 0.382.1 · December 16
 
 - The limited, interactive PhotoPrism Recovery task started at 16:16:13 and exited with result 0. The approved task stays pinned to release-42722DD4BB34F5F7. It runs at 00:35 with catch-up. Check the next automatic run and the first real three-copy rotation. The manual approval expired. The retained nightly archive on F: contains 9,084,184,972 encrypted bytes. The original Photos-only job remains unchanged.

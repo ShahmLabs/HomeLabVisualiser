@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.366
+# Homelab Visualizer 0.367
 
 December 16, 2026 · Windows per-user preview
 
@@ -7,6 +7,10 @@ December 16, 2026 · Windows per-user preview
 Run alongside AWAC. Its MCP and deployed controller coordinate model handoffs, ingress, training, admission gates, worker interlocks, update evidence and acceptance operations. Replacing that authority would require independent parity and safe handoff testing. This release uses the deployed read-only telemetry and status interfaces and existing Ollama gateway. It never takes over interlocks, calls MCP mutators, changes keep-alive or requests model loads or unloads.
 
 The per-user collector has the current account's Docker permissions and binds to loopback. Optional machine preferences, two supported sign-in tasks and Jellyfin boot delay use a separate time-limited administrator process. Each change through the broker requires matching local confirmation. There is no automatic elevation or remote listener.
+
+## 0.367 preview
+
+Media apps checks replacement keys during review and again on save. Inspect shows the source, version, local expiry, link date and subsequent lifetime changes when receipts are available. Shorten active access, including a permanent link, without re-entering the key. MCP supports shorten=true on homelab_preview_renewal. Issuing and revoking application keys stays with each provider.
 
 ## 0.366 preview
 

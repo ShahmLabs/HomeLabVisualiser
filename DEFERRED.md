@@ -1,5 +1,12 @@
 # Homelab Visualizer follow-up
 
+## 0.379–0.381 verification follow-up
+
+- The Windows Application log holds signed journal checkpoints independently of SQLite. Retention is limited by Windows. Protecting evidence from a compromised administrator still requires a separate trust boundary.
+- The December 15 PhotoPrism SQL pair contains 3,577 active, nonmissing originals, counting secondary media as well as 2,553 primary records. Seven matched the external Photos snapshot. The recovery tool found all 3,570 remaining records using current originals and matching Nextcloud versions. This supersedes the older primary-only estimate below. A successful one-time drill does not expand scheduled coverage. Set a retention policy and verify access after Windows profile recovery before relying on it.
+- On December 16 the detached PhotoPrism recovery took 635.4 seconds. The isolated app read 3,583 photos, 4,609 file records and three users. All 3,577 indexed originals verified, a video frame decoded and thumbnail generation passed. The 9,084,184,972-byte encrypted trial expired without retention approval. Rerun with --application --retain to save a new verified copy. The Shared Network Guard briefly reported pending during isolation. All 81 monitors and 30 groups recovered after cleanup.
+- A disposable PostgreSQL 19 database produced a 136,079,360-byte archive and passed encryption, detached startup and checksums. The managed volume ceiling is now 192 MiB including metadata. The dedicated PhotoPrism tool handles larger indexed media separately. A production restore, login checks, client routing and cutover are still pending.
+
 ## 0.376–0.378 verification follow-up
 
 - Nginx and FlareSolverr file-only plans expired without confirmation. The live ports and alias already exist. Review fresh fingerprints and verify saved settings through MCP reconciliation after application. The original creation hashes are independent.
@@ -14,7 +21,7 @@
 - The monthly Docker cleanup and daily morning HEVC trigger still coincide at 06:00. All six neighboring jobs now have samples. The longest observed HEVC run was about 230 minutes. The packaged Review-CleanupSchedule.ps1 previews 04:20 monthly cleanup and 06:30 daily HEVC, leaving ten minutes on either side of the two-hour window after the 04:10 managed update start. WUD remains at 10:32:30. A late job can still block cleanup. Elevated deployment is pending. Preview without arguments, then use -Approve with the reviewed fingerprint. For reversal preview with -Restore and use the new fingerprint with -Restore -Approve. The live schedule and protected backups have not been changed.
 - After a natural restart, run verification to check watcher activity and policy values. A successful check cannot identify which trigger launched it.
 
-Handoff for 0.380 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
+Handoff for 0.381 on December 16, 2026. The installed native dashboard runs alongside AWAC. Live acceptance found 14 collectors, 36 containers and 81 Kuma monitors. On December 15 at 11:51:22 Amman time, all 81 monitors and 30 groups were up. Monitors 89 and 94 both confirmed result 0 for the same monthly Docker task.
 
 The installed release passed package integrity, shortcut and MCP checks. An offscreen .NET Framework check loaded the installed dashboard at 960 × 675, scrolled the 18-row qBittorrent settings grid with standard scrollbars enabled and selected the last row. The rendered grid showed the selection. Only the PowerShell harness reproduced the scroll stall. The [release notes](RELEASE.md) describe verified features. The items below remain unverified, approval-dependent or deferred.
 

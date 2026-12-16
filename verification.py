@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as XML
+import winreg
 import zipfile
 import zlib
 from contextlib import closing
@@ -32,7 +33,7 @@ import probe
 import seerr
 import settings
 
-VERSION = 13
+VERSION = 14
 LOCK = threading.Lock()
 RUN_PROGRESS = {}
 
@@ -2167,6 +2168,44 @@ def photo_checks(snapshot,compare=False):
     return checks
 
 
+def ffmpeg_policy(task):
+    """Check eligibility separately from the outcome of the last scheduled run."""
+    root = Path.home()/"AppData/Local"
+    source = "Microsoft.Winget.Source_8wekyb3d8bbwe"
+    folder = "Gyan.FFmpeg_"+source
+    key = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"+folder
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,key) as handle:
+            package,origin,kind,version = (winreg.QueryValueEx(handle,k)[0] for k in
+                ("WinGetPackageIdentifier","WinGetSourceIdentifier","WinGetInstallerType","DisplayVersion"))
+        if (package,origin,kind)!=("Gyan.FFmpeg",source,"portable") or not discovery.PACKAGE_VERSION.fullmatch(version):
+            return "Review","Gyan user portable registration changed"
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,key):
+                return "Review","Machine registration prevents the user-only upgrade path"
+        except FileNotFoundError:
+            pass
+        for name in ("ffmpeg.exe","ffprobe.exe","ffplay.exe"):
+            link = root/"Microsoft/WinGet/Links"/name
+            target = link.resolve(strict=True)
+            if not link.is_symlink() or not target.is_relative_to(root/"Microsoft/WinGet/Packages"/folder) or target.name!=name:
+                return "Review",name+" does not link to Gyan"
+        worker = root/"ShahmMaintenance/MaintenanceWorker.ps1"
+        if network.read_config(worker)[1]!="a5b9244bb5855ba765552d62475cc1267aa8a018adc5760da1eb7383baff5042":
+            return "Unknown","Maintenance worker changed. Recheck its user upgrade path."
+        pins = subprocess.check_output([root/"Microsoft/WindowsApps/winget.exe","pin","list","--disable-interactivity"],
+            timeout=8,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW).decode("utf-8","replace")
+    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+        return "Unknown","Could not verify Gyan registration, links, worker or pins"
+    if not re.search(r"(?m)^Name\s+Id\s+Version\s+Source\s+Pin type\s*$",pins):
+        return "Unknown","WinGet pin output not recognized"
+    if re.search(r"(?i)\sGyan\.FFmpeg\s",pins) or not re.search(r"(?im)\syt-dlp\.FFmpeg\s+.*\bwinget\s+(Pinning|Blocking)\s*$",pins):
+        return "Review","Expected yt-dlp.FFmpeg pinned and Gyan.FFmpeg unpinned"
+    if task.get("state") not in ("Ready","Running") or not task.get("nextRun"):
+        return "Review","Updates task has no confirmed next run"
+    return "Passed",f"Gyan {version} eligible · 3 links verified · yt-dlp.FFmpeg pinned · next run {task['nextRun'][:16]}"
+
+
 def run(db, root, snapshot, probes):
     global RUN_PROGRESS
     if not LOCK.acquire(blocking=False):
@@ -2220,6 +2259,11 @@ def run(db, root, snapshot, probes):
                                       fingerprint=fingerprint,observed=now)
         if status=="Passed":
             checks["launchers"] = dict(name="Windows shortcuts",source="Local",observed=time.time(),**launchers(root))
+        updates = snapshot.get("sources",{}).get("Windows",{}).get("nodes",{}).get("task:"+discovery.UPDATE_TASK)
+        if updates:
+            status,detail = ffmpeg_policy(updates)
+            checks["ffmpeg"] = dict(name="FFmpeg update eligibility",source="Windows",observed=time.time(),
+                                    status=status,detail=detail)
         stage("Checking inventory and settings")
         integrity = db.execute("PRAGMA quick_check(1)").fetchone() == ("ok",)
         checks["database"] = dict(name="Inventory database",source="Local",status="Passed" if integrity else "Failed",

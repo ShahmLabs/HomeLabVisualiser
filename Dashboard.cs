@@ -213,7 +213,7 @@ partial class Dashboard : Form {
                         case "scan started":
                         case "time trigger": case "user launch": case "action started": case "action finished":
                         case "powershell ast": case "python ast": case "vbscript paths": case "editable": case "preview": case "edit draft":
-                        case "aio console": case "source files": case "optional file absent":
+                        case "accepted": case "model profile": case "aio console": case "source files": case "optional file absent":
                         case "edit as admin": case "edit in windows": case "edit defaults":
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
@@ -958,6 +958,7 @@ partial class Dashboard : Form {
                 var owner=visible[e.RowIndex];
                 if(owner.record.ContainsKey("managedService")) ManageStack(owner.id,owner.record.Map("managedService"));
                 else if(owner.record.Yes("aioConsole")) OpenAioConsole();
+                else if(page=="Settings" && owner.id=="awac") FilterVariables("",ownerId:owner.id);
                 else FilterVariables(owner.cells[3]=="Read only"?"":":manage",ownerId:owner.id);
                 return;
             }
@@ -1821,6 +1822,7 @@ partial class Dashboard : Form {
             string textFilter=term;
             if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
                 query=query.Where(r=>r.record.Str("access","Read only")!="Read only" || r.record.ContainsKey("connectionAction") ||
+                    page=="Settings" && r.record.Str("adapter")=="awac" ||
                     page=="Environment" && (NativeEnvironmentAction(r.record)!=null || r.record.Yes("aioConsole")));
                 textFilter=term.Substring(7);
             }
@@ -2500,7 +2502,7 @@ partial class Dashboard : Form {
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"Manage ▾":page=="Monitors"?"Latency alert":"";
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="awac") {
             primary.Text="Inspect";
-            secondary.Text="";
+            secondary.Text="Model profile ▾";
         }
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="ollama")
             primary.Text=r.record.Str("access")=="Tracking only"?"Compare":"Inspect";

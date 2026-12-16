@@ -762,6 +762,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(401)
         if self.path not in ("/api/settings/preview", "/api/settings/apply", "/api/brief", "/api/explain",
                              "/api/assistant/preview", "/api/assistant/apply",
+                             "/api/awac/options", "/api/awac/preview", "/api/awac/apply",
                              "/api/acknowledge", "/api/unacknowledge", "/api/stop", "/api/notes", "/api/views", "/api/profiles", "/api/verification",
                              "/api/compose/preview", "/api/compose/apply", "/api/compose/review", "/api/compose/survey",
                              "/api/deploy/syntax", "/api/deploy/profiles", "/api/deploy/preview", "/api/deploy/apply",
@@ -852,6 +853,12 @@ class Handler(BaseHTTPRequestHandler):
                     result = audit.history(db,target)
                 elif self.path == "/api/history/preview":
                     result = restore_preview(db,request,PROBES["Docker"])
+                elif self.path == "/api/awac/options":
+                    result = local_ai.residency_options()
+                elif self.path == "/api/awac/preview":
+                    result = local_ai.residency_preview(db,request)
+                elif self.path == "/api/awac/apply":
+                    result = local_ai.residency_apply(db,request)
                 elif self.path == "/api/assistant/preview":
                     result = local_ai.preview(db,request)
                 elif self.path == "/api/assistant/apply":

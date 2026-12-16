@@ -55,10 +55,11 @@ partial class Dashboard {
             var issues=group.Where(n=>n.Yes("review")).Select(n=>n.Str("status")).Distinct().ToArray();
             var scopes=group.Select(n=>n.Str("adapter")=="ram"?"RAM alert":n.Str("scope")).Distinct();
             Row(group.Key,new Obj{{"review",issues.Length>0},{"count",group.Count()}},OwnerTitle(group.Key,group.First()),
-                group.Count().ToString(),String.Join(", ",scopes),OwnerAccess(group),issues.Length>0?String.Join(", ",issues):"—");
+                group.Count().ToString(),String.Join(", ",scopes),group.Key=="awac"?"Model profile":OwnerAccess(group),issues.Length>0?String.Join(", ",issues):"—");
         }
     }
     static string SettingAccess(Obj n) {
+        if(n.Str("adapter")=="awac") return "Model profile";
         if(n.Yes("aioConsole")) return "AIO console";
         if(n.ContainsKey("connectionAction")) return n.Str("connectionAction");
         if(n.ContainsKey("savedReceipt")) return "Deploy saved";
@@ -228,6 +229,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
+        if(target=="awac/residency") return "AWAC model profile";
         if(target=="policy/updates") return "Windows Update policy";
         if(target=="idle/flaresolverr") return "FlareSolverr · Idle cleanup";
         if(target=="dns/Corefile") return "CoreDNS TTL";
@@ -456,7 +458,10 @@ partial class Dashboard {
                     Navigate("Settings",ownerId:match.Str("b"));
                 } else FocusMap(r.id);
                 break;
-            case "Settings": Inspect(r); break;
+            case "Settings":
+                if(!showOwners && r.record.Str("adapter")=="awac") ModelProfile();
+                else Inspect(r);
+                break;
             case "Incidents": ReviewIncident(r.record); break;
             case "Inventory": FocusMap(r.id); break;
             case "Topology map": Inspect(r); break;
@@ -468,6 +473,31 @@ partial class Dashboard {
             case "Backups": CheckArchive(r.id); break;
             default: Edit(r,"ram"); break;
         }
+    }
+    async void ModelProfile() {
+        if(training || disconnected) return;
+        int token=generation;
+        secondary.Enabled=false;
+        try {
+            var options=await Api("awac/options",new {});
+            if(IsDisposed || generation!=token || !secondary.Visible) return;
+            var menu=new ContextMenuStrip {Font=TextFont};
+            menu.Closed+=delegate { BeginInvoke(new Action(menu.Dispose)); };
+            foreach(var choice in options.Map("actions")) {
+                string action=choice.Key;
+                menu.Items.Add((string)choice.Value,null,async delegate {
+                    try {
+                        var preview=await Api("awac/preview",new {action});
+                        if(IsDisposed || generation!=token) return;
+                        if(await Confirm(this,"AWAC model profile","awac",preview,
+                            "AWAC may interrupt local AI while it moves models. An accepted request starts a transition. Check model placement for the result.")) Reload(true);
+                    } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check AWAC model placement."; }
+                });
+            }
+            footer.Text="Current profile    ·    "+options.Str("current");
+            menu.Show(secondary,0,secondary.Height);
+        } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the AWAC controller and desktop client."; }
+        finally { if(!IsDisposed && generation==token) secondary.Enabled=true; }
     }
     async void EditUpdateTimes() {
         secondary.Enabled=false;
@@ -2014,6 +2044,7 @@ partial class Dashboard {
         } catch(System.ComponentModel.Win32Exception) { footer.Text="Could not open Nextcloud AIO in the default browser."; }
     }
     void OpenAccess(Entry entry) {
+        if(page=="Settings" && entry.record.Str("adapter")=="awac") { ModelProfile(); return; }
         if(page=="Environment" && entry.record.Yes("aioConsole")) { OpenAioConsole(); return; }
         if(page=="Environment" && NativeEnvironmentAction(entry.record)!=null) OpenWindowsEnvironment(entry.record);
         else if(entry.record.ContainsKey("applicationOverride")) {
@@ -4373,6 +4404,7 @@ partial class Dashboard {
         if(route=="taskage") target=DisplayName(plan.Str("name"))+"    ·    monitors.json";
         if(route=="wsl") target="WSL 2    ·    .wslconfig";
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
+        if(route=="awac") target="AWAC    ·    Model placement";
         if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ramGroup?plan.Items("changes").Length+" containers":ServiceName(plan.Str("name"))+"    ·    RAM alert";
@@ -4809,6 +4841,9 @@ partial class Dashboard {
             }
         } else if(route=="watch") {
             changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
+        } else if(route=="awac") {
+            changes.Rows.Add("Model profile",before,after);
+            Fact(exact,"Request",plan.Str("action"));
         } else if(route=="service") {
             bool restart=plan.Str("action")=="restart";
             impact=plan.Str("name")=="WSearch"?"Windows Search indexing and searches may pause. Active dependent services block this operation.":
@@ -4902,6 +4937,7 @@ partial class Dashboard {
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup || ramGroup || watchGroup?"Restoring any receipt reverses the whole group with a new approval.":
             route=="service"?"Service actions cannot be undone. Check the Windows service if startup fails.":
+            route=="awac"?"To switch back, wait for AWAC to finish and review a new request.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
         review.Controls.AddRange(new Control[]{note,rollback});

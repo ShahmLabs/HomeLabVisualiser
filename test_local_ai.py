@@ -52,6 +52,33 @@ class BriefTests(unittest.TestCase):
         self.snapshot["collectorError"] = True
         self.assertEqual(statuses(),{"awacProfile":"Stale"})
 
+    def test_residency_rechecks_controller_and_consumes_each_approval_once(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        ai.control.initialize(db)
+        model = dict(state="unloaded",action="load",can_change=True,profile="normal",rp_selection=True,context_selection=True)
+        observed = dict(ready=True,mode="normal",localLease="None",residency=model,
+                        details={"AI availability":"Enabled","Training lease":"None recorded","Ollama update":"No pending intent"})
+        commands = []
+        def client(method,*args):
+            if method=="observe":
+                return observed
+            commands.append(args)
+            return dict(ok=True)
+        with patch.object(ai,"residency_client",side_effect=client):
+            with self.assertRaises(ValueError):
+                ai.residency_preview(db,dict(action="maintenance"))
+            approval = ai.residency_preview(db,dict(action="residency-load-64k"))
+            with patch.dict(model,can_change=False), self.assertRaises(ValueError):
+                ai.residency_apply(db,approval)
+            with self.assertRaises(ValueError):
+                ai.residency_apply(db,dict(approval,plan=dict(approval["plan"],action="residency-load-rp")))
+            self.assertEqual(commands,[])
+            self.assertEqual(ai.residency_apply(db,approval)["outcome"],"Accepted")
+            with self.assertRaises(ValueError):
+                ai.residency_apply(db,approval)
+            self.assertEqual(commands,[("residency-load-64k",)])
+
     def gateway(self, endpoint, method, body=None):
         if method == "chat":
             self.assertEqual(set(body), {"model", "messages", "options", "stream", "think"})

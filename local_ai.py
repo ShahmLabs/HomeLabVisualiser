@@ -1,15 +1,19 @@
-"""Read-only AWAC model discovery and operator-requested, scoped local inference."""
+"""AWAC model discovery, reviewed residency requests and scoped local inference."""
 from collections import Counter, OrderedDict
 import hashlib
 import json
 import math
 import os
+from pathlib import Path
 import re
+import subprocess
+import sys
 import threading
 import time
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 import control
+from probe import run
 from network import fresh, heartbeat_check, monitor_targets
 from settings import SCHEMA, sign
 
@@ -105,6 +109,86 @@ AWAC_MODELS = {
     "runner12B": ("gemma4-uncensored:12b-q4_k_m", "02635254d20e4732b9b2b2ae4504509195ff88e6bd9fb1fac445b20dc9416bea"),
     "runner27B": ("DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs", "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"),
 }
+
+
+def residency_client(*args):
+    folder = Path(os.environ["LOCALAPPDATA"])/"AWAC/Desktop/R11-RP1-UI3-Stream/Client"
+    for name,stamp in (("bridge.py","c19b4dd1c04ec95a4af078e9c2f45b4583055f480f347954022a0772076d55e7"),
+                       ("win_pipe.py","1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7")):
+        path = folder/name
+        if path.resolve(strict=True)!=path or hashlib.sha256(path.read_bytes()).hexdigest()!=stamp:
+            raise ValueError("The AWAC desktop client changed. Check the installed release.")
+    return json.loads(run(sys.executable,"-IB",str(folder/"bridge.py"),*args))
+
+
+def residency_options():
+    state = residency_client("observe")
+    details = state.get("details",{})
+    model = state.get("residency",{})
+    if (not state.get("ready") or state.get("mode")!="normal" or state.get("localLease")!="None"
+            or details.get("AI availability")!="Enabled" or details.get("Training lease")!="None recorded"
+            or details.get("Ollama update") not in ("No transaction database","No pending intent")
+            or not model.get("can_change") or model.get("stage") or model.get("blocker")):
+        raise ValueError("AWAC is busy or unavailable. Check the controller before changing models.")
+    actions = {}
+    if model.get("state")=="loaded" and model.get("action")=="unload":
+        actions["residency-unload"] = "Unload and return to normal"
+        if model.get("quick_context"):
+            for size in (64,128):
+                if model.get("context")!=size*1024:
+                    actions[f"residency-context-{size}k"] = f"Switch to {size}K context"
+    elif model.get("state")=="unloaded" and model.get("action")=="load":
+        if model.get("context_selection"):
+            for size in (64,128):
+                actions[f"residency-load-{size}k"] = f"Load 27B · {size}K context"
+        else:
+            actions["residency-load"] = "Load 27B"
+        if model.get("rp_selection"):
+            actions["residency-load-rp"] = "Load RP"
+            for draft in range(1,5):
+                actions[f"residency-load-rp-mtp{draft}"] = f"Load RP · MTP {draft}"
+    if not actions:
+        raise ValueError("AWAC has no available model changes. Refresh after the current transition.")
+    current = {"normal":"Normal","rp":"RP","rp-intel":"RP · Intel","large":"27B"}.get(model.get("profile"),model["state"])
+    if model.get("context"):
+        current += f" · {model['context']//1024}K context"
+    if model.get("draft"):
+        current += f" · MTP {model['draft']}"
+    return dict(current=current,actions=actions)
+
+
+def residency_preview(db,request):
+    options = residency_options()
+    action = request.get("action")
+    if not isinstance(action,str) or action not in options["actions"]:
+        raise ValueError("The requested AWAC change is unavailable. Refresh model placement.")
+    last = control.latest(db,"awac/residency")
+    plan = dict(scope="awac",target="awac/residency",action=action,before=options["current"],
+                after=options["actions"][action],version=last[0] if last else 0,expires=int(time.time())+60)
+    return dict(plan=plan,fingerprint=sign({"awac":plan}))
+
+
+def residency_apply(db,approval):
+    plan = approval.get("plan")
+    if not isinstance(plan,dict) or sign({"awac":plan})!=approval.get("fingerprint") or plan["expires"]<=time.time():
+        raise ValueError("Invalid or expired AWAC approval.")
+    with control.LOCK:
+        check = residency_preview(db,plan)["plan"]
+        if dict(check,expires=plan["expires"])!=plan or plan["expires"]<=time.time():
+            raise ValueError("AWAC placement changed. Review a fresh preview.")
+        with db:
+            change = db.execute("""INSERT INTO control_changes(target,approved,fingerprint,plan,actor,outcome)
+                VALUES('awac/residency',?,?,?,?,'Pending')""",
+                (time.time(),approval["fingerprint"],json.dumps(plan),os.getlogin())).lastrowid
+        try:
+            reply = residency_client("command",plan["action"])
+            if reply.get("ok") is not True:
+                raise ValueError
+        except (OSError,ValueError,subprocess.SubprocessError):
+            control.finish(db,change,"Unknown")
+            raise ValueError(f"AWAC request unconfirmed. Check model placement and receipt {change} before retrying.") from None
+        control.finish(db,change,"Accepted")
+        return dict(id=change,outcome="Accepted",fingerprint=approval["fingerprint"])
 
 
 def placement(snapshot):

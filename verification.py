@@ -1285,7 +1285,8 @@ TASK_AGE_LIMITS = {
 COLLECTOR_SHA256 = "7cc7db2d868f3ebe9958dc42eec84b880d6e4812b8497cb789e1cea31431a8f1"
 
 
-GUARD_SHA256 = "cacf00a1ec227c062a97d3adbf1f737de3ed22931dab8c52bccd2997c7fb2e46"
+PRE_ARTEX_GUARD_SHA256 = "cacf00a1ec227c062a97d3adbf1f737de3ed22931dab8c52bccd2997c7fb2e46"
+GUARD_SHA256 = "5c3034432b0e2c33681b8d8f31b3c48347b660b0fc08f8dd3d95113591e07c75"
 GUARD_SCRIPT = discovery.PUSH_CONFIG.with_name("Collect-KumaHealth.ps1")
 GUARD_BLOCK = r"""
 # A Visualizer network must be owned by the same Compose project as every member.
@@ -1339,6 +1340,52 @@ if ($null -ne $hvOwner -or $hvProject -clike 'hv-*') {
     }
     continue
 }
+# ARTEX uses project bridges, never the shared network.
+if ($hvProject -eq 'artex' -or $wudKuma91ContainerName -like 'artex-*') {
+    $verifiedContainerCount++
+    try {
+        $service = $hvLabels.'com.docker.compose.service'
+        $layout = @{
+            'artex' = @('artex_default','artex_runner-net','capture-net')
+            'artex-runner' = @('artex_runner-net')
+            'postgres' = @('artex_default')
+        }
+        if ($hvProject -cne 'artex' -or $service -cnotin $layout.Keys -or
+            $wudKuma91ContainerName -cne "artex-$service-1" -or $c.HostConfig.Privileged -ne $false) { throw 'Service drift' }
+        $links = @($c.NetworkSettings.Networks.PSObject.Properties)
+        if ($links.Count -ne $layout[$service].Count) { throw 'Network count changed' }
+        foreach ($link in $links) {
+            $artexNetworkId = $link.Value.NetworkID
+            if ($link.Name -cnotin $layout[$service] -or $artexNetworkId -cnotmatch '^[a-f0-9]{64}$') { throw 'Unexpected bridge' }
+            if (-not $hvInspected.ContainsKey($artexNetworkId)) {
+                $artexJson = docker network inspect $artexNetworkId 2>$null
+                if ($LASTEXITCODE -ne 0) { throw 'Bridge unavailable' }
+                $hvInspected[$artexNetworkId] = @(($artexJson -join "`n") | ConvertFrom-Json)[0]
+            }
+            $bridge = $hvInspected[$artexNetworkId]
+            if ($bridge.Id -cne $artexNetworkId -or $bridge.Name -cne $link.Name -or $bridge.Driver -cne 'bridge' -or
+                $bridge.Internal -ne ($link.Name -ne 'artex_default') -or
+                $bridge.Labels.'com.docker.compose.project' -cne 'artex' -or
+                $bridge.Labels.'com.docker.compose.network' -cne ($link.Name -creplace '^artex_', '') -or
+                $c.Id -cnotin $bridge.Containers.PSObject.Properties.Name) { throw 'Bridge drift' }
+            foreach ($member in $bridge.Containers.PSObject.Properties) {
+                $peer = $containers[$member.Value.Name]
+                $peerService = $peer.Config.Labels.'com.docker.compose.service'
+                if ($peer.Id -cne $member.Name -or $peer.Config.Labels.'com.docker.compose.project' -cne 'artex' -or
+                    $link.Name -cnotin $layout[$peerService]) { throw 'Unexpected peer' }
+            }
+        }
+        foreach ($port in $c.HostConfig.PortBindings.PSObject.Properties) {
+            foreach ($binding in $port.Value) {
+                if ($service -cne 'artex' -or $port.Name -cnotin @('8787/tcp','8788/tcp') -or
+                    $binding.HostIp -cne '127.0.0.1' -or "$($binding.HostPort)/tcp" -cne $port.Name) { throw 'Port drift' }
+            }
+        }
+    } catch {
+        $missing += "$wudKuma91ContainerName (ARTEX isolation drift)"
+    }
+    continue
+}
 """
 
 
@@ -1354,7 +1401,8 @@ def guard_status():
         stamp = network.read_config(GUARD_SCRIPT)[1]
     except (OSError,ValueError):
         return "Unavailable"
-    return {COLLECTOR_SHA256:"Shared only",GUARD_SHA256:"Stack isolation"}.get(stamp,"Changed")
+    return {COLLECTOR_SHA256:"Shared only",PRE_ARTEX_GUARD_SHA256:"Stack isolation",
+            GUARD_SHA256:"Stack isolation"}.get(stamp,"Changed")
 
 
 def guard_plan(db,restore=False):
@@ -1363,6 +1411,8 @@ def guard_plan(db,restore=False):
     control.check_recovery(last,"set")
     text,stamp = network.read_config(GUARD_SCRIPT)
     before,after = (GUARD_SHA256,COLLECTOR_SHA256) if restore else (COLLECTOR_SHA256,GUARD_SHA256)
+    if restore and stamp==PRE_ARTEX_GUARD_SHA256:
+        before = stamp
     if stamp!=before or GUARD_SCRIPT.stat().st_nlink!=1:
         raise ValueError("Check the collector version. Only the reviewed Shared Network Guard can be changed.")
     if restore:
@@ -1390,7 +1440,7 @@ def guard_preview(db,request,restore=False):
 
 def taskage_layout():
     path = discovery.PUSH_CONFIG
-    if network.read_config(path.with_name("Collect-KumaHealth.ps1"))[1] not in (COLLECTOR_SHA256,GUARD_SHA256):
+    if network.read_config(path.with_name("Collect-KumaHealth.ps1"))[1] not in (COLLECTOR_SHA256,PRE_ARTEX_GUARD_SHA256,GUARD_SHA256):
         raise ValueError("Kuma collector changed.")
     text,stamp = network.read_config(path)
     data = json.loads(text)

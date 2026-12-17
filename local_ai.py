@@ -239,7 +239,10 @@ def placement(snapshot):
             rows.append(dict(key="otherModels",effective=len(resident),status="Unverified",observedAt=gateway["observed"]))
     for key in ("rpRequestContext","rpMaxOutputTokens","rpRamReserveMiB","rpRamCriticalMiB"):
         if key in policy:
-            rows.append(dict(key=key,effective=policy[key],status="Reported",observedAt=awac["observed"]))
+            row = dict(key=key,effective=policy[key],status="Reported",observedAt=awac["observed"])
+            if key=="rpRamReserveMiB" and "rpRamPercent" in policy:
+                row["reservePercent"] = policy["rpRamPercent"]
+            rows.append(row)
     return rows
 
 

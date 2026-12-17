@@ -1805,6 +1805,8 @@ policy = {name:residency[key] for key,name in (
     ('rp_max_output_tokens','rpMaxOutputTokens'), ('rp_ram_reserve_mib','rpRamReserveMiB'),
     ('rp_ram_critical_mib','rpRamCriticalMiB'))
     if type(residency.get(key)) is int and 0 < residency[key] < 2**31}
+if type(residency.get('rp_ram_percent')) is int and 0 < residency['rp_ram_percent'] <= 100:
+    policy['rpRamPercent'] = residency['rp_ram_percent']
 print(json.dumps({'briefHold': hold, 'state': data['Controller health'], 'gates': summary,
                   'pocketRisuOnline': residency.get('pocketrisu_online') if type(residency.get('pocketrisu_online')) is bool else None,
                   'policy': policy, 'pressureHold': residency.get('pressure_hold') is True,

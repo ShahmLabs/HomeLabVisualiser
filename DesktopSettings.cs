@@ -355,7 +355,10 @@ partial class Dashboard {
         if(n.Str("adapter")=="dns") return n.Str(field)+" s";
         object v=n[field];
         if(n.Str("key").StartsWith("PHOTOPRISM_") || n.Str("adapter")=="ollama" || n.ContainsKey("mapStatus") && field=="observed") return LimitValue(n.Str("key"),v);
-        if(n.Str("adapter")=="awac") return AwacValue(n.Str("key"),v);
+        if(n.Str("adapter")=="awac") {
+            string value=AwacValue(n.Str("key"),v);
+            return field=="effective" && n.ContainsKey("reservePercent")?value+" ("+n.Str("reservePercent")+"%)":value;
+        }
         if(n.Str("adapter")=="path" && v is int) return v+((int)v==1?" entry":" entries");
         if(n.Str("adapter")=="ram") return RamRule(v);
         if(n.Str("adapter")=="latency") return LatencyRule(v);
@@ -2186,8 +2189,8 @@ partial class Dashboard {
             case "requestedContext":return "Requested context";
             case "rpRequestContext":return "RP context limit";
             case "rpMaxOutputTokens":return "RP response limit";
-            case "rpRamReserveMiB":return "RP memory reserve";
-            case "rpRamCriticalMiB":return "RP critical threshold";
+            case "rpRamReserveMiB":return "RP free RAM to load";
+            case "rpRamCriticalMiB":return "RP critical RAM threshold";
             case "endpoint":return "Gateway";
             case "model":return "Preferred model";
             case "modelDigest":return "Model digest";

@@ -702,13 +702,19 @@ def read(db, docker, snapshot, variables_only=False):
             if key=="model":
                 row["modelDigest"] = saved["modelDigest"]
 
+        rp_effects = {
+            "rpRequestContext": "AWAC sets the RP context window for the prompt and response together.",
+            "rpMaxOutputTokens": "AWAC caps each RP response. A request can ask for fewer tokens.",
+            "rpRamReserveMiB": "AWAC calculates the free RAM needed to load RP from total physical memory.",
+            "rpRamCriticalMiB": "AWAC blocks loading or releases RP when free RAM falls below this threshold.",
+        }
         for evidence in local_ai.placement(snapshot):
             key = evidence["key"]
             runner = key.startswith("runner")
             scope = "RP policy" if key.startswith("rp") else "Placement"
             origin = "Ollama gateway" if runner or key in ("gatewayModels","otherModels") else "AWAC telemetry"
             impact = ("AWAC controls model placement. Gateway readings can change during a handoff." if runner else
-                      "AWAC manages this policy even when the RP profile is inactive." if scope=="RP policy" else
+                      rp_effects[key]+" Changing profiles keeps this limit." if key in rp_effects else
                       "AWAC manages the profile. RP can move the 4B model to Intel graphics.")
             row = field("awac","awac/residency",key,"AWAC",scope,origin,impact,None)
             row.update(evidence)

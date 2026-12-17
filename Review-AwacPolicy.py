@@ -111,7 +111,11 @@ def project(original):
     output = {}
     for path in FILES:
         data = original[path]
-        if path.suffix==".py":
+        if path.name=="boot_gate_resilient.py":
+            prior = b"7CC7DB2D868F3EBE9958DC42EEC84B880D6E4812B8497CB789E1CEA31431A8F1"
+            data = data.replace(prior, prior+b"', '"+GUARD, 1)
+            compile(data, str(path), "exec")
+        elif path.suffix==".py":
             data = patch(path.stem, data.decode()).encode()
             compile(data, str(path), "exec")
         else:
@@ -147,8 +151,21 @@ PINS = {
     "PackageHashes.json": ("ce5e81e5265918e9e5a4dd4dd32c21c1467a4f3b5d575fb6fbcb1825e648fcbc",
         "9e7326c855af28b3898e593866159e5d5133a44d7b440f10b5b4b17ee5c545a4"),
 }
-BROKER = ops.BROKER.with_name("WindowsBroker-8E6840BD.ps1")
-BROKER_HASH = "8e6840bdf5f5b5eb7197f0bef22bbd7cfb57158b7bb474bdcb0b340ff7ceebc0"
+GUARD = b"CACF00A1EC227C062A97D3ADBF1F737DE3ED22931DAB8C52BCCD2997C7FB2E46"
+GUARD_PINS = {
+    "boot_gate_resilient.py": ("f24f41762b9225bb1e968c739785289a03c1bde0edbfaea622834f337fa5a908",
+        "1fb8a9ae6893065d3392ccb326903749110bcc2d74c6eff71405689ebcb2e8ca"),
+    "Start-AWACController.ps1": ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
+        "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45"),
+    "Assert-WUDV16Readiness.ps1": ("f53770c002dc5c88e41374439f21a8a5de521b411af59deabfa2292b3b4c8d8c",
+        "b288edbe0e22e57715a417a295af1df1006f39e36036d4678ee6526a09e41c7e"),
+    "Invoke-WUDV19Automatic.ps1": ("3b69dcb6c06b0b16cd26b39488c407ba8078150a032362db567c36cd37615e1a",
+        "1cece9fa23da6124bdbad2cad1706061daf15feb0b4b401ed347a5a9238b7d76"),
+    "PackageHashes.json": ("9e7326c855af28b3898e593866159e5d5133a44d7b440f10b5b4b17ee5c545a4",
+        "16285ef6d53d49077451883b3705ded0d12fb266efcae8856ad7a2d89437a94f"),
+}
+BROKER = ops.BROKER.with_name("WindowsBroker-40F99FCF.ps1")
+BROKER_HASH = "40f99fcf1353eb45f79ba953dbbb4b2f963110c03dfdbe22a6d54bba35a95ec6"
 
 
 def verify(files, version):
@@ -228,11 +245,19 @@ def deploy(before, after, broker, profile, dest):
 
 
 def main():
-    global stage
+    global stage, FILES, FOLDER, PINS
     parser = argparse.ArgumentParser()
     parser.add_argument("--approve")
     parser.add_argument("--rollback",action="store_true")
+    parser.add_argument("--guard",action="store_true")
     args = parser.parse_args()
+    if args.guard:
+        FILES = [ops.STATE/"boot_gate_resilient.py", ops.LAUNCH, ops.READY, ops.RUNNER, ops.PACKAGE]
+        FOLDER = ops.NATIVE/"rollback"/"homelab-network-guard"
+        PINS = GUARD_PINS
+        if not args.rollback:
+            collector = Path("D:/Docker/Maintenance/Kuma-Collectors/Collect-KumaHealth.ps1")
+            check(digest(collector.read_bytes()).upper().encode()==GUARD,"Unexpected collector")
     version = int(args.rollback)
     for p in FILES:
         ops.safe(p)
@@ -256,7 +281,7 @@ def main():
     state = telemetry()
     profile = state["profile"]
     check(profile in ("normal","rp") and not state.get("draft") and state["can_change"],"Profile busy or unsupported")
-    if not version:
+    if not version and not args.guard:
         check(not (ops.NATIVE/"rp-policy.json").exists(),"Existing policy")
     ops.idle("normal")
     with ops.interlock():

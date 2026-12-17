@@ -164,7 +164,8 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0",
+BROKER_HASHES = ("40F99FCF1353EB45F79BA953DBBB4B2F963110C03DFDBE22A6D54BBA35A95EC6",
+                 "8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0",
                  "F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F",
                  "0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0",
                  "5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872",
@@ -204,13 +205,13 @@ def homelab_admin_status(include_schedules: bool=False) -> dict[str,Any]:
     broker = reviewed_broker()
     wud = next((r for r in state["rows"] if r["key"]=="wudLater" and not r.get("unavailable")),None)
     result = dict(online=state["broker"],jellyfinDelayOnline=state["serviceBroker"],
-                  canRequest=bool(broker and broker[1] in BROKER_HASHES[:8] and not state["broker"]),
+                  canRequest=bool(broker and broker[1] in BROKER_HASHES[:9] and not state["broker"]),
                   wudScheduleOnline=state.get("wudBroker",False),
-                  wudScheduleInstalled=bool(broker and wud and broker[1] in BROKER_HASHES[:1 if wud.get("requiresRpPolicy") else 2 if wud.get("requiresRelayProbe") else 3 if wud.get("requiresRunner27") else 7]),
-                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:6]),
-                  everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:5]),
-                  searchServiceOnline=state.get("searchBroker",False),searchServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:4]),
-                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:8] else "Legacy")
+                  wudScheduleInstalled=bool(broker and wud and broker[1] in BROKER_HASHES[:1 if wud.get("requiresGuard") else 2 if wud.get("requiresRpPolicy") else 3 if wud.get("requiresRelayProbe") else 4 if wud.get("requiresRunner27") else 8]),
+                  jellyfinServiceOnline=state.get("jellyfinBroker",False),jellyfinServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:7]),
+                  everythingServiceOnline=state.get("everythingBroker",False),everythingServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:6]),
+                  searchServiceOnline=state.get("searchBroker",False),searchServiceInstalled=bool(broker and broker[1] in BROKER_HASHES[:5]),
+                  installed="Unavailable" if not broker else "Current" if broker[1] in BROKER_HASHES[:9] else "Legacy")
     if broker:
         result["scriptSha256"] = broker[1]
     if state.get("sessionExpires"):

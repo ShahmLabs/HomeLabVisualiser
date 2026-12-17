@@ -587,6 +587,8 @@ def record(db, source, current, settings, old, docker=None):
                     symptom = None
                 elif node["state"] in ("Action needs review", "Terminated", "Start failed"):
                     symptom = "Scheduler · " + node["state"]
+                    if node.get("restartedAfterTermination"):
+                        symptom = "Scheduler · Previous run terminated, new run started"
                     if node.get("scanReview"):
                         symptom = "Sonarr · "+node["scanResult"]
                     if node.get("upgradeIssue"):
@@ -1527,6 +1529,12 @@ def execution_evidence(current, old, windows):
             failedRuns=sum(bool(r.get("holds") or r.get("scanReview")) or r["outcome"] in ("Action needs review","Start failed","Terminated") for r in runs),
             retainedRuns=len(runs), review=state in ("Action needs review","Start failed","Terminated") or
             binding == "Changed since observation")
+        if (state in ("Action needs review","Terminated") and run is not runs[0]
+                and "end" in run and runs[0].get("start",0)>run["end"]
+                and any(e["label"]==TASK_EVENTS[111] for e in events)
+                and not any(e["label"]==TASK_EVENTS[203] for e in events)
+                and all(str(e["result"]) in ("0","2147943691") for e in finished)):
+            current["nodes"][uid]["restartedAfterTermination"] = True
         if binding == "Matched at observation" and windows["nodes"][task].get("actionTypes") == ["ExecAction"]:
             targets = [windows["nodes"][target] for index,target,_ in actions[task] if index == 1]
             scripts = [n for n in targets if n["kind"] == "script" and n.get("workerResult")]

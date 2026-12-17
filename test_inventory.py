@@ -1617,6 +1617,21 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(drift["state"],"Check scope")
             self.assertNotIn("active",drift)
 
+    def test_new_launch_after_termination_preserves_previous_failure(self):
+        events = [dict(task="Controller",run="a" if i<=5 else "b",record=i,at=i*1000,event=event,
+                       result="2147943691" if event==201 else None)
+                  for i,event in enumerate([100,200,201,102,111,100,200],1)]
+        def collect():
+            return json.loads(scan(self.db, {"Events":lambda:dict(events=events)}))
+
+        snapshot = collect()
+        self.assertEqual(snapshot["incidents"][0]["symptom"],"Scheduler · Previous run terminated, new run started")
+        self.assertIsNone(snapshot["incidents"][0]["ended"])
+        self.assertEqual(snapshot["sources"]["Events"]["nodes"]["execution:controller"]["correlation"],"a")
+        events.extend(dict(task="Controller",run="b",record=i,at=i*1000,event=event,
+                           result="0" if event==201 else None) for i,event in enumerate([201,102],8))
+        self.assertIsNotNone(collect()["incidents"][0]["ended"])
+
     def test_time_trigger_and_action_are_distinct_from_scheduler_completion(self):
         def collect(correlation,code,trigger,registration=None):
             batch = [dict(task="Example",run=correlation,record=i,at=i*1000,event=event,

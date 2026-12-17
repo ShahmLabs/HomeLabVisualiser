@@ -27,6 +27,10 @@ AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
+    "2c560a55e27d69b62d61f0ae2139a1f1714106328e9028778a88a01b1a370e9a": (
+        "42257b9a40b1df4cc08e684f98f142234ffc84565113fa1b60830068219a8250",
+        "872747e55af9e4fd893281fceed65cea3d97feaa4f95562b8c88d2ac257e7799",
+        "ce5e81e5265918e9e5a4dd4dd32c21c1467a4f3b5d575fb6fbcb1825e648fcbc"),
     "3154abc86db4a9638d608ff8faf7affd7217574b10b74ae48a2c3f6cd3327774": (
         "0024016224b74020a7f3419ed4764ea8bde5c2711f3861ab76135f313f1b8236",
         "872747e55af9e4fd893281fceed65cea3d97feaa4f95562b8c88d2ac257e7799",
@@ -504,7 +508,8 @@ def sync_operator_check(runs):
         compact = launcher=="4d5fcd1835ae305e1ca0c1f48977fa4a75c0b49373db76bb461f136efb87bb81"
         memory = launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
                               "000bf42a4af0f8f686966ee810950092dbc2ab430f3eb471cf21df7786f8c69d",
-                              "3d8418e4952aad484757f5433faf4a734ffb8c0387930ab9d809f507cd785592")
+                              "3d8418e4952aad484757f5433faf4a734ffb8c0387930ab9d809f507cd785592",
+                              "c6ee3652ba8ec7b5d9477a1e80bc16a7582cc8a24ec514040e083ddcb654e61b")
         if memory or compact or launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
             if (read_config(root/"monitoring_production.py")[1]!="094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f" or
                     read_config(root/"state/monitoring_ollama.py")[1]!="a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34"):

@@ -515,6 +515,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
+    const string ProbeBrokerHash="F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F";
     const string Schedule27BrokerHash="0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0";
     const string SearchBrokerHash="5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872";
     const string EverythingBrokerHash="1B9BCD6B05FC7C7C9E57FAAE0E30E589885241E5B18BA06BC6F8C6B5DBFD5C63";
@@ -579,10 +580,11 @@ partial class Dashboard {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
-        return broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+        return broker==BrokerPath(ProbeBrokerHash) || broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
     }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(Schedule27BrokerHash))?Schedule27BrokerHash:
+        string hash=File.Exists(BrokerPath(ProbeBrokerHash))?ProbeBrokerHash:
+            File.Exists(BrokerPath(Schedule27BrokerHash))?Schedule27BrokerHash:
             File.Exists(BrokerPath(SearchBrokerHash))?SearchBrokerHash:
             File.Exists(BrokerPath(EverythingBrokerHash))?EverythingBrokerHash:
             File.Exists(BrokerPath(ServiceBrokerHash))?ServiceBrokerHash:
@@ -5007,10 +5009,11 @@ partial class Dashboard {
                 var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
                 bool wud=plan.Str("setting")=="laterSchedule";
                 var installed=ReviewedBroker();
-                admin.Enabled=SessionBroker(installed) && (installed==BrokerPath(Schedule27BrokerHash) || installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
+                admin.Enabled=SessionBroker(installed) && (installed==BrokerPath(ProbeBrokerHash) || installed==BrokerPath(Schedule27BrokerHash) || installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
                     (installed==BrokerPath(ServiceBrokerHash) && (route!="service" || plan.Str("key")=="jellyfinService")) ||
                     (route!="service" && (!wud || installed==BrokerPath(ScheduleBrokerHash))));
-                if(wud && plan.Yes("requiresRunner27")) admin.Enabled=installed==BrokerPath(Schedule27BrokerHash);
+                if(wud && plan.Yes("requiresRunner27")) admin.Enabled=installed==BrokerPath(ProbeBrokerHash) || installed==BrokerPath(Schedule27BrokerHash);
+                if(wud && plan.Yes("requiresRelayProbe")) admin.Enabled=installed==BrokerPath(ProbeBrokerHash);
                 once.Enabled=admin.Enabled;
                 once.Click+=async delegate {
                     once.Enabled=admin.Enabled=false;

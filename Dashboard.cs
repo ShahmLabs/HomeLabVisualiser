@@ -352,7 +352,7 @@ partial class Dashboard : Form {
                         case "time trigger": case "user launch": case "action started": case "action finished":
                         case "powershell ast": case "python ast": case "vbscript paths": case "editable": case "preview": case "edit draft":
                         case "accepted": case "model profile": case "aio console": case "source files": case "optional file absent":
-                        case "edit as admin": case "edit in windows": case "edit defaults":
+                        case "edit rp limits": case "edit as admin": case "edit in windows": case "edit defaults":
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
                         case "track + export": case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
@@ -1957,7 +1957,7 @@ partial class Dashboard : Form {
             string textFilter=term;
             if(term.Equals(":manage",StringComparison.OrdinalIgnoreCase) || term.StartsWith(":manage ",StringComparison.OrdinalIgnoreCase)) {
                 query=query.Where(r=>r.record.Str("access","Read only")!="Read only" || r.record.ContainsKey("connectionAction") ||
-                    page=="Settings" && HasProfileAction(r.record) ||
+                    page=="Settings" && (HasProfileAction(r.record) || IsRpPolicy(r.record)) ||
                     page=="Environment" && (NativeEnvironmentAction(r.record)!=null || r.record.Yes("aioConsole") || HasVariableSources(r.record)));
                 textFilter=term.Substring(7);
             }
@@ -2637,7 +2637,7 @@ partial class Dashboard : Form {
             page=="Inventory"?"Topology map":page=="Incidents"?(r!=null && r.record.Get("acknowledged")!=null?"Unacknowledge":"Acknowledge"):page=="Backups"?"Check archive":
             page=="Overview"?"Incident history":page=="History"?"Preview restore":page=="Containers"?"Manage ▾":page=="Monitors"?"Latency alert":"";
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="awac") {
-            primary.Text="Inspect";
+            primary.Text=IsRpPolicy(r.record)?"Edit RP limits":"Inspect";
             secondary.Text="Model profile ▾";
         }
         if(page=="Settings" && !showOwners && r!=null && r.record.Str("adapter")=="ollama")

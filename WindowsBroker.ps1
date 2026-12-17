@@ -132,7 +132,8 @@ function Get-WudSchedule {
         $task.Path -cne ('\'+$title) -or ([xml]$xml).Task.Principals.Principal.UserId -cne $identity.User.Value -or
         $runnerHash -cnotin @('B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27',
             '3154ABC86DB4A9638D608FF8FAF7AFFD7217574B10B74AE48A2C3F6CD3327774',
-            '2C560A55E27D69B62D61F0AE2139A1F1714106328E9028778A88A01B1A370E9A')) {
+            '2C560A55E27D69B62D61F0AE2139A1F1714106328E9028778A88A01B1A370E9A',
+            '3B69DCB6C06B0B16CD26B39488C407BA8078150A032362DB567C36CD37615E1A')) {
         throw 'Unrecognized WUD schedule or runner.'
     }
     $times = $shifted ? $late : $early
@@ -145,6 +146,7 @@ function Get-WudSchedule {
     } | Sort-Object)[0]
     $idle = $clear -and $task.State -eq 3 -and !$task.GetInstances(0).Count
     @{key='wudLater'; title='WUD automatic updates'; name=$title; binding=$binding; enabled=$shifted
+      requiresRpPolicy=($runnerHash -ceq '3B69DCB6C06B0B16CD26B39488C407BA8078150A032362DB567C36CD37615E1A')
       requiresRelayProbe=($runnerHash -ceq '2C560A55E27D69B62D61F0AE2139A1F1714106328E9028778A88A01B1A370E9A')
       requiresRunner27=($runnerHash -ceq '3154ABC86DB4A9638D608FF8FAF7AFFD7217574B10B74AE48A2C3F6CD3327774')
       idle=$idle; state=($idle ? 'Ready' : 'Busy or near trigger'); delay=($times -join ' / ')
@@ -222,7 +224,7 @@ if ($Startup) {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
         $reply = Read-BrokerMessage $pipe 1500
-        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin(?:\+everything(?:\+search(?:\+runner27(?:\+probe)?)?)?)?)?)?\|(\d{10})\|(single|session)$') {
+        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin(?:\+everything(?:\+search(?:\+runner27(?:\+probe(?:\+rp)?)?)?)?)?)?)?\|(\d{10})\|(single|session)$') {
             $expires = [long]$Matches[1]
             $mode = $Matches[2]
             $online = $expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -231,7 +233,7 @@ if ($Startup) {
     } catch { $online = $false } finally { $pipe.Dispose() }
     $wud = $rows | Where-Object { $_.key -ceq 'wudLater' -and !$_.unavailable }
     @{rows=@($rows); broker=$online; serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
-      wudBroker=($online -and $wud -and $reply.StartsWith('Ready+delay+wud') -and (!$wud.requiresRunner27 -or $reply.Contains('+runner27')) -and (!$wud.requiresRelayProbe -or $reply.Contains('+runner27+probe|')))
+      wudBroker=($online -and $wud -and $reply.StartsWith('Ready+delay+wud') -and (!$wud.requiresRunner27 -or $reply.Contains('+runner27')) -and (!$wud.requiresRelayProbe -or $reply.Contains('+runner27+probe')) -and (!$wud.requiresRpPolicy -or $reply.Contains('+runner27+probe+rp|')))
       jellyfinBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin'))
       everythingBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything'))
       searchBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything+search')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
@@ -445,7 +447,7 @@ function Invoke-MachinePreference([string]$Body) {
     if (Test-Expired) { return 'Stale' }
     if ($Body -ceq 'end-session') { $limit.Cancel(); return 'Ended' }
     if ($Body -ceq 'status') { return 'Ready' }
-    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin+everything+search+runner27+probe|$expires|$mode" }
+    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin+everything+search+runner27+probe+rp|$expires|$mode" }
     if ($Body -ceq 'schedules') {
         if ($SingleAction) { return 'Rejected' }
         return Get-MaintenanceSchedules

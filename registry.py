@@ -718,6 +718,8 @@ def read(db, docker, snapshot, variables_only=False):
                       "AWAC manages the profile. RP can move the 4B model to Intel graphics.")
             row = field("awac","awac/residency",key,"AWAC",scope,origin,impact,None)
             row.update(evidence)
+            if scope=="RP policy":
+                row.pop("access")
 
         path = control.path_report(db)
         row = field("path","user/PATH","PATH","Windows","User",r"HKCU\Environment",

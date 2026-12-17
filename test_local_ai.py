@@ -52,6 +52,34 @@ class BriefTests(unittest.TestCase):
         self.snapshot["collectorError"] = True
         self.assertEqual(statuses(),{"awacProfile":"Stale"})
 
+    def test_rp_policy_rechecks_limits_and_controller_before_saving(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        ai.control.initialize(db)
+        before = dict(context=262144,output=4096,reserve=10,critical=2048)
+        after = dict(before,output=2048)
+        state = dict(values=before,editable=True,total=32000)
+        saves = []
+        def command(action,**values):
+            if action=="rp-policy-read":
+                return state
+            saves.append((action,values))
+            return dict(values=values["after"])
+        with patch.object(ai,"rp_policy_command",side_effect=command):
+            draft = dict(action="rp-policy-set",before=before,after=after)
+            for invalid in (dict(output=True),dict(context=0),dict(critical=3200),dict(reserve=9)):
+                with self.assertRaises(ValueError):
+                    ai.residency_preview(db,dict(draft,after=dict(after,**invalid)))
+            approval = ai.residency_preview(db,draft)
+            with patch.dict(state,editable=False), self.assertRaises(ValueError):
+                ai.residency_apply(db,approval)
+            with patch.dict(state,{"values":dict(before,reserve=12)}), self.assertRaises(ValueError):
+                ai.residency_apply(db,approval)
+            self.assertEqual(ai.residency_apply(db,approval)["outcome"],"Accepted")
+            with self.assertRaises(ValueError):
+                ai.residency_apply(db,approval)
+            self.assertEqual(saves,[("rp-policy-set",dict(before=before,after=after))])
+
     def test_residency_rechecks_controller_and_consumes_each_approval_once(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

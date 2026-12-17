@@ -27,6 +27,10 @@ AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
+    "3b69dcb6c06b0b16cd26b39488c407ba8078150a032362db567c36cd37615e1a": (
+        "f53770c002dc5c88e41374439f21a8a5de521b411af59deabfa2292b3b4c8d8c",
+        "872747e55af9e4fd893281fceed65cea3d97feaa4f95562b8c88d2ac257e7799",
+        "9e7326c855af28b3898e593866159e5d5133a44d7b440f10b5b4b17ee5c545a4"),
     "2c560a55e27d69b62d61f0ae2139a1f1714106328e9028778a88a01b1a370e9a": (
         "42257b9a40b1df4cc08e684f98f142234ffc84565113fa1b60830068219a8250",
         "872747e55af9e4fd893281fceed65cea3d97feaa4f95562b8c88d2ac257e7799",
@@ -509,7 +513,8 @@ def sync_operator_check(runs):
         memory = launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
                               "000bf42a4af0f8f686966ee810950092dbc2ab430f3eb471cf21df7786f8c69d",
                               "3d8418e4952aad484757f5433faf4a734ffb8c0387930ab9d809f507cd785592",
-                              "c6ee3652ba8ec7b5d9477a1e80bc16a7582cc8a24ec514040e083ddcb654e61b")
+                              "c6ee3652ba8ec7b5d9477a1e80bc16a7582cc8a24ec514040e083ddcb654e61b",
+                              "5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0")
         if memory or compact or launcher=="06c7c559da7d2cb6831ed489b672f1ad4b71a9646522b291e6880cf760f0f358":
             if (read_config(root/"monitoring_production.py")[1]!="094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f" or
                     read_config(root/"state/monitoring_ollama.py")[1]!="a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34"):
@@ -518,6 +523,7 @@ def sync_operator_check(runs):
             changed.append("Controller launcher")
         for path,expected in (
             (root/("state/production_host_memory.py" if memory else "state/production_host_acceptance.py"),
+             "851ff1357f7528c54beeab86b0fca39d381205d807dcee71e0e27807a22486b5" if launcher=="5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0" else
              "215ce86bc52e10d1003085a71117e2c977752db7465a519cd72f08eb38671d79" if memory else
              "480a05b30577e0a997c64444e9e5376d890e11bf631586b3364a1adbabedf4bd" if compact else
              "e4a50ea935f92a3b9bc6b60639435b372e052830172eb266d4fc01ab14160c39"),

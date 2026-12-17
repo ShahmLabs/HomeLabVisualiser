@@ -157,7 +157,53 @@ def residency_options():
     return dict(current=current,actions=actions)
 
 
+def rp_policy_command(action, **values):
+    request = dict(action=action, **values)
+    script = """
+import hashlib,json,sys
+from pathlib import Path
+path = Path('C:/Program Files/AWAC/win_pipe.py')
+data = path.read_bytes()
+if hashlib.sha256(data).hexdigest()!='1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7':
+    raise ValueError('Unexpected AWAC pipe client')
+exec(compile(data,str(path),'exec'))
+print(json.dumps(client('AWAC-Production',json.load(sys.stdin),timeout=8)))
+"""
+    try:
+        reply = json.loads(run(sys.executable,"-IB","-c",script,input_text=json.dumps(request),timeout=12))
+        if reply.get("ok") is True and isinstance(reply.get("result"),dict):
+            return reply["result"]
+    except (OSError,ValueError,subprocess.SubprocessError):
+        pass
+    raise ValueError("AWAC could not confirm the RP policy. Check controller readiness and refresh.")
+
+
+def rp_policy_preview(db,request):
+    state = rp_policy_command("rp-policy-read")
+    if not state.get("editable"):
+        raise ValueError("Return to Normal in Model profile before editing RP limits.")
+    before,after = state["values"],request.get("after")
+    if (not isinstance(after,dict) or set(after)!={"context","output","reserve","critical"}
+            or any(type(v) is not int for v in after.values())
+            or after["context"] not in (65536,131072,196608,262144)
+            or not 1<=after["output"]<=16384 or not 10<=after["reserve"]<=40
+            or not 2048<=after["critical"]<=8192):
+        raise ValueError("Choose supported RP token and memory limits.")
+    if after["critical"] >= (state["total"]*after["reserve"]+99)//100:
+        raise ValueError("The critical RAM threshold must be below the loading reserve.")
+    if after==before:
+        raise ValueError("Change at least one RP limit before review.")
+    if request.get("before")!=before:
+        raise ValueError("AWAC limits changed. Reopen the editor.")
+    last = control.latest(db,"awac/residency")
+    plan = dict(scope="awac",target="awac/residency",action="rp-policy-set",before=before,after=after,
+                version=last[0] if last else 0,expires=int(time.time())+60)
+    return dict(plan=plan,fingerprint=sign({"awac":plan}))
+
+
 def residency_preview(db,request):
+    if request.get("action")=="rp-policy-set":
+        return rp_policy_preview(db,request)
     options = residency_options()
     action = request.get("action")
     if not isinstance(action,str) or action not in options["actions"]:
@@ -181,8 +227,11 @@ def residency_apply(db,approval):
                 VALUES('awac/residency',?,?,?,?,'Pending')""",
                 (time.time(),approval["fingerprint"],json.dumps(plan),os.getlogin())).lastrowid
         try:
-            reply = residency_client("command",plan["action"])
-            if reply.get("ok") is not True:
+            if plan["action"]=="rp-policy-set":
+                reply = rp_policy_command(plan["action"],before=plan["before"],after=plan["after"])
+                if reply.get("values")!=plan["after"]:
+                    raise ValueError
+            elif residency_client("command",plan["action"]).get("ok") is not True:
                 raise ValueError
         except (OSError,ValueError,subprocess.SubprocessError):
             control.finish(db,change,"Unknown")

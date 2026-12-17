@@ -1177,6 +1177,8 @@ def startup_preview(db, draft, state=None):
             plan["requiresRunner27"] = True
         if row.get("requiresRelayProbe"):
             plan["requiresRelayProbe"] = True
+        if row.get("requiresRpPolicy"):
+            plan["requiresRpPolicy"] = True
     plan.update(scope="startup", action=action, before=before, after=after,
                 expires=int(time.time())+300, nonce=secrets.token_hex(12))
     review_tracking(db,plan,last,row.get("sourceChanged",False))

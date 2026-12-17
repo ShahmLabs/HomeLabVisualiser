@@ -62,6 +62,7 @@ partial class Dashboard {
         return n.Str("adapter")=="awac" && n.Str("scope")=="Placement";
     }
     static string SettingAccess(Obj n) {
+        if(IsRpPolicy(n)) return "Edit RP limits";
         if(HasProfileAction(n)) return "Model profile";
         if(n.Yes("aioConsole")) return "AIO console";
         if(n.ContainsKey("connectionAction")) return n.Str("connectionAction");
@@ -233,7 +234,7 @@ partial class Dashboard {
         return rule==null?"Off":rule.Str("milliseconds")+" ms · "+rule.Str("required")+(rule.Num("required")==1?" reading":" readings");
     }
     static string ReceiptName(string target) {
-        if(target=="awac/residency") return "AWAC model profile";
+        if(target=="awac/residency") return "AWAC model profile and RP limits";
         if(target=="policy/updates") return "Windows Update policy";
         if(target=="idle/flaresolverr") return "FlareSolverr · Idle cleanup";
         if(target=="dns/Corefile") return "CoreDNS TTL";
@@ -482,6 +483,84 @@ partial class Dashboard {
             default: Edit(r,"ram"); break;
         }
     }
+    static bool IsRpPolicy(Obj field) {
+        return field.Str("adapter")=="awac" && field.Str("scope")=="RP policy";
+    }
+    static readonly string[] RpKeys={"context","output","reserve","critical"};
+    static readonly string[] RpNames={"Context window","Maximum response","Free RAM to load","Critical free RAM"};
+    static string RpValue(string key,int value) {
+        return value.ToString("N0")+(key=="reserve"?"%":key=="critical"?" MiB":" tokens");
+    }
+    async void EditRpPolicy() {
+        if(training || disconnected) return;
+        int token=generation;
+        try {
+            var state=await Api("awac/policy",new {});
+            if(IsDisposed || generation!=token) return;
+            using(var form=RpPolicySheet(state)) {
+                if(form.ShowDialog(this)==DialogResult.OK) Reload(true);
+            }
+        } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check AWAC controller readiness."; }
+    }
+    Form RpPolicySheet(Obj state) {
+        var form=Sheet("AWAC · RP limits",368,topic:"Settings",explain:()=>
+            "AWAC checks free RAM before loading RP and releases the model below the critical threshold. Changing limits does not switch profiles.");
+        var before=state.Map("values");
+        bool editable=state.Yes("editable");
+        var heading=Caption("RP model limits",Section,Ink);
+        heading.SetBounds(D(22),D(12),D(546),D(32)); form.Controls.Add(heading);
+        var context=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName=RpNames[0]};
+        foreach(int size in new[]{65536,131072,196608,262144}) context.Items.Add(size);
+        context.SelectedItem=(int)before.Num("context");
+        context.Format+=delegate(object sender,ListControlConvertEventArgs e) { e.Value=((int)e.ListItem/1024)+"K"; };
+        context.FormattingEnabled=true;
+        var output=new NumericUpDown {Minimum=1,Maximum=16384,Value=(decimal)before.Num("output"),ThousandsSeparator=true};
+        var reserve=new NumericUpDown {Minimum=10,Maximum=40,Value=(decimal)before.Num("reserve")};
+        var critical=new NumericUpDown {Minimum=2048,Maximum=8192,Value=(decimal)before.Num("critical"),ThousandsSeparator=true};
+        Control[] inputs={context,output,reserve,critical};
+        string[] units={"tokens","tokens","% of physical RAM","MiB"};
+        for(int i=0;i<inputs.Length;i++) {
+            int y=56+i*42;
+            var label=Caption(RpNames[i],TextFont,Ink);
+            label.SetBounds(D(22),D(y),D(194),D(30));
+            var input=inputs[i]; input.AccessibleName=RpNames[i]+" ("+units[i]+")"; input.Enabled=editable;
+            input.SetBounds(D(224),D(y+2),D(140),D(30));
+            var unit=Caption(units[i],TextFont,Hint); unit.SetBounds(D(378),D(y),D(190),D(30));
+            form.Controls.AddRange(new Control[]{label,input,unit});
+        }
+        var note=Caption("",TextFont,Hint); note.SetBounds(D(22),D(226),D(546),D(72)); form.Controls.Add(note);
+        var review=Command(form,editable?"Review changes":"Review unload",22,312,160); Accent(review);
+        var close=Command(form,"Cancel",460,312,108); close.DialogResult=DialogResult.Cancel;
+        form.CancelButton=close;
+        Func<Obj> values=()=>new Obj{{"context",context.SelectedItem},{"output",(int)output.Value},
+            {"reserve",(int)reserve.Value},{"critical",(int)critical.Value}};
+        EventHandler refresh=delegate {
+            int load=(int)Math.Ceiling(state.Num("total")*(double)reserve.Value/100);
+            bool valid=critical.Value<load;
+            var next=values();
+            review.Enabled=!editable || valid && RpKeys.Any(k=>before.Num(k)!=next.Num(k));
+            note.ForeColor=editable && !valid?Amber:Hint;
+            note.Text=!editable?"Return to Normal before editing. Unloading interrupts local AI. Reopen RP limits after the transition.":
+                !valid?"Critical free RAM must be below the loading reserve of "+load.ToString("N0")+" MiB.":
+                "AWAC will require "+load.ToString("N0")+" MiB free to load RP. New limits apply on the next load.";
+        };
+        foreach(var input in inputs.OfType<NumericUpDown>()) input.ValueChanged+=refresh;
+        context.SelectedIndexChanged+=refresh; refresh(null,EventArgs.Empty);
+        review.Click+=async delegate {
+            review.Enabled=false;
+            try {
+                object draft=editable?(object)new {action="rp-policy-set",before,after=values()}:new {action="residency-unload"};
+                var preview=await Api("awac/preview",draft);
+                if(form.IsDisposed || !form.Visible) return;
+                if(await Confirm(form,editable?"AWAC RP limits":"AWAC model profile","awac",preview,
+                    editable?"AWAC saves these limits for the next RP load.":"Local AI will pause while AWAC returns to Normal."))
+                    form.DialogResult=DialogResult.OK;
+            } catch(Exception ex) {
+                if(!form.IsDisposed) { note.ForeColor=Amber; note.Text=ex is ApiError?ex.Message:"Check AWAC and refresh the limits."; }
+            } finally { if(!form.IsDisposed) review.Enabled=true; }
+        };
+        return form;
+    }
     async void ModelProfile() {
         if(training || disconnected) return;
         int token=generation;
@@ -518,6 +597,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
+    const string PolicyBrokerHash="8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0";
     const string ProbeBrokerHash="F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F";
     const string Schedule27BrokerHash="0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0";
     const string SearchBrokerHash="5C16EC3852410CEC517A9A5EC603336271F45267D0B43CB079B2C192763EC872";
@@ -583,10 +663,11 @@ partial class Dashboard {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
-        return broker==BrokerPath(ProbeBrokerHash) || broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+        return broker==BrokerPath(PolicyBrokerHash) || broker==BrokerPath(ProbeBrokerHash) || broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
     }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(ProbeBrokerHash))?ProbeBrokerHash:
+        string hash=File.Exists(BrokerPath(PolicyBrokerHash))?PolicyBrokerHash:
+            File.Exists(BrokerPath(ProbeBrokerHash))?ProbeBrokerHash:
             File.Exists(BrokerPath(Schedule27BrokerHash))?Schedule27BrokerHash:
             File.Exists(BrokerPath(SearchBrokerHash))?SearchBrokerHash:
             File.Exists(BrokerPath(EverythingBrokerHash))?EverythingBrokerHash:
@@ -2112,6 +2193,7 @@ partial class Dashboard {
             case "Settings":
                 var field=row.record;
                 string target=field.Str("target"),route=field.Str("adapter");
+                if(IsRpPolicy(field)) { EditRpPolicy(); break; }
                 if(route=="deploy") { ManageStack(field.Str("uid"),field); break; }
                 if(route=="watch") { PreviewServiceWatch("service:"+field.Str("owner"),false); break; }
                 if(route=="path" || (page=="Environment" && IsWindowsPath(field))) {
@@ -4455,7 +4537,7 @@ partial class Dashboard {
         if(route=="taskage") target=DisplayName(plan.Str("name"))+"    ·    monitors.json";
         if(route=="wsl") target="WSL 2    ·    .wslconfig";
         if(route=="assistant") target="Local assistant    ·    Manual reviews";
-        if(route=="awac") target="AWAC    ·    Model placement";
+        if(route=="awac") target=plan.Str("action")=="rp-policy-set"?"AWAC    ·    RP limits":"AWAC    ·    Model placement";
         if(plan.Str("scope")=="ollama") target="Docker at creation    ·    Local tracking only";
         if(route=="latency") target=latencyGroup?plan.Items("changes").Length+" monitors":DisplayName(plan.Str("name"))+"    ·    "+ReceiptName(plan.Str("target"));
         if(route=="ram") target=ramGroup?plan.Items("changes").Length+" containers":ServiceName(plan.Str("name"))+"    ·    RAM alert";
@@ -4899,7 +4981,12 @@ partial class Dashboard {
         } else if(route=="watch") {
             changes.Rows.Add("Outage alert",before==null?"Off":"On",after==null?"Off":"On");
         } else if(route=="awac") {
-            changes.Rows.Add("Model profile",before,after);
+            if(plan.Str("action")=="rp-policy-set") {
+                for(int i=0;i<RpKeys.Length;i++) {
+                    string k=RpKeys[i];
+                    changes.Rows.Add(RpNames[i],RpValue(k,(int)plan.Map("before").Num(k)),RpValue(k,(int)plan.Map("after").Num(k)));
+                }
+            } else changes.Rows.Add("Model profile",before,after);
             Fact(exact,"Request",plan.Str("action"));
         } else if(route=="service") {
             bool restart=plan.Str("action")=="restart";
@@ -4994,6 +5081,7 @@ partial class Dashboard {
             expiry.Count>0?expiry.Str("warning"):connection?"To restore a key, enter it again and approve a new connection.":
             userGroup || mediaGroup || latencyGroup || ramGroup || watchGroup?"Restoring any receipt reverses the whole group with a new approval.":
             route=="service"?"Service actions cannot be undone. Check the Windows service if startup fails.":
+            route=="awac" && plan.Str("action")=="rp-policy-set"?"Restore earlier limits from Settings while the model is unloaded.":
             route=="awac"?"To switch back, wait for AWAC to finish and review a new request.":
             tracking?"Only the local registry changes. Application and Windows settings stay unchanged.":"Restoring previous values requires separate approval.",Small,Hint);
         rollback.SetBounds(D(24),D(403),D(674),D(32));
@@ -5012,11 +5100,12 @@ partial class Dashboard {
                 var once=Command(review,"Allow once…",316,463,159); once.BringToFront();
                 bool wud=plan.Str("setting")=="laterSchedule";
                 var installed=ReviewedBroker();
-                admin.Enabled=SessionBroker(installed) && (installed==BrokerPath(ProbeBrokerHash) || installed==BrokerPath(Schedule27BrokerHash) || installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
+                admin.Enabled=SessionBroker(installed) && (installed==BrokerPath(PolicyBrokerHash) || installed==BrokerPath(ProbeBrokerHash) || installed==BrokerPath(Schedule27BrokerHash) || installed==BrokerPath(SearchBrokerHash) || (installed==BrokerPath(EverythingBrokerHash) && plan.Str("key")!="searchService") ||
                     (installed==BrokerPath(ServiceBrokerHash) && (route!="service" || plan.Str("key")=="jellyfinService")) ||
                     (route!="service" && (!wud || installed==BrokerPath(ScheduleBrokerHash))));
-                if(wud && plan.Yes("requiresRunner27")) admin.Enabled=installed==BrokerPath(ProbeBrokerHash) || installed==BrokerPath(Schedule27BrokerHash);
-                if(wud && plan.Yes("requiresRelayProbe")) admin.Enabled=installed==BrokerPath(ProbeBrokerHash);
+                if(wud && plan.Yes("requiresRunner27")) admin.Enabled=installed==BrokerPath(PolicyBrokerHash) || installed==BrokerPath(ProbeBrokerHash) || installed==BrokerPath(Schedule27BrokerHash);
+                if(wud && plan.Yes("requiresRelayProbe")) admin.Enabled=installed==BrokerPath(PolicyBrokerHash) || installed==BrokerPath(ProbeBrokerHash);
+                if(wud && plan.Yes("requiresRpPolicy")) admin.Enabled=installed==BrokerPath(PolicyBrokerHash);
                 once.Enabled=admin.Enabled;
                 once.Click+=async delegate {
                     once.Enabled=admin.Enabled=false;

@@ -1628,6 +1628,7 @@ partial class Dashboard {
                 if(n.ContainsKey("blockingTarget"))
                     action("Blocking receipt",154,()=>Navigate("History",ownerId:n.Str("blockingTarget")));
                 if(n.Str("adapter")=="awac") {
+                    if(IsRpPolicy(n)) action("Edit RP limits",133,EditRpPolicy);
                     action("Model profile",140,ModelProfile);
                     if(n.ContainsKey("modelDigest")) action("Model",96,()=>Navigate("Inventory",selectId:"model:"+n.Str("modelName")));
                     action("Controller",120,()=>Navigate("Inventory",selectId:"controller:AWAC"));

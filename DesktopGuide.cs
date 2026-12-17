@@ -206,7 +206,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
         switch(page=="Operations"?Board:page) {
             case "Docker activity": return TourData("{'events':[{'uid':'container:worker','sequence':1,'action':'die','observed':@now,'received':@now,'delayMs':14}]}");
             case "Maintenance review": return TourData("{'baseline':'Review','tasks':{'windows':@now,'runner':'Ready'},'unresolved':1,'checked':@now}");
-            case "Environment": return TourData("{'rows':[{'uid':'container:api','owner':'Cedar API','key':'TZ','effective':'UTC','stored':'Asia/Amman','declarations':[{'path':'shared.env','scope':'env_file','rank':1,'value':'UTC'},{'path':'compose.yaml','scope':'environment','rank':2,'value':'Asia/Amman'}],'access':'Draft','review':true}]}");
+            case "Environment": return TourData("{'rows':[{'uid':'container:api','owner':'Cedar API','key':'TZ','source':'environment','observed':'UTC','declared':'Asia/Amman','status':'Differs','declarations':[{'path':'shared.env','scope':'env_file','rank':'Overridden','value':'UTC'},{'path':'compose.yaml','scope':'environment','rank':'Highest observed','value':'Asia/Amman'}],'access':'Draft','review':true}]}");
             case "Settings": return TourData("{'rows':[{'adapter':'settings','scope':'User','owner':'Visualizer','key':'pollSeconds','target':'monitoring','access':'Edit','stored':60,'effective':75,'review':true,'status':'Drift'}]}");
             case "History": return TourData("{'receipts':[{'id':1,'target':'Monitoring','approved':@now,'actor':'Cedar operator','outcome':'Verified','before':{'pollSeconds':60},'after':{'pollSeconds':75}}]}");
             case "Compose": return TourData("{'compose/cedar/cache':{'observed':{'TZ':'UTC'},'fileValues':{'TZ':'UTC'},'policy':'ManualRegistry','uid':'container:cache'}}");
@@ -214,7 +214,7 @@ Preferences|Choose how this app looks and behaves. Infrastructure values are und
             case "Startup": return TourData("{'rows':[{'target':'startup/cedar','title':'Jellyfin on Cedar','setting':'delayed','enabled':false,'idle':true,'publisher':'Cedar','state':'Idle'}]}");
             case "Media apps": return TourData("{'apps':[{'app':'seerr','version':'3.5','localAvailable':true,'connection':{'state':'Binding changed','containerKey':true,'deadline':"+(Now+86400*30).ToString(Inv)+"}}]}");
             case "Verification": return TourData("{'checked':@now,'checks':{'web':{'name':'Cedar web','review':true,'status':'Failed','source':'Docker','observed':@now,'detail':'HTTP 503'}}}");
-            case "Backups": return TourData("{'count':1,'size':1048576,'limits':{'values':{'backupCount':1,'backupMiB':64}},'rows':[{'name':'homelab-cedar.dpapi','modified':@now,'size':1048576,'digestStatus':'Checked'}]}");
+            case "Backups": return TourData("{'count':1,'size':1048576,'limits':{'values':{'backupCount':1,'backupMiB':64}},'rows':[{'name':'homelab-cedar.dpapi','modified':@now,'size':1048576}]}");
             default: return new Obj();
         }
     }

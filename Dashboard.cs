@@ -358,7 +358,7 @@ partial class Dashboard : Form {
                         case "track + export": case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
                         case "notice": case "changing": case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
-                        case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
+                        case "binding changed": case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
                         case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
                         case "local digest unavailable": case "source inputs unresolved": case "source baseline required":
                         case "auto updates off": case "task definition changed": case "configuration changed": case "state changed": case "removed":

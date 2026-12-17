@@ -88,9 +88,8 @@ partial class Dashboard : Form {
                 e.Value=state??"Unknown";
             }
             Color color=ValueColor(column,Convert.ToString(e.Value));
-            if(color.IsEmpty) return;
-            e.CellStyle.ForeColor=color;
-            e.CellStyle.SelectionForeColor=color;
+            if(!color.IsEmpty) e.CellStyle.ForeColor=color;
+            e.CellStyle.SelectionForeColor=e.CellStyle.ForeColor;
         }
 
         public static Color ValueColor(string column,string text) {
@@ -357,7 +356,7 @@ partial class Dashboard : Form {
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
                         case "track + export": case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
-                        case "changing": case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "notice": case "changing": case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
                         case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
                         case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
@@ -366,7 +365,7 @@ partial class Dashboard : Form {
                         case "inspect override →": case "duplicates": case "overridden": case "docker only": case "differs from stack": case "no probe": case "offline":
                         case "missing or linked path": case "stream interrupted": case "checkpoint outside replay window": case "shutting down":
                         case "privileged": case "socket": case "open": case "blocked": case "unlinked": case "missing":
-                        case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
+                        case "warning": case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
                         case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":

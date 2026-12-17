@@ -1814,7 +1814,7 @@ partial class Dashboard {
             int i=backups.Rows.Add(When(copy.Get("time")),Capacity(copy.Get("size")),"Unchecked");
             backups.Rows[i].Tag=copy.Str("id");
         }
-        if(copies.Length==0) backups.Rows.Add(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable","—");
+        if(copies.Length==0) backups.Rows.Add(row.record.ContainsKey("backups")?"No scheduled backups":"Backup list unavailable","—","—");
         var check=Command(form,"Check backup",22,463,145); Accent(check); check.Visible=false; check.BringToFront();
         var all=Command(form,"Check all",178,463,142); all.Visible=false; all.BringToFront();
         bool stop=false;
@@ -1826,7 +1826,7 @@ partial class Dashboard {
                 if(!form.Visible) return false;
                 result.Value=(data.Str("status")=="Passed"?"Passed":data.Str("status")+" · "+data.Str("detail"))+
                     "    ·    "+When(data.Get("checked"));
-                result.Style.ForeColor=data.Str("status")=="Passed"?Sea:Amber;
+                result.Style.ForeColor=Table.ValueColor("Result",data.Str("status"));
                 return data.Str("status")=="Passed";
             } catch(Exception ex) {
                 if(!form.Visible) return false;

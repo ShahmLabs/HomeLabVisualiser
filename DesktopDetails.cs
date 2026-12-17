@@ -1479,9 +1479,11 @@ partial class Dashboard {
                 show("Inventory process",n.Str("probe")+"    ·    "+When(n.Get("probeAt")));
                 if(n.Str("access")=="Remove empty") {
                     show("User override","The stored entry is empty. New sessions already omit it.");
-                    action("Remove this entry",176,()=>PreviewEmptyOverride(n));
+                    action("Edit user",86,()=>OpenWindowsEnvironment(false));
+                    if(n.Str("machine")=="Empty") action("Edit as admin",120,()=>OpenWindowsEnvironment(true));
+                    action("Remove",80,()=>PreviewEmptyOverride(n));
                     var targets=visible.Where(r=>r.record.Str("access")=="Remove empty").Select(r=>r.record.Str("target")).ToArray();
-                    if(targets.Length>1) action("Review "+targets.Length+" empty entries",216,()=>PreviewEmptyOverride(n,targets));
+                    if(targets.Length>1) action("Review "+targets.Length+" empty",140,()=>PreviewEmptyOverride(n,targets));
                 } else if(IsWindowsPath(n)) action("Review PATH",135,ReviewPath);
                 else if(n.Yes("typed")) {
                     foreach(var field in extra.Rows("rows").Where(r=>r.Str("adapter")=="windows" && r.Str("key")==n.Str("key"))) {
@@ -1491,9 +1493,13 @@ partial class Dashboard {
                     }
                 } else {
                     show("Coverage","Values are masked. A shared name alone cannot establish inheritance.");
-                    if(NativeEnvironmentAction(n)!=null) action(NativeEnvironmentAction(n),158,()=>OpenWindowsEnvironment(n));
+                    if(NativeEnvironmentAction(n)!=null) {
+                        if(n.Str("machine")=="Present" && n.Str("user")=="Present")
+                            action("Edit user",106,()=>OpenWindowsEnvironment(false));
+                        action(NativeEnvironmentAction(n),158,()=>OpenWindowsEnvironment(n));
+                    }
                 }
-                action("Same key",116,()=>FilterVariables("="+n.Str("key")));
+                action("Same key",92,()=>FilterVariables("="+n.Str("key")));
             } else if(page=="Settings" || page=="Environment") {
                 bool env=page=="Environment";
                 if(env) {

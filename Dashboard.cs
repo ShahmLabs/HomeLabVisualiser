@@ -99,7 +99,10 @@ partial class Dashboard : Form {
                 if(value.StartsWith("opened · ")) return Amber;
                 if(value.StartsWith("acknowledged · ")) return Blue;
                 if(value.StartsWith("recovered · ")) return Sea;
-                if(value.StartsWith("evidence expired · ") || value.StartsWith("no longer observed · ") ||
+                if(value.StartsWith("counter reset · ") || value.StartsWith("evidence interrupted · ")) return Amber;
+                if(value.StartsWith("closed after threshold change · ") || value.StartsWith("alert disabled · ") ||
+                   value.StartsWith("expired · ") || value.StartsWith("disconnected · ") ||
+                   value.StartsWith("evidence expired · ") || value.StartsWith("no longer observed · ") ||
                    value.StartsWith("skipped · recent scan · ")) return Hint;
                 if(value.Contains(" (inferred)")) return Amber;
             }
@@ -356,7 +359,7 @@ partial class Dashboard : Form {
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
                         case "track + export": case "edit": case "edit file": case "draft": case "connect": case "reconnect": case "track":
-                        case "notice": case "changing": case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
+                        case "acknowledged": case "notice": case "changing": case "listening": case "bound": case "cached": case "running": case "active": case "available": case "monitoring": case "maintenance": color=Blue; break;
                         case "no matching policy": case "policy unavailable": case "project or service mismatch": case "other result":
                         case "binding changed": case "changed since observation": case "partial definition": case "highest": case "no definitive observations":
                         case "digest changed": case "build unverified": case "unknown result": case "unknown policy": case "source pending":
@@ -365,7 +368,7 @@ partial class Dashboard : Form {
                         case "inspect override →": case "duplicates": case "overridden": case "docker only": case "differs from stack": case "no probe": case "offline":
                         case "missing or linked path": case "stream interrupted": case "checkpoint outside replay window": case "shutting down":
                         case "privileged": case "socket": case "open": case "blocked": case "unlinked": case "missing":
-                        case "warning": case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
+                        case "counter reset": case "evidence interrupted": case "warning": case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
                         case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
@@ -375,6 +378,7 @@ partial class Dashboard : Form {
                         case "disabled": case "off": case "false": case "no": color=Color.FromArgb(161,161,161); break;
                         case "never": case "inherit": case "inherited": case "unchanged": case "not compared": case "no draft": case "untracked":
                         case "name only": case "external": case "default": case "tracking only": case "track only": case "inspect only":
+                        case "muted": case "closed after threshold change": case "alert disabled":
                         case "no longer observed": case "skipped · recent scan": case "no deployment performed": case "evidence expired": case "unattached": case "not present": case "outside scope":
                         case "read only": case "disconnected": case "unset": case "inactive": case "exited": case "expired":
                         case "never run": case "stopped": case "paused": case "idle": case "stale": case "not in report": case "unlisted": case "none reported": case "absent": color=Hint; break;

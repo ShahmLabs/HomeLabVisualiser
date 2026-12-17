@@ -145,6 +145,8 @@ partial class Dashboard : Form {
             if(column=="Workload" && value.EndsWith("· busy, closed or unknown")) return Amber;
             if(column=="Model placement") return value=="stable"?Sea:Amber;
             if(column=="Model profile" || column=="Requested profile") return Blue;
+            if(column=="Scheduled quick scan") return Amber;
+            if(column=="Later quick scan") return Sea;
             if(column=="Memory pressure hold") return value=="off"?Hint:Amber;
             if(column=="Kuma maintenance") return value=="inactive"?Hint:Amber;
             if(column=="Training" && value=="reserved or unknown") return Amber;

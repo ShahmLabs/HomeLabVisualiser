@@ -1986,7 +1986,7 @@ def event_records(channel,query,parse,limit,anchor=None,*,allow_empty=True):
         api.EvtClose(handle)
 
 
-def defender_skip(start,end):
+def defender_events():
     def parse(xml):
         root = XML.fromstring(xml)
         system = root.find("{*}System")
@@ -1997,14 +1997,40 @@ def defender_skip(start,end):
         return dict(record=int(system.findtext("{*}EventRecordID")),at=int(created.timestamp()*1000),
                     event=system.findtext("{*}EventID"),scan=fields.get("Scan ID"),
                     trigger=fields.get("Scan Trigger Index"),reason=fields.get("Stop Reason"),
-                    index=fields.get("Stop Reason Index"))
+                    index=fields.get("Stop Reason Index"),kind=fields.get("Scan Parameters"))
 
     channel = "Microsoft-Windows-Windows Defender/Operational"
-    query = "*[System[EventID=1000 or EventID=1002]]"
+    query = "*[System[EventID=1000 or EventID=1001 or EventID=1002]]"
     try:
-        rows = [r for r in event_records(channel,query,parse,40) if start<=r["at"]<=end]
+        return event_records(channel,query,parse,40)
     except (OSError,ValueError,KeyError,XML.ParseError):
+        return []
+
+
+def defender_interruption(start,end):
+    rows = defender_events()
+    # Defender can log the stop just after Task Scheduler records the action exit.
+    starts = [r for r in rows if r["event"]=="1000" and start<=r["at"]<=min(start+1000,end)
+              and r["trigger"]=="55" and r["kind"]=="Quick Scan" and r["scan"]]
+    if len(starts)!=1:
         return None
+    begin = starts[0]
+    for stop in rows:
+        if (stop["event"]=="1002" and stop["scan"]==begin["scan"] and stop["index"]=="3"
+                and stop["reason"]=="RPC connection rundown" and begin["at"]<=stop["at"]
+                and abs(stop["at"]-end)<=1000):
+            evidence = dict(startRecord=begin["record"],stopRecord=stop["record"],reason=stop["reason"])
+            for done in rows:
+                if (done["event"]=="1001" and done["scan"] and done["scan"]!=begin["scan"]
+                        and done["kind"]=="Quick Scan" and any(r["event"]=="1000" and r["scan"]==done["scan"]
+                        and stop["at"]<r["at"]<=done["at"] for r in rows)):
+                    evidence["laterCompleted"] = done["at"]/1000
+                    break
+            return evidence
+
+
+def defender_skip(start,end):
+    rows = [r for r in defender_events() if start<=r["at"]<=end]
     if len(rows)!=2:
         return None
     stop,begin = rows

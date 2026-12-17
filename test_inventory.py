@@ -1435,6 +1435,27 @@ class InventoryTests(unittest.TestCase):
             stop["reason"] = "Other interruption"
             self.assertIsNone(defender_skip(1001,1002))
 
+    def test_defender_interruption_keeps_scheduler_failure_after_later_quick_scan(self):
+        from unittest.mock import patch
+        from discovery import DEFENDER_TASK, defender_interruption
+        records = [dict(task=DEFENDER_TASK,record=i,event=kind,at=1000+i*1000,run="job",
+                        result="2147943691" if kind==201 else None)
+                   for i,kind in enumerate((100,200,201,102))]
+        begin = dict(event="1000",at=2060,scan="a",trigger="55",record=1,kind="Quick Scan")
+        stop = dict(event="1002",at=3056,scan="a",record=2,index="3",kind="Quick Scan",reason="RPC connection rundown")
+        later = dict(event="1000",at=5000,scan="b",record=3,kind="Quick Scan")
+        done = dict(event="1001",at=6000,scan="b",record=4,kind="Quick Scan")
+        with patch("discovery.event_records",return_value=[done,later,stop,begin]):
+            result = json.loads(scan(self.db,{"Events":lambda:dict(events=records[::-1],syncRecords=None)}))
+            run = result["sources"]["Events"]["runs"][DEFENDER_TASK][0]
+            self.assertEqual(run["outcome"],"Action needs review")
+            self.assertEqual(run["defenderStop"]["laterCompleted"],6)
+            self.assertIsNone(result["incidents"][0]["ended"])
+            done["scan"] = "c"
+            self.assertNotIn("laterCompleted",defender_interruption(2000,3000))
+            stop["scan"] = "d"
+            self.assertIsNone(defender_interruption(2000,3000))
+
     def test_scheduler_xml_and_partial_failure_refresh(self):
         from discovery import task_event, SYNC_TASK
         from time import time

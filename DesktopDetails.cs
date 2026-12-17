@@ -1337,6 +1337,7 @@ partial class Dashboard {
                         }
                     }
                     if(last.Get("start")!=null) show("Run start",When(last.Num("start")/1000));
+                    DefenderEvidence(show,last);
                     if(last.ContainsKey("scanResult")) show("Sonarr log",last.Str("scanResult"));
                     var reasons=last.Rows("holds").Select(h=>h.Str("category")).Distinct();
                     show("Hold reason",String.Join(", ",reasons));

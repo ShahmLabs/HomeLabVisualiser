@@ -495,6 +495,13 @@ partial class Dashboard {
         add("Data archive",item.Str("archive"));
         if(item.ContainsKey("database")) add("Archived database",item.Str("database")+"    ·    App startup untested");
     }
+    void DefenderEvidence(Action<string,string> add,Obj run) {
+        var stop=run.Map("defenderStop");
+        if(stop.Count==0) return;
+        add("Scheduled quick scan","Stopped · "+stop.Str("reason"));
+        if(stop.ContainsKey("laterCompleted")) add("Later quick scan","Completed · "+When(stop.Get("laterCompleted")));
+        add("Defender records",stop.Str("startRecord")+" → "+stop.Str("stopRecord"));
+    }
     static void ControllerEvidence(Action<string,string> add,Obj n) {
         if(n.ContainsKey("profile")) add("Model profile",AwacValue("awacProfile",n.Get("profile")));
         if(n.ContainsKey("requestedProfile")) add("Requested profile",AwacValue("awacProfile",n.Get("requestedProfile")));
@@ -603,6 +610,7 @@ partial class Dashboard {
         if(n.Get("workerResult")!=null) add("Launcher script",n.Str("workerResult"));
         if(source.Get("gap")!=null) add("Last event log gap",When(source.Get("gap")));
         if(runs.Length==0) return;
+        DefenderEvidence(add,runs[0]);
         var skip=runs[0].Map("defenderSkip");
         if(skip.Count>0) {
             add("Defender",skip.Str("reason"));

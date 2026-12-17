@@ -10,7 +10,7 @@ from math import ceil
 
 import control
 from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, task_result_hint, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
-from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip
+from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip, defender_interruption
 from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
 
@@ -1443,7 +1443,13 @@ def task_runs(current, old, windows=None):
                    [TASK_EVENTS[i] for i in (100,200,201,102)]):
             continue
         start,finish = [e for e in events if e["label"] in (TASK_EVENTS[200],TASK_EVENTS[201])]
-        if not finish.get("defenderScan") or not run["start"]<=start["at"]<=finish["at"]<=run["end"]:
+        if not run["start"]<=start["at"]<=finish["at"]<=run["end"]:
+            continue
+        if finish.get("result")=="2147943691":
+            if evidence:=defender_interruption(start["at"],finish["at"]):
+                run["defenderStop"] = evidence
+            continue
+        if not finish.get("defenderScan"):
             continue
         prior = next((r for r in old.get("runs",{}).get(DEFENDER_TASK,[])
                       if r["correlation"]==run["correlation"] and r["events"]==events),{})

@@ -355,6 +355,7 @@ partial class Dashboard : Form {
                         case "time trigger": case "user launch": case "action started": case "action finished":
                         case "powershell ast": case "python ast": case "vbscript paths": case "editable": case "preview": case "edit draft":
                         case "accepted": case "model profile": case "aio console": case "source files": case "optional file absent":
+                        case "deploy saved": case "service settings":
                         case "edit rp limits": case "edit as admin": case "edit in windows": case "edit defaults":
                         case "file + deploy": case "file + draft": case "review path": case "inspect": case "resume settings": case "tracked":
                         case "added at creation": case "project .env": case "candidate": case "busy":
@@ -371,6 +372,7 @@ partial class Dashboard : Form {
                         case "counter reset": case "evidence interrupted": case "warning": case "recheck": case "unchecked": case "incomplete evidence": case "completion only": case "sync hold": case "no matching scan": case "sql unknown": case "sql review": case "preflight blocked":
                         case "awaiting scan": case "trial failed or withheld": case "start pending": case "stop pending":
                         case "worker result unknown": case "exit 1": case "target differs": case "exit 0 only": case "review": case "pending": case "queued": case "unverified": case "unknown": case "unavailable":
+                        case "map differs": case "map unverified": case "replaced": case "saved change": case "adopt only":
                         case "recovery required": case "differs": case "differs from file": case "drift": case "source changed":
                         case "memory hold": case "not resident": case "unexpected":
                         case "mismatch": case "partial": case "file only": case "unresolved": case "cap changed":

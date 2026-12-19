@@ -477,8 +477,8 @@ def kuma(cursor=None, *, latest_only=False, bindings=False):
 
 SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
 SYNC_PASS = "Maintenance verified by sync log"
-SYNC_TASK = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
-UPDATE_TASK = r"\SHAHM Maintenance - Updates"
+SYNC_TASK = r"\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring"
+UPDATE_TASK = r"\HomeLab\System\Maintenance\InstallUpdates"
 UPDATE_LOGS = Path.home()/"AppData/Local/ShahmMaintenance/Logs"
 
 
@@ -587,7 +587,7 @@ def user_package_versions(runs):
                 item["userVersion"] = registrations[package]
 
 
-VHDX_TASK = r"\Custom - Docker VHDX - Monthly Cleanup & Compaction"
+VHDX_TASK = r"\HomeLab\Docker\Maintenance\CompactVirtualDisk"
 VHDX_LOG = Path("D:/Docker/Maintenance/VHDX/coordination.log")
 
 
@@ -621,8 +621,8 @@ def vhdx_evidence(runs):
                                  restored=len(paused & restored),engineResponded="Docker Engine is responding." in messages)
 
 
-SONARR_WORKER = r"\Custom - Sonarr - Safe Metadata Recovery"
-SONARR_WATCH = r"\Custom - Sonarr - Kuma Recovery Watch"
+SONARR_WORKER = r"\HomeLab\Media\Sonarr\RecoverMetadata"
+SONARR_WATCH = r"\HomeLab\Media\Sonarr\MonitorRecovery"
 SONARR_LOGS = Path("D:/Docker/Automation/Sonarr-Stall-Recovery")
 
 
@@ -679,7 +679,7 @@ def sonarr_evidence(tasks):
                     run["scanResult"] = "No matching scan"
 
 
-HEVC_TASK = r"\Custom - Media - HEVC Unattended Coordinator"
+HEVC_TASK = r"\HomeLab\Media\HEVC\CoordinateEncoding"
 HEVC_LOGS = Path("D:/Docker/Automation/Media-HEVC-Worker/Logs/Unattended")
 
 
@@ -941,9 +941,14 @@ def wsl():
 
 WUD_REPORT = Path("D:/Docker/Maintenance/WUD-Custom-Updates/registry-status.json")
 WUD_AUTOMATIC = WUD_REPORT.parent/"V19-Automatic"/"Reports"
-WUD_GUARD = r"\Custom - WUD - Scan Staleness Monitor"
-WUD_TASK = r"\Custom - WUD - Automatic Update Coordinator V19"
-WUD_WAITS = ("AWAC-Mobile-Web",SYNC_TASK[1:],HEVC_TASK[1:])
+WUD_GUARD = r"\HomeLab\Docker\WUD\MonitorScanAge"
+WUD_TASK = r"\HomeLab\Docker\WUD\CoordinateAutomaticUpdates"
+MOBILE_TASK = r"\HomeLab\Applications\AWAC\StartMobileHost"
+WUD_WAITS = (MOBILE_TASK[1:], SYNC_TASK[1:], HEVC_TASK[1:])
+# Older receipts contain the former root task names. New runs report scheduler leaves.
+WAIT_NAMES = dict(zip(("AWAC-Mobile-Web", "Custom - AWAC - WhisperSubs Kuma Maintenance",
+                       "Custom - Media - HEVC Unattended Coordinator"), WUD_WAITS))
+WAIT_NAMES.update({path.rsplit("\\", 1)[-1]: path for path in WUD_WAITS})
 WUD_STATES = {
     "RegistryCheckFailed": "Registry check failed",
     "CheckFailed": "Check failed",
@@ -1029,6 +1034,7 @@ def automatic_reports():
         error = doc.get("Error")
         timeout = isinstance(error,str) and error.startswith("Maintenance wait expired:")
         waits = error.partition(":")[2].strip().split(", ") if timeout else []
+        waits = [WAIT_NAMES.get(item, item.lstrip("\\")) for item in waits]
         reports.append(dict(state=state,started=start.timestamp(),finished=end.timestamp(),file=path.name,
                             sha256=digest,timeout=timeout,waitingFor=[name for name in WUD_WAITS if name in waits],**evidence))
     return reports
@@ -1259,10 +1265,10 @@ def tailscale():
 CLEANUP_PEERS = {
     HEVC_TASK: "HEVC",
     WUD_TASK: "WUD V19",
-    r"\Custom - WUD - Managed Update Coordinator": "Managed updates",
-    r"\Custom - Media - HEVC Torrent Cleanup": "Torrent cleanup",
-    r"\Custom - Nextcloud Originals - External Verified Backup": "Nextcloud backup",
-    r"\Custom - PhotoPrism Backup - External Verified Snapshot": "PhotoPrism backup",
+    r"\HomeLab\Docker\WUD\CoordinateManagedUpdates": "Managed updates",
+    r"\HomeLab\Media\HEVC\CleanTorrents": "Torrent cleanup",
+    r"\HomeLab\Services\Nextcloud\BackupOriginals": "Nextcloud backup",
+    r"\HomeLab\Services\PhotoPrism\BackupSnapshot": "PhotoPrism backup",
 }
 
 

@@ -29,7 +29,8 @@ Recovery: Restore the prior task export. Cache repopulates on demand.
 param([Parameter(ParameterSetName='Review')][string]$Approve,
       [Parameter(ParameterSetName='Run',Mandatory)][switch]$Run)
 $ErrorActionPreference='Stop'
-$task='Homelab Visualizer - Docker cache'
+$taskPath='\HomeLab\Applications\HomeLabVisualiser\'
+$task='RefreshDockerCache'
 $folder=Join-Path $env:LOCALAPPDATA 'HomelabVisualizer'
 $wsl="$env:SystemRoot\System32\wsl.exe"
 if ($Run) {
@@ -95,7 +96,7 @@ $pwsh='C:\Program Files\PowerShell\7\pwsh.exe'
 $exe=Join-Path (Split-Path (Get-Command python.exe).Source) 'pythonw.exe'
 if (!(Test-Path -LiteralPath $exe)) {throw 'Windowless Python is required'}
 $arguments='-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" "'+$pwsh+'" -NoLogo -NoProfile -NonInteractive -File "'+$script+'" -Run'
-$current=Get-ScheduledTask -TaskName $task -TaskPath '\' -ErrorAction SilentlyContinue
+$current=Get-ScheduledTask -TaskName $task -TaskPath $taskPath -ErrorAction SilentlyContinue
 $previous=$null
 if ($current) {
     $oldHash='0AA9647A3B3C1978A4C859516012C5FA1402933AF5B7628263531C69D12395A4'
@@ -114,7 +115,7 @@ if ($current) {
         (Get-FileHash -LiteralPath $oldScript).Hash -cne $oldHash) {throw 'Existing task is not the reviewed legacy cache job'}
     $previous=Export-ScheduledTask -InputObject $current
 }
-$plan=[ordered]@{task=$task;owner=$owner;script=$script;hash=$hash;exe=$exe;arguments=$arguments;minutes=2;runLevel='Limited';previous=$previous}
+$plan=[ordered]@{task=$taskPath+$task;owner=$owner;script=$script;hash=$hash;exe=$exe;arguments=$arguments;minutes=2;runLevel='Limited';previous=$previous}
 $fingerprint=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($plan|ConvertTo-Json -Compress))))
 if (!$Approve) {return $fingerprint}
 if ($Approve -cne $fingerprint) {throw 'Plan changed'}
@@ -127,15 +128,15 @@ if ($current) {
     $original=Join-Path $folder "DockerCache-$fingerprint.xml"
     [IO.File]::WriteAllText($original,$previous,[Text.Encoding]::Unicode)
     if ([IO.File]::ReadAllText($original) -cne $previous) {throw 'Task export failed'}
-    Set-ScheduledTask -TaskName $task -TaskPath '\' -Action $action | Out-Null
+    Set-ScheduledTask -TaskName $task -TaskPath $taskPath -Action $action | Out-Null
 } else {
     $principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType Interactive -RunLevel Limited
     $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 2)
     $options=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Seconds 45) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $options -Principal $principal | Out-Null
+    Register-ScheduledTask -Description "HomeLabVisualiser | $script | Every two minutes as $owner | Check idle Docker cache with Docker Desktop and WSL | Check Task Scheduler history and retry on the next interval." -TaskPath $taskPath -TaskName $task -Action $action -Trigger $trigger -Settings $options -Principal $principal | Out-Null
 }
 try {
-    $job=Get-ScheduledTask -TaskName $task -TaskPath '\'
+    $job=Get-ScheduledTask -TaskName $task -TaskPath $taskPath
     if ($job.Actions.Count -ne 1 -or $job.Actions[0].Execute -ne $exe -or $job.Actions[0].Arguments -cne $arguments -or
         $job.Principal.RunLevel -ne 'Limited' -or $job.Principal.LogonType -ne 'Interactive' -or
         $job.Triggers[0].Repetition.Interval -ne 'PT2M') {throw 'Task verification failed'}
@@ -149,6 +150,6 @@ try {
     if ($result.LastRunTime -eq $previousRun -or $result.LastTaskResult -ne 0) {throw 'Background execution failed'}
     $result | Select-Object LastRunTime,LastTaskResult,NextRunTime
 } catch {
-    if ($current) {Set-ScheduledTask -TaskName $task -TaskPath '\' -Action $current.Actions | Out-Null}
+    if ($current) {Set-ScheduledTask -TaskName $task -TaskPath $taskPath -Action $current.Actions | Out-Null}
     throw
 }

@@ -74,7 +74,7 @@ MOBILE_PACKAGES = {
         "92ac569d444867bc4d49b37f5b2ada406e206f118e1e7b2608d7b51769df3192"),
 }
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
-TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)|Docker Shared Network Guard|VHDX|FinalMaintenance", re.I)
+TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinat|Recover|Backup|Retention)|MaintainSharedNetwork|CompactVirtualDisk|VHDX|FinalMaintenance", re.I)
 MARKERS = {
     "HEVC drain request": HEVC/"maintenance-drain.request.json",
     "HEVC coordinator stop": HEVC/"coordinator-stop.request",
@@ -373,10 +373,9 @@ def task_evidence(snapshot):
         pass
     busy = []
     for name,task in tasks.items():
-        leaf = name.split("\\")[-1]
-        if task["state"] not in ("Running","Queued") or not TASKS.search(leaf):
+        if task["state"] not in ("Running","Queued") or not TASKS.search(name):
             continue
-        if task["state"] == "Running" and name in (r"\Custom - AWAC - Controller",discovery.WUD_TASK):
+        if task["state"] == "Running" and name in (r"\HomeLab\Applications\AWAC\StartController",discovery.WUD_TASK):
             continue
         protected = name in broker_names
         busy.append(dict(name=name,state=task["state"],source="Broker" if protected else "Windows",
@@ -384,20 +383,20 @@ def task_evidence(snapshot):
     wud = snapshot["sources"].get("WUD",{})
     reports = wud.get("automatic",[]) if fresh(snapshot,wud) and not wud.get("automaticUnavailable") else []
     waits = []
-    for leaf in discovery.WUD_WAITS:
-        if not reports or leaf not in reports[0]["waitingFor"]:
+    for path in discovery.WUD_WAITS:
+        if not reports or path not in reports[0]["waitingFor"]:
             continue
-        # The coordinator records only a leaf name. Never choose between multiple scheduler paths.
-        paths = [name for name in tasks if name.rsplit("\\",1)[-1].casefold()==leaf.casefold()]
-        wait = dict(name=leaf,reportedAt=reports[0]["finished"],attempts=len(reports),
-                    named=sum(leaf in r["waitingFor"] for r in reports),
+        # A leaf reported by the coordinator must identify a unique task in its expected folder.
+        paths = [name for name in tasks if name.rsplit("\\",1)[-1].casefold()==path.rsplit("\\",1)[-1].casefold()]
+        wait = dict(name=path,reportedAt=reports[0]["finished"],attempts=len(reports),
+                    named=sum(path in r["waitingFor"] for r in reports),
                     state="Ambiguous" if paths else "Unavailable")
-        if len(paths)==1:
+        if len(paths)==1 and paths[0].lstrip("\\").casefold()==path.casefold():
             name = paths[0]
             elevated = name in broker_names
             wait.update(state=tasks[name]["state"],source="Broker" if elevated else "Windows",
                         observed=broker if elevated else source["observed"])
-            if name==r"\AWAC-Mobile-Web" and not elevated:
+            if name==discovery.MOBILE_TASK and not elevated:
                 task = tasks[name]
                 wait["skipNew"] = task.get("overlap")=="IgnoreNew"
                 wait["unlimited"] = task.get("timeout")=="PT0S"
@@ -679,9 +678,9 @@ def wait_check(snapshot):
         others = []
         for task in tasks["busy"]:
             leaf = task["name"].rsplit("\\",1)[-1]
-            if leaf.casefold() not in identified:
+            if task["name"].lstrip("\\").casefold() not in identified:
                 rule = "Would wait" if matched else "Unknown"
-                if mode=="Mobile identity check" and task["name"]==r"\AWAC-Mobile-Web" and task["state"]=="Running":
+                if mode=="Mobile identity check" and task["name"]==discovery.MOBILE_TASK and task["state"]=="Running":
                     rule = mode
                 others.append(dict(task,name=leaf[:120],rule=rule))
         extra = {}

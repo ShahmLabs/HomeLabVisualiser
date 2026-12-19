@@ -1557,7 +1557,7 @@ class InventoryTests(unittest.TestCase):
             path.resolve.return_value = path
             path.open.return_value = BytesIO(lines)
             records = discovery.sync_records()
-        task = r"\Custom - AWAC - WhisperSubs Kuma Maintenance"
+        task = r"\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring"
         events = [dict(task=task,run="one",record=i,at=i*1000,event=e,result="0")
                   for i,e in enumerate([100,200,201,102],1)]
         def collect():
@@ -2131,7 +2131,7 @@ class InventoryTests(unittest.TestCase):
         import discovery
         report = dict(Schema=1,Apply=True,TrialOnly=False,Status="PreflightBlocked",
                       StartedUtc="2026-01-01T01:00:00+00:00",FinishedUtc="2026-01-01T01:05:00+00:00",
-                      Error="Maintenance wait expired: AWAC-Mobile-Web, private, "+discovery.HEVC_TASK[1:],AuthorizationId="private")
+                      Error="Maintenance wait expired: AWAC-Mobile-Web, private, CoordinateEncoding",AuthorizationId="private")
         path = discovery.WUD_AUTOMATIC/"WUD-V19-Automatic-20260101-010000-000.json"
         with patch.object(discovery,"WUD_AUTOMATIC") as root, patch.object(discovery.network,"read_config",
                 return_value=(json.dumps(report),"hash")):
@@ -2147,7 +2147,7 @@ class InventoryTests(unittest.TestCase):
                 now.return_value += 1801
                 with self.assertRaises(ValueError):
                     discovery.automatic_reports()
-        self.assertEqual(result[0]["waitingFor"], ["AWAC-Mobile-Web",discovery.HEVC_TASK[1:]])
+        self.assertEqual(result[0]["waitingFor"], [discovery.MOBILE_TASK[1:],discovery.HEVC_TASK[1:]])
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
@@ -2215,7 +2215,7 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(second["state"],"Unavailable")
             with patch("maintenance.runner_matches",return_value=True):
                 windows["nodes"]["queued"] = dict(task,name=r"\Folder\HEVC worker",state="Queued")
-                windows["nodes"]["controller"] = dict(task,name=r"\Custom - AWAC - Controller")
+                windows["nodes"]["controller"] = dict(task,name=r"\HomeLab\Applications\AWAC\StartController")
                 check = maintenance.wait_check(snapshot)
                 self.assertEqual(check["otherBusy"],[dict(name="HEVC worker",state="Queued",source="Windows",
                                                           observed=now-15,rule="Would wait")])
@@ -2302,7 +2302,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_wait_evidence_is_bound_to_report_window_and_survives_event_rotation(self):
         import time
-        name = "Custom - AWAC - WhisperSubs Kuma Maintenance"
+        name = r"HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring"
         report = dict(started=10,finished=20,state="Preflight blocked",timeout=True,waitingFor=[name],sha256="a")
         def event(record,run,at,code):
             return dict(task="\\"+name,run=run,event=code,at=at,record=record,result="1")

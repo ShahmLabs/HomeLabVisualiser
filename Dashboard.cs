@@ -1933,7 +1933,7 @@ partial class Dashboard : Form {
             if(linked.ContainsKey(row.id)) continue;
             var cells=(string[])row.cells.Clone();
             string name=nodes.Map(row.record.Str("uid")).Str("name");
-            if(name==@"\Custom - Docker VHDX - Monthly Cleanup & Compaction") cells[0]="Docker disk cleanup";
+            if(name==@"\HomeLab\Docker\Maintenance\CompactVirtualDisk") cells[0]="Docker disk cleanup";
             if(name==@"\Microsoft\Windows\UpdateOrchestrator\USO_UxBroker") cells[0]="Windows Update notification";
             string reason=row.record.Map("taskFailure").Str("reason");
             if(group && reason!="" && cells[1].Length>32) cells[1]=reason;
@@ -2595,7 +2595,7 @@ partial class Dashboard : Form {
             var check=nodes.Map(r.record.Str("uid"));
             if(check.Str("kind")=="coordinator" && check.Yes("timeout")) {
                 environment.Visible=true; environment.Text="Check waits";
-            } else if(String.Equals(check.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase)) {
+            } else if(String.Equals(check.Str("name"),@"\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring",StringComparison.OrdinalIgnoreCase)) {
                 environment.Visible=true; environment.Text="Check sync";
             }
         }

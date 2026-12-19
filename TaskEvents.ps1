@@ -36,15 +36,15 @@ if ($MobileAccess) {
     $pathState = 'Unavailable'
     if ($hosts.Count -gt 1) { $pathState = 'Multiple' }
     elseif ($hosts.Count -eq 1 -and $hosts[0].Path) {
-        $pathState = $hosts[0].Path -ieq 'C:\Program Files\AWAC\Mobile\awac-mobile-host.exe' ? 'Matches' : 'Mismatch'
+        $pathState = $hosts[0].Path -ieq 'C:\Program Files\HomeLab\AWAC\Mobile\awac-mobile-host.exe' ? 'Matches' : 'Mismatch'
     }
-    $task = Get-ScheduledTask -TaskPath '\' -TaskName 'Custom - AWAC - Controller' -ErrorAction SilentlyContinue
+    $task = Get-ScheduledTask -TaskPath '\HomeLab\Applications\AWAC\' -TaskName 'StartController' -ErrorAction SilentlyContinue
     $state = !$task ? 'Unavailable' : ($task.State -eq 'Running' ? 'Running' : 'Not running')
     @{host=$pathState; controller=$state} | ConvertTo-Json -Compress
     return
 }
 if ($Mobile) {
-    $filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=322; TaskName='\AWAC-Mobile-Web'}
+    $filter = @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=322; TaskName='\HomeLab\Applications\AWAC\StartMobileHost'}
     $count = 0
     foreach ($event in Get-WinEvent -FilterHashtable $filter -MaxEvents 256) {
         $fields = ([xml]$event.ToXml()).Event.EventData.Data
@@ -91,7 +91,7 @@ $rows = foreach ($event in $events) {
         result = $data.ResultCode
         at = ([DateTimeOffset]$event.TimeCreated).ToUnixTimeMilliseconds()
     }
-    if ($event.Id -eq 100 -and $data.TaskName -eq '\Custom - AWAC - WhisperSubs Kuma Maintenance' -and
+    if ($event.Id -eq 100 -and $data.TaskName -eq '\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring' -and
         $data.UserContext -in 'NT AUTHORITY\SYSTEM','S-1-5-18') {
         $row.syncSystem = $true
     }

@@ -27,7 +27,7 @@ from statistics import linear_regression, median
 from math import ceil
 
 import control
-from discovery import CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, task_result_hint, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
+from discovery import MOBILE_TASK, CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, task_result_hint, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip, defender_interruption
 from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
@@ -866,7 +866,7 @@ def incident_findings(snapshot, active, groups, db):
         failure = row.get("taskFailure",{})
         oom = next((e for e in row.get("dockerEvents",[]) if e["action"]=="oom"),None)
         if source=="WUD" and node.get("timeout") and node.get("waitingFor"):
-            labels = {HEVC_TASK[1:]:"HEVC coordinator",SYNC_TASK[1:]:"WhisperSubs Kuma sync","AWAC-Mobile-Web":"AWAC Mobile Web"}
+            labels = {HEVC_TASK[1:]:"HEVC coordinator",SYNC_TASK[1:]:"WhisperSubs Kuma sync",MOBILE_TASK[1:]:"AWAC Mobile Web"}
             waits = [labels[k] for k in node["waitingFor"] if k in labels]
             if not waits:
                 continue
@@ -989,7 +989,7 @@ def incident_context(snapshot,db=None):
                             failure[key] = task[key]
                 if node.get("name")==UX_TASK:
                     notification_evidence(source["runs"][UX_TASK],failure)
-                if uid == r"execution:\custom - awac - controller":
+                if uid == r"execution:\homelab\applications\awac\startcontroller":
                     awac = sources.get("AWAC",{})
                     controller = awac.get("nodes",{}).get("controller:AWAC",{})
                     if (fresh(snapshot,awac) and not awac.get("reused") and awac["observed"] > node["lastEvent"]

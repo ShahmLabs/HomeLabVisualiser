@@ -41,16 +41,17 @@ $targets=& (Join-Path $release 'Backup.ps1') -Targets -PhotoRecovery | ConvertFr
 $dest=@($targets | Where-Object { $_.folder -eq 'F:\Backups\PhotoPrism\Full' -and $null -ne $_.dockerDisk -and $_.disk -ne $_.dockerDisk })
 if ($dest.Count -ne 1 -or $dest[0].id -cnotmatch '^[A-F0-9]{64}$') { throw 'Recovery disk unavailable' }
 $disk=$dest[0].id
-$taskName='Homelab Visualizer - PhotoPrism Recovery'
+$taskPath='\HomeLab\Applications\HomeLabVisualiser\'
+$taskName='VerifyPhotoPrismRecovery'
 $owner=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action=New-ScheduledTaskAction -Execute $python -Argument ('-B "' + $script + '" --nightly '+$disk)
 $principal=New-ScheduledTaskPrincipal -UserId $owner -LogonType Interactive -RunLevel Limited
 $trigger=New-ScheduledTaskTrigger -Daily -At '00:35'
 $options=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-$job=New-ScheduledTask -Action $action -Trigger $trigger -Settings $options -Principal $principal -Description 'Verify the Nextcloud files and compact PhotoPrism archive before rotating the previous pair. Requires Docker Desktop and the signed-in owner.'
-if (Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue) { throw 'A task already exists. No change made.' }
+$job=New-ScheduledTask -Action $action -Trigger $trigger -Settings $options -Principal $principal -Description 'HomeLabVisualiser | Test-PhotoRecovery.py | Daily 00:35 as signed-in owner | Verify Nextcloud files and PhotoPrism recovery before rotation | Requires Docker Desktop | Check Task Scheduler history and retain the prior pair on failure.'
+if (Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction SilentlyContinue) { throw 'A task already exists. No change made.' }
 $plan=[ordered]@{
-    task=$taskName; user=$owner; daily='00:35'; scope='Interactive, limited, catch up missed starts'
+    task=$taskPath+$taskName; user=$owner; daily='00:35'; scope='Interactive, limited, catch up missed starts'
     folder=$dest[0].folder; disk=$disk; script=$script; scriptHash=$state.releases[$state.active]['Test-PhotoRecovery.py']
     python=$python; pythonHash=(Get-FileHash -LiteralPath $python).Hash
     originals='F:\Backups\Nextcloud-Originals'; firstRun='Start immediately'; keep=1
@@ -61,8 +62,8 @@ $fingerprint=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Te
 $json
 if (!$Approve) { "Review fingerprint $fingerprint"; return }
 if ($Approve -cne $fingerprint) { throw 'Review the current schedule first' }
-Register-ScheduledTask -TaskName $taskName -TaskPath '\' -InputObject $job | Out-Null
-$readback=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -InputObject $job | Out-Null
+$readback=Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath
 if ($readback.Actions.Count -ne 1 -or $readback.Actions[0].Execute -ne $python -or
     $readback.Actions[0].Arguments -cne $action.Arguments -or $readback.Principal.RunLevel -ne 'Limited' -or
     $readback.Principal.LogonType -ne 'Interactive' -or $readback.Triggers.Count -ne 1 -or

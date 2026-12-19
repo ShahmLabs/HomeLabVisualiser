@@ -787,9 +787,9 @@ partial class Dashboard {
         return true;
     }
     static string WaitName(string task) {
-        if(task=="AWAC-Mobile-Web") return "AWAC Mobile Web";
-        if(task=="Custom - AWAC - WhisperSubs Kuma Maintenance") return "WhisperSubs Kuma sync";
-        if(task=="Custom - Media - HEVC Unattended Coordinator") return "HEVC coordinator";
+        if(task==@"HomeLab\Applications\AWAC\StartMobileHost") return "AWAC Mobile Web";
+        if(task==@"HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring") return "WhisperSubs Kuma sync";
+        if(task==@"HomeLab\Media\HEVC\CoordinateEncoding") return "HEVC coordinator";
         return DisplayName(task).Replace("Custom - ","");
     }
     static string WaitNames(Obj report) {
@@ -837,7 +837,7 @@ partial class Dashboard {
         show("Wait timeouts",node.Str("waitTimeouts")+" of "+reports.Length+" attempts");
         show("Reported wait",WaitNames(node));
         if(node.Yes("timeout")) WaitCheckPage(f,node);
-        if(node.Items("waitingFor").Contains("Custom - AWAC - WhisperSubs Kuma Maintenance")) SyncCheckPage(f);
+        if(node.Items("waitingFor").Contains(@"HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring")) SyncCheckPage(f);
         var table=DetailPage(f,"Attempts","Finished","Result","Reported wait","Task overlap");
         table.Columns[0].FillWeight=95; table.Columns[2].FillWeight=122; table.Columns[3].FillWeight=169;
         foreach(var report in reports) {
@@ -859,7 +859,7 @@ partial class Dashboard {
         if(node.Items("waitingFor").Length>0 && reports[0].Map("overlaps").Count==0)
             show("Task overlap","No retained run confirms a match during the last attempt.");
         var tasks=node.Items("waitingFor").OfType<string>().Select(s=>"execution:\\"+s.ToLowerInvariant()).Where(nodes.ContainsKey).ToArray();
-        string selected=tasks.Length==1?tasks[0]:tasks.FirstOrDefault(id=>id==@"execution:\custom - media - hevc unattended coordinator");
+        string selected=tasks.Length==1?tasks[0]:tasks.FirstOrDefault(id=>id==@"execution:\homelab\media\hevc\coordinateencoding");
         if(selected!=null) action(tasks.Length==1?"Wait task":"HEVC runs",108,()=>{
             board.SelectedItem="Task verification";
             Navigate("Operations",selectId:selected);
@@ -903,7 +903,7 @@ partial class Dashboard {
                 if(timing.Count>0) Fact(table,"WhisperSubs timing",timing.Str("beforeHalf")+" of "+timing.Str("completed")+
                     " recent runs ended by second 30 of their start minute.");
                 foreach(var wait in data.Rows("reportedWaits").OrderByDescending(w=>w.Str("rule")=="Would wait")) {
-                    bool mobile=wait.Str("name")=="AWAC-Mobile-Web";
+                    bool mobile=wait.Str("name")==@"HomeLab\Applications\AWAC\StartMobileHost";
                     string state=wait.Str("state");
                     string reading=wait.ContainsKey("observed")?state+"    ·    "+wait.Str("source")+" "+When(wait.Get("observed")):
                         state=="Ambiguous"?"Several tasks share this name":"No current task reading";
@@ -1777,7 +1777,7 @@ partial class Dashboard {
             }
             if(component) {
                 if((kind=="execution" || kind=="task") &&
-                   String.Equals(node.Str("name"),@"\Custom - AWAC - WhisperSubs Kuma Maintenance",StringComparison.OrdinalIgnoreCase))
+                   String.Equals(node.Str("name"),@"\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring",StringComparison.OrdinalIgnoreCase))
                     SyncCheckPage(f);
                 if(kind=="coordinator" && (!incident || CurrentIncident(n))) CoordinatorDetails(f,node,show,action);
                 if(!disconnected && source=="Windows" && Fresh(source) && (kind=="host" || kind=="gpuEngine" || node.ContainsKey("activeEngine")))

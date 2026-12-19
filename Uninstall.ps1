@@ -35,7 +35,7 @@ if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or
     throw 'Unexpected installation manifest.'
 }
 if (!$PSCmdlet.ShouldProcess($root, 'Remove owned application files and shortcut, keeping data')) { return }
-if (!$Portable -and (Get-ScheduledTask -TaskName 'Homelab Visualizer - PhotoPrism Recovery' -ErrorAction SilentlyContinue)) {
+if (!$Portable -and (Get-ScheduledTask -TaskPath '\HomeLab\Applications\HomeLabVisualiser\' -TaskName 'VerifyPhotoPrismRecovery' -ErrorAction SilentlyContinue)) {
     throw 'Remove the PhotoPrism Recovery schedule first. Retained archives will remain on disk.'
 }
 if (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root $state.active 'HomelabVisualizer.exe') }) {

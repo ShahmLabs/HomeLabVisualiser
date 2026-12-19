@@ -880,7 +880,7 @@ function showRuns(id) {
     add(box,'p','Kuma sync log · ' + log.entries + ' holds in the last 180 lines · ' + log.timeouts + ' pipe read timeouts')
     if (log.latest) add(box,'small','Latest hold ' + clock(log.latest/1000) +
       ' · Matches use run times only. The affected pipe and cause are unverified.')
-  } else if (node.name === '\\Custom - AWAC - WhisperSubs Kuma Maintenance') {
+  } else if (node.name === '\\HomeLab\\Applications\\AWAC\\MaintainWhisperSubsMonitoring') {
     add(box,'small','Kuma sync log unavailable.')
   }
   if (source?.gap) add(box,'small','Possible gap detected ' + clock(source.gap)).className = 'warn'
@@ -2130,7 +2130,7 @@ function reliability(grid,term,inspect) {
   }
   if (!services.length) add(add(body,'tr',''),'td','No matching services').colSpan = 4
 }
-const startupTask = name => ['\\Custom - Startup - Steam','\\Custom - Startup - JetBrains Toolbox'].includes(name)
+const startupTask = name => ['\\Custom - Startup - Steam','\\HomeLab\\System\\Startup\\StartJetBrainsToolbox'].includes(name)
 function openStartup() {
   if ($('operations').open) $('operations').close()
   $('editor').showModal()

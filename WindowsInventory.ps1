@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Collect Windows inventory.
+.DESCRIPTION
+Inspect local tasks and configuration and reuse matching analysis when requested.
+.PARAMETER ReuseAnalysis
+Read previous analysis as JSON from standard input. Off by default.
+.EXAMPLE
+.\WindowsInventory.ps1
+.NOTES
+Name: WindowsInventory.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Inventory collector
+Dependencies: PowerShell 7 and Windows management cmdlets
+Permissions: Local configuration read access
+Inputs: Windows state and optional cached analysis
+Outputs: JSON inventory
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Read-only collection
+Recovery: Rerun without cached analysis
+#>
 param([switch]$ReuseAnalysis)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

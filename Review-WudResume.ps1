@@ -1,3 +1,35 @@
+<#
+.SYNOPSIS
+Review WUD coordinator recovery.
+.DESCRIPTION
+Check maintenance locks and mobile dependencies before a reviewed update or rollback.
+.PARAMETER RefreshMobilePins
+Review changes to mobile identities. Off by default.
+.PARAMETER WakeController
+Request controller wake. Off by default.
+.PARAMETER Approve
+Optional reviewed fingerprint.
+.PARAMETER Expires
+Approval expires in ten minutes by default.
+.PARAMETER Rollback
+Optional revision digest for restoration.
+.EXAMPLE
+.\Review-WudResume.ps1
+.NOTES
+Name: Review-WudResume.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell 7.5, WUD, AWAC and Task Scheduler
+Permissions: Administrator for protected maintenance operations
+Inputs: Current coordinator scripts, mobile state and locks
+Outputs: Review result or approved recovery changes
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: May update coordinator files or wake the controller
+Recovery: Use the matching rollback digest and verify coordinator state
+#>
 #requires -Version 7.5
 [CmdletBinding()]
 param([switch]$RefreshMobilePins, [switch]$WakeController, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),

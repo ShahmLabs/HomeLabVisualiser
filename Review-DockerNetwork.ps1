@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+Review the shared Docker network guard.
+.DESCRIPTION
+Verify the original script and derive the candidate change before approval.
+.PARAMETER Approve
+Optional reviewed change fingerprint.
+.PARAMETER VerifyOnly
+Return verification evidence without applying changes.
+.EXAMPLE
+.\Review-DockerNetwork.ps1 -VerifyOnly
+.NOTES
+Name: Review-DockerNetwork.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell 7.4 and the existing guard
+Permissions: Guard read access and write access for approved changes
+Inputs: Guard script and maintenance state
+Outputs: Verification evidence or approved guard change
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: May replace the guard after approval
+Recovery: Restore the reviewed original script
+#>
 #Requires -Version 7.4
 param([string]$Approve, [switch]$VerifyOnly)
 $ErrorActionPreference='Stop'

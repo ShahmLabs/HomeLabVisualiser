@@ -1,3 +1,31 @@
+<#
+.SYNOPSIS
+Prepare the Docker maintenance drain candidate.
+.DESCRIPTION
+Validate offline script changes without starting maintenance or changing task states.
+.PARAMETER Candidate
+Request candidate output. Off by default.
+.PARAMETER Review
+Request review output. Off by default.
+.PARAMETER Restore
+Select restoration instead of forward changes. Off by default.
+.EXAMPLE
+.\Review-VhdxDrain.ps1 -Review
+.NOTES
+Name: Review-VhdxDrain.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell 7.5 and Docker maintenance scripts
+Permissions: Read maintenance files
+Inputs: Current coordinator and supporting files
+Outputs: Digests, conflict information or candidate content
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: No deployment
+Recovery: Discard the candidate and regenerate from verified inputs
+#>
 #requires -Version 7.5
 # Generate and verify the candidate only. Never invoke the coordinator or change task states.
 [CmdletBinding()]

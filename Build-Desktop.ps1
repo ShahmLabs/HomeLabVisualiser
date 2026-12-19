@@ -1,3 +1,25 @@
+<#
+.SYNOPSIS
+Build the Windows desktop application.
+.DESCRIPTION
+Verify OxyPlot and PyYAML downloads and embed the sensor scripts in the x64 executable.
+.EXAMPLE
+.\Build-Desktop.ps1
+.NOTES
+Name: Build-Desktop.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: .NET Framework 4.8 compiler, WPF and Windows Forms
+Permissions: Write access to the checkout
+Inputs: C# sources, icon, sensor scripts and pinned packages
+Outputs: HomelabVisualizer.exe and dependencies
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Downloads missing packages and replaces the executable
+Recovery: Restore the previous build or rebuild the previous revision
+#>
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'

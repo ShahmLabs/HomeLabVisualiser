@@ -1,3 +1,123 @@
+<#
+.SYNOPSIS
+Query and manage the local visualiser.
+.DESCRIPTION
+Read settings by default or dispatch the selected operation to the local application API.
+.PARAMETER Portable
+Use the portable profile. Defaults to LocalAppData. Other switches default to off and optional request payloads are unset.
+.PARAMETER Start
+Start the collector as a standard user.
+.PARAMETER Stop
+Stop the collector.
+.PARAMETER Topology
+Read infrastructure topology.
+.PARAMETER Activity
+Read current activity.
+.PARAMETER Trend
+Query a metric by identifier and time span.
+.PARAMETER Brief
+Select the requested brief.
+.PARAMETER Explain
+Supply the item to explain.
+.PARAMETER Registry
+Read the component registry.
+.PARAMETER RamDraft
+Preview memory settings.
+.PARAMETER LatencyDraft
+Preview latency settings.
+.PARAMETER AssistantDraft
+Preview assistant settings.
+.PARAMETER Environment
+Read the collector environment.
+.PARAMETER Windows
+Read Windows inventory.
+.PARAMETER SearchPath
+Inspect search path configuration.
+.PARAMETER PathTools
+Read path tool information.
+.PARAMETER Startup
+Read startup entries.
+.PARAMETER Schedules
+Read maintenance schedules.
+.PARAMETER Maintenance
+Get maintenance status.
+.PARAMETER ReviewMaintenance
+Request a maintenance review.
+.PARAMETER StartupDraft
+Preview a startup change.
+.PARAMETER Media
+Read media integration status.
+.PARAMETER CheckMediaBackup
+Identify the application and backup to check.
+.PARAMETER ConnectSeerr
+Connect Seerr.
+.PARAMETER ConnectQbittorrent
+Connect qBittorrent.
+.PARAMETER Days
+Connection period in days, 0 through 365. Defaults to 90.
+.PARAMETER DisconnectSeerr
+Disconnect Seerr.
+.PARAMETER DisconnectQbittorrent
+Disconnect qBittorrent.
+.PARAMETER History
+Read operation history.
+.PARAMETER HistoryTarget
+Limit history to this target.
+.PARAMETER RestoreReceipt
+Supply a receipt for restoration.
+.PARAMETER Compose
+Read Compose projects.
+.PARAMETER ReviewAll
+Review all projects.
+.PARAMETER ComposeDraft
+Supply proposed Compose edits.
+.PARAMETER ComposeReview
+Request a Compose review.
+.PARAMETER Deployments
+Read deployments.
+.PARAMETER Profiles
+Read profiles.
+.PARAMETER Verify
+Request verification.
+.PARAMETER Report
+Read reporting data.
+.PARAMETER Backups
+List backup information.
+.PARAMETER CreateBackup
+Request a backup.
+.PARAMETER CheckBackup
+Identify a backup to check.
+.PARAMETER SaveProfile
+Supply profile settings to save.
+.PARAMETER MediaDraft
+Preview a media operation.
+.PARAMETER Preference
+Preview a Windows preference.
+.PARAMETER Preview
+Supply proposed settings by schema key.
+.PARAMETER Adapter
+Select the operation adapter.
+.PARAMETER Approve
+Supply the reviewed operation returned by preview.
+.PARAMETER ConfirmName
+Supply the requested confirmation name.
+.EXAMPLE
+.\Configure.ps1 -Topology
+.NOTES
+Name: Configure.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell, installed collector and local session
+Permissions: Profile owner with operation-specific authorization
+Inputs: Session metadata and selected request payload
+Outputs: Settings, inventory, preview or operation response
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Selected commands can change service state, profiles and local settings
+Recovery: Restore the prior settings or use the saved operation receipt
+#>
 [CmdletBinding(DefaultParameterSetName='Read')]
 param(
     [switch]$Portable,

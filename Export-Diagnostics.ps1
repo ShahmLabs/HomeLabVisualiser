@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+Export local diagnostics.
+.DESCRIPTION
+Read installation and database metadata through an isolated Python invocation.
+.PARAMETER Portable
+Read the portable directory instead of LocalAppData. Off by default.
+.PARAMETER OutputPath
+New report path. Defaults to Homelab-Diagnostics.json in the working directory.
+.EXAMPLE
+.\Export-Diagnostics.ps1 -Portable
+.NOTES
+Name: Export-Diagnostics.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: Python and SQLite
+Permissions: Read profile and write output file
+Inputs: Installation metadata and inventory.sqlite
+Outputs: JSON diagnostics file
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Creates a local report
+Recovery: Choose an unused output filename and retry
+#>
 param([switch]$Portable, [string]$OutputPath = (Join-Path $PWD 'Homelab-Diagnostics.json'))
 $ErrorActionPreference = 'Stop'
 $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $env:LOCALAPPDATA 'HomelabVisualizer' }

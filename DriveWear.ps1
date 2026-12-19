@@ -1,3 +1,25 @@
+<#
+.SYNOPSIS
+Read storage wear for a selected disk.
+.DESCRIPTION
+Match a single drive by identity hash and report its health through the supplied memory map.
+.EXAMPLE
+Use the desktop drive health view
+.NOTES
+Name: DriveWear.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Desktop drive health launcher
+Dependencies: Windows Storage CIM provider and shared memory
+Permissions: Read drive reliability data
+Inputs: Injected drive hash and map token
+Outputs: Drive health values in the caller map
+Logging: Launcher status
+ExitCodes: 2 ambiguous disk identity, 3 unavailable wear data, 0 success
+SideEffects: Writes one shared memory result
+Recovery: Refresh drive inventory and retry from the desktop
+#>
 # Embedded one-shot reader with a validated drive hash and random output map name.
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$PSHOME\Modules"

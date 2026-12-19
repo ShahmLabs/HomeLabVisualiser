@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+Review Docker cache maintenance.
+.DESCRIPTION
+Preview the scheduled worker or run its idle checks and cache maintenance.
+.PARAMETER Approve
+Optional reviewed schedule fingerprint.
+.PARAMETER Run
+Execute maintenance instead of reviewing registration. Off by default.
+.EXAMPLE
+.\Review-DockerCache.ps1
+.NOTES
+Name: Review-DockerCache.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Scheduled
+Trigger: \HomeLab\Applications\HomeLabVisualiser\RefreshDockerCache
+Dependencies: PowerShell 7.4, Docker Desktop, WSL and Task Scheduler
+Permissions: Desktop user with Docker access
+Inputs: Worker identity, Docker state and cache usage
+Outputs: Task review or cache maintenance result
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Can register the worker or release idle cache
+Recovery: Restore the prior task export. Cache repopulates on demand.
+#>
 #Requires -Version 7.4
 [CmdletBinding(DefaultParameterSetName='Review')]
 param([Parameter(ParameterSetName='Review')][string]$Approve,

@@ -1,3 +1,43 @@
+<#
+.SYNOPSIS
+Create, check or extract protected application backups.
+.DESCRIPTION
+Enumerate recovery destinations or process a backup under the current Windows account.
+.PARAMETER Path
+Required archive path outside target discovery.
+.PARAMETER Targets
+List eligible destinations. Off by default.
+.PARAMETER PhotoRecovery
+List PhotoPrism destinations with Targets. Off by default.
+.PARAMETER RecoveryId
+Optional destination identifier from Targets.
+.PARAMETER Portable
+Select portable data instead of the user installation.
+.PARAMETER MaxBytes
+Backup size limit, default 129 MiB.
+.PARAMETER VerifyOnly
+Verify the archive without extracting it.
+.PARAMETER AsJson
+Format the verification result as JSON.
+.PARAMETER RestoreDirectory
+Extract a verified archive to the supplied folder.
+.EXAMPLE
+.\Backup.ps1 -Targets
+.NOTES
+Name: Backup.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: Windows data protection and application database
+Permissions: Original Windows profile with file access
+Inputs: Inventory data or protected archive
+Outputs: Target list, archive, verification result or recovered database
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Backup and extraction write files
+Recovery: Verify the original archive and extract to a separate directory
+#>
 [CmdletBinding(DefaultParameterSetName='Backup')]
 param(
     [Parameter(ParameterSetName='Backup',Mandatory)]

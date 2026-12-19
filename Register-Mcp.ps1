@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Manage the local Codex HomeLab registration.
+.DESCRIPTION
+Validate the installed release and prepare its isolated Python runtime when registering.
+.PARAMETER Remove
+Remove the registration instead of installing it. Off by default.
+.EXAMPLE
+.\Register-Mcp.ps1 -WhatIf
+.NOTES
+Name: Register-Mcp.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: Codex CLI, uv and installed application
+Permissions: Current profile owner
+Inputs: Installation manifest, MCP entry point and requirements
+Outputs: Codex registration status
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: May install dependencies or change the user registration
+Recovery: Use -Remove to unregister or rerun to register
+#>
 [CmdletBinding(SupportsShouldProcess)]
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'

@@ -1,3 +1,25 @@
+<#
+.SYNOPSIS
+Sample processor temperature and power.
+.DESCRIPTION
+Verify sensor libraries and publish readings until the parent exits or requests a stop.
+.EXAMPLE
+Use the desktop CPU sensor view
+.NOTES
+Name: CpuSensors.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Desktop sensor launcher
+Dependencies: FanControl LibreHardwareMonitorLib and Windows shared memory
+Permissions: Sensor access under the desktop launcher
+Inputs: Injected parent PID and stop event name
+Outputs: Session CPU memory map
+Logging: Launcher status
+ExitCodes: 0 stop, 2 integrity failure, 3 unavailable CPU readings
+SideEffects: Opens sensor handles and a temporary memory map
+Recovery: Restore the reviewed sensor package and restart sampling
+#>
 # Embedded in the desktop binary. Only the random stop event name varies.
 $ErrorActionPreference = 'Stop'
 $parent = [Diagnostics.Process]::GetProcessById([int]'PARENT_PID')

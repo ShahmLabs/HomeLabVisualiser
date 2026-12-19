@@ -1,3 +1,33 @@
+<#
+.SYNOPSIS
+Review WinGet maintenance scope.
+.DESCRIPTION
+Prepare a scoped worker change and validate the approval window before deployment.
+.PARAMETER Approve
+Optional reviewed fingerprint.
+.PARAMETER Expires
+Approval expiry. Defaults to ten minutes from invocation.
+.PARAMETER Rollback
+Optional prior revision digest.
+.PARAMETER AsJson
+Emit JSON instead of the standard review.
+.EXAMPLE
+.\Review-WinGetScope.ps1 -AsJson
+.NOTES
+Name: Review-WinGetScope.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell 7.5 and local maintenance worker
+Permissions: Maintenance account with worker access
+Inputs: Maintenance worker and current configuration
+Outputs: Review or applied worker change
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Approved changes replace worker content
+Recovery: Use the matching rollback digest and verify the restored worker
+#>
 #requires -Version 7.5
 [CmdletBinding()]
 param([string]$Approve, [datetimeoffset]$Expires=[datetimeoffset]::UtcNow.AddMinutes(10),

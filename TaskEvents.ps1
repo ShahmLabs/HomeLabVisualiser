@@ -1,3 +1,33 @@
+<#
+.SYNOPSIS
+Read scheduler events or mobile host status.
+.DESCRIPTION
+Return records since a cursor or inspect AWAC mobile activity.
+.PARAMETER LastRecord
+Previous event record ID. Defaults to zero.
+.PARAMETER LastAt
+Previous event timestamp in Unix milliseconds. Defaults to zero.
+.PARAMETER Mobile
+Summarize skipped mobile launches. Off by default.
+.PARAMETER MobileAccess
+Report visible host and controller state. Off by default.
+.EXAMPLE
+.\TaskEvents.ps1 -MobileAccess
+.NOTES
+Name: TaskEvents.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Inventory collector
+Dependencies: PowerShell 7, ScheduledTasks and Windows event log
+Permissions: Read Task Scheduler events and process metadata
+Inputs: Operational log or AWAC process and task state
+Outputs: JSON event rows or mobile status when available
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Read-only inspection
+Recovery: Omit cursor values to collect recent events again
+#>
 param([long]$LastRecord = 0, [long]$LastAt = 0, [switch]$Mobile, [switch]$MobileAccess)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

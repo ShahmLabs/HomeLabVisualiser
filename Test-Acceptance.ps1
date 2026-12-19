@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+Run desktop acceptance checks.
+.DESCRIPTION
+Check package integrity and run Python and Node tests before optional live checks.
+.PARAMETER Live
+Include live inventory and service checks. Off by default.
+.PARAMETER Portable
+Use portable settings during live checks. Off by default.
+.EXAMPLE
+.\Test-Acceptance.ps1
+.NOTES
+Name: Test-Acceptance.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: Python, Node and optionally the installed application and Docker
+Permissions: Developer with local read access
+Inputs: Release inputs, tests and optional live service data
+Outputs: Test results and diagnostics
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Runs test subprocesses and optionally queries running services
+Recovery: Fix the failing check and rerun without -Live first
+#>
 [CmdletBinding()]
 param([switch]$Live, [switch]$Portable)
 $ErrorActionPreference = 'Stop'

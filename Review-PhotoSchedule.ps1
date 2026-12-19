@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Review daily PhotoPrism recovery verification.
+.DESCRIPTION
+Prepare the proposed interactive schedule and validate approval before registering it.
+.PARAMETER Approve
+Optional schedule fingerprint. Omit for review.
+.EXAMPLE
+.\Review-PhotoSchedule.ps1
+.NOTES
+Name: Review-PhotoSchedule.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell 7.5, Task Scheduler and installed recovery checker
+Permissions: Interactive installation owner
+Inputs: Recovery checker and current task registration
+Outputs: Preview or registered verification task
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: May register a daily task
+Recovery: Remove only the registration created for this checker
+#>
 #Requires -Version 7.5
 [CmdletBinding()]
 param([string]$Approve)

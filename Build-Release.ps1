@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Create a desktop release ZIP.
+.DESCRIPTION
+Check broker and watcher hashes, build the desktop and package files with a checksum manifest.
+.PARAMETER OutputPath
+New ZIP path. Defaults to HomelabVisualizer-0.382.8.zip beside the script.
+.EXAMPLE
+.\Build-Release.ps1 -OutputPath .\Release.zip
+.NOTES
+Name: Build-Release.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: Build-Desktop.ps1 and Get-FileHash
+Permissions: Write access to source and destination
+Inputs: Release inputs listed in this script
+Outputs: ZIP and SHA-256 digest
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Rebuilds desktop and creates a release archive
+Recovery: Fix invalid inputs and build to a new file
+#>
 [CmdletBinding()]
 param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.382.8.zip'))
 $ErrorActionPreference = 'Stop'

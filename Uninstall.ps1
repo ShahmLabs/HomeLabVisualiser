@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Remove managed desktop installation files.
+.DESCRIPTION
+Check release hashes and retain locally modified files.
+.PARAMETER Portable
+Target portable files instead of the user installation. Off by default.
+.EXAMPLE
+.\Uninstall.ps1 -WhatIf
+.NOTES
+Name: Uninstall.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell and installation manifest
+Permissions: Installation owner
+Inputs: Current installation state and file digests
+Outputs: Removal results and retained-file warnings
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Removes managed files
+Recovery: Reinstall the saved release and restore verified data
+#>
 [CmdletBinding(SupportsShouldProcess)]
 param([switch]$Portable)
 $ErrorActionPreference = 'Stop'

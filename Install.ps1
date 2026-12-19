@@ -1,3 +1,33 @@
+<#
+.SYNOPSIS
+Install or roll back the desktop release.
+.DESCRIPTION
+Prepare the selected runtime and switch the active installation.
+.PARAMETER Portable
+Use the local portable directory. Off by default.
+.PARAMETER Rollback
+Switch to a prior release. Off by default.
+.PARAMETER StartAtLogon
+Enable automatic launch. Off by default.
+.PARAMETER BrokerOnly
+Install only the protected broker. Off by default.
+.EXAMPLE
+.\Install.ps1 -WhatIf
+.NOTES
+Name: Install.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: Windows, PowerShell, Python and application release files
+Permissions: Installation owner with administrator access for protected operations
+Inputs: Release manifest and prior installation state
+Outputs: Installed application and installation metadata
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Changes deployed files and requested startup settings
+Recovery: Use -Rollback with a known good release
+#>
 [CmdletBinding(SupportsShouldProcess)]
 param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$BrokerOnly)
 $ErrorActionPreference = 'Stop'

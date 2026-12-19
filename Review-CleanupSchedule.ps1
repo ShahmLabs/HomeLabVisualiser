@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+Review HEVC and Docker maintenance timing.
+.DESCRIPTION
+Compare registered definitions with the reviewed schedule and present a fingerprint before changing timing.
+.PARAMETER Restore
+Select prior timing. Off by default.
+.PARAMETER Approve
+Optional reviewed fingerprint. Omit for inspection.
+.EXAMPLE
+.\Review-CleanupSchedule.ps1
+.NOTES
+Name: Review-CleanupSchedule.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Dependencies: PowerShell 7.5 and Task Scheduler
+Permissions: Read tasks and elevate for changes
+Inputs: Registered XML and reviewed definitions
+Outputs: Schedule review or approved timing change
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Approval may change triggers without launching jobs
+Recovery: Review the restore option before applying the prior schedule
+#>
 #requires -Version 7.5
 # Run without parameters for a read-only review. This never starts either job.
 [CmdletBinding()]

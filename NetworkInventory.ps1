@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+Collect network inventory.
+.DESCRIPTION
+Serialize Windows network observations for the local collector.
+.PARAMETER SkipUdp
+Omit UDP endpoint collection. Off by default.
+.EXAMPLE
+.\NetworkInventory.ps1 -SkipUdp
+.NOTES
+Name: NetworkInventory.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Inventory collector
+Dependencies: Windows network cmdlets
+Permissions: Read local network information
+Inputs: Local interfaces and endpoints
+Outputs: JSON report
+Logging: Standard output and PowerShell errors
+ExitCodes: Success returns normally. Unhandled errors fail the invocation.
+SideEffects: Read-only collection
+Recovery: Retry after network services are available
+#>
 param([switch]$SkipUdp)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

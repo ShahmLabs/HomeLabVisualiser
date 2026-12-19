@@ -3,6 +3,8 @@
 Review WUD coordinator recovery.
 .DESCRIPTION
 Check maintenance locks and mobile dependencies before a reviewed update or rollback.
+.PARAMETER MediaRelease
+Extend the December 20 package with guarded registry updates for seven media services.
 .PARAMETER CurrentRelease
 Review the December 20 AWAC release and the hidden WUD task launcher.
 .PARAMETER RefreshMobilePins
@@ -34,7 +36,7 @@ Recovery: Use the matching rollback digest and verify coordinator state
 #>
 #requires -Version 7.5
 [CmdletBinding()]
-param([switch]$CurrentRelease, [switch]$RefreshMobilePins, [switch]$WakeController, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
+param([switch]$MediaRelease, [switch]$CurrentRelease, [switch]$RefreshMobilePins, [switch]$WakeController, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
     [ValidatePattern('^[A-F0-9]{64}\z', Options='None')][string]$Rollback)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -88,6 +90,24 @@ if ($CurrentRelease) {
         $check = 'B288EDBE0E22E57715A417A295AF1DF1006F39E36036D4678EE6526A09E41C7E'
         $idle = '872747E55AF9E4FD893281FCEED65CEA3D97FEAA4F95562B8C88D2AC257E7799'
         $manifest = '16285EF6D53D49077451883B3705DED0D12FB266EFCAE8856AD7A2D89437A94F'
+    }
+}
+if ($MediaRelease) {
+    if ($CurrentRelease -or $WakeController) { throw 'Select one release' }
+    $RefreshMobilePins = $true
+    $refreshIdle = $false
+    $holds.Clear()
+    $before = [ordered]@{
+        $runner = '37C2D4D8459D4ADD34D536F05D75FDD46B3DF31B84D138BC9EC5B25093317C99'
+        $check = 'A12A4A9AE439D454B9611659E8CDB4A44BFE3814C34C6893F304E99D79787481'
+        $manifest = '9498642AF517807195038BCDF63FF7163B1AFB47BC9E2C77179374F96F66B92E'
+    }
+    $baseFolder = if ($Rollback) { "$root\Recovery-$Rollback" } else { $v19 }
+    $hasMedia = (Get-FileHash "$baseFolder\$runner").Hash -ceq '395AE02C20AD60A9305C96EC33A210F41C01508AC5FD2483EBEFCE39036BF425'
+    if ($hasMedia) {
+        $before[$runner] = '395AE02C20AD60A9305C96EC33A210F41C01508AC5FD2483EBEFCE39036BF425'
+        $before[$check] = '41FAC98819F272D4F72916CBD232124BC624D8ACE5E53D3D5C093D1B6E73D02B'
+        $before[$manifest] = '58B5325A227A773C320E84776CA40F83BFB01693E8D763AF59390CC670FE4173'
     }
 }
 $policy = '04F67D5B3816554257E254FB779B58C4C1BF88E3299283FB02EA81CC2F7453C4'
@@ -168,7 +188,15 @@ function Test-ReviewedMobileHost($task) {
 }
 '@
 $predicate = $predicate.Replace("`r",'')
-if ($CurrentRelease) {
+if ($MediaRelease) {
+    Assert-FileHash "$source\$runner" $before[$runner]
+    $text = [IO.File]::ReadAllText("$source\$runner")
+    $start = $text.IndexOf('function Test-ReviewedMobileHost')
+    $previous = $text.Substring($start,$text.IndexOf('$maintenance = ')-$start).TrimEnd()
+    $launcherPin = 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905'
+    Assert-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1' $launcherPin
+    $predicate = $previous.Replace('0EF1E05C902FAF7FC458253E43F677B0D27FCD0EA0D78771B0D200A7F3F3F4A4',$launcherPin)
+} elseif ($CurrentRelease) {
     $text = [IO.File]::ReadAllText("$source\$runner")
     $previous = $text.Substring($text.IndexOf('function Test-ReviewedMobileHost'),$text.IndexOf('$maintenance = ')-$text.IndexOf('function Test-ReviewedMobileHost')).TrimEnd()
     $predicate = $previous
@@ -267,6 +295,35 @@ foreach ($name in @($runner,$check)) {
         if (!$next[$name].Contains($expected)) { throw 'Unexpected launcher guard' }
         $next[$name] = $next[$name].Replace($expected,$replacement)
     }
+    if ($MediaRelease -and $name -eq $runner) {
+        $hook = [IO.File]::ReadAllText("$PSScriptRoot\WudMedia.ps1").Replace("`r`n","`n")
+        $entry = 'function Get-TrialAttempts'
+        $finish = "} else { throw 'Trial receipt or running image evidence is inconclusive.' }"
+        foreach ($anchor in $entry,$finish) {
+            if ([regex]::Matches($body,[regex]::Escape($anchor)).Count -ne 1) { throw 'Unexpected runner structure' }
+        }
+        if ($hasMedia) {
+            $start = $body.IndexOf('# Embedded in the pinned V19 runner.')
+            $next[$name] = $body.Substring(0,$start)+$hook+[char]10+$body.Substring($body.IndexOf($entry))
+        } else {
+            $next[$name] = $next[$name].Replace($entry,$hook+[char]10+$entry).Replace($finish,$finish+[char]10+'    Invoke-MediaUpdates')
+        }
+    }
+    if ($MediaRelease -and $name -eq $check) {
+        $start = '$active = @(Get-ScheduledTask'
+        $end = 'if ($active.Count) { throw'
+        $wait = @'
+    if (!$active.Count) { break }
+    $other = @($active | Where-Object {
+        $_.TaskPath -cne '\' -or $_.State -ne 'Running' -or
+        $_.TaskName -notin 'Custom - AWAC - WhisperSubs Kuma Maintenance','Custom - AWAC - Memory Pressure Cache Relief'
+    })
+    if ($other.Count -or $waitClock.Elapsed.TotalSeconds -ge 45) { break }
+    Start-Sleep -Seconds 2
+}
+'@
+        $next[$name] = $next[$name].Replace($start,'$waitClock = [Diagnostics.Stopwatch]::StartNew()'+[char]10+'while ($true) {'+[char]10+$start).Replace($end,$wait+[char]10+$end)
+    }
     $null = [scriptblock]::Create($next[$name])
     $after[$name] = Get-TextHash $next[$name]
     $next[$manifest] = $next[$manifest].Replace($before[$name],$after[$name])
@@ -308,6 +365,7 @@ $plan = [ordered]@{operation='Resume HEVC and recognize reviewed AWAC Mobile hos
     target=$v19;before=$before;after=$after;policy=$policy;script=(Get-FileHash -LiteralPath $PSCommandPath).Hash
     actor=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;expires=$Expires.ToUnixTimeSeconds()}
 if ($RefreshMobilePins) { $plan.operation = 'Refresh reviewed AWAC identities in WUD V19 and update package hashes' }
+if ($MediaRelease) { $plan.operation = 'Enable V19 media updates after a successful Open WebUI check' }
 if ($WakeController) {
     $plan.operation = 'Wake AWAC on gateway startup and synchronize WUD launcher checks'
     $plan.launcher = @($launcher,$originalHash,$newHash)

@@ -1,0 +1,101 @@
+# Embedded in the pinned V19 runner. Reuse its transaction locks, private stage and scan.
+function Invoke-MediaUpdates {
+    $targets = [ordered]@{
+        'local-prowlarr' = 'lscr.io/linuxserver/prowlarr'
+        'local-sonarr' = 'lscr.io/linuxserver/sonarr'
+        'local-radarr' = 'lscr.io/linuxserver/radarr'
+        'local-lidarr' = 'lscr.io/linuxserver/lidarr'
+        'local-audiobookshelf' = 'ghcr.io/advplyr/audiobookshelf'
+        'kavita' = 'ghcr.io/kareadita/kavita'
+        'qbittorrent' = 'lscr.io/linuxserver/qbittorrent'
+    }
+    $report.Media = [ordered]@{}
+    foreach ($path in @('manual-bridge\worker.lock','coordinator.lock')) {
+        $heldLocks.Add((Open-TransactionLock (Join-Path $maintenance $path)))
+    }
+    Assert-ProtectedSources
+    Assert-Context
+    $monitorPath = Join-Path $maintenance 'kuma-verification-policy.json'
+    if ((Get-Sha256 $monitorPath) -cne '3D0B56D61B59B1AE92672FC9DDA12817760C53FBD68B08965C7E0509564A55A2') { throw 'Kuma policy changed' }
+    $monitors = Get-Content $monitorPath -Raw | ConvertFrom-Json -AsHashtable
+    $monitors['local-radarr'] = @{Monitors=@(67,21,22);RecoveryTimeoutSeconds=840}
+    $monitors['local-lidarr'] = @{Monitors=@(102,103);RecoveryTimeoutSeconds=840}
+    $monitors['local-audiobookshelf'] = @{Monitors=@(104,105);RecoveryTimeoutSeconds=840}
+    $monitors['kavita'] = @{Monitors=@(106,107);RecoveryTimeoutSeconds=840}
+    Save-StageText 'media-kuma.json' ($monitors | ConvertTo-Json -Depth 5)
+    $dispatcher = [IO.File]::ReadAllText((Join-Path $maintenance 'Invoke-WUDManagedUpdates.ps1'))
+    $mapping = @'
+$safeTargets=@{
+ 'local-audiobookshelf'=@{Path='D:\Docker\Volumes\audiobookshelf';Mount='/config';Url='https://audiobookshelf.lab.home.arpa/healthcheck';Codes=@('200')}
+ 'local-radarr'=@{Path='D:\Docker\Volumes\radarr';Mount='/config';Url='https://radarr.lab.home.arpa';Codes=@('200','302','401','403')}
+ 'local-lidarr'=@{Path='D:\Docker\Volumes\lidarr';Mount='/config';Url='https://lidarr.lab.home.arpa';Codes=@('200','302','401','403')}
+ 'kavita'=@{Path='D:\Docker\Volumes\kavita';Mount='/kavita/config';Url='https://kavita.lab.home.arpa';Codes=@('200','302')}
+'@
+    $dispatcher = Replace-Exact $dispatcher '$safeTargets=@{' $mapping 1
+    $mountGuard = @'
+ $expectedPath = $t.Path
+ if ($name -eq 'local-audiobookshelf') {
+    $expectedPath = Join-Path $t.Path 'config'
+    $metadata = @($c.Mounts | Where-Object Destination -CEQ '/metadata')
+    $children = @(Get-ChildItem -LiteralPath $t.Path -Force)
+    if ($children.Count -ne 2 -or $metadata.Count -ne 1 -or !$metadata[0].RW -or $metadata[0].Type -ne 'bind' -or
+        $metadata[0].Source -ine (Join-Path $t.Path 'metadata')) { throw 'Audiobookshelf data layout changed' }
+ }
+ if($m.Count -ne 1 -or $m[0].Type -ne 'bind' -or -not $m[0].RW -or [IO.Path]::GetFullPath($m[0].Source) -ne [IO.Path]::GetFullPath($expectedPath)){throw 'Application mount mismatch'}
+'@
+    $dispatcher = Replace-Exact $dispatcher ' if($m.Count -ne 1 -or $m[0].Type -ne ''bind'' -or -not $m[0].RW -or [IO.Path]::GetFullPath($m[0].Source) -ne [IO.Path]::GetFullPath($t.Path)){throw ''Application mount mismatch''}' $mountGuard 1
+    $dispatcher = Replace-Exact $dispatcher 'if($name -in @(''local-sonarr'',''local-prowlarr''))' 'if($name -in @(''local-sonarr'',''local-prowlarr'',''local-radarr'',''local-lidarr''))' 1
+    $dispatcher = Replace-Exact $dispatcher 'if($name -eq ''local-sonarr'')' 'if($name -in @(''local-sonarr'',''local-radarr''))' 1
+    $dispatcher = Replace-Exact $dispatcher 'Join-Path $root ''kuma-verification-policy.json''' 'Join-Path $PSScriptRoot ''media-kuma.json''' 3
+    $dispatcher = Replace-Exact $dispatcher 'Join-Path $root ''production-deployment-approved.json''' 'Join-Path $PSScriptRoot ''media-approval.json''' 1
+    # Keep additional services out of the legacy journal whose parser accepts only four names.
+    $journal = Join-Path $maintenance 'media-attempt-journal'
+    if ([IO.Directory]::CreateDirectory($journal).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid media journal' }
+    $dispatcher = Replace-Exact $dispatcher '$j.Container -notin @(''local-sonarr'',''local-prowlarr'',''qbittorrent'',''open-webui'')' '(!$safeTargets.ContainsKey($j.Container))' 1
+    $dispatcher = Replace-Exact $dispatcher 'foreach($f in Get-ChildItem -LiteralPath $journal -File -Force)' 'foreach($f in Get-ChildItem -LiteralPath @($journal,(Join-Path $root ''media-attempt-journal'')) -File -Force)' 1
+    $dispatcher = Replace-Exact $dispatcher '$file=Join-Path (Join-Path $root ''attempt-journal'')' '$file=Join-Path (Join-Path $root $(if($name -in ''local-radarr'',''local-lidarr'',''local-audiobookshelf'',''kavita''){''media-attempt-journal''}else{''attempt-journal''}))' 1
+    $gate = @'
+ if ($approvalHash -cne '__HASH__' -or $approval.ManualCandidates.Count -ne 1 -or $approval.ManualCandidates[0].Container -cne $Container -or $approval.ManualCandidates[0].CandidateImage -cne $CandidateImage -or $expiry -le [datetimeoffset]::UtcNow) {throw 'Expired or mismatched media candidate'}
+ & (Join-Path $PSScriptRoot 'Assert-WUDV16Readiness.ps1') -ManagedLock $lock -ExpectedPolicySHA256 '__POLICY__'
+ $idle = Join-Path $root 'Assert-MediaWorkloadIdle.ps1'
+ if ((Get-FileHash $idle).Hash -cne 'D169B6024EF7722D817BD604361A93836991B5DAD85D54EB979273C3FC317076') {throw 'Workload check changed'}
+ & $idle -Service $Container
+'@
+    $reserve = 'Reserve-ManagedAttempt $Container $CandidateImage $new.Id $approvalHash (Join-Path $dir ''receipt.json'')'
+    $dispatcher = Replace-Exact $dispatcher $reserve ($gate.Replace('__POLICY__',$policyHash)+[char]10+$reserve) 1
+    $dispatcher = Replace-Exact $dispatcher '$lock=[IO.File]::Open((Join-Path $root ''managed-update.lock''),''OpenOrCreate'',''ReadWrite'',''None'')' ('function Open-TransactionLock {' + ${function:Open-TransactionLock}.ToString() + '}' + [char]10 + '$lock=Open-TransactionLock (Join-Path $root ''managed-update.lock'')') 1
+    $scan = Join-Path $maintenance 'registry-status.json'
+    if ((Get-Item $scan).LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-2)) {throw 'Stale media inventory'}
+    $inventory = Get-Content $scan -Raw | ConvertFrom-Json
+    . (Join-Path $PSScriptRoot 'RegistryRetry.ps1')
+    $pull = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ImmutablePull.ps1'))
+    $pull = Replace-Exact $pull '$Candidate -cnotmatch ''^ghcr\.io/open-webui/open-webui@sha256:[a-f0-9]{64}$''' '$Candidate -cne $expectedImage' 1
+    . ([scriptblock]::Create($pull))
+    foreach ($name in $targets.Keys) {
+        $repo = $targets[$name]
+        $row = @($inventory | Where-Object Container -CEQ $name)
+        if ($row.Count -ne 1 -or $row[0].Source -cne ($repo+':latest') -or $row[0].Health -cne 'healthy') {throw "Invalid media inventory for $name"}
+        if ($row[0].Status -ceq 'UpstreamUnchanged') { $report.Media[$name]='Current'; continue }
+        if ($row[0].Status -cne 'DigestChangedReview' -or $row[0].RemoteDigest -cnotmatch '^sha256:[a-f0-9]{64}$') {throw "Unverified candidate for $name"}
+        $expectedImage = $repo+'@'+$row[0].RemoteDigest
+        $live = Get-ContainerInfo $name
+        if ($live.Image -ceq $row[0].RemoteDigest) { $report.Media[$name]='Current'; continue }
+        Invoke-V19ImmutablePull $expectedImage
+        $approval = @{Schema=1;Enabled=$true;ExpiresUtc=[datetimeoffset]::UtcNow.AddMinutes(15).ToString('o')
+            AutomaticOpenWebUI=$false;ManualCandidates=@(@{Container=$name;CandidateImage=$expectedImage})}
+        Save-StageText 'media-approval.json' ($approval | ConvertTo-Json -Compress -Depth 4)
+        $hash = Get-Sha256 (Join-Path $stageRoot 'media-approval.json')
+        Save-StageText 'media-dispatch.ps1' ($dispatcher.Replace('__HASH__',$hash))
+        $file = Join-Path $stageRoot 'media-dispatch.ps1'
+        Assert-Parser $file
+        $report.Media[$name]='Pending'
+        Write-Report
+        & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File $file -Action Deploy -Container $name -CandidateImage $expectedImage -ConfirmDeploy | Out-Host
+        if ($LASTEXITCODE -ne 0) { $report.Media[$name]='Failed or deferred'; throw "Media dispatcher stopped at $name" }
+        $current = Get-ContainerInfo $name
+        $imageId = Invoke-WudDocker @('image','inspect','--format','{{.Id}}',$expectedImage)
+        if ($current.Image -cne $imageId -or $current.State.Health.Status -cne 'healthy') { throw "Media verification failed for $name" }
+        $report.Media[$name]=$expectedImage
+        Write-Report
+    }
+}

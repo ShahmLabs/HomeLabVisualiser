@@ -3,6 +3,8 @@
 Review WUD coordinator recovery.
 .DESCRIPTION
 Check maintenance locks and mobile dependencies before a reviewed update or rollback.
+.PARAMETER CurrentRelease
+Review the December 20 AWAC release and the hidden WUD task launcher.
 .PARAMETER RefreshMobilePins
 Review changes to mobile identities. Off by default.
 .PARAMETER WakeController
@@ -32,7 +34,7 @@ Recovery: Use the matching rollback digest and verify coordinator state
 #>
 #requires -Version 7.5
 [CmdletBinding()]
-param([switch]$RefreshMobilePins, [switch]$WakeController, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
+param([switch]$CurrentRelease, [switch]$RefreshMobilePins, [switch]$WakeController, [string]$Approve, [datetimeoffset]$Expires = [datetimeoffset]::UtcNow.AddMinutes(10),
     [ValidatePattern('^[A-F0-9]{64}\z', Options='None')][string]$Rollback)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -75,6 +77,18 @@ if ($WakeController) {
     }
     $launcher = 'C:\Program Files\AWAC\Start-AWACController.ps1'
     $originalHash = 'FAB1E7A1459F1864B2577E4F81532EB83BCED30E840C2EACD638F6221E1B3B18'
+}
+if ($CurrentRelease) {
+    if ($WakeController) { throw 'Select one AWAC release' }
+    $RefreshMobilePins = $true
+    $refreshIdle = $true
+    $holds.Clear()
+    $before = [ordered]@{
+        $runner = '1CECE9FA23DA6124BDBAD2CAD1706061DAF15FEB0B4B401ED347A5A9238B7D76'
+        $check = 'B288EDBE0E22E57715A417A295AF1DF1006F39E36036D4678EE6526A09E41C7E'
+        $idle = '872747E55AF9E4FD893281FCEED65CEA3D97FEAA4F95562B8C88D2AC257E7799'
+        $manifest = '16285EF6D53D49077451883B3705DED0D12FB266EFCAE8856AD7A2D89437A94F'
+    }
 }
 $policy = '04F67D5B3816554257E254FB779B58C4C1BF88E3299283FB02EA81CC2F7453C4'
 function Assert-FileHash($path,$expected) {
@@ -154,7 +168,33 @@ function Test-ReviewedMobileHost($task) {
 }
 '@
 $predicate = $predicate.Replace("`r",'')
-if ($RefreshMobilePins) {
+if ($CurrentRelease) {
+    $text = [IO.File]::ReadAllText("$source\$runner")
+    $previous = $text.Substring($text.IndexOf('function Test-ReviewedMobileHost'),$text.IndexOf('$maintenance = ')-$text.IndexOf('function Test-ReviewedMobileHost')).TrimEnd()
+    $predicate = $previous
+    $identities = @{
+        'Mobile\awac-mobile-host.exe' = 'EBF834B0FAB8C270B973B9C3AA25EDBD295EFDC0AE0EBE483B5CE28EF7C2DB50'
+        'Mobile\bridge.py' = 'C19B4DD1C04EC95A4AF078E9C2F45B4583055F480F347954022A0772076D55E7'
+        'Start-AWACController.ps1' = '0EF1E05C902FAF7FC458253E43F677B0D27FCD0EA0D78771B0D200A7F3F3F4A4'
+        'state\production_host_memory.py' = 'F6A7D3EB30AED4BAE21BE0CD0338437E75D2FC02A9AE46B301584D9883A22CCA'
+        'state\native-residency\code-direct-27b-v1\residency_runtime.py' = 'EADB20A77F2FA93DC990257DBDC1D0BCDFB3DFDEE5E097530B86595FB3EAB59E'
+        'state\native-residency\code-direct-27b-v1\residency_requests.py' = '4DDEEA12CEE6E621C99BCE4E078E37F6F59393F3AB6A970462B41121AA4F67BF'
+    }
+    foreach ($path in $identities.Keys) {
+        Assert-FileHash "C:\Program Files\AWAC\$path" $identities[$path]
+        $pattern = [regex]::Escape("'$path' = '") + '([0-9A-F]{64})'
+        $old = [regex]::Matches($previous,$pattern)
+        if ($old.Count -ne 1) { throw "Unexpected identity entry: $path" }
+        $predicate = $predicate.Replace($old[0].Groups[1].Value,$identities[$path])
+    }
+    $python = 'C:\Program Files\Python313\pythonw.exe'
+    $pythonHash = '9C1437A2E692E9EC9D8B9EB0FD8A6432F8376510AC81B174437AD6A216C2C84B'
+    Assert-FileHash $python $pythonHash
+    $prefix = '-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" "C:\Program Files\PowerShell\7\pwsh.exe" '
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName 'Custom - WUD - Automatic Update Coordinator V19'
+    $argsExpected = $prefix + '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + "$v19\$runner" + '" -ScheduledRun -Apply -ConfirmNoConcurrentMaintenance'
+    if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ine $python -or $task.Actions[0].Arguments -cne $argsExpected) { throw 'Unexpected scheduled action' }
+} elseif ($RefreshMobilePins) {
     $previous = $predicate
     $predicate = $predicate.Replace('06C7C559DA7D2CB6831ED489B672F1AD4B71A9646522B291E6880CF760F0F358','4D5FCD1835AE305E1CA0C1F48977FA4A75C0B49373DB76BB461F136EFB87BB81').
         Replace('E4A50EA935F92A3B9BC6B60639435B372E052830172EB266D4FC01AB14160C39','480A05B30577E0A997C64444E9E5376D890E11BF631586B3364A1ADBABEDF4BD').
@@ -221,6 +261,12 @@ foreach ($name in @($runner,$check)) {
         }
         $next[$name] = $body.Replace($anchor,$predicate + [char]10 + $anchor).Replace($match,'-not (Test-ReviewedMobileHost $_) -and ' + $match)
     }
+    if ($CurrentRelease -and $name -eq $runner) {
+        $expected = '$ownTask.Actions[0].Execute -ine (Join-Path $PSHOME ''pwsh.exe'') -or $ownTask.Actions[0].Arguments -cne $expectedArgs'
+        $replacement = '$ownTask.Actions[0].Execute -ine ''' + $python + ''' -or (Get-FileHash -LiteralPath ''' + $python + ''').Hash -cne ''' + $pythonHash + ''' -or $ownTask.Actions[0].Arguments -cne (''' + $prefix + ''' + $expectedArgs)'
+        if (!$next[$name].Contains($expected)) { throw 'Unexpected launcher guard' }
+        $next[$name] = $next[$name].Replace($expected,$replacement)
+    }
     $null = [scriptblock]::Create($next[$name])
     $after[$name] = Get-TextHash $next[$name]
     $next[$manifest] = $next[$manifest].Replace($before[$name],$after[$name])
@@ -229,6 +275,11 @@ if ($refreshIdle) {
     Assert-FileHash "$source\$idle" $before[$idle]
     $body = [IO.File]::ReadAllText("$source\$idle")
     $oldPlan = 'F1C8AD404AC9C5B471DF83F901A7423DC93D84A71549FCEBEFAC450FF4A0F6E5'
+    if ($CurrentRelease) {
+        $oldPlan = $guardPlan
+        $guardPlan = '85E19C84E97C6DBC15EA869330E120E4F19C62AB6269116DFCACA086CDBC6BA2'
+        Assert-FileHash $activePlan $guardPlan
+    }
     if ([regex]::Matches($body,"(?m)^ACTIVE_PLAN='$oldPlan'\r?$").Count -ne 1) { throw 'Unexpected AWAC idle check' }
     $next[$idle] = $body.Replace("ACTIVE_PLAN='$oldPlan'","ACTIVE_PLAN='$guardPlan'")
     $after[$idle] = Get-TextHash $next[$idle]

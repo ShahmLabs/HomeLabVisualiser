@@ -1,4 +1,21 @@
-"""Seerr discovery preferences."""
+"""Summary: Seerr discovery preferences.
+Description: Resolve the local endpoint and query Seerr preferences.
+Name: seerr.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and discovery, probe, http, json, re, secrets
+Permissions: Collector user with access to service endpoint and authorized connection
+Inputs: Service endpoint and authorized connection
+Outputs: Sanitized discovery settings and API responses
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Makes local application requests
+Recovery: Verify endpoint identity and reconnect
+Example: Import seerr from the visualiser runtime
+"""
 import http.client
 import json
 import re

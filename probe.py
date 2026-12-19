@@ -1,4 +1,21 @@
-"""CPU accounting for collector threads and their direct Windows child processes."""
+"""Summary: CPU accounting for collector threads and their direct Windows child processes.
+Description: Measure collector activity and report Docker resource counters when run as a script.
+Name: probe.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector subprocess
+Parameters: Container IDs on stdin. No command-line options.
+Dependencies: Windows, Python and Docker engine access
+Permissions: Collector user
+Inputs: Container identifiers and process counters
+Outputs: JSON counter records
+Logging: Standard output for observations
+ExitCodes: Unavailable containers are skipped. Unhandled failures exit nonzero.
+SideEffects: Queries local process and Docker statistics
+Recovery: Retry once the requested containers are running
+Example: Pipe container IDs to python probe.py
+"""
 import ctypes
 import os
 import subprocess

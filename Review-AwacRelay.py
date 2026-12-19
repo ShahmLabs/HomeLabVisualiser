@@ -1,4 +1,21 @@
-"""Deploy the reviewed AWAC chatpolicy3 relay health check on this host."""
+"""Summary: Deploy the reviewed AWAC chatpolicy3 relay health check on this host.
+Description: Check the AWAC relay deployment and its maintenance interlock.
+Name: Review-AwacRelay.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: --approve supplies the reviewed digest and --rollback requests restoration. Default is review.
+Dependencies: Python on Windows and local AWAC deployment with Docker
+Permissions: Operator with read access and elevated rights for approved changes
+Inputs: Relay configuration and Docker status
+Outputs: Review evidence or deployment result
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Approved execution changes AWAC deployment files
+Recovery: Restore the previous reviewed deployment and verify service health
+Example: python Review-AwacRelay.py
+"""
 from contextlib import ExitStack, closing, contextmanager
 import argparse
 import csv

@@ -1,4 +1,21 @@
-"""On-demand index of the typed preferences exposed by the local adapters."""
+"""Summary: On-demand index of the typed preferences exposed by the local adapters.
+Description: Expose editable fields and evaluate adapter availability.
+Name: registry.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and concurrent, discovery, environment, network, json, re, subprocess, time, compose, control, deployment, local_ai, media, qbittorrent, seerr, settings, verification
+Permissions: Collector user with access to collector state and adapter schemas
+Inputs: Collector state and adapter schemas
+Outputs: Preference registry and availability evidence
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Queries local adapters on demand
+Recovery: Refresh the affected adapter and regenerate the registry
+Example: Import registry from the visualiser runtime
+"""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re

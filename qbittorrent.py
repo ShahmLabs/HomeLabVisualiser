@@ -1,4 +1,21 @@
-"""Loopback qBittorrent transfer and queue limits. No torrent list or native file writes."""
+"""Summary: Loopback qBittorrent transfer and queue limits. No torrent list or native file writes.
+Description: Authenticate locally and manage selected queue and transfer preferences.
+Name: qbittorrent.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and configparser, pathlib, urllib, network, http, json, re, time
+Permissions: Collector user with access to loopback endpoint and selected queue limits
+Inputs: Loopback endpoint and selected queue limits
+Outputs: Validated queue settings
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can update transfer limits through the application API
+Recovery: Reapply the previous queue limits
+Example: Import qbittorrent from the visualiser runtime
+"""
 from configparser import RawConfigParser
 import http.client
 import json

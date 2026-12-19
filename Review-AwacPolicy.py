@@ -1,4 +1,21 @@
-"""Install the RP policy editor in the pinned AWAC release and align WUD."""
+"""Summary: Install the RP policy editor in the pinned AWAC release and align WUD.
+Description: Check the installed AWAC policy editor and deploy the reviewed revision.
+Name: Review-AwacPolicy.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: --approve supplies the reviewed digest, --rollback restores and --guard checks the guard. Flags are off by default.
+Dependencies: Python on Windows and local AWAC deployment
+Permissions: Operator with read access and elevated rights for approved changes
+Inputs: Pinned desktop release and policy editor
+Outputs: Review evidence or deployment result
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Approved execution changes AWAC deployment files
+Recovery: Restore the previous reviewed deployment and verify service health
+Example: python Review-AwacPolicy.py
+"""
 import argparse
 import hashlib
 import sys

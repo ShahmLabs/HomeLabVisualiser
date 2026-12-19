@@ -1,3 +1,21 @@
+"""Summary: Collect local inventory.
+Description: Collect local inventory. Correlate Windows tasks, container events and hardware observations.
+Name: discovery.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and ctypes, datetime, functools, pathlib, subprocess, environment, probe, json, itertools, hmac, ntpath, os, stat, re, socket, sqlite3, threading, sys, time, winreg, xml, local_ai, network
+Permissions: Collector user with access to windows and Docker inventory sources
+Inputs: Windows and Docker inventory sources
+Outputs: Normalized collector snapshots
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Reads service state and invokes local collectors
+Recovery: Refresh the unavailable inventory source
+Example: Import discovery from the visualiser runtime
+"""
 import ctypes
 from ctypes import wintypes
 import json

@@ -1,4 +1,21 @@
-"""Runs only in the disposable Linux checker, with the source mounted read-only."""
+"""Summary: Runs only in the disposable Linux checker, with the source mounted read-only.
+Description: Inspect the mounted PocketRisu data and calculate content digests.
+Name: check_pocketrisu.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Compose backup checker
+Parameters: Optional archive argument appends binary data. Default is inventory only.
+Dependencies: Python and SQLite in the Linux checker
+Permissions: Read-only access to the mounted data
+Inputs: Disposable checker mount
+Outputs: JSON inventory followed by optional archive bytes
+Logging: Console output and errors
+ExitCodes: Inspect JSON for Unverified even on status 0
+SideEffects: Reads files and produces an in-memory archive on request
+Recovery: Discard unverified output and repeat the check against a consistent snapshot
+Example: python -IB - < check_pocketrisu.py
+"""
 import hashlib
 import io
 import json

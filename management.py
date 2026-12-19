@@ -1,4 +1,21 @@
-"""Operator-initiated edits via the installed management APIs. No persisted login."""
+"""Summary: Operator-initiated edits via the installed management APIs. No persisted login.
+Description: Route selected management operations to Kuma and proxy APIs.
+Name: management.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and urllib, http, json, os, re, secrets, time, control, deployment, settings
+Permissions: Collector user with access to operator actions and current management session
+Inputs: Operator actions and current management session
+Outputs: Management API responses
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can change selected application objects
+Recovery: Verify current object state before restoring previous settings
+Example: Import management from the visualiser runtime
+"""
 import http.client
 import json
 import os

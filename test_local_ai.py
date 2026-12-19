@@ -1,3 +1,21 @@
+"""Summary: Exercise local model catalog and AWAC responses.
+Description: Exercise local model catalog and AWAC responses. Run this suite through unittest discovery.
+Name: test_local_ai.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: unittest selection flags, all cases by default
+Dependencies: Python unittest and local visualiser modules
+Permissions: Developer account
+Inputs: Test fixtures for local model catalog and AWAC responses
+Outputs: Test results
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Runs isolated test cases
+Recovery: Correct the failing case and rerun the named module
+Example: python -B -m unittest test_local_ai
+"""
 import json
 import sqlite3
 import time

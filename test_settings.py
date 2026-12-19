@@ -1,3 +1,21 @@
+"""Summary: Exercise settings and environment profiles.
+Description: Exercise settings and environment profiles. Run this suite through unittest discovery.
+Name: test_settings.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: unittest selection flags, all cases by default
+Dependencies: Python unittest and local visualiser modules
+Permissions: Developer account
+Inputs: Test fixtures for settings and environment profiles
+Outputs: Test results
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Runs isolated test cases
+Recovery: Correct the failing case and rerun the named module
+Example: python -B -m unittest test_settings
+"""
 from copy import deepcopy
 import json
 import sqlite3

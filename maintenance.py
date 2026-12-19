@@ -1,4 +1,21 @@
-"""Read-only deployment policy and maintenance evidence. Never acquire coordinator locks."""
+"""Summary: Read-only deployment policy and maintenance evidence. Never acquire coordinator locks.
+Description: Read coordinator timing, recovery images and current wait evidence.
+Name: maintenance.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and contextlib, datetime, pathlib, network, _winapi, hashlib, itertools, json, re, sqlite3, struct, subprocess, sys, tarfile, threading, time, control, discovery
+Permissions: Collector user with access to deployment policy, task histories and maintenance records
+Inputs: Deployment policy, task histories and maintenance records
+Outputs: Review summaries and saved evidence
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Records observations without acquiring coordinator locks
+Recovery: Refresh evidence after scheduled maintenance finishes
+Example: Import maintenance from the visualiser runtime
+"""
 from contextlib import closing
 from datetime import datetime
 import _winapi

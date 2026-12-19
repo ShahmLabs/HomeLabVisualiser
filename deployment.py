@@ -1,4 +1,21 @@
-"""Docker Compose projects managed through signed local plans."""
+"""Summary: Docker Compose projects managed through signed local plans.
+Description: Plan Compose operations and execute approved runtime changes.
+Name: deployment.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and contextlib, pathlib, compose, discovery, environment, settings, _winapi, hashlib, json, os, re, secrets, socket, subprocess, time, control, maintenance, network
+Permissions: Collector user with access to docker project identifiers and signed plans
+Inputs: Docker project identifiers and signed plans
+Outputs: Deployment status and health evidence
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can restart workloads or change resource limits
+Recovery: Restore known good project settings and verify stack health
+Example: Import deployment from the visualiser runtime
+"""
 import _winapi
 import hashlib
 from contextlib import ExitStack

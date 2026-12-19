@@ -1,4 +1,21 @@
-"""Live stdio acceptance. The client always declines the confirmation form."""
+"""Summary: Live stdio acceptance. The client always declines the confirmation form.
+Description: Exercise the installed stdio endpoint with a client that declines confirmation prompts.
+Name: Test-Mcp.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: Required positional path to homelab_mcp.py
+Dependencies: Python MCP SDK and running collector
+Permissions: Standard installation owner
+Inputs: Local server entry point
+Outputs: Live acceptance assertions
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Launches a child MCP process and queries the installation
+Recovery: Close the test session and verify collector connectivity
+Example: python Test-Mcp.py homelab_mcp.py
+"""
 import asyncio
 import json
 from pathlib import Path

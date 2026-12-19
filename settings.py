@@ -1,4 +1,21 @@
-"""Versioned local settings for the visualizer itself. No external write targets."""
+"""Summary: Versioned local settings for the visualizer itself. No external write targets.
+Description: Validate and sign previews before applying local settings.
+Name: settings.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and hashlib, hmac, json, secrets, sqlite3, time
+Permissions: Collector user with access to profile database, revision and requested values
+Inputs: Profile database, revision and requested values
+Outputs: Settings snapshots, previews and receipts
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Updates the local settings database
+Recovery: Restore previous values using a fresh preview
+Example: Import settings from the visualiser runtime
+"""
 import hashlib
 import hmac
 import json

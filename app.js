@@ -1,3 +1,22 @@
+/**
+ * Summary: Render the HomeLab dashboard.
+ * Description: Render the HomeLab dashboard. Handle navigation, inspection and operator actions.
+ * Name: app.js
+ * Component: HomeLabVisualiser
+ * Maintainer: HomeLab
+ * Execution: Application
+ * Trigger: Browser module load
+ * Parameters: No CLI options. Uses document state and UI events.
+ * Dependencies: Browser DOM, topology.mjs and collector API
+ * Permissions: Local dashboard session
+ * Inputs: Inventory, settings and user actions
+ * Outputs: Dashboard views and API requests
+ * Logging: Browser console and application feedback
+ * ExitCodes: Browser module, no process exit status
+ * SideEffects: Submits selected actions to the collector
+ * Recovery: Reload and check current operation state before retrying
+ * Example: Open the desktop dashboard
+ */
 import {evidence, simulate, project, exportGraph, environmentDraft} from './topology.mjs'
 
 const $ = id => document.getElementById(id)

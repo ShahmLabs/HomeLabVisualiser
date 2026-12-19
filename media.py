@@ -1,4 +1,21 @@
-"""Native media preferences and verified application configuration."""
+"""Summary: Native media preferences and verified application configuration.
+Description: Verify service identity and apply reviewed media settings.
+Name: media.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and collections, concurrent, datetime, pathlib, network, probe, hashlib, http, json, os, re, secrets, time, xml, connections, control, maintenance, qbittorrent, seerr, settings
+Permissions: Collector user with access to media configuration and backup references
+Inputs: Media configuration and backup references
+Outputs: Settings previews and verification results
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can update application configuration
+Recovery: Use the verified pre-change backup for the affected service
+Example: Import media from the visualiser runtime
+"""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime

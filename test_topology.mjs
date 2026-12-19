@@ -1,3 +1,22 @@
+/**
+ * Summary: Test graph projection, simulation and export.
+ * Description: Test graph projection, simulation and export. Run with the Node test runner.
+ * Name: test_topology.mjs
+ * Component: HomeLabVisualiser
+ * Maintainer: HomeLab
+ * Execution: Manual
+ * Trigger: Developer
+ * Parameters: Node test flags, all cases by default
+ * Dependencies: Node.js and topology.mjs
+ * Permissions: Developer account
+ * Inputs: Graph fixtures
+ * Outputs: Test assertions
+ * Logging: Console output and errors
+ * ExitCodes: 0 on success, nonzero on unhandled failure
+ * SideEffects: Starts test subprocesses
+ * Recovery: Correct the failing fixture or graph implementation and rerun
+ * Example: node --test test_topology.mjs
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {spawnSync} from 'node:child_process'

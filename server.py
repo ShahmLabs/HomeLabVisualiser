@@ -1,3 +1,21 @@
+"""Summary: Host the local dashboard API.
+Description: Host the local dashboard API. Coordinate collector startup and persist the current session.
+Name: server.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Desktop launcher
+Parameters: --background suppresses foreground startup, off by default
+Dependencies: Python, Windows and visualiser modules
+Permissions: Non-elevated installation owner
+Inputs: Profile configuration, service observations and local requests
+Outputs: Local HTTP responses, session metadata and inventory
+Logging: Collector diagnostics and standard error
+ExitCodes: Nonzero for startup errors including elevation
+SideEffects: Starts a local server and writes profile state
+Recovery: Stop the collector through the desktop and restart as the profile owner
+Example: python server.py --background
+"""
 from concurrent.futures import ThreadPoolExecutor, wait
 import _winapi
 import base64

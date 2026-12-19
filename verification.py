@@ -1,4 +1,21 @@
-"""On-demand local checks with versioned, expiring evidence."""
+"""Summary: On-demand local checks with versioned, expiring evidence.
+Description: Assess service health and produce recovery guidance from current evidence.
+Name: verification.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and contextlib, datetime, pathlib, discovery, base64, ctypes, hashlib, http, json, os, re, secrets, shutil, sqlite3, subprocess, sys, threading, time, xml, winreg, zipfile, zlib, control, compose, deployment, media, maintenance, network, probe, seerr, settings
+Permissions: Collector user with access to installed releases, backup records and service status
+Inputs: Installed releases, backup records and service status
+Outputs: Verification evidence and recovery reports
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Runs selected checks and records evidence
+Recovery: Correct the affected dependency and repeat verification
+Example: Import verification from the visualiser runtime
+"""
 import base64
 import ctypes
 import hashlib

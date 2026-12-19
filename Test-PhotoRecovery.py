@@ -1,4 +1,21 @@
-"""Opt-in PhotoPrism recovery check. All SQL runs in a disposable offline container."""
+r"""Summary: Opt-in PhotoPrism recovery check. All SQL runs in a disposable offline container.
+Description: Validate PhotoPrism recovery material using isolated database checks.
+Name: Test-PhotoRecovery.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Scheduled
+Trigger: \HomeLab\Applications\HomeLabVisualiser\VerifyPhotoPrismRecovery
+Parameters: --rehearse creates a temporary copy, --retain reviews retention, --restore selects a file, --application starts an isolated instance, --nightly selects a disk. Default checks the backup.
+Dependencies: Python, Windows data protection and Docker
+Permissions: Backup owner with Docker access
+Inputs: PhotoPrism backups and optional protected archive
+Outputs: Recovery verification and optional protected copy
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Uses disposable containers and can retain nightly backups
+Recovery: Keep the original backup and retry verification against a known good copy
+Example: python Test-PhotoRecovery.py
+"""
 from contextlib import contextmanager
 import argparse
 import ctypes

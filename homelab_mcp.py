@@ -1,4 +1,21 @@
-"""Local stdio MCP server for the installed visualizer's authenticated loopback API."""
+"""Summary: Local stdio MCP server for the installed visualizer's authenticated loopback API.
+Description: Expose local inventory and reviewed administration tools over stdio.
+Name: homelab_mcp.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: MCP client
+Parameters: No command-line options. Each tool declares its own arguments.
+Dependencies: Python MCP SDK, pywin32 and visualiser API
+Permissions: Standard Windows user
+Inputs: MCP requests and local collector responses
+Outputs: Structured protocol messages on stdout
+Logging: Client diagnostics. Python logging is disabled for stdio.
+ExitCodes: Rejects elevated startup. Tool failures surface through MCP.
+SideEffects: Can submit operator-confirmed management changes
+Recovery: Reconnect to the collector and check operation history before retrying
+Example: Launch through the registered homelab MCP entry
+"""
 from collections import Counter
 from datetime import datetime
 import hashlib

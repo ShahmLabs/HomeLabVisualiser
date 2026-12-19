@@ -1,4 +1,21 @@
-"""Masked Compose inventory and explicitly selected non-secret draft profiles."""
+"""Summary: Masked Compose inventory and explicitly selected non-secret draft profiles.
+Description: Parse Compose layers and compare explicitly selected preferences.
+Name: environment.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and functools, pathlib, network, hashlib, json, re, sys
+Permissions: Collector user with access to compose documents and saved profiles
+Inputs: Compose documents and saved profiles
+Outputs: Masked environment records and draft comparisons
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can save selected profile settings
+Recovery: Restore the prior profile and regenerate the comparison
+Example: Import environment from the visualiser runtime
+"""
 from functools import lru_cache
 import hashlib
 import json

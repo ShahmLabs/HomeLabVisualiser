@@ -1,4 +1,21 @@
-"""Prepare or apply the reviewed AWAC R11.4 startup memory fix. No process control."""
+"""Summary: Prepare or apply the reviewed AWAC R11.4 startup memory fix. No process control.
+Description: Review the AWAC startup memory change and apply only its approved revision.
+Name: Review-AwacMemory.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: --approve accepts a preview digest. Default is review.
+Dependencies: Python on Windows and local AWAC deployment
+Permissions: Operator with read access and elevated rights for approved changes
+Inputs: Startup launcher and candidate content
+Outputs: Review evidence or deployment result
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Approved execution changes AWAC deployment files
+Recovery: Restore the previous reviewed deployment and verify service health
+Example: python Review-AwacMemory.py
+"""
 import argparse
 import hashlib
 import ctypes

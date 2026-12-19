@@ -1,4 +1,21 @@
-"""Versioned, non-secret Compose overrides. Never change a managed workload."""
+"""Summary: Versioned, non-secret Compose overrides. Never change a managed workload.
+Description: Review layer ownership and apply approved Compose overrides.
+Name: compose.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and decimal, pathlib, discovery, environment, network, settings, hashlib, json, os, re, secrets, shlex, subprocess, threading, time, control, maintenance
+Permissions: Collector user with access to compose definitions and service ownership
+Inputs: Compose definitions and service ownership
+Outputs: Project reviews and override results
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can write reviewed override files
+Recovery: Restore the prior override and recheck effective configuration
+Example: Import compose from the visualiser runtime
+"""
 from decimal import Decimal
 import hashlib
 import json

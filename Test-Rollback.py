@@ -1,4 +1,21 @@
-"""Opt-in live rollback rehearsal. Only a new, disposable Docker project is modified."""
+"""Summary: Opt-in live rollback rehearsal. Only a new, disposable Docker project is modified.
+Description: Rehearse rollback on disposable Docker resources.
+Name: Test-Rollback.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer
+Parameters: --postgres selects a PostgreSQL 19 rehearsal. Off by default.
+Dependencies: Python and Docker
+Permissions: Developer with Docker access
+Inputs: Local Docker engine and rehearsal images
+Outputs: Rollback assertions
+Logging: Console output and errors
+ExitCodes: 0 on success, nonzero on unhandled failure
+SideEffects: Creates temporary Docker resources
+Recovery: Remove only abandoned rehearsal resources and retry
+Example: python Test-Rollback.py
+"""
 import argparse
 import hashlib
 import json

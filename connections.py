@@ -1,4 +1,21 @@
-"""Application-bound API keys protected by Windows DPAPI."""
+"""Summary: Application-bound API keys protected by Windows DPAPI.
+Description: Verify connection identity and handle per-application authorizations.
+Name: connections.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and json, os, re, secrets, time, control, settings, seerr
+Permissions: Collector user with access to dPAPI-protected connection records
+Inputs: DPAPI-protected connection records
+Outputs: Connection status and authorization results
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can update protected connection records
+Recovery: Reconnect under the same Windows account
+Example: Import connections from the visualiser runtime
+"""
 import json
 import os
 import re

@@ -1,3 +1,22 @@
+/**
+ * Summary: Check saved data inside the pinned PocketRisu image.
+ * Description: Check saved data inside the pinned PocketRisu image. Run a private application probe when requested.
+ * Name: check_pocketrisu.cjs
+ * Component: HomeLabVisualiser
+ * Maintainer: HomeLab
+ * Execution: Application
+ * Trigger: Compose recovery checker
+ * Parameters: Caller supplies mode, expected manifest and script hashes, plus an optional probe flag.
+ * Dependencies: Node.js and the pinned PocketRisu image
+ * Permissions: Disposable checker account
+ * Inputs: Read-only game data and expected digests
+ * Outputs: Verification output for the Compose caller
+ * Logging: Checker process output
+ * ExitCodes: 1 for rejected checks that throw. Caller must also validate output.
+ * SideEffects: Uses private temporary storage and a child application process
+ * Recovery: Discard the checker and retry with the verified backup
+ * Example: Invoke from the Compose PocketRisu recovery check
+ */
 // Runs in the pinned PocketRisu image with a read-only source and a private tmpfs.
 const fs = require('node:fs');
 const {createHash} = require('node:crypto');

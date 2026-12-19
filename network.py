@@ -1,4 +1,21 @@
-"""Bounded reads of the local CoreDNS and Nginx Proxy Manager configuration."""
+"""Summary: Bounded reads of the local CoreDNS and Nginx Proxy Manager configuration.
+Description: Correlate local endpoints and stage DNS configuration updates.
+Name: network.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and collections, pathlib, probe, ctypes, difflib, hashlib, ipaddress, json, ntpath, re, secrets, socket, struct, subprocess, time
+Permissions: Collector user with access to coreDNS files, proxy metadata and socket observations
+Inputs: CoreDNS files, proxy metadata and socket observations
+Outputs: Network graph and configuration changes
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Can commit reviewed DNS configuration
+Recovery: Restore the previous configuration and check local resolution
+Example: Import network from the visualiser runtime
+"""
 from collections import defaultdict
 import ctypes
 import difflib

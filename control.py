@@ -1,4 +1,21 @@
-"""Approved changes to typed, non-secret Windows preferences."""
+"""Summary: Approved changes to typed, non-secret Windows preferences.
+Description: Preview startup and Windows changes and verify the applied result.
+Name: control.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and ctypes, pathlib, settings, hashlib, hmac, sqlite3, json, os, re, secrets, stat, subprocess, sys, threading, time, winreg
+Permissions: Collector user with access to windows observations and consent receipts
+Inputs: Windows observations and consent receipts
+Outputs: Typed previews, receipts and verification status
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Approved operations can change user or machine preferences
+Recovery: Use the retained receipt to restore previous settings
+Example: Import control from the visualiser runtime
+"""
 import ctypes
 from ctypes import wintypes
 import hashlib

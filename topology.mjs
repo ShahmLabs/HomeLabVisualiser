@@ -1,3 +1,22 @@
+/**
+ * Summary: Project the inventory graph.
+ * Description: Project the inventory graph. Compute simulations, exports and environment previews for the dashboard.
+ * Name: topology.mjs
+ * Component: HomeLabVisualiser
+ * Maintainer: HomeLab
+ * Execution: Application
+ * Trigger: Dashboard or Node import
+ * Parameters: Graph data and options supplied to individual exports
+ * Dependencies: JavaScript ES modules
+ * Permissions: No elevated access
+ * Inputs: Topology snapshots and filters
+ * Outputs: Projected nodes, links and simulation results
+ * Logging: Caller handles diagnostics
+ * ExitCodes: Module returns values or throws
+ * SideEffects: Computes views in memory
+ * Recovery: Reload the source graph and rerun the projection
+ * Example: Run node --test test_topology.mjs
+ */
 const contextual = new Set(['attached to', 'grouped under', 'registered on', 'same binding',
   'matching publication', 'started by', 'publishes', 'mentions script', 'possible backup of', 'same container name',
   'execution of', 'reported wait', 'coordinator task'])

@@ -1,3 +1,21 @@
+"""Summary: Record collector events.
+Description: Record collector events. Derive trends, alerts and scheduler history.
+Name: monitoring.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and collections, datetime, statistics, math, discovery, network, settings, hashlib, json, ntpath, time, re, control
+Permissions: Collector user with access to collector metrics, Docker events and task samples
+Inputs: Collector metrics, Docker events and task samples
+Outputs: Persisted observations and time-series reports
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Writes monitoring data to the local database
+Recovery: Restore the inventory backup if stored history is damaged
+Example: Import monitoring from the visualiser runtime
+"""
 import hashlib
 import json
 import ntpath

@@ -1,4 +1,21 @@
-"""AWAC model discovery, reviewed residency requests and scoped local inference."""
+"""Summary: AWAC model discovery, reviewed residency requests and scoped local inference.
+Description: Select models and send scoped inference requests to local services.
+Name: local_ai.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Application
+Trigger: Collector import
+Parameters: No CLI. Use the typed arguments of the requested operation.
+Dependencies: Python and collections, pathlib, urllib, probe, network, settings, hashlib, json, math, os, re, subprocess, sys, threading, time, control
+Permissions: Collector user with access to aWAC catalog, user prompt and approved settings
+Inputs: AWAC catalog, user prompt and approved settings
+Outputs: Model placement, preferences and generated responses
+Logging: Collector diagnostics and caller error handling
+ExitCodes: Library functions return values or raise exceptions
+SideEffects: Requests inference and can change reviewed model residency
+Recovery: Check AWAC state before retrying a request
+Example: Import local_ai from the visualiser runtime
+"""
 from collections import Counter, OrderedDict
 import hashlib
 import json

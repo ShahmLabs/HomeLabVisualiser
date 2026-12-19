@@ -54,7 +54,9 @@ $safeTargets=@{
     $dispatcher = Replace-Exact $dispatcher '$j.Container -notin @(''local-sonarr'',''local-prowlarr'',''qbittorrent'',''open-webui'')' '(!$safeTargets.ContainsKey($j.Container))' 1
     $dispatcher = Replace-Exact $dispatcher 'foreach($f in Get-ChildItem -LiteralPath $journal -File -Force)' 'foreach($f in Get-ChildItem -LiteralPath @($journal,(Join-Path $root ''media-attempt-journal'')) -File -Force)' 1
     $dispatcher = Replace-Exact $dispatcher '$file=Join-Path (Join-Path $root ''attempt-journal'')' '$file=Join-Path (Join-Path $root $(if($name -in ''local-radarr'',''local-lidarr'',''local-audiobookshelf'',''kavita''){''media-attempt-journal''}else{''attempt-journal''}))' 1
+    $dispatcher = Add-WindowHooks $dispatcher
     $gate = @'
+ if ('__LIVE__' -and $old.Id -cne '__LIVE__') {throw 'Dashboard target changed'}
  if ($approvalHash -cne '__HASH__' -or $approval.ManualCandidates.Count -ne 1 -or $approval.ManualCandidates[0].Container -cne $Container -or $approval.ManualCandidates[0].CandidateImage -cne $CandidateImage -or $expiry -le [datetimeoffset]::UtcNow) {throw 'Expired or mismatched media candidate'}
  & (Join-Path $PSScriptRoot 'Assert-WUDV16Readiness.ps1') -ManagedLock $lock -ExpectedPolicySHA256 '__POLICY__'
  $idle = Join-Path $root 'Assert-MediaWorkloadIdle.ps1'
@@ -66,8 +68,16 @@ $safeTargets=@{
     $dispatcher = Replace-Exact $dispatcher $reserve ($gate.Replace('__POLICY__',$policyHash)+[char]10+$reserve) 1
     $dispatcher = Replace-Exact $dispatcher '$lock=[IO.File]::Open((Join-Path $root ''managed-update.lock''),''OpenOrCreate'',''ReadWrite'',''None'')' ('function Open-TransactionLock {' + ${function:Open-TransactionLock}.ToString() + '}' + [char]10 + '$lock=Open-TransactionLock (Join-Path $root ''managed-update.lock'')') 1
     $scan = Join-Path $maintenance 'registry-status.json'
-    if ((Get-Item $scan).LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-2)) {throw 'Stale media inventory'}
-    $inventory = Get-Content $scan -Raw | ConvertFrom-Json
+    $identity = ''
+    if ($DashboardId) {
+        $targets['open-webui'] = 'ghcr.io/open-webui/open-webui'
+        $inventory = Get-DashboardCandidate $targets
+        $identity = $script:dashboardContainerId
+        $targets = @{$inventory.Container=$targets[$inventory.Container]}
+    } else {
+        if ((Get-Item $scan).LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-2)) {throw 'Stale media inventory'}
+        $inventory = Get-Content $scan -Raw | ConvertFrom-Json
+    }
     . (Join-Path $PSScriptRoot 'RegistryRetry.ps1')
     $pull = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ImmutablePull.ps1'))
     $pull = Replace-Exact $pull '$Candidate -cnotmatch ''^ghcr\.io/open-webui/open-webui@sha256:[a-f0-9]{64}$''' '$Candidate -cne $expectedImage' 1
@@ -75,7 +85,8 @@ $safeTargets=@{
     foreach ($name in $targets.Keys) {
         $repo = $targets[$name]
         $row = @($inventory | Where-Object Container -CEQ $name)
-        if ($row.Count -ne 1 -or $row[0].Source -cne ($repo+':latest') -or $row[0].Health -cne 'healthy') {throw "Invalid media inventory for $name"}
+        $channel = if ($name -ceq 'open-webui') {':main'} else {':latest'}
+        if ($row.Count -ne 1 -or $row[0].Source -cne ($repo+$channel) -or $row[0].Health -cne 'healthy') {throw "Invalid media inventory for $name"}
         if ($row[0].Status -ceq 'UpstreamUnchanged') { $report.Media[$name]='Current'; continue }
         if ($row[0].Status -cne 'DigestChangedReview' -or $row[0].RemoteDigest -cnotmatch '^sha256:[a-f0-9]{64}$') {throw "Unverified candidate for $name"}
         $expectedImage = $repo+'@'+$row[0].RemoteDigest
@@ -86,7 +97,7 @@ $safeTargets=@{
             AutomaticOpenWebUI=$false;ManualCandidates=@(@{Container=$name;CandidateImage=$expectedImage})}
         Save-StageText 'media-approval.json' ($approval | ConvertTo-Json -Compress -Depth 4)
         $hash = Get-Sha256 (Join-Path $stageRoot 'media-approval.json')
-        Save-StageText 'media-dispatch.ps1' ($dispatcher.Replace('__HASH__',$hash))
+        Save-StageText 'media-dispatch.ps1' ($dispatcher.Replace('__HASH__',$hash).Replace('__LIVE__',$identity))
         $file = Join-Path $stageRoot 'media-dispatch.ps1'
         Assert-Parser $file
         $report.Media[$name]='Pending'
@@ -95,7 +106,7 @@ $safeTargets=@{
         if ($LASTEXITCODE -ne 0) { $report.Media[$name]='Failed or deferred'; throw "Media dispatcher stopped at $name" }
         $current = Get-ContainerInfo $name
         $imageId = Invoke-WudDocker @('image','inspect','--format','{{.Id}}',$expectedImage)
-        if ($current.Image -cne $imageId -or $current.State.Health.Status -cne 'healthy') { throw "Media verification failed for $name" }
+        if ($current.Image -cne $imageId -or $current.State.Health.Status -cne 'healthy' -or ($DashboardId -and $current.Id -ceq $identity)) { throw "Media verification failed for $name" }
         $report.Media[$name]=$expectedImage
         Write-Report
     }

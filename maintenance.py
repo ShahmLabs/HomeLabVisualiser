@@ -44,6 +44,10 @@ AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
+    "9d8bddc7de26c38e3ac3564198c72f5308329dd05a9fbb9894b3ff5c21ebe9fd": (
+        "6727f44c0e667cdaca1c6efd81217094f6a1a1412e3ffe831e24980cf7ebd60c",
+        "bded9fc514fe167645bd13acf60dd9b0bd714a23b5f060f4c507283da854ee0f",
+        "b76a2342e125e4263d9fec43843a58fc5bd167999301591b690b19ad3fba2405"),
     "d949d9261c10188d24bab99f2c78092cdb521f3be28d5b1d218219e79e7f3f8d": (
         "6727f44c0e667cdaca1c6efd81217094f6a1a1412e3ffe831e24980cf7ebd60c",
         "bded9fc514fe167645bd13acf60dd9b0bd714a23b5f060f4c507283da854ee0f",

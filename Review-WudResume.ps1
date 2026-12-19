@@ -103,8 +103,14 @@ if ($MediaRelease) {
         $manifest = '9498642AF517807195038BCDF63FF7163B1AFB47BC9E2C77179374F96F66B92E'
     }
     $baseFolder = if ($Rollback) { "$root\Recovery-$Rollback" } else { $v19 }
-    $hasMedia = (Get-FileHash "$baseFolder\$runner").Hash -ceq '395AE02C20AD60A9305C96EC33A210F41C01508AC5FD2483EBEFCE39036BF425'
-    if ($hasMedia) {
+    $installedRunner = (Get-FileHash "$baseFolder\$runner").Hash
+    $hasWait = $installedRunner -ceq '0D985B6E9ECC794BBD2E28C39094BF370C84168AC301BF98036C4EE184F10A71'
+    $hasMedia = $hasWait -or $installedRunner -ceq '395AE02C20AD60A9305C96EC33A210F41C01508AC5FD2483EBEFCE39036BF425'
+    if ($hasWait) {
+        $before[$runner] = $installedRunner
+        $before[$check] = '7059CB930C34214E229098931647B0800950DCF28525A9581B673630914E98B0'
+        $before[$manifest] = '1EE0AE3F121361504BA45F81F9B4EE4B06579B2CA5793CE2D2CA9034458A9B61'
+    } elseif ($hasMedia) {
         $before[$runner] = '395AE02C20AD60A9305C96EC33A210F41C01508AC5FD2483EBEFCE39036BF425'
         $before[$check] = '41FAC98819F272D4F72916CBD232124BC624D8ACE5E53D3D5C093D1B6E73D02B'
         $before[$manifest] = '58B5325A227A773C320E84776CA40F83BFB01693E8D763AF59390CC670FE4173'
@@ -310,15 +316,17 @@ foreach ($name in @($runner,$check)) {
         }
     }
     if ($MediaRelease -and $name -eq $check) {
-        $start = '$active = @(Get-ScheduledTask'
+        $start = '$controller = @(Get-ScheduledTask'
         $end = 'if ($active.Count) { throw'
+        if ($hasWait) {
+            $prior = $next[$name]
+            $loop = $prior.IndexOf('$waitClock = [Diagnostics.Stopwatch]::StartNew()')
+            $scan = $prior.IndexOf('$active = @(Get-ScheduledTask')
+            $done = $prior.IndexOf('    if (!$active.Count) { break }')
+            $next[$name] = $prior.Substring(0,$loop)+$prior.Substring($scan,$done-$scan)+$prior.Substring($prior.IndexOf($end))
+        }
         $wait = @'
-    if (!$active.Count) { break }
-    $other = @($active | Where-Object {
-        $_.TaskPath -cne '\' -or $_.State -ne 'Running' -or
-        $_.TaskName -notin 'Custom - AWAC - WhisperSubs Kuma Maintenance','Custom - AWAC - Memory Pressure Cache Relief'
-    })
-    if ($other.Count -or $waitClock.Elapsed.TotalSeconds -ge 45) { break }
+    if (!$active.Count -or $waitClock.Elapsed.TotalSeconds -ge 45) { break }
     Start-Sleep -Seconds 2
 }
 '@

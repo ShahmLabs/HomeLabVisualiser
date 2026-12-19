@@ -992,7 +992,19 @@ def trial_result(doc):
             return None
     else:
         return None
-    return dict(container="container:"+cid,image="image:"+image,attempts=len(attempts))
+    media_count = doc.get("MediaUpdates",0)
+    if type(media_count) is not int or media_count < 0:
+        return None
+    if "MediaUpdates" in doc:
+        media = doc.get("Media")
+        if not isinstance(media,dict) or set(media)!={"local-sonarr","local-prowlarr","local-radarr","local-lidarr",
+                                                    "local-audiobookshelf","kavita","qbittorrent"}:
+            return None
+        changed = [ref for ref in media.values() if ref!="Current"]
+        if len(changed)!=media_count or any(not isinstance(ref,str) or not re.fullmatch(
+                r"[a-z0-9./_-]+@sha256:[0-9a-f]{64}",ref) for ref in changed):
+            return None
+    return dict(container="container:"+cid,image="image:"+image,attempts=len(attempts)+media_count)
 
 
 def automatic_reports():
@@ -1029,6 +1041,8 @@ def automatic_reports():
             trial = trial_result(doc)
             if trial:
                 evidence["trial"] = trial
+                if trial["attempts"]:
+                    state = "Route trial passed"
             if not trial or not evidence.get("stageRemoved"):
                 state = "Report needs review"
         error = doc.get("Error")

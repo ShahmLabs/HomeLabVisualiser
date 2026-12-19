@@ -60,6 +60,7 @@ $safeTargets=@{
  $idle = Join-Path $root 'Assert-MediaWorkloadIdle.ps1'
  if ((Get-FileHash $idle).Hash -cne 'D169B6024EF7722D817BD604361A93836991B5DAD85D54EB979273C3FC317076') {throw 'Workload check changed'}
  & $idle -Service $Container
+ if ($expiry -le [datetimeoffset]::UtcNow -or (Get-ManagedContainerInspect $Container).Id -cne $old.Id) {throw 'Media approval expired or service changed during readiness'}
 '@
     $reserve = 'Reserve-ManagedAttempt $Container $CandidateImage $new.Id $approvalHash (Join-Path $dir ''receipt.json'')'
     $dispatcher = Replace-Exact $dispatcher $reserve ($gate.Replace('__POLICY__',$policyHash)+[char]10+$reserve) 1
@@ -98,4 +99,6 @@ $safeTargets=@{
         $report.Media[$name]=$expectedImage
         Write-Report
     }
+    $report.MediaUpdates = @($report.Media.Values | Where-Object { $_ -match '@sha256:' }).Count
+    Write-Host "Media updates verified: $($report.MediaUpdates)"
 }

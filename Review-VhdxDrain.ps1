@@ -36,14 +36,14 @@ $path=Join-Path $root 'Maintain-Docker.ps1'
 $core=Join-Path $root 'Maintain-Docker.Core.ps1'
 $bytes=[IO.File]::ReadAllBytes($path)
 $before=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
-$expected=if($Restore){'DC49A1898824763D677995CB4FBF8C7221B0DC58FD657EE51E984BC0E707A03C'}else{'AC7879C2B76EF9BE2F33728E73C374EA958393525084523E574B0FBD6A2F8254'}
+$expected=if($Restore){'70CD58D53CC139933A308650703505FBF70C0E25C3B203C6C05394B80DC95187'}else{'DC49A1898824763D677995CB4FBF8C7221B0DC58FD657EE51E984BC0E707A03C'}
 if($before -cne $expected -or
     (Get-FileHash -LiteralPath $core).Hash -cne '16998EA83753825D3E2807DC6A3505F71C7F3FD1373B1B6976232647F6C4A674'){
     throw 'Docker maintenance scripts differ from the reviewed pair.'
 }
 $body=[Text.Encoding]::UTF8.GetString($bytes)
 if($Review){
-    $task=Get-ScheduledTask -TaskPath '\' -TaskName 'Custom - Docker VHDX - Monthly Cleanup & Compaction'
+    $task=Get-ScheduledTask -TaskPath '\HomeLab\Docker\Maintenance\' -TaskName 'CompactVirtualDisk'
     $next=($task|Get-ScheduledTaskInfo).NextRunTime
     if($task.State -ne 'Ready' -or !$task.Settings.Enabled -or !$next -or $next -le (Get-Date).AddMinutes(15) -or
         $task.Actions.Count -ne 1 -or $task.Principal.UserId -ne $env:USERNAME -or
@@ -56,77 +56,79 @@ if($Review){
     if($Restore){return (@{Next=$next.ToString('o')}|ConvertTo-Json -Compress)}
 }
 if($Restore){throw 'Use Review for restore checks.'}
-$checks=@'
-function Get-DockerDesktopInstance($Task) {
-    $exe='C:\Program Files\Docker\Docker\Docker Desktop.exe'
-    if($Task.TaskPath -ne '\' -or $Task.TaskName -ne 'Docker Desktop Autostart' -or
-        $Task.State -ne 'Running' -or $Task.Actions.Count -ne 1 -or
-        $Task.Actions[0].Execute -ne $exe -or $Task.Actions[0].Arguments -or $Task.Actions[0].WorkingDirectory -or
-        $Task.Settings.MultipleInstances -ne 'IgnoreNew' -or $Task.Principal.UserId -ne $env:USERNAME -or
-        $Task.Principal.RunLevel -ne 'Limited' -or $Task.Principal.LogonType -ne 'Interactive'){
-        throw 'Unexpected Docker autostart definition or state.'
-    }
-    $scheduler=New-Object -ComObject Schedule.Service
-    $scheduler.Connect()
-    $instances=$scheduler.GetFolder('\').GetTask($Task.TaskName).GetInstances(0)
-    if($instances.Count -ne 1){throw 'Expected one Docker autostart instance.'}
-    $instance=$instances.Item(1)
-    $hostProcess=Get-Process -Id $instance.EnginePID -ErrorAction Stop
-    $signature=Get-AuthenticodeSignature -LiteralPath $exe
-    if($instance.State -ne 4 -or $instance.CurrentAction -ne $exe -or $hostProcess.Path -ne $exe -or
-        $signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notlike 'CN=Docker Inc, *'){
-        throw 'Docker Desktop host could not be verified.'
-    }
-    "$($instance.InstanceGuid)/$($hostProcess.Id)/$($hostProcess.StartTime.Ticks)"
+# The approved coordinator already verifies Docker Desktop and schedule overlap.
+# Only change task addressing and the HEVC drain check.
+$tasks = @{
+    'Custom - Docker Network - Recovery Watchdog' = '\HomeLab\Docker\Networking\RecoverNetwork'
+    'Docker Shared Network Guard' = '\HomeLab\Docker\Networking\MaintainSharedNetwork'
+    'Shahm Docker Boot Watchdog' = '\HomeLab\Docker\MonitorBoot'
+    'Custom - Media - HEVC Unattended Coordinator' = '\HomeLab\Media\HEVC\CoordinateEncoding'
+    'Custom - Media - HEVC Torrent Cleanup' = '\HomeLab\Media\HEVC\CleanTorrents'
+    'Custom - WUD - Automatic Update Coordinator V19' = '\HomeLab\Docker\WUD\CoordinateAutomaticUpdates'
+    'Custom - WUD - Managed Update Coordinator' = '\HomeLab\Docker\WUD\CoordinateManagedUpdates'
+    'Custom - Nextcloud Originals - External Verified Backup' = '\HomeLab\Services\Nextcloud\BackupOriginals'
+    'Custom - PhotoPrism Backup - External Verified Snapshot' = '\HomeLab\Services\PhotoPrism\BackupSnapshot'
+    'Custom - AWAC - Controller' = '\HomeLab\Applications\AWAC\StartController'
+    'Custom - Ollama - 4B Residency Guard' = '\HomeLab\AI\Ollama\Monitor4BResidency'
+    'Custom - Ollama - Inference Readiness' = '\HomeLab\AI\Ollama\VerifyInferenceReadiness'
+    'Custom - Kuma - Host and Docker Health Collector' = '\HomeLab\Monitoring\Kuma\CollectHealth'
+}
+$body=$body.Replace("-TaskName 'Custom - AWAC - Controller'", "-TaskPath '\HomeLab\Applications\AWAC\' -TaskName 'StartController'")
+foreach($entry in $tasks.GetEnumerator()){
+    $body=$body.Replace("'$($entry.Key)'","'$($entry.Value)'")
+}
+$body=$body.Replace("-TaskPath '\' -TaskName `$name",'-TaskName $name')
+$body=$body -creplace '-TaskName (\$(?:name|Name|n))\b', '-TaskPath (Get-MaintenanceTaskFolder $1) -TaskName ($1.Split(''\'')[-1])'
+$helpers=@'
+function Get-MaintenanceTaskFolder([string]$Name) {
+    if (!$Name.Contains('\')) { return '\' }
+    $Name.Substring(0,$Name.LastIndexOf('\')+1)
 }
 
-function Get-DockerMaintenanceConflicts {
-    $now=Get-Date
-    foreach($name in 'Custom - Media - HEVC Unattended Coordinator','Custom - WUD - Automatic Update Coordinator V19','Custom - WUD - Managed Update Coordinator',
-        'Custom - Media - HEVC Torrent Cleanup','Custom - Nextcloud Originals - External Verified Backup','Custom - PhotoPrism Backup - External Verified Snapshot'){
-        $task=Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction Stop
-        $next=($task|Get-ScheduledTaskInfo -ErrorAction Stop).NextRunTime
-        if($task.State -ne 'Ready' -or !$task.Settings.Enabled -or !$next -or $next -le $now.AddHours(2) -or
-            !$task.Triggers.Count -or ($task.Triggers | Where-Object {
-                $_.CimClass.CimClassName -ne 'MSFT_TaskDailyTrigger' -or $_.DaysInterval -ne 1 -or
-                !$_.Enabled -or $_.EndBoundary -or $_.RandomDelay -or $_.Repetition.Interval
-            })){ $name }
-    }
+function Test-ExternalDrain {
+    (Test-Path -LiteralPath 'D:\Services\HEVC\State\MaintenanceDrain.request.json' -ErrorAction Stop) -or
+        (Test-Path -LiteralPath 'D:\Docker\Automation\Media-HEVC-Worker\maintenance-drain.request.json' -ErrorAction Stop)
 }
 
-function Assert-DockerMaintenanceWindow {
-    $conflicts=@(Get-DockerMaintenanceConflicts)
-    if($conflicts.Count){throw "Maintenance overlap: $($conflicts -join ', ')"}
-}
 '@
-$start=@'
-        Assert-DockerMaintenanceWindow
-        $desktop=Get-ScheduledTask -TaskName 'Docker Desktop Autostart' -TaskPath '\' -ErrorAction Stop
-        $desktopIdentity=Get-DockerDesktopInstance $desktop
-        Log 'Waiting for existing watchdog executions after preventing new launches.'
+$body=$body.Replace("    `$drain='D:\Docker\Automation\Media-HEVC-Worker\maintenance-drain.request.json'",'')
+$body=$body.Replace('Test-Path -LiteralPath $drain','Test-ExternalDrain')
+$body=$body.Replace("Test-Path -LiteralPath 'D:\Docker\Automation\Media-HEVC-Worker\maintenance-drain.request.json'",'Test-ExternalDrain')
+$body=$body.Replace('function Get-DockerDesktopInstance', $helpers.ReplaceLineEndings("`r`n")+"`r`nfunction Get-DockerDesktopInstance")
+$header=@'
+<#
+.SYNOPSIS
+Coordinate Docker disk maintenance and restore the previously running services.
+.DESCRIPTION
+Check competing schedules, pause watchdogs, verify Desktop identity and call the maintenance core.
+.PARAMETER DryRun
+Check the core without pausing watchdogs or compacting storage.
+.EXAMPLE
+.\Maintain-Docker.ps1 -DryRun
+.NOTES
+Name: Maintain-Docker.ps1
+Component: Docker
+Maintainer: HomeLab
+Execution: Elevated PowerShell 7
+Trigger: \HomeLab\Docker\Maintenance\CompactVirtualDisk
+Dependencies: ScheduledTasks, Docker Desktop and Maintain-Docker.Core.ps1
+Permissions: Administrator running as the Docker Desktop user
+Inputs: Task state, maintenance windows, model residency and HEVC drain requests
+Outputs: Maintenance result and recovery status
+Logging: coordination.log
+ExitCodes: 0 on success, nonzero on failed checks, maintenance or recovery
+SideEffects: Live runs interrupt Docker and can compact its virtual disk
+Recovery: Review the coordination log, watchdog state and service health before retrying.
+#>
 '@
-$wait=@'
-                if ($name -eq 'Docker Desktop Autostart') {
-                    if ($null -eq $t -or $t.Count -ne 1 -or $t.Settings.Enabled -ne $false -or
-                        (Get-DockerDesktopInstance $t) -cne $desktopIdentity) {
-                        throw 'Docker autostart was re-enabled or its instance changed.'
-                    }
-                } elseif ($t -and $t.State -in @('Running','Queued')) { $name }
-'@
-$nl=if($body.Contains("`r`n")){"`r`n"}else{"`n"}
-$edits=@(
-    @('function Get-ActiveWatchdogs {', ($checks+$nl+$nl+'function Get-ActiveWatchdogs {')),
-    @("        Log 'Waiting for existing watchdog executions after preventing new launches.'",$start),
-    @('                if ($t -and $t.State -in @(''Running'',''Queued'')) { $name }',$wait),
-    @('        $coreStarted=$true',('        Assert-DockerMaintenanceWindow'+$nl+'        $coreStarted=$true'))
-)
-foreach($edit in $edits){
-    if($body.Split($edit[0]).Count -ne 2){throw 'Unexpected coordinator layout.'}
-    $body=$body.Replace($edit[0],$edit[1].ReplaceLineEndings($nl))
-}
+$body=$header.ReplaceLineEndings("`r`n")+"`r`n"+$body
 $null=[scriptblock]::Create($body)
 if($Candidate){return $body}
-. ([scriptblock]::Create($checks))
+# Load only the inspection functions. Never evaluate the coordinator's main block.
+$start=$body.IndexOf('function Get-MaintenanceTaskFolder')
+$end=$body.IndexOf('function Get-ActiveWatchdogs')
+if($start -lt 0 -or $end -le $start){throw 'Unexpected coordinator layout.'}
+. ([scriptblock]::Create($body.Substring($start,$end-$start)))
 $hostId=Get-DockerDesktopInstance (Get-ScheduledTask -TaskName 'Docker Desktop Autostart' -TaskPath '\')
 if($Review){
     return (@{Next=$next.ToString('o');Candidate=[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body))}|ConvertTo-Json -Compress)

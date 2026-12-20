@@ -1165,8 +1165,8 @@ def review_dns(request, *, tracking=False):
 
 
 VHDX_SCRIPT = discovery.VHDX_LOG.with_name("Maintain-Docker.ps1")
-VHDX_ORIGINAL = "ac7879c2b76ef9be2f33728e73c374ea958393525084523e574b0fbd6a2f8254"
-VHDX_REPAIRED = "dc49a1898824763d677995cb4fbf8c7221b0dc58fd657ee51e984bc0e707a03c"
+VHDX_ORIGINAL = "dc49a1898824763d677995cb4fbf8c7221b0dc58fd657ee51e984bc0e707a03c"
+VHDX_REPAIRED = "70cd58d53cc139933a308650703505fbf70c0e25c3b203c6c05394b80dc95187"
 
 
 def cleanup_coordinator(nodes):
@@ -1202,7 +1202,7 @@ def vhdx_plan(db,restore=False):
             raise ValueError
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):
         raise ValueError("Check the Docker cleanup scripts and task. Repair needs the reviewed versions, a verified Desktop host and an idle cleanup task at least 15 minutes from launch.") from None
-    modes = ("Wait for Desktop exit","Verify Desktop and block overlaps")
+    modes = ("Root task names","Grouped tasks and both HEVC drain paths")
     plan = dict(scope="vhdx",target=target,name="Docker cleanup",action="restore" if restore else "set",
                 key="Maintenance checks",before=modes[int(restore)],after=modes[int(not restore)],nextRun=report["Next"],
                 sha256=before,proposedSha256=after,version=last[0] if last else 0)

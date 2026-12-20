@@ -1248,7 +1248,7 @@ IMPACT = {
     "deploy":"Apply a managed Compose project to Docker Desktop. Changed containers lose transient state. No host mounts, pulls or builds. A published port enables bridge egress. Failed checks attempt rollback. Timeouts require inspection.",
     **dict.fromkeys(("qbittorrent","seerr","jellyfin"),"Extend local use of the current key after checking the same application. The server key stays unchanged."),
     "guard":"Change the Kuma collector to verify managed project ownership, isolation and loopback ports. No containers, networks or schedules change.",
-    "vhdx":"Change only Maintain-Docker.ps1. Future cleanup checks the signed Desktop instance and refuses overlapping jobs. Check HEVC and WUD schedules before maintenance. No task start or schedule change.",
+    "vhdx":"Change only Maintain-Docker.ps1. Use grouped task paths and check both HEVC drain locations. Keep Desktop identity and overlap checks. No task start or schedule change.",
     "winget":"Replaces MaintenanceWorker.ps1 for future Updates runs. Machine updates stay elevated. No schedule change or package installation.",
     "taskage":"Changes the maximum task age in minutes on the next Kuma collector run. Higher limits delay overdue alerts. Task results stay unchanged.",
     "wsl":"Updates .wslconfig for all WSL 2 distributions at next cold start. No restart.",
@@ -1463,7 +1463,7 @@ def remember(adapter, approval):
         view.update(fields(plan,"sha256 proposedSha256 nextRun"))
         view["rollback"] = "History restores the original coordinator file. It cannot undo a maintenance run."
         if plan["action"]=="restore":
-            view["impact"] = "Remove the new overlap checks and restore the previous wait for Desktop exit. No task start or schedule change."
+            view["impact"] = "Restore the previous root task names and legacy HEVC drain path. Grouped tasks will no longer resolve. No task start or schedule change."
     if adapter=="winget":
         view.update(fields(plan,"sha256 proposedSha256 workerFingerprint"))
         view["rollback"] = "Restoring the file cannot undo later package installations."

@@ -72,7 +72,7 @@ $before=$original
 $after=Get-TextHash $candidate
 if($Rollback){$before,$after=$after,$before; $candidate=$body}
 function Assert-WorkerReady {
-    $task=Get-ScheduledTask -TaskName 'SHAHM Maintenance - Updates' -TaskPath '\'
+    $task=Get-ScheduledTask -TaskName 'InstallUpdates' -TaskPath '\HomeLab\System\Maintenance\'
     if($task.State -ne 'Ready' -or $task.Actions.Count -ne 1 -or
         $task.Principal.UserId -ne $env:USERNAME -or $task.Principal.RunLevel -ne 'Highest' -or
         $task.Principal.LogonType -ne 'Interactive' -or $task.Actions[0].Execute -ne "$env:SystemRoot\System32\wscript.exe" -or

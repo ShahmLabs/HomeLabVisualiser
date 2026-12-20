@@ -1307,14 +1307,14 @@ def winget_apply(db,request):
 
 
 TASK_AGE_LIMITS = {
-    87: ("Custom - Nextcloud Originals - External Verified Backup",(1440,2160,2880,4320,5760)),
-    88: ("Custom - PhotoPrism Backup - External Verified Snapshot",(1440,2160,2880,4320,5760)),
-    89: ("Custom - Docker VHDX - Monthly Cleanup & Compaction",(44640,46080,50400,57600,66000)),
-    90: ("Custom - Docker Network - Recovery Watchdog",(15,30,60,120,180)),
-    93: ("Custom - Docker Network - Recovery Watchdog",(15,30,60,120,180)),
-    94: ("Custom - Docker VHDX - Monthly Cleanup & Compaction",(44640,46080,50400,57600,66000)),
-    96: ("Custom - WUD - Scheduled Scan Staleness",(20,30,60,120,180,360,720,1440)),
-    97: ("Custom - Nextcloud Monitor - Lifecycle & Maintenance",(720,1440,2160,2880,4320)),
+    87: (r"\HomeLab\Services\Nextcloud\BackupOriginals",(1440,2160,2880,4320,5760)),
+    88: (r"\HomeLab\Services\PhotoPrism\BackupSnapshot",(1440,2160,2880,4320,5760)),
+    89: (r"\HomeLab\Docker\Maintenance\CompactVirtualDisk",(44640,46080,50400,57600,66000)),
+    90: (r"\HomeLab\Docker\Networking\RecoverNetwork",(15,30,60,120,180)),
+    93: (r"\HomeLab\Docker\Networking\RecoverNetwork",(15,30,60,120,180)),
+    94: (r"\HomeLab\Docker\Maintenance\CompactVirtualDisk",(44640,46080,50400,57600,66000)),
+    96: (r"\HomeLab\Docker\WUD\VerifyScanFreshness",(20,30,60,120,180,360,720,1440)),
+    97: (r"\HomeLab\Services\Nextcloud\MaintainLifecycle",(720,1440,2160,2880,4320)),
 }
 COLLECTOR_SHA256 = "7cc7db2d868f3ebe9958dc42eec84b880d6e4812b8497cb789e1cea31431a8f1"
 

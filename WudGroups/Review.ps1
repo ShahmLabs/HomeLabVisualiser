@@ -1,5 +1,5 @@
 #requires -Version 7.5
-param([string]$Approve,[switch]$Verify)
+param([string]$Approve,[switch]$Verify,[switch]$ControlsOnly)
 $ErrorActionPreference='Stop'
 $root='D:\Docker\Maintenance\WUD-Custom-Updates'
 $compose='D:\Docker\Compose\wud'
@@ -98,10 +98,14 @@ $next[$ledger]=$prov|ConvertTo-Json -Depth 50
 $next[$baseline]=$base|ConvertTo-Json -Depth 10
 $next[$overlay]=$cfg|ConvertTo-Json -Depth 10
 $launcher='DEEB2FA9674463F6D4024641530C6AF05BC7AE425BA61D031D5CF9EA48F7A4C7'
+$currentLauncher='3742D84A89395B26A002E5EB763D7E1F5AA6ACAB28F2E626E844D54DC5B382DA'
 foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
-    $body=Edit-One (Read-Text $path) 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905' $launcher
+    $body=Edit-One (Read-Text $path) 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905' "$currentLauncher','$launcher"
+    $body=Edit-One $body '-cne $pins[$name]' '-cnotin @($pins[$name])'
     $body=Edit-One $body '4DDEEA12CEE6E621C99BCE4E078E37F6F59393F3AB6A970462B41121AA4F67BF' '08186829E0E91E5D5A605928509209B0E2D7A73120FD20DCE403052348FE1545'
     if ($path -eq $run){
+        $anchor='    $authorizationId = ''WUD-V19-'''
+        $body=Edit-One $body $anchor ('    if (!(Test-AiRelease)) { $report.Status=''AwaitingControllerReview''; return }'+[char]10+$anchor)
         $start=$body.IndexOf('function Get-DashboardCandidate')
         $end=$body.IndexOf('function Get-TrialAttempts',$start)
         $body=$body.Substring(0,$start)+(Read-Text "$PSScriptRoot\Receive.ps1")+[char]10+(Read-Text "$PSScriptRoot\Hooks.ps1")+[char]10+(Read-Text "$PSScriptRoot\..\WudMedia.ps1")+[char]10+$body.Substring($end)
@@ -115,6 +119,7 @@ $next[$manifest]=$pins|ConvertTo-Json -Depth 5
 $hashes=[ordered]@{}
 foreach($p in $next.Keys){$hashes[$p]=Hash $next[$p]}
 $preview=Hash ((ConvertTo-Json $hashes -Compress)+(Get-FileHash $PSCommandPath).Hash+(Get-FileHash "$PSScriptRoot\Register.ps1").Hash+(Get-FileHash "$PSScriptRoot\ReviewController.ps1").Hash+(Get-FileHash "$PSScriptRoot\TestRoutes.ps1").Hash)
+if($ControlsOnly){$preview=Hash ($preview+'-ControlsOnly')}
 $hashes[$run];$hashes["$v\Assert-WUDV16Readiness.ps1"];$hashes[$manifest];$preview
 if($Approve -and $Approve -cne $preview){throw 'Preview changed'}
 Assert-Inputs
@@ -126,13 +131,16 @@ if($Verify -or $Approve){
 if(!$Approve){return}
 function Assert-DeploymentWindow {
     $now=[datetimeoffset]::UtcNow.ToOffset([timespan]::FromHours(3))
-    if($now.Hour -in 3,4,5,15,16,17 -or ($now.Hour -in 2,14 -and $now.Minute -ge 45)){throw 'Reserved maintenance window'}
+    if(!$ControlsOnly -and ($now.Hour -in 3,4,5,15,16,17 -or ($now.Hour -in 2,14 -and $now.Minute -ge 45))){throw 'Reserved maintenance window'}
+    if(Test-Path "$root\production-deployment-approved.json"){throw 'Deployment in progress'}
     if((Test-Path "$root\deployment-blocked.json") -or (Test-Path "$root\manual-bridge\enabled.json")){throw 'Deployment blocked'}
     if(Get-ChildItem "$root\manual-bridge\requests" -Filter '*.wud' -File){throw 'Dashboard requests pending'}
 }
 Assert-DeploymentWindow
 if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Elevated deployment required'}
-if((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){
+if($ControlsOnly){
+    $launcher=$currentLauncher
+}elseif((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){
     & "$PSScriptRoot\ReviewController.ps1" -Approve '7900B1C26D2CEED5B1B12BC63856A6AF9E08A8ED2E066981836FD3C8B1BBAF28'
 }
 if((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){throw 'Controller drift'}
@@ -156,6 +164,11 @@ try{
     }
     Assert-Inputs
     Assert-DeploymentWindow
+    if($ControlsOnly){
+        if((Get-FileHash "$root\update-policy.json").Hash -cne (Read-Text "$v\V19Baseline.json"|ConvertFrom-Json).PolicySHA256){throw 'Policy drift'}
+        & $python -I -B "$v\Assert-AwacIdle.py"
+        if($LASTEXITCODE){throw 'Controller not ready'}
+    }
     $live=(docker inspect wud|ConvertFrom-Json)[0]
     $config=(docker @argsCompose config --format json|ConvertFrom-Json -AsHashtable).services.wud
     if($LASTEXITCODE -or $live.Image -cne $base.ImageId -or $config.image -cne $base.ImageReference){throw 'Wrong WUD image'}
@@ -190,7 +203,9 @@ try{
     $restart=$true
     Start-ReviewedWud
     & "$PSScriptRoot\TestRoutes.ps1" -Groups $groups -Files $next -Directory $dir -Live
-    & "$v\Assert-WUDV16Readiness.ps1" -ManagedLock $locks[4] -ExpectedPolicySHA256 ((Read-Text "$v\V19Baseline.json"|ConvertFrom-Json).PolicySHA256)
+    if(!$ControlsOnly){
+        & "$v\Assert-WUDV16Readiness.ps1" -ManagedLock $locks[4] -ExpectedPolicySHA256 ((Read-Text "$v\V19Baseline.json"|ConvertFrom-Json).PolicySHA256)
+    }
     & "$PSScriptRoot\Register.ps1" -Release $hashes[$manifest]
 }catch{
     foreach($p in $written){

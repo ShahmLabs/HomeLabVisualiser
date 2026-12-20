@@ -1,4 +1,7 @@
 # Included in the pinned runner. Resolve the policy channel again for each signed click.
+function Test-AiRelease {
+    (Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -ceq 'DEEB2FA9674463F6D4024641530C6AF05BC7AE425BA61D031D5CF9EA48F7A4C7'
+}
 function Get-DashboardCandidate($repos) {
     $bridge = Join-Path $maintenance 'manual-bridge'
     $worker = [IO.File]::ReadAllText("$bridge\Invoke-ManagedRequest.ps1")
@@ -7,6 +10,7 @@ function Get-DashboardCandidate($repos) {
     $key = [Convert]::FromHexString((Get-Content "$bridge\key\secret" -Raw).Trim())
     $claim = "$bridge\claims\$DashboardId.wud"
     $r = Read-Request (Get-Content -LiteralPath $claim -Raw | ConvertFrom-Json -AsHashtable) $key $DashboardId
+    if ($r.container -in 'ollama','ollama-cpu','open-webui' -and !(Test-AiRelease)) {throw 'AI updates staged pending controller review'}
     $live = Get-ContainerInfo $r.container
     if ($live.Id -cne $r.containerId -or $live.State.Health.Status -cne 'healthy') { throw 'Container changed or unhealthy' }
     $repo = $repos[$r.container]

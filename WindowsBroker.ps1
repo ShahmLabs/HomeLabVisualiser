@@ -120,10 +120,11 @@ function Get-JellyfinDelay {
       delay='Next boot'; publisher='Jellyfin 12.4.0'; path=$app.Application}
 }
 function Get-WudSchedule {
-    $title = 'Custom - WUD - Automatic Update Coordinator V19'
+    $folder = '\HomeLab\Docker\WUD'
+    $title = 'CoordinateAutomaticUpdates'
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
-    $root = $scheduler.GetFolder('\')
+    $root = $scheduler.GetFolder($folder)
     $task = $root.GetTask($title)
     $acl = $task.GetSecurityDescriptor(7)
     if (!$acl) { throw 'Missing WUD permissions.' }
@@ -151,13 +152,12 @@ function Get-WudSchedule {
     $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($encoding.GetBytes($normalized)))
     $runner = 'D:\Docker\Maintenance\WUD-Custom-Updates\V19-Automatic\Invoke-WUDV19Automatic.ps1'
     $runnerHash = (Get-FileHash -LiteralPath $runner).Hash
-    if ($digest -cne '59296F1E2BAE2266A9BB12787B8C84F4D4FC96F74D2E5C76651F35BE02364B02' -or
-        $task.Path -cne ('\'+$title) -or ([xml]$xml).Task.Principals.Principal.UserId -cne $identity.User.Value -or
-        $runnerHash -cnotin @('B3EF06E5AE2FFBAC73B15E1CAF92CA7589E1CE9ED49DEE71530FF66700B44B27',
-            '3154ABC86DB4A9638D608FF8FAF7AFFD7217574B10B74AE48A2C3F6CD3327774',
-            '2C560A55E27D69B62D61F0AE2139A1F1714106328E9028778A88A01B1A370E9A',
-            '3B69DCB6C06B0B16CD26B39488C407BA8078150A032362DB567C36CD37615E1A',
-            '1CECE9FA23DA6124BDBAD2CAD1706061DAF15FEB0B4B401ED347A5A9238B7D76')) {
+    # The grouped registration can retain its original ACL text until the first approved update.
+    # Both digests bind the same principal, action, settings, description and two daily triggers.
+    if ($digest -cnotin @('E6E98B82DA6BD7FF8ECFCB43AF4EDB918D61B143F713DF8AF3ACEDAF1F5A17BF',
+                           'CAF97E74646A3976F3F8B87BFC61B3778EAB8D5FD3E67FE0E60D8B68DCF78B98') -or
+        $task.Path -cne ($folder+'\'+$title) -or ([xml]$xml).Task.Principals.Principal.UserId -cne $identity.User.Value -or
+        $runnerHash -cne 'FE25905D65102DEE1A3FB7D393E9E27EE17B9B3A44A82EBAD4D5D3DD3B5CB4F6') {
         throw 'Unrecognized WUD schedule or runner.'
     }
     $times = $shifted ? $late : $early
@@ -170,10 +170,7 @@ function Get-WudSchedule {
     } | Sort-Object)[0]
     $idle = $clear -and $task.State -eq 3 -and !$task.GetInstances(0).Count
     @{key='wudLater'; title='WUD automatic updates'; name=$title; binding=$binding; enabled=$shifted
-      requiresGuard=($runnerHash -ceq '1CECE9FA23DA6124BDBAD2CAD1706061DAF15FEB0B4B401ED347A5A9238B7D76')
-      requiresRpPolicy=($runnerHash -ceq '3B69DCB6C06B0B16CD26B39488C407BA8078150A032362DB567C36CD37615E1A')
-      requiresRelayProbe=($runnerHash -ceq '2C560A55E27D69B62D61F0AE2139A1F1714106328E9028778A88A01B1A370E9A')
-      requiresRunner27=($runnerHash -ceq '3154ABC86DB4A9638D608FF8FAF7AFFD7217574B10B74AE48A2C3F6CD3327774')
+      requiresGuard=$true
       idle=$idle; state=($idle ? 'Ready' : 'Busy or near trigger'); delay=($times -join ' / ')
       publisher='WUD V19'; path=$runner; nextMatches=($task.NextRunTime -eq $next)
       task=@{root=$root;xml=$xml;candidate=$candidate;acl=$acl}}
@@ -182,15 +179,16 @@ function Get-StartupSetting([string]$Key) {
     if ($Key -ceq 'wudLater') { return Get-WudSchedule }
     if ($Key -ceq 'jellyfinDelay') { return Get-JellyfinDelay }
     $rule = $startupTasks[$Key]
-    $name = 'Custom - Startup - ' + $rule.title
+    $folder = $Key -ceq 'steam' ? '\' : '\HomeLab\System\Startup'
+    $name = $Key -ceq 'steam' ? 'Custom - Startup - Steam' : 'StartJetBrainsToolbox'
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
-    $task = $scheduler.GetFolder('\').GetTask($name)
+    $task = $scheduler.GetFolder($folder).GetTask($name)
     $definition = $task.Definition
     $xml = [xml]$task.Xml
     $trigger = $definition.Triggers.Item(1)
     $action = $definition.Actions.Item(1)
-    if ($task.Path -cne ('\' + $name) -or $xml.Task.version -ne '1.3' -or
+    if ($task.Path -cne ($folder.TrimEnd('\') + '\' + $name) -or $xml.Task.version -ne '1.3' -or
         $xml.Task.Principals.Principal.UserId -ne $identity.User.Value -or
         $definition.Principal.RunLevel -ne 0 -or $definition.Principal.LogonType -ne 3 -or
         $definition.Settings.Hidden -or $definition.Settings.StartWhenAvailable -or
@@ -249,7 +247,7 @@ if ($Startup) {
         $pipe.Connect(150)
         $pipe.Write($encoding.GetBytes('startup-status'))
         $reply = Read-BrokerMessage $pipe 1500
-        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin(?:\+everything(?:\+search(?:\+runner27(?:\+probe(?:\+rp)?)?)?)?)?)?)?\|(\d{10})\|(single|session)$') {
+        if ($reply -cmatch '^Ready\+delay(?:\+wud(?:\+jellyfin(?:\+everything(?:\+search(?:\+runner27(?:\+probe(?:\+rp(?:\+guard(?:\+grouped)?)?)?)?)?)?)?)?)?\|(\d{10})\|(single|session)$') {
             $expires = [long]$Matches[1]
             $mode = $Matches[2]
             $online = $expires -gt [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -257,8 +255,8 @@ if ($Startup) {
         $pipe.Write($encoding.GetBytes('ack'))
     } catch { $online = $false } finally { $pipe.Dispose() }
     $wud = $rows | Where-Object { $_.key -ceq 'wudLater' -and !$_.unavailable }
-    @{rows=@($rows); broker=$online; serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
-      wudBroker=($online -and $wud -and $reply.StartsWith('Ready+delay+wud') -and (!$wud.requiresRunner27 -or $reply.Contains('+runner27')) -and (!$wud.requiresRelayProbe -or $reply.Contains('+runner27+probe')) -and (!$wud.requiresGuard -or $reply.Contains('+runner27+probe+rp+guard|')) -and (!$wud.requiresRpPolicy -or $reply.Contains('+runner27+probe+rp')))
+    @{rows=@($rows); broker=($online -and $reply.Contains('+grouped|')); serviceBroker=($online -and ($expires -or $reply -ceq 'Ready+delay'))
+      wudBroker=($online -and $wud -and $reply.Contains('+runner27+probe+rp+guard+grouped|'))
       jellyfinBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin'))
       everythingBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything'))
       searchBroker=($online -and $reply.StartsWith('Ready+delay+wud+jellyfin+everything+search')); sessionExpires=$expires; sessionMode=$mode} | ConvertTo-Json -Depth 4 -Compress
@@ -389,14 +387,19 @@ function Get-MaintenanceSchedules {
     $scheduler = New-Object -ComObject Schedule.Service
     $scheduler.Connect()
     $root = $scheduler.GetFolder('\')
-    $tasks = @('AWAC - WhisperSubs Kuma Maintenance','AWAC - Controller Recovery Watchdog',
-               'AWAC - Memory Observer','Dynamic Island - AWAC ReadOnly Status','WUD - Scan Staleness Monitor',
-               'WhisperSubs - Translation Progress','WhisperSubs - AI Subtitle Quality Review')
-    $rows = foreach ($title in $tasks) {
-        $taskName = 'Custom - ' + $title
+    $tasks = @(
+        '\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring'
+        '\HomeLab\Applications\AWAC\RecoverController'
+        '\HomeLab\Applications\AWAC\ObserveMemory'
+        '\HomeLab\Applications\DynamicIslandStatus\PublishAWACStatus'
+        '\HomeLab\Docker\WUD\MonitorScanAge'
+        '\HomeLab\Media\WhisperSubs\ReportTranslationProgress'
+        '\HomeLab\Media\WhisperSubs\ReviewSubtitleQuality'
+    )
+    $rows = foreach ($taskName in $tasks) {
         try {
             $task = $root.GetTask($taskName)
-            if ($task.Path -cne ('\' + $taskName)) { continue }
+            if ($task.Path -cne $taskName) { continue }
             $triggers = $task.Definition.Triggers
             $item = @{
                 name=$task.Path
@@ -477,7 +480,7 @@ function Invoke-MachinePreference([string]$Body) {
     if (Test-Expired) { return 'Stale' }
     if ($Body -ceq 'end-session') { $limit.Cancel(); return 'Ended' }
     if ($Body -ceq 'status') { return 'Ready' }
-    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin+everything+search+runner27+probe+rp+guard|$expires|$mode" }
+    if ($Body -ceq 'startup-status') { return "Ready+delay+wud+jellyfin+everything+search+runner27+probe+rp+guard+grouped|$expires|$mode" }
     if ($Body -ceq 'schedules') {
         if ($SingleAction) { return 'Rejected' }
         return Get-MaintenanceSchedules

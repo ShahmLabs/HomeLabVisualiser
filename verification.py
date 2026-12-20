@@ -2308,7 +2308,7 @@ def ffmpeg_policy(task):
             if not link.is_symlink() or not target.is_relative_to(root/"Microsoft/WinGet/Packages"/folder) or target.name!=name:
                 return "Review",name+" does not link to Gyan"
         worker = root/"ShahmMaintenance/MaintenanceWorker.ps1"
-        if network.read_config(worker)[1]!="a5b9244bb5855ba765552d62475cc1267aa8a018adc5760da1eb7383baff5042":
+        if network.read_config(worker)[1]!="72e0a0ee8af02c6e7834631991326471a431e1507c312269530b820d7dd43bf6":
             return "Unknown","Maintenance worker changed. Recheck its user upgrade path."
         pins = subprocess.check_output([root/"Microsoft/WindowsApps/winget.exe","pin","list","--disable-interactivity"],
             timeout=8,stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW).decode("utf-8","replace")

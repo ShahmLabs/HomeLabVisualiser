@@ -26,7 +26,7 @@ import sys
 from network import read_config
 
 sys.path.insert(0, str(Path(__file__).with_name("PyYAML.zip")))
-ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/private-dns"), Path("D:/Docker/rustdesk"))
+ROOTS = (Path("D:/Docker/Compose"), Path("D:/Docker/PrivateDNS"), Path("D:/Docker/rustdesk"))
 OVERRIDES = (Path("D:/Docker/Maintenance/WUD-Custom-Updates"),
              Path("D:/Docker/Maintenance/Container-Renames/overrides"))
 KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")

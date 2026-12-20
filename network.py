@@ -33,7 +33,7 @@ import time
 
 from probe import run
 
-COREFILE = Path("D:/Docker/private-dns/Corefile")
+COREFILE = Path("D:/Docker/PrivateDNS/Corefile")
 PROXY_DATA = Path("D:/Docker/Volumes/nginx-proxy-manager/data")
 HOSTNAME = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
 

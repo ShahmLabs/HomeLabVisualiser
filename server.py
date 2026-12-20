@@ -197,7 +197,10 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
                     db.execute("INSERT INTO events(observed,source,uid,name,change) VALUES(?,?,?,?,?)",
                                (current["observed"], source, uid, (after or before)["name"], change))
             network.edge_evidence(source,current)
-            db.execute("REPLACE INTO snapshot VALUES(?,?)", (source, json.dumps(current)))
+            db.execute("""INSERT INTO snapshot VALUES(?,?)
+                          ON CONFLICT(source) DO UPDATE SET body=excluded.body
+                          WHERE snapshot.body<>excluded.body""",
+                       (source, json.dumps(current, separators=(",", ":"))))
         sources[source] = current
     with db:
         db.execute("BEGIN IMMEDIATE")

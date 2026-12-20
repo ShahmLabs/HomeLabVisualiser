@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Review WUD service groups and deploy a verified revision.
+.NOTES
+Name: Review.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual review
+Trigger: Developer
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: Approve, Verify, ControlsOnly, policies and deployment files
+Outputs: Preview digest, verification results or deployment backup
+Logging: Standard output and errors
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Approved changes may restart WUD and alter scheduled actions.
+Recovery: Use the matching release backup and verify the prior package.
+#>
 #requires -Version 7.5
 param([string]$Approve,[switch]$Verify,[switch]$ControlsOnly)
 $ErrorActionPreference='Stop'
@@ -10,7 +28,7 @@ $runtime="$v\RuntimePins.json"
 $overlay="$root\wud.managed.json"
 $baseline="$compose\deployment-integrity-approved.json"
 $ledger="$root\local-image-provenance.json"
-$task='Custom - WUD - Dashboard Requests'
+$task='ProcessDashboardRequests'
 function Hash([string]$body) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($body))) }
 function Read-Text($path) { [IO.File]::ReadAllText($path) }
 function Edit-One($source,$target,$replacement) {
@@ -27,7 +45,7 @@ $pins=Read-Text $manifest | ConvertFrom-Json -AsHashtable
 foreach($file in $pins.Keys){ $expected["$v\$file"]=$pins[$file] }
 function Assert-Inputs {
     foreach($file in $expected.Keys){ if ((Get-FileHash $file).Hash -cne $expected[$file]) {throw "Changed $file"} }
-    if ((Get-ScheduledTask -TaskName $task).State -notin 'Ready','Running') {throw 'Worker unavailable'}
+    if ((Get-ScheduledTask -TaskName $task -TaskPath '\HomeLab\Docker\WUD\').State -notin 'Ready','Running') {throw 'Worker unavailable'}
 }
 Assert-Inputs
 $next=[ordered]@{}
@@ -97,7 +115,7 @@ $next[$runtime]=$rt|ConvertTo-Json -Depth 10
 $next[$ledger]=$prov|ConvertTo-Json -Depth 50
 $next[$baseline]=$base|ConvertTo-Json -Depth 10
 $next[$overlay]=$cfg|ConvertTo-Json -Depth 10
-$launcher='DEEB2FA9674463F6D4024641530C6AF05BC7AE425BA61D031D5CF9EA48F7A4C7'
+$launcher='D0B1FF9479028543834B241555A826886E0131CBF15A26F30B53DA427892F3C6'
 $currentLauncher='3742D84A89395B26A002E5EB763D7E1F5AA6ACAB28F2E626E844D54DC5B382DA'
 foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
     $body=Edit-One (Read-Text $path) 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905' "$currentLauncher','$launcher"
@@ -124,7 +142,7 @@ $hashes[$run];$hashes["$v\Assert-WUDV16Readiness.ps1"];$hashes[$manifest];$previ
 if($Approve -and $Approve -cne $preview){throw 'Preview changed'}
 Assert-Inputs
 if($Verify -or $Approve){
-    $audit=& 'C:\Program Files\AWAC\.venv\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit
+    $audit=& 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit
     if($LASTEXITCODE -or ($audit -join [char]10) -cne $next["$v\Services.json"].Trim()){throw 'Service audit drift'}
     & "$PSScriptRoot\TestRoutes.ps1" -Groups $groups -Files $next -Directory $dir
 }
@@ -140,10 +158,10 @@ Assert-DeploymentWindow
 if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Elevated deployment required'}
 if($ControlsOnly){
     $launcher=$currentLauncher
-}elseif((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){
+}elseif((Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -cne $launcher){
     & "$PSScriptRoot\ReviewController.ps1" -Approve '9CB16CB092F14555CDEF10EC7A1E633587C03B27AA2EC54A2193967882EC397E'
 }
-if((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){throw 'Controller drift'}
+if((Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -cne $launcher){throw 'Controller drift'}
 $argsCompose=@('compose','-p','wud','--project-directory',$compose)
 foreach($file in $base.Files){$argsCompose+=@('-f',$file)}
 function Start-ReviewedWud {
@@ -157,7 +175,7 @@ $locks=[Collections.Generic.List[IO.FileStream]]::new()
 $written=@()
 $restart=$false
 $window=0
-$python='C:\Program Files\AWAC\.venv\Scripts\python.exe'
+$python='C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe'
 try{
     foreach($f in @("$root\v19-automatic-runner.lock","$compose\State\Registry-Recovery\recovery.lock","$root\manual-bridge\worker.lock","$root\coordinator.lock","$root\managed-update.lock")){
         $locks.Add([IO.File]::Open($f,'OpenOrCreate','ReadWrite','None'))

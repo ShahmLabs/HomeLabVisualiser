@@ -1,4 +1,22 @@
 # Embedded in the pinned V19 runner. Reuse its transaction locks, private stage and scan.
+<#
+.SYNOPSIS
+Process eligible media updates under the V19 transaction locks.
+.NOTES
+Name: WudMedia.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Called by the V19 runner
+Trigger: V19 dispatcher
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: V19 policy, registry scan, signed request and lock state
+Outputs: Per-service status in the V19 report
+Logging: V19 report and worker output
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Can deploy an approved image and open a service maintenance window.
+Recovery: Inspect the receipt and use the verified recovery image and data.
+#>
 function Invoke-MediaUpdates {
     $targets = [ordered]@{
         'local-prowlarr' = 'lscr.io/linuxserver/prowlarr'
@@ -102,7 +120,7 @@ $safeTargets=@{
                 & "$PSScriptRoot\Assert-WUDV16Readiness.ps1" -ManagedLock $guard -ExpectedPolicySHA256 $policyHash
                 # AWAC takes the same lock inside its authenticated mode and update commands.
                 if ($name -ceq 'ollama') { $guard.Dispose() }
-                $python = 'C:\Program Files\AWAC\.venv\Scripts\python.exe'
+                $python = 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe'
                 & $python -I -B "$PSScriptRoot\Manual.py" $name $identity $row[0].Source $row[0].RemoteDigest $DashboardId
                 if ($LASTEXITCODE) { throw "Manual update withheld or rolled back for $name" }
                 $report.Media[$name]=$expectedImage

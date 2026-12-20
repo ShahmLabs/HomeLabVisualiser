@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Claim fresh WUD dashboard requests and record their outcomes.
+.NOTES
+Name: Poll.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Scheduled
+Trigger: ProcessDashboardRequests
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: Request files and V19 runner
+Outputs: Claimed files and dashboard replies
+Logging: V19 report and worker output
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Moves requests and may start an approved deployment.
+Recovery: Check the V19 report and receipt before resubmitting.
+#>
 #requires -Version 7.5
 $ErrorActionPreference = 'Stop'
 $bridge = Join-Path (Split-Path $PSScriptRoot) 'manual-bridge'

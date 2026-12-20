@@ -1,10 +1,28 @@
+<#
+.SYNOPSIS
+Review AWAC controller changes for WUD coordination.
+.NOTES
+Name: ReviewController.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual review
+Trigger: Developer
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: Approve, controller files, collector and watchdog
+Outputs: Review digest or verified controller changes
+Logging: Standard output and errors
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Approval can stop and restart the controller.
+Recovery: Use the recorded backup and confirm controller and watchdog state.
+#>
 #requires -Version 7.5
 param([string]$Approve)
 $ErrorActionPreference='Stop'
-$awac='C:\Program Files\AWAC'
+$awac='C:\Program Files\HomeLab\AWAC\Controller'
 $wud='D:\Docker\Maintenance\WUD-Custom-Updates'
-$controller='Custom - AWAC - Controller'
-$watchdog='Custom - AWAC - Controller Recovery Watchdog'
+$controller='StartController'
+$watchdog='RecoverController'
 $launcher="$awac\Start-AWACController.ps1"
 $gate="$awac\state\boot_gate_resilient.py"
 $collector='D:\Docker\Maintenance\Kuma-Collectors\Collect-KumaHealth.ps1'
@@ -31,7 +49,7 @@ Hash $next
 $digest
 if(!$Approve){return}
 if($Approve -cne $digest){throw 'Approval drift'}
-$python="$awac\.venv\Scripts\python.exe"
+$python="C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe"
 function Send-Mode($mode){
     & $python -I -B -c @"
 import sys
@@ -62,10 +80,10 @@ sys.exit(1)
     if($LASTEXITCODE){throw "AWAC readiness timeout in $mode"}
 }
 function Stop-IdleController {
-    Stop-ScheduledTask -TaskName $controller
+    Stop-ScheduledTask -TaskName $controller -TaskPath '\HomeLab\Applications\AWAC\'
     for($i=0;$i -lt 30;$i++){
         Start-Sleep 1
-        if((Get-ScheduledTask -TaskName $controller).State -eq 'Ready'){
+        if((Get-ScheduledTask -TaskName $controller -TaskPath '\HomeLab\Applications\AWAC\').State -eq 'Ready'){
             try{$lock=[IO.File]::Open("$awac\state\boot.lock",'Open','ReadWrite','None');$lock.Dispose();return}catch [IO.IOException]{}
         }
     }
@@ -76,13 +94,13 @@ $paused=$false
 $maintenance=$false
 $backup="$awac\state\wud-monitor-$digest-$(Get-Date -Format yyyyMMdd-HHmmss)"
 try{
-    if((Get-ScheduledTask -TaskName $controller).State -ne 'Running' -or (Get-ScheduledTask -TaskName $watchdog).State -notin 'Ready','Disabled'){throw 'AWAC task busy'}
+    if((Get-ScheduledTask -TaskName $controller -TaskPath '\HomeLab\Applications\AWAC\').State -ne 'Running' -or (Get-ScheduledTask -TaskName $watchdog -TaskPath '\HomeLab\Applications\AWAC\').State -notin 'Ready','Disabled'){throw 'AWAC task busy'}
     & $python -I -B "$wud\V19-Automatic\Assert-AwacIdle.py"
     if($LASTEXITCODE -or (Test-Path "$wud\deployment-blocked.json")){throw 'Maintenance blocked'}
     New-Item -ItemType Directory $backup | Out-Null
     Copy-Item $gate,$launcher -Destination $backup
-    if((Get-ScheduledTask -TaskName $watchdog).State -eq 'Ready'){
-        Disable-ScheduledTask -TaskName $watchdog|Out-Null
+    if((Get-ScheduledTask -TaskName $watchdog -TaskPath '\HomeLab\Applications\AWAC\').State -eq 'Ready'){
+        Disable-ScheduledTask -TaskName $watchdog -TaskPath '\HomeLab\Applications\AWAC\'|Out-Null
         $paused=$true
     }
     Send-Mode maintenance
@@ -94,15 +112,15 @@ try{
         [IO.File]::WriteAllText($gate,$after)
         [IO.File]::WriteAllText($launcher,$next)
         if((Get-FileHash $gate).Hash -cne (Hash $after) -or (Get-FileHash $launcher).Hash -cne (Hash $next)){throw 'Controller write failed'}
-        Start-ScheduledTask -TaskName $controller
+        Start-ScheduledTask -TaskName $controller -TaskPath '\HomeLab\Applications\AWAC\'
         Wait-Mode maintenance
         $log=Get-ChildItem "$awac\state" -Filter 'controller-run-*.log'|Sort-Object LastWriteTime -Descending|Select-Object -First 1
         if(!(Select-String -Path $log.FullName -SimpleMatch "Reviewed verified; SHA256=$monitor" -Quiet)){throw 'Collector review failed'}
     }catch{
-        if((Get-ScheduledTask -TaskName $controller).State -eq 'Running'){Stop-IdleController}
+        if((Get-ScheduledTask -TaskName $controller -TaskPath '\HomeLab\Applications\AWAC\').State -eq 'Running'){Stop-IdleController}
         Copy-Item "$backup\boot_gate_resilient.py" $gate -Force
         Copy-Item "$backup\Start-AWACController.ps1" $launcher -Force
-        Start-ScheduledTask -TaskName $controller
+        Start-ScheduledTask -TaskName $controller -TaskPath '\HomeLab\Applications\AWAC\'
         Wait-Mode maintenance
         throw
     }
@@ -111,6 +129,6 @@ try{
         if($maintenance){Send-Mode normal;Wait-Mode normal;Write-Host 'AWAC normal'}
     }finally{
         $runner.Dispose()
-        if($paused){Enable-ScheduledTask -TaskName $watchdog|Out-Null}
+        if($paused){Enable-ScheduledTask -TaskName $watchdog -TaskPath '\HomeLab\Applications\AWAC\'|Out-Null}
     }
 }

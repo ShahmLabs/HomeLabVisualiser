@@ -1,10 +1,28 @@
+<#
+.SYNOPSIS
+Insert bounded Kuma maintenance into the staged dispatcher.
+.NOTES
+Name: Hooks.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Called by the V19 runner
+Trigger: V19 dispatcher
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: Dispatcher source and exact replacement anchors
+Outputs: Rewritten dispatcher source
+Logging: Standard output and errors
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Changes the staged text in memory.
+Recovery: Discard the stage and check the original anchors.
+#>
 function Add-WindowHooks($source) {
     $before = @'
  if ($Container -eq 'open-webui' -and !(Test-Path "$PSScriptRoot\media-kuma.json")) {
     Copy-Item (Join-Path $root 'kuma-verification-policy.json') "$PSScriptRoot\media-kuma.json"
  }
  function Set-Window([int]$id) {
-    $answer = & 'C:\Program Files\AWAC\.venv\Scripts\python.exe' -I -B "$PSScriptRoot\Window.py" $Container $id
+    $answer = & 'C:\Program Files\HomeLab\AWAC\Runtime\Scripts\python.exe' -I -B "$PSScriptRoot\Window.py" $Container $id
     if ($LASTEXITCODE) {throw 'Kuma maintenance operation failed'}
     if (!$id -and $answer -notmatch '^[1-9][0-9]*$') {throw 'Missing maintenance ID'}
     return [int]$answer

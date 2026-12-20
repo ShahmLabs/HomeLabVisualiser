@@ -1,4 +1,19 @@
-"""Bounded Kuma maintenance for the one service about to stop."""
+"""Bounded Kuma maintenance for the one service about to stop.
+
+Name: Window.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Called by the V19 runner
+Trigger: V19 dispatcher
+Dependencies: Python 3 and the local dispatcher
+Permissions: Deployment account with access to the protected service files
+Inputs: Service name, window ID and policy
+Outputs: Kuma maintenance result
+Logging: V19 report and worker output
+ExitCodes: Zero on success. Failures raise an exception or return a nonzero status.
+SideEffects: Creates or closes a scoped maintenance window.
+Recovery: Verify the recorded window ID and expiry in Kuma.
+"""
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -6,7 +21,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-root = Path(r'C:\Program Files\AWAC')
+root = Path(r'C:\Program Files\HomeLab\AWAC\Controller')
 sys.path.insert(0, str(root))
 from monitoring_production import read_protected
 

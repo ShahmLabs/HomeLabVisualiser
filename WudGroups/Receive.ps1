@@ -1,6 +1,24 @@
+<#
+.SYNOPSIS
+Resolve a signed dashboard request against current policy.
+.NOTES
+Name: Receive.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Called by the V19 runner
+Trigger: V19 dispatcher
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: Request ID, service policy, AWAC launcher and registry digest
+Outputs: Verified candidate or rejection
+Logging: Standard output and errors
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Reads local state and registry metadata.
+Recovery: Review the failed check before issuing a new request.
+#>
 # Included in the pinned runner. Resolve the policy channel again for each signed click.
 function Test-AiRelease {
-    (Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -ceq 'DEEB2FA9674463F6D4024641530C6AF05BC7AE425BA61D031D5CF9EA48F7A4C7'
+    (Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -ceq 'D0B1FF9479028543834B241555A826886E0131CBF15A26F30B53DA427892F3C6'
 }
 function Get-DashboardCandidate($repos) {
     $bridge = Join-Path $maintenance 'manual-bridge'

@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Test WUD trigger associations against the supplied groups.
+.NOTES
+Name: TestRoutes.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Developer test
+Trigger: Developer
+Dependencies: PowerShell 7.5 and WUD
+Permissions: Deployment account with access to the protected service files
+Inputs: Groups, Files, Directory and Live
+Outputs: Route validation result
+Logging: Standard output and errors
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Runs association checks with Node in Docker.
+Recovery: Correct the group definitions before retrying verification.
+#>
 param($Groups,$Files,$Directory,[switch]$Live)
 $ErrorActionPreference='Stop'
 $config=($Files["D:\Docker\Maintenance\WUD-Custom-Updates\wud.managed.json"]|ConvertFrom-Json -AsHashtable).services.wud.environment

@@ -1,4 +1,19 @@
-"""Manual-only registry services called under the V19 locks and signed request gate."""
+"""Manual-only registry services called under the V19 locks and signed request gate.
+
+Name: Manual.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Called by the V19 runner
+Trigger: V19 dispatcher
+Dependencies: Python 3 and the local dispatcher
+Permissions: Deployment account with access to the protected service files
+Inputs: Dashboard request, service name, identity, source and digest
+Outputs: Audit findings or deployment status
+Logging: V19 report and worker output
+ExitCodes: Zero on success. Failures raise an exception or return a nonzero status.
+SideEffects: May replace a service under a verified request.
+Recovery: Inspect the deployment receipt and follow the service rollback procedure.
+"""
 import hashlib
 import json
 import os
@@ -213,7 +228,7 @@ def audit():
 def run_ollama(image, previous, networks):
     # The controller owns Docker replacement, topology verification, admission and recovery.
     from wud_baseline import accepted
-    state = Path(r'C:\Program Files\AWAC\state')
+    state = Path(r'C:\Program Files\HomeLab\AWAC\Controller\state')
     require(not accepted(state), 'AWAC reservation baseline requires coordinated migration')
     mode('normal')
     check_idle('ollama')
@@ -413,7 +428,7 @@ def main(name, identity, source, digest, request):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, r'C:\Program Files\AWAC')
+    sys.path.insert(0, r'C:\Program Files\HomeLab\AWAC\Controller')
     if sys.argv[1:] == ['--audit']:
         print(json.dumps(audit(), indent=2))
     else:

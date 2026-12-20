@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Verify the ARTEX bridge membership check before updating Kuma.
+.NOTES
+Name: Review-SharedNetworkLink.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Manual review
+Trigger: Developer
+Dependencies: PowerShell 7.5 and the local collector
+Permissions: Deployment account with access to the protected service files
+Inputs: Approve, collector source and Docker bridge identity
+Outputs: Candidate digest or verified collector replacement
+Logging: Standard output and errors
+ExitCodes: Returns normally on success. Errors stop the caller.
+SideEffects: Approval replaces the collector and preserves its previous file.
+Recovery: Verify and restore the matching .original file.
+#>
 #requires -Version 7.5
 param([string]$Approve)
 $ErrorActionPreference = 'Stop'

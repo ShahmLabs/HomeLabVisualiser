@@ -1,4 +1,19 @@
-"""Fault injection for the dashboard dispatcher. No daemon or controller calls."""
+"""Fault injection for the dashboard dispatcher. No daemon or controller calls.
+
+Name: test_manual.py
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: Developer test
+Trigger: Developer
+Dependencies: Python 3 and the local dispatcher
+Permissions: Local test account
+Inputs: Local fixtures and simulated failures
+Outputs: Unit test results
+Logging: Standard output and errors
+ExitCodes: Zero on success. Failures raise an exception or return a nonzero status.
+SideEffects: Uses isolated test state.
+Recovery: Correct the failing case and rerun the tests.
+"""
 import json
 from pathlib import Path
 import sys

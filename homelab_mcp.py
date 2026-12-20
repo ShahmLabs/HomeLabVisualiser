@@ -50,6 +50,7 @@ mcp = FastMCP("Homelab Visualizer",log_level="ERROR",
 READ = ToolAnnotations(readOnlyHint=True,openWorldHint=False)
 LOCAL = ToolAnnotations(readOnlyHint=False,destructiveHint=False,openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False,destructiveHint=True,openWorldHint=False)
+DESKTOP_CONFIRM = sys.argv[1:]==["--desktop-confirm"]
 
 
 def api(route, body=None):
@@ -71,7 +72,7 @@ def api(route, body=None):
         conn.request("GET" if body is None else "POST","/api/"+route,payload,
                      {"Authorization":"Bearer "+token,"Content-Type":"application/json"})
         response = conn.getresponse()
-        if route in ("deploy/backup","service/preview","deploy/preview","restart/preview","memory/preview","power/preview","config/preview") and response.status==400:
+        if route in ("deploy/backup","service/preview","deploy/preview","restart/preview","memory/preview","memory/apply","power/preview","config/preview","config/apply") and response.status==400:
             raise ToolError(json.loads(response.read(4096)).get("error","Deployment unavailable."))
         if route=="explain" and response.status==400:
             reason = json.loads(response.read(4096)).get("error")
@@ -2194,10 +2195,67 @@ class Approval(BaseModel):
     confirm: StrictBool
 
 
+def desktop_confirm(message, details):
+    import ctypes
+    import tkinter as tk
+    from tkinter import ttk
+
+    window = tk.Tk()
+    approved = None
+    try:
+        window.title("HomeLab Visualiser · Confirm change")
+        window.configure(bg="#202124",padx=18,pady=16)
+        window.attributes("-topmost",True)
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd,20,ctypes.byref(ctypes.c_int(1)),4)
+        tk.Label(window,text=message,font=("Segoe UI",12,"bold"),bg="#202124",
+                 fg="#f2f3f5",wraplength=640,justify="left").pack(anchor="w")
+        body = tk.Frame(window,bg="#151618")
+        body.pack(fill="both",expand=True,pady=14)
+        style = ttk.Style(window)
+        style.theme_use("clam")
+        style.configure("Vertical.TScrollbar",background="#52545b",troughcolor="#151618",
+                        arrowcolor="#e2e3e6",bordercolor="#151618")
+        scroll = ttk.Scrollbar(body)
+        scroll.pack(side="right",fill="y")
+        plan = tk.Text(body,width=80,height=20,wrap="word",font=("Consolas",10),
+                       bg="#151618",fg="#e2e3e6",bd=0,padx=12,pady=10,yscrollcommand=scroll.set)
+        scroll.configure(command=plan.yview)
+        plan.insert("1.0",json.dumps(details,ensure_ascii=True,indent=2))
+        plan.configure(state="disabled")
+        plan.pack(fill="both",expand=True)
+
+        def decide(value):
+            nonlocal approved
+            approved = value
+            window.quit()
+
+        for label,value,color in (("Approve",True,"#24674f"),("Reject",False,"#464952")):
+            tk.Button(window,text=label,command=lambda v=value: decide(v),width=11,relief="flat",pady=5,
+                      bg=color,fg="white",activebackground="#555e71",activeforeground="white",
+                      font=("Segoe UI",10)).pack(side="right",padx=4)
+        window.protocol("WM_DELETE_WINDOW",window.quit)
+        window.bind("<Escape>",lambda _: window.quit())
+        window.after(120000,window.quit)
+        window.mainloop()
+        if approved is None:
+            raise ToolError("Confirmation closed or timed out. No change was sent.")
+        return approved
+    finally:
+        window.destroy()
+
+
 async def confirm(ctx, message, details):
     try:
+        if DESKTOP_CONFIRM:
+            return desktop_confirm(message,details)
         answer = await ctx.elicit(message=message+"\n"+json.dumps(details,ensure_ascii=True,indent=2),schema=Approval)
+        if answer.action=="cancel":
+            raise ToolError("Confirmation cancelled by client. No change was sent.")
         return answer.action=="accept" and answer.data.confirm is True
+    except ToolError:
+        raise
     except Exception:
         raise ToolError("Operator confirmation unavailable. No change was sent.") from None
 
@@ -2209,15 +2267,17 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
     if not entry or entry[2]["expires"]<=time.time():
         raise ToolError("Preview missing, consumed or expired. Preview again.")
     route,approval,view = entry
+    named = route in ("deploy","restart","power","config","memory","winget","vhdx","guard")
     if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
-    if route in ("deploy","restart","power","config","memory","winget","vhdx","guard"):
+    if named and not DESKTOP_CONFIRM:
         subject = "Compose recovery record" if view.get("action")=="reconcile" else "Updates worker change" if route=="winget" else "network guard change" if route=="guard" else "cleanup coordinator change" if route=="vhdx" else "live Docker change"
         if route=="config" and view.get("action")!="reconcile" and "recreate" not in view:
             subject = "shared Compose file change" if "services" in view else "configuration file change"
         answer = await ctx.elicit(message="Type "+view["name"]+" to confirm the "+subject+".",schema=ProjectApproval)
         if answer.action!="accept" or answer.data.project!=view["name"]:
             return {"applied":False,"reason":"Project confirmation declined"}
+    if named:
         approval["confirm"] = view["name"]
     if view["expires"]<=time.time():
         raise ToolError("Preview expired while awaiting confirmation. No change sent.")

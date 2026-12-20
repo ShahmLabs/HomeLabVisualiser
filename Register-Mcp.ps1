@@ -58,7 +58,7 @@ if files.get('mcp-requirements.txt','').upper() != sys.argv[1]:
 data = entry.read_bytes()
 if hashlib.sha256(data).hexdigest() != files[entry.name].lower():
     sys.exit('Homelab MCP integrity check failed')
-sys.argv = [str(entry)]
+sys.argv = [str(entry), '--desktop-confirm']
 exec(compile(data, str(entry), 'exec'), {'__name__':'__main__','__file__':str(entry)})
 '@
 $launcher = $launcher.Replace("`r","")
@@ -75,7 +75,9 @@ if ($LASTEXITCODE -eq 0) {
     $legacy = $transport.args.Count -eq 3 -and $transport.args[2] -in $owned
     $dynamic = $transport.args.Count -eq 5 -and $transport.args[2] -ceq '-c' -and
         ($transport.args[3] -ceq $launcher -or
-         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]$transport.args[3]))) -ceq '6478F93CC3ED9EDC4B6238E46006B379AFC68C8F95CBF30D4492E800787B2CB8') -and $transport.args[4] -cmatch '^[A-F0-9]{64}$'
+         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]$transport.args[3]))) -cin
+            '6478F93CC3ED9EDC4B6238E46006B379AFC68C8F95CBF30D4492E800787B2CB8',
+            '4FAFC046A62639B60EB4D9984FE1D486F3DBB65FA6FB2E16633F2B0E8DE2D543') -and $transport.args[4] -cmatch '^[A-F0-9]{64}$'
     if ($transport.command -ne $python -or $transport.args[0] -cne '-I' -or
         $transport.args[1] -cne '-B' -or !($legacy -or $dynamic)) {
         throw 'An unrelated homelab MCP registration already exists. It was left unchanged.'

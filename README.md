@@ -74,7 +74,7 @@ Pass the same container ID to **homelab_settings** and **homelab_environment** w
 
 **homelab_preview_tracking** accepts an exact Windows, startup, WSL, Kuma task age, media or Compose target. Use `adopt` to track current values or `external` to end local tracking. Review all fields on that target. Approval updates the local registry only. Tracking changes have no automatic undo. History includes the prior desired values.
 
-Use only a trusted local MCP client that shows confirmations to the operator. The client can see inventory names and operational metadata and must never auto-answer confirmation forms. No bearer token goes into the registration. MCP cannot run arbitrary commands, accept secret values, read arbitrary files or start a browser.
+Run `Register-Mcp.ps1` and reconnect Codex to use the local Windows confirmation dialog. Review the signed plan in the dark dialog and choose **Approve** or **Reject**. Closing the dialog, pressing Escape or waiting two minutes cancels the request. Other MCP clients use their own confirmation forms. Use only trusted local clients that show these forms to the operator and never auto-answer them. No bearer token goes into the registration. MCP cannot run arbitrary commands, accept secret values, read arbitrary files or start a browser.
 
 ## Run
 

@@ -59,7 +59,8 @@ from monitoring import acknowledge, connection_alerts, coordinator_runs, docker_
 
 ROOT = Path(__file__).parent
 DATA = Path(os.environ["LOCALAPPDATA"]) / "HomelabVisualizer"
-if ROOT.name.startswith("release-") and (ROOT.parent / "installation.json").is_file():
+PROGRAM_RELEASE = ROOT.parent == verification.APPLICATION
+if not PROGRAM_RELEASE and ROOT.name.startswith("release-") and (ROOT.parent / "installation.json").is_file():
     DATA = ROOT.parent
 reload_settings = threading.Event()
 stopping = threading.Event()
@@ -213,7 +214,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
         if config["revision"] == db.execute("SELECT coalesce(max(revision),0) FROM settings").fetchone()[0]:
             settings.history_expiry(db,config["values"],prune=True)
     space = prior.get("backupCapacity") if prior is not None else None
-    if prior is None and DATA==ROOT.parent:
+    if prior is None and (PROGRAM_RELEASE or DATA==ROOT.parent):
         try:
             space = verification.archive_capacity(db,DATA,config)
         except (OSError,RuntimeError,sqlite3.Error):
@@ -1122,12 +1123,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def open_window(background=False):
-    if background and ROOT.parent!=Path(os.environ["LOCALAPPDATA"])/"HomelabVisualizer":
+    if background and not PROGRAM_RELEASE and ROOT.parent!=Path(os.environ["LOCALAPPDATA"])/"HomelabVisualizer":
         return
     desktop = ROOT/"HomelabVisualizer.exe"
     if not desktop.is_file():
         raise RuntimeError("Run Build-Desktop.ps1 first or use --background for collection only")
-    if DATA == ROOT.parent and verification.installed(ROOT)[0] != "Passed":
+    if (PROGRAM_RELEASE or DATA == ROOT.parent) and verification.installed(ROOT)[0] != "Passed":
         raise RuntimeError("Unable to verify installed application files")
     subprocess.Popen([desktop,"--tray"] if background else [desktop],cwd=ROOT,close_fds=True)
 

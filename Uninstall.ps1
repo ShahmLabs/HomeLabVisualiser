@@ -34,11 +34,12 @@ $shortcut = Join-Path $programs 'Homelab Visualizer.lnk'
 if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or $state.active -notmatch '^release-[A-F0-9]{16}$') {
     throw 'Unexpected installation manifest.'
 }
+$releaseRoot = if ($state.active -in $state.programReleases) { 'C:\Program Files\HomeLab\HomeLabVisualiser\Application' } else { $root }
 if (!$PSCmdlet.ShouldProcess($root, 'Remove owned application files and shortcut, keeping data')) { return }
 if (!$Portable -and (Get-ScheduledTask -TaskPath '\HomeLab\Applications\HomeLabVisualiser\' -TaskName 'VerifyPhotoPrismRecovery' -ErrorAction SilentlyContinue)) {
     throw 'Remove the PhotoPrism Recovery schedule first. Retained archives will remain on disk.'
 }
-if (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $root $state.active 'HomelabVisualizer.exe') }) {
+if (Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $releaseRoot $state.active 'HomelabVisualizer.exe') }) {
     throw 'Right-click the Homelab Visualizer tray icon and choose Exit dashboard before uninstalling.'
 }
 if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked installation root.' }
@@ -50,7 +51,7 @@ if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
 $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Homelab Visualizer.lnk'
 if (!$Portable -and $state.startup -eq $startup -and (Test-Path -LiteralPath $startup)) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
-    $entry = Join-Path $root $state.active 'server.py'
+    $entry = Join-Path $releaseRoot $state.active 'server.py'
     if ($link.Arguments -eq ('-B "' + $entry + '" --background') -and
         $link.TargetPath -eq (Join-Path (Split-Path $state.python) 'pythonw.exe')) {
         Remove-Item -LiteralPath $startup
@@ -58,13 +59,14 @@ if (!$Portable -and $state.startup -eq $startup -and (Test-Path -LiteralPath $st
 }
 if (Test-Path -LiteralPath $shortcut) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-    $entry = Join-Path $root $state.active 'server.py'
+    $entry = Join-Path $releaseRoot $state.active 'server.py'
     if ($link.Arguments -eq ('-B "' + $entry + '"') -and $link.TargetPath -in @($state.python,(Join-Path (Split-Path $state.python) 'pythonw.exe'))) {
         Remove-Item -LiteralPath $shortcut
     } else { Write-Warning 'Modified shortcut retained.' }
 }
 foreach ($release in $state.releases.Keys) {
     if ($release -notmatch '^release-[A-F0-9]{16}$') { throw 'Invalid release path.' }
+    if ($release -in $state.programReleases) { Write-Warning "Protected release retained: $release"; continue }
     $target = Join-Path $root $release
     if (!(Test-Path -LiteralPath $target)) { continue }
     if ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked directory.' }

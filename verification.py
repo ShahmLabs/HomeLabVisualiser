@@ -59,11 +59,28 @@ def digest(data):
     return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
 
 
+APPLICATION = Path(r"C:\Program Files\HomeLab\HomeLabVisualiser\Application")
+
+
+def installation_folder(root):
+    if root.parent == APPLICATION:
+        return Path(probe.shell_folder(28)) / "HomelabVisualizer"
+    return root.parent
+
+
+def release_manifest(root):
+    folder = installation_folder(root)
+    manifest = json.loads((folder/"installation.json").read_text(encoding="utf-8-sig"))
+    if (root.name in manifest.get("programReleases", [])) != (root.parent == APPLICATION):
+        raise ValueError("Unexpected installation location")
+    return manifest
+
+
 def installed(root):
     if not re.fullmatch("release-[A-F0-9]{16}",root.name):
         return "Unknown", "Running outside a tracked installation", None
     try:
-        manifest = json.loads((root.parent/"installation.json").read_text(encoding="utf-8-sig"))
+        manifest = release_manifest(root)
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
                 not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","Review-WinGetScope.ps1","Review-VhdxDrain.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
@@ -102,8 +119,8 @@ $result | ConvertTo-Json -Compress
 def launchers(root,*,signature_only=False):
     """Check only the product links in Windows special folders or the portable root."""
     try:
-        folder = root.parent
-        manifest = json.loads((folder/"installation.json").read_text(encoding="utf-8-sig"))
+        folder = installation_folder(root)
+        manifest = release_manifest(root)
         portable = folder.name=="portable"
         if ((not portable and folder!=Path(probe.shell_folder(28))/"HomelabVisualizer")
                 or manifest["active"]!=root.name or manifest["product"]!="HomelabVisualizer"):

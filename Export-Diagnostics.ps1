@@ -48,14 +48,15 @@ if report['installed']:
     if re.fullmatch('release-[A-F0-9]{16}', release):
         report['release'] = release
         report['startupConfigured'] = bool(manifest.get('startup'))
+        code = Path(r'C:\Program Files\HomeLab\HomeLabVisualiser\Application') if release in manifest.get('programReleases', []) else root
         files = manifest['releases'][release]
         report['nativeDashboard'] = 'HomelabVisualizer.exe' in files
         report['mcpAvailable'] = 'homelab_mcp.py' in files and (root/'mcp-runtime'/'Scripts'/'python.exe').is_file()
         report['filesVerified'] = bool(files) and all(
             re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|Test-PhotoRecovery\.py|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll|WebView2Loader\.dll|WebView2-LICENSE\.txt', name)
-            and (root/release/name).is_file()
-            and (root/release/name).resolve() == root/release/name
-            and hashlib.sha256((root/release/name).read_bytes()).hexdigest().upper() == digest
+            and (code/release/name).is_file()
+            and (code/release/name).resolve() == code/release/name
+            and hashlib.sha256((code/release/name).read_bytes()).hexdigest().upper() == digest
             for name, digest in files.items())
 if path.is_file():
     db = sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=3)

@@ -597,6 +597,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
+    const string AwacBrokerHash="40F99FCF1353EB45F79BA953DBBB4B2F963110C03DFDBE22A6D54BBA35A95EC6";
     const string PolicyBrokerHash="8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0";
     const string ProbeBrokerHash="F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F";
     const string Schedule27BrokerHash="0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0";
@@ -663,10 +664,11 @@ partial class Dashboard {
         return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
-        return broker==BrokerPath(PolicyBrokerHash) || broker==BrokerPath(ProbeBrokerHash) || broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
+        return broker==BrokerPath(AwacBrokerHash) || broker==BrokerPath(PolicyBrokerHash) || broker==BrokerPath(ProbeBrokerHash) || broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);
     }
     static string ReviewedBroker() {
-        string hash=File.Exists(BrokerPath(PolicyBrokerHash))?PolicyBrokerHash:
+        string hash=File.Exists(BrokerPath(AwacBrokerHash))?AwacBrokerHash:
+            File.Exists(BrokerPath(PolicyBrokerHash))?PolicyBrokerHash:
             File.Exists(BrokerPath(ProbeBrokerHash))?ProbeBrokerHash:
             File.Exists(BrokerPath(Schedule27BrokerHash))?Schedule27BrokerHash:
             File.Exists(BrokerPath(SearchBrokerHash))?SearchBrokerHash:

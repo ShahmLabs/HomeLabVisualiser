@@ -29,7 +29,8 @@ $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'HomelabVisualizer'
 $state=Get-Content -LiteralPath (Join-Path $root 'installation.json') -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable
 if ($state.active -notmatch '^release-[A-F0-9]{16}$') { throw 'Invalid installation' }
-$release=Join-Path $root $state.active
+$releaseRoot = if ($state.active -in $state.programReleases) { 'C:\Program Files\HomeLab\HomeLabVisualiser\Application' } else { $root }
+$release=Join-Path $releaseRoot $state.active
 $script=Join-Path $release 'Test-PhotoRecovery.py'
 $python=Join-Path $root 'mcp-runtime\Scripts\pythonw.exe'
 foreach ($file in 'Test-PhotoRecovery.py','Backup.ps1','settings.py','discovery.py','verification.py') {

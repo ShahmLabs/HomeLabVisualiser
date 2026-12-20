@@ -1352,7 +1352,8 @@ partial class Dashboard : Form {
     }
 
     static string DataFolder {
-        get { return new DirectoryInfo(Folder).Name.StartsWith("release-") ? Root :
+        get { return new DirectoryInfo(Folder).Name.StartsWith("release-") &&
+            !String.Equals(Root, @"C:\Program Files\HomeLab\HomeLabVisualiser\Application", StringComparison.OrdinalIgnoreCase) ? Root :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HomelabVisualizer"); }
     }
     class ApiError : Exception { public ApiError(string message):base(message) {} }

@@ -180,7 +180,8 @@ if ($Start) {
     }
     $state = Get-Content -Raw -LiteralPath (Join-Path $root 'installation.json') | ConvertFrom-Json -AsHashtable
     if ($state.product -ne 'HomelabVisualizer' -or $state.active -notmatch '^release-[A-F0-9]{16}$') { throw 'Invalid installation.' }
-    $entry = Join-Path $root $state.active 'server.py'
+    $releaseRoot = if ($state.active -in $state.programReleases) { 'C:\Program Files\HomeLab\HomeLabVisualiser\Application' } else { $root }
+    $entry = Join-Path $releaseRoot $state.active 'server.py'
     if ((Get-FileHash -LiteralPath $entry).Hash -ne $state.releases[$state.active]['server.py']) { throw 'Unexpected server hash.' }
     $child = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList ('-B "' + $entry + '" --background') -WindowStyle Hidden -PassThru
     for ($i=0; $i -lt 60; $i++) {

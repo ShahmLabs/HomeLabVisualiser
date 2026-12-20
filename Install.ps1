@@ -9,6 +9,8 @@ Use the local portable directory. Off by default.
 Switch to a prior release. Off by default.
 .PARAMETER StartAtLogon
 Enable automatic launch. Off by default.
+.PARAMETER PublishOnly
+Publish a checksummed package to Program Files without changing user settings.
 .PARAMETER BrokerOnly
 Install only the protected broker. Off by default.
 .EXAMPLE
@@ -29,8 +31,59 @@ SideEffects: Changes deployed files and requested startup settings
 Recovery: Use -Rollback with a known good release
 #>
 [CmdletBinding(SupportsShouldProcess)]
-param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$BrokerOnly)
+param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$BrokerOnly, [switch]$PublishOnly)
 $ErrorActionPreference = 'Stop'
+$files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','Test-PhotoRecovery.py','Review-WinGetScope.ps1','Review-VhdxDrain.ps1','UpdateWatch.ps1','WindowsBroker.ps1','local_ai.py','network.py','management.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
+function Get-ReleaseName($hashes) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ForEach-Object { "$_=$($hashes[$_])" }) -join '|')
+    return 'release-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16)
+}
+
+$application = 'C:\Program Files\HomeLab\HomeLabVisualiser\Application'
+function Get-ReleaseFolder([string]$Version) {
+    if ($Version -notmatch '^release-[A-F0-9]{16}$') { throw 'Unexpected release name.' }
+    if (!$Portable -and $Version -in $state.programReleases) { return Join-Path $application $Version }
+    Join-Path $root $Version
+}
+
+function Assert-ProgramPath([string]$Target) {
+    foreach ($path in 'C:\Program Files','C:\Program Files\HomeLab','C:\Program Files\HomeLab\HomeLabVisualiser',$application,$Target) {
+        if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Linked installation path: $path"
+        }
+    }
+}
+
+if ($PublishOnly) {
+    if ($Portable -or $StartAtLogon -or $Rollback -or $BrokerOnly) { throw 'Publish separately from user activation.' }
+    $checksums = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS')
+    $hashes = [ordered]@{}
+    foreach ($file in $files) {
+        $source = Get-Item -LiteralPath (Join-Path $PSScriptRoot $file)
+        if ($source.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked input $file" }
+        $hash = (Get-FileHash -LiteralPath $source.FullName).Hash
+        if ("$hash  $file" -notin $checksums) { throw "Checksum mismatch for $file" }
+        $hashes[$file] = $hash
+    }
+    $target = Join-Path $application (Get-ReleaseName $hashes)
+    Assert-ProgramPath $target
+    if (Test-Path -LiteralPath $target) { throw 'Release already published. Verify it during user activation.' }
+    if (!$PSCmdlet.ShouldProcess($target,'Publish verified dashboard files')) { return }
+    if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'Publish the release from an elevated PowerShell session.'
+    }
+    $stage = Join-Path $application ([guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+    foreach ($file in $files) {
+        $destination = Join-Path $stage $file
+        [IO.File]::WriteAllBytes($destination,[IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $file)))
+        if ((Get-FileHash -LiteralPath $destination).Hash -ne $hashes[$file]) { throw "Staging mismatch for $file" }
+    }
+    [IO.Directory]::Move($stage,$target)
+    "Published $target. Activate from the same package in a regular PowerShell session."
+    return
+}
+
 if ($BrokerOnly) {
     if ($Portable -or $Rollback -or $StartAtLogon) { throw 'Use -BrokerOnly separately from the dashboard installation.' }
     $hash = '40F99FCF1353EB45F79BA953DBBB4B2F963110C03DFDBE22A6D54BBA35A95EC6'
@@ -88,7 +141,7 @@ if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user ins
 if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected linked installation root.'
 }
-$files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','Test-PhotoRecovery.py','Review-WinGetScope.ps1','Review-VhdxDrain.ps1','UpdateWatch.ps1','WindowsBroker.ps1','local_ai.py','network.py','management.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
+
 $state = @{
     product='HomelabVisualizer'; active=''; previous=''; releases=@{}
     services=@(); ports='Ephemeral IPv4 loopback'; permissions='Current user, inherited ACLs'
@@ -102,7 +155,7 @@ if (Test-Path -LiteralPath $manifest) {
     if (Test-Path -LiteralPath $shortcut) {
         $prior = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
         $owned = foreach ($version in $state.releases.Keys) {
-            '-B "' + (Join-Path $root $version 'server.py') + '"'
+            '-B "' + (Join-Path (Get-ReleaseFolder $version) 'server.py') + '"'
         }
         if ($prior.Arguments -notin $owned -or $prior.TargetPath -notin @($state.python,(Join-Path (Split-Path $state.python) 'pythonw.exe'))) {
             throw 'Existing shortcut has been modified. It was left untouched.'
@@ -116,7 +169,7 @@ if ($StartAtLogon -or $state.startup) {
     if ($Portable) { throw 'Unexpected portable startup registration.' }
     if (Test-Path -LiteralPath $startup) {
         $existingLink = (New-Object -ComObject WScript.Shell).CreateShortcut($startup)
-        $activeEntry = Join-Path $root $state.active 'server.py'
+        $activeEntry = Join-Path (Get-ReleaseFolder $state.active) 'server.py'
         if ($state.startup -ne $startup -or $existingLink.Arguments -ne ('-B "' + $activeEntry + '" --background') -or
             $existingLink.TargetPath -ne (Join-Path (Split-Path $state.python) 'pythonw.exe')) {
             throw 'Existing startup shortcut is not owned by this installation.'
@@ -154,11 +207,21 @@ if ($Rollback) {
         if ($null -ne $expected -and "$hash  $file" -notin $expected) { throw "Checksum mismatch for $file" }
         $hashes[$file] = $hash
     }
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ForEach-Object { "$_=$($hashes[$_])" }) -join '|')
-    $release = 'release-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16)
+    $release = Get-ReleaseName $hashes
     $state.backgroundReleases = @(($state.backgroundReleases + @($release)) | Where-Object { $_ } | Sort-Object -Unique)
 }
-$target = Join-Path $root $release
+$published = !$Portable -and (Test-Path -LiteralPath (Join-Path $application $release))
+if (!$Portable -and !$Rollback -and $state.programReleases -and !$published) {
+    throw 'Publish this version with -PublishOnly before activating it.'
+}
+if ($published -and !$Rollback) {
+    $state.programReleases = @(@($state.programReleases) + $release | Where-Object { $_ } | Sort-Object -Unique)
+}
+$target = Get-ReleaseFolder $release
+if ($release -in $state.programReleases) {
+    Assert-ProgramPath $target
+    if (!$published) { throw 'Missing protected release.' }
+}
 if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
 if (!(Test-Path -LiteralPath $root)) {
     New-Item -ItemType Directory -Path $root | Out-Null
@@ -177,7 +240,7 @@ if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
     finally { $lock.Dispose() }
 }
 if ($state.active) {
-    $dashboard = Join-Path $root $state.active 'HomelabVisualizer.exe'
+    $dashboard = Join-Path (Get-ReleaseFolder $state.active) 'HomelabVisualizer.exe'
     foreach ($app in Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dashboard }) {
         $signal = $null
         if ($app.MainWindowHandle -eq 0 -and [Threading.EventWaitHandle]::TryOpenExisting("Local\HomelabIdleExit-$($app.Id)",[ref]$signal)) {
@@ -189,7 +252,7 @@ if ($state.active) {
 }
 $existing = Test-Path -LiteralPath $target
 if ($existing -and ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected linked release.' }
-if ($existing -and !$state.releases.Contains($release)) { throw 'Release folder is not owned by this installation.' }
+if ($existing -and !$published -and !$state.releases.Contains($release)) { throw 'Release folder is not owned by this installation.' }
 if (!$existing -and $Rollback) { throw 'Previous release files are missing.' }
 $staging = if ($existing) { $target } else { Join-Path $root ([guid]::NewGuid().ToString()) }
 if (!$existing) { New-Item -ItemType Directory -Path $staging -Force | Out-Null }
@@ -198,7 +261,8 @@ foreach ($file in $files) {
     if (!$existing) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $destination
     }
-    if ((Get-FileHash -LiteralPath $destination).Hash -ne $hashes[$file]) { throw "Verification failed for $file" }
+    if (((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $destination).Hash -ne $hashes[$file]) { throw "Verification failed for $file" }
 }
 if (!$existing) { [IO.Directory]::Move($staging, $target) }
 $entry = Join-Path $target 'server.py'

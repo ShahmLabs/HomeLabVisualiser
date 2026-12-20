@@ -32,7 +32,8 @@ $state = Get-Content -Raw -LiteralPath (Join-Path $root 'installation.json') | C
 if ($state.product -ne 'HomelabVisualizer' -or $state.active -notmatch '^release-[A-F0-9]{16}$') {
     throw 'Unexpected installation manifest.'
 }
-$release = Join-Path $root $state.active
+$releaseRoot = if ($state.active -in $state.programReleases) { 'C:\Program Files\HomeLab\HomeLabVisualiser\Application' } else { $root }
+$release = Join-Path $releaseRoot $state.active
 $entry = Join-Path $release 'homelab_mcp.py'
 $codex = (Get-Command codex.exe).Source
 # Resolve the active release on each stdio connection, including after rollback.
@@ -47,8 +48,9 @@ state = json.loads(manifest.read_text(encoding='utf-8-sig'))
 active = state['active']
 if state['product'] != 'HomelabVisualizer' or not re.fullmatch('release-[A-F0-9]{16}', active):
     sys.exit('Invalid Homelab release')
-entry = root / active / 'homelab_mcp.py'
-if any(p.is_symlink() or p.is_junction() for p in (entry.parent, entry)):
+code = Path(r'C:\Program Files\HomeLab\HomeLabVisualiser\Application') if active in state.get('programReleases', []) else root
+entry = code / active / 'homelab_mcp.py'
+if entry.resolve(strict=True) != entry:
     sys.exit('Linked Homelab MCP entry')
 files = state['releases'][active]
 if files.get('mcp-requirements.txt','').upper() != sys.argv[1]:
@@ -72,7 +74,8 @@ if ($LASTEXITCODE -eq 0) {
     }
     $legacy = $transport.args.Count -eq 3 -and $transport.args[2] -in $owned
     $dynamic = $transport.args.Count -eq 5 -and $transport.args[2] -ceq '-c' -and
-        $transport.args[3] -ceq $launcher -and $transport.args[4] -cmatch '^[A-F0-9]{64}$'
+        ($transport.args[3] -ceq $launcher -or
+         [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes([string]$transport.args[3]))) -ceq '6478F93CC3ED9EDC4B6238E46006B379AFC68C8F95CBF30D4492E800787B2CB8') -and $transport.args[4] -cmatch '^[A-F0-9]{64}$'
     if ($transport.command -ne $python -or $transport.args[0] -cne '-I' -or
         $transport.args[1] -cne '-B' -or !($legacy -or $dynamic)) {
         throw 'An unrelated homelab MCP registration already exists. It was left unchanged.'
@@ -110,6 +113,6 @@ uv.exe pip install --python $python --only-binary :all: --requirement (Join-Path
 if ($LASTEXITCODE) { throw 'MCP dependency installation failed.' }
 & $python -I -B -c 'import runpy,sys; runpy.run_path(sys.argv[1])' $entry
 if ($LASTEXITCODE) { throw 'MCP server import failed.' }
-if ($dynamic -and $transport.args[4] -eq $requirements) { 'Already registered.'; return }
+if ($dynamic -and $transport.args[3] -ceq $launcher -and $transport.args[4] -eq $requirements) { 'Already registered.'; return }
 & $codex mcp add homelab -- $python -I -B -c $launcher $requirements
 if ($LASTEXITCODE) { throw 'Codex MCP registration failed.' }

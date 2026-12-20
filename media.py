@@ -65,7 +65,7 @@ INDEXER_FIELDS = {"rss": RSS_FIELDS, "limits": {"minimumAge": range(2**31), "ret
 RADARR_OPTIONS = {"availabilityDelay":range(-365,366), "preferIndexerFlags":(True,False),
                   "allowHardcodedSubs":(True,False)}
 LIDARR_EXPAND = {f"expand{kind}ByDefault":(True,False) for kind in ("Album","Single","EP","Broadcast","Other")}
-JELLYFIN_CONFIG = Path("D:/Jellyfin/Data/config/system.xml")
+JELLYFIN_CONFIG = Path("D:/Services/Jellyfin/Data/config/system.xml")
 RESUME_FIELDS = {"MinResumePct":range(101),"MaxResumePct":range(101),"MinResumeDurationSeconds":range(86401)}
 JELLYFIN_SECTIONS = {"resume":RESUME_FIELDS,
                      "library":{"LibraryMonitorDelay":range(1,86401),"LogFileRetentionDays":range(1,3651),

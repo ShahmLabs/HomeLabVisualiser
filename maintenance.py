@@ -39,7 +39,8 @@ from network import read_config
 
 ROOT = discovery.WUD_REPORT.parent
 V19 = ROOT / "V19-Automatic"
-HEVC = Path("D:/Docker/Automation/Media-HEVC-Worker")
+HEVC = Path("D:/Services/HEVC/State")
+LEGACY_HEVC = Path("D:/Docker/Automation/Media-HEVC-Worker")
 AWAC = Path("C:/Program Files/AWAC/state")
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
@@ -93,8 +94,9 @@ MOBILE_PACKAGES = {
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinat|Recover|Backup|Retention)|MaintainSharedNetwork|CompactVirtualDisk|VHDX|FinalMaintenance", re.I)
 MARKERS = {
-    "HEVC drain request": HEVC/"maintenance-drain.request.json",
-    "HEVC coordinator stop": HEVC/"coordinator-stop.request",
+    "HEVC drain request": HEVC/"MaintenanceDrain.request.json",
+    "Legacy HEVC drain request": LEGACY_HEVC/"maintenance-drain.request.json",
+    "HEVC coordinator stop": LEGACY_HEVC/"coordinator-stop.request",
     "AWAC backend rollback": AWAC/"backend-rollback-requested.json",
     "WUD deployment blocker": ROOT/"deployment-blocked.json",
     "WUD production approval": ROOT/"production-deployment-approved.json",
@@ -363,7 +365,7 @@ def markers():
             continue
         try:
             item["modified"] = path.stat().st_mtime
-            if path.parent == HEVC:
+            if path.parent in (HEVC, LEGACY_HEVC):
                 text = read_config(path)[0]
                 known = (json.loads(text).get("owner") == "OpenCode acceptance" if path.suffix == ".json"
                          else text.startswith("OpenCode acceptance"))

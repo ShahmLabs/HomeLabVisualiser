@@ -42,7 +42,7 @@ CHUNK = 4*1024**2
 
 APP_IMAGE = "sha256:9409cf8e5a6ebcbe3170d14537556cbc20997aaa307096d6eeedbfc5eeef6719"
 DB_IMAGE = "sha256:f4054da26e3a9dd6c8b5cc97363e544408b15c0fb369d7359c25dc04826eb6e1"
-ORIGINALS = Path("D:/Nextcloud/Data/Shahm/files")
+ORIGINALS = Path("D:/Services/Nextcloud/Data/Shahm/files")
 COPIES = Path("F:/Backups/Nextcloud-Originals")
 
 

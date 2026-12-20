@@ -680,7 +680,7 @@ def sonarr_evidence(tasks):
 
 
 HEVC_TASK = r"\HomeLab\Media\HEVC\CoordinateEncoding"
-HEVC_LOGS = Path("D:/Docker/Automation/Media-HEVC-Worker/Logs/Unattended")
+HEVC_LOGS = Path("D:/Services/HEVC/Logs/Unattended")
 
 
 def hevc_evidence(runs,observed):
@@ -713,7 +713,9 @@ def hevc_evidence(runs,observed):
                 continue
             with path.open("rb") as stream:
                 header = stream.readline(512).decode("utf-8-sig").rstrip()
-                if header!=fr"[{first}] Start mode=RunOnce pid={pid} script=D:\Docker\Automation\Media-HEVC-Worker\Invoke-Media-HEVC-Unattended.ps1":
+                prefix = f"[{first}] Start mode=RunOnce pid={pid} script="
+                if header not in (prefix + r"D:\Services\HEVC\Workers\Invoke-HEVCUnattended.ps1",
+                                  prefix + r"D:\Docker\Automation\Media-HEVC-Worker\Invoke-Media-HEVC-Unattended.ps1"):
                     continue
                 size = stream.seek(0,2)
                 stream.seek(max(0,size-65536))

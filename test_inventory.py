@@ -1255,6 +1255,10 @@ class InventoryTests(unittest.TestCase):
             discovery.hevc_evidence([run,dict(run,correlation="two")],at/1000+1)
             self.assertNotIn("hevc",run)
             discovery.hevc_evidence([run],at/1000+1)
+            self.assertEqual(run.pop("hevc"),dict(label="Maintenance pause",at=at))
+            path.write_text(fr"[{stamp}] Start mode=RunOnce pid=123 script=D:\Services\HEVC\Workers\Invoke-HEVCUnattended.ps1"
+                            +f"\n[{stamp}] DRAINED: private\n",encoding="utf-8")
+            discovery.hevc_evidence([run],at/1000+1)
             self.assertEqual(run["hevc"],dict(label="Maintenance pause",at=at))
             lines = ["out_time=00:10:09.123456","dup_frames=0","drop_frames=0","speed=4.61x","progress=continue"]
             with path.open("a",encoding="utf-8") as stream:

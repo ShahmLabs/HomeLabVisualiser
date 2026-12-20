@@ -141,7 +141,7 @@ if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::
 if($ControlsOnly){
     $launcher=$currentLauncher
 }elseif((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){
-    & "$PSScriptRoot\ReviewController.ps1" -Approve '7900B1C26D2CEED5B1B12BC63856A6AF9E08A8ED2E066981836FD3C8B1BBAF28'
+    & "$PSScriptRoot\ReviewController.ps1" -Approve '9CB16CB092F14555CDEF10EC7A1E633587C03B27AA2EC54A2193967882EC397E'
 }
 if((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){throw 'Controller drift'}
 $argsCompose=@('compose','-p','wud','--project-directory',$compose)

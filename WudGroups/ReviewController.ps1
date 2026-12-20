@@ -33,7 +33,18 @@ if(!$Approve){return}
 if($Approve -cne $digest){throw 'Approval drift'}
 $python="$awac\.venv\Scripts\python.exe"
 function Send-Mode($mode){
-    & $python -I -B -c "import sys;sys.path.insert(0,r'$awac');from win_pipe import client;r=client('AWAC-Production',{'action':'$mode'},timeout=100);sys.exit(0 if r.get('ok') and r['result'].get('ok') else 1)"
+    & $python -I -B -c @"
+import sys
+sys.path.insert(0,r'$awac')
+from win_pipe import client
+try:
+    r=client('AWAC-Production',{'action':'$mode'},timeout=180)
+except TimeoutError:
+    sys.exit(2)
+sys.exit(0 if r.get('ok') and r['result'].get('ok') else 1)
+"@
+    # A model reload may outlast the reply. Both callers require Wait-Mode before proceeding.
+    if($LASTEXITCODE -eq 2){Write-Warning "AWAC $mode timed out; checking live state";return}
     if($LASTEXITCODE){throw "AWAC rejected $mode"}
 }
 function Wait-Mode($mode){

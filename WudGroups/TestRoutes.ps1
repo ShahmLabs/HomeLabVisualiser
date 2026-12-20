@@ -1,0 +1,53 @@
+param($Groups,$Files,$Directory,[switch]$Live)
+$ErrorActionPreference='Stop'
+$config=($Files["D:\Docker\Maintenance\WUD-Custom-Updates\wud.managed.json"]|ConvertFrom-Json -AsHashtable).services.wud.environment
+foreach($group in $Groups){
+    $prefix='WUD_TRIGGER_COMMAND_'+$group.ToUpperInvariant()
+    if($config[$prefix+'_AUTO'] -cne 'false' -or $config[$prefix+'_INCLUDEBYDEFAULT'] -cne 'false' -or
+       $config[$prefix+'_CMD'] -cne "node /home/node/app/Request-ManagedUpdate.cjs $group"){throw "Unsafe group $group"}
+}
+$test=@'
+const assert = require('node:assert/strict');
+const input = JSON.parse(require('fs').readFileSync(0,'utf8'));
+const headers = {Authorization:'Basic '+Buffer.from(process.env.WUD_AUTH_ADMIN_USER+':'+process.env.WUD_AUTH_ADMIN_PASSWORD).toString('base64')};
+async function get(path) {
+    const r=await fetch('http://127.0.0.1:10432/api/'+path,{headers,signal:AbortSignal.timeout(5000)});
+    assert.equal(r.status,200);
+    return r.json();
+}
+async function test() {
+    const rows=await get('containers');
+    const projected={};
+    new Function('exports','require',input.routes)(projected,p=>{
+        assert.equal(p,'./Manual.json');
+        return input.policy;
+    });
+    assert.deepEqual(projected.groups.sort(),input.groups.sort());
+    const registry=require('./dist/registry').getState();
+    const {getAssociatedTriggerIds}=require('./dist/triggers/associatedTriggers');
+    // Only this throwaway Node process sees the staged registry.
+    Object.assign(require('./Route.cjs'), projected);
+    registry.trigger=Object.fromEntries(input.groups.map(name=>['command.'+name,{type:'command',name,configuration:{auto:false,includebydefault:false}}]));
+    const targets=new Set();
+    for(const c of rows) {
+        const local=c.image.name.startsWith('local/') || c.image.tag.value==='local';
+        const expected=projected.route(c);
+        assert.equal(Boolean(expected),!local,c.name);
+        const ids=Array.from(getAssociatedTriggerIds(c).keys());
+        assert.deepEqual(ids,local?[]:['command.'+expected],c.name);
+        assert.equal(getAssociatedTriggerIds({...c,watcher:'another'}).size,0);
+        assert.equal(getAssociatedTriggerIds({...c,image:{...c.image,name:'unreviewed'}}).size,0);
+        if (input.live) {
+            const actual=await get('containers/'+c.id+'/triggers');
+            assert.deepEqual(actual.map(t=>t.id),ids,c.name);
+            if(ids.length)assert.equal(actual[0].configuration.auto,false);
+        }
+        if(!local)targets.add(c.name);
+    }
+    assert.equal(targets.size,20);
+    console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' registry services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' local exclusions');
+}
+test().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});
+'@
+@{routes=$Files["$Directory\Route.cjs"];policy=($Files["$Directory\Manual.json"]|ConvertFrom-Json -AsHashtable);groups=$Groups;live=[bool]$Live}|ConvertTo-Json -Depth 10 -Compress|docker exec -i wud node -e $test
+if($LASTEXITCODE){throw 'WUD association test failed'}

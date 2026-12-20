@@ -10,7 +10,17 @@ function Get-DashboardCandidate($repos) {
     $live = Get-ContainerInfo $r.container
     if ($live.Id -cne $r.containerId -or $live.State.Health.Status -cne 'healthy') { throw 'Container changed or unhealthy' }
     $repo = $repos[$r.container]
-    $channel = if ($r.container -ceq 'open-webui') {':main'} else {':latest'}
+    $channel = if ($manual.Contains($r.container)) { ':'+$manual[$r.container].tag } elseif ($r.container -ceq 'open-webui') {':main'} else {':latest'}
+    if ($r.container -ceq 'nginx-proxy-manager') {
+        $current = $live.Config.Image.Split('@')[0].Split(':')[-1]
+        if ($current -cnotmatch '^2\.\d+\.\d+$') {throw 'Unrecognised proxy channel'}
+        if ($r.kind -ceq 'tag') {
+            if ($r.remote -cnotmatch '^2\.\d+\.\d+$' -or [version]$r.remote -le [version]$current) {throw 'Unsupported proxy migration'}
+            $current = $r.remote
+        }
+        $channel = ':'+$current
+    }
+    if ($r.kind -ceq 'tag' -and $manual.Contains($r.container) -and $r.remote -cne $channel.Substring(1)) { throw 'Release line change requires a migration' }
     function Resolve-Index($tag) {
         $digests = @(Read-Registry ($repo+$tag) | Where-Object {$_ -cmatch '^Digest:\s+sha256:[a-f0-9]{64}\s*$'} | ForEach-Object {($_ -split '\s+')[1]})
         if ($digests.Count -ne 1) { throw 'Ambiguous registry digest' }

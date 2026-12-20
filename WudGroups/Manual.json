@@ -1,0 +1,191 @@
+{
+  "artex-postgres-1": {
+    "group": "postgres",
+    "repo": "postgres",
+    "tag": "16-alpine",
+    "project": "artex",
+    "service": "postgres",
+    "mounts": {
+      "/var/lib/postgresql/data": "artex_pgdata"
+    },
+    "monitors": [],
+    "stop": [
+      "artex-artex-1",
+      "artex-artex-runner-1"
+    ]
+  },
+  "databases-postgres-1": {
+    "group": "postgres",
+    "repo": "postgres",
+    "tag": "19",
+    "project": "local-databases",
+    "service": "postgres",
+    "mounts": {
+      "/var/lib/postgresql": "local-databases_postgres19_data"
+    },
+    "monitors": [
+      5,
+      79
+    ],
+    "stop": []
+  },
+  "databases-redis-1": {
+    "group": "redis",
+    "repo": "redis",
+    "tag": "8",
+    "project": "local-databases",
+    "service": "redis",
+    "mounts": {
+      "/data": "local-databases_redis_data"
+    },
+    "monitors": [
+      6,
+      80
+    ],
+    "stop": []
+  },
+  "dashboarr-backend": {
+    "group": "applications",
+    "repo": "ghcr.io/renzobeux/dashboarr-backend",
+    "tag": "latest",
+    "project": "dashboarr",
+    "service": "dashboarr-backend",
+    "mounts": {
+      "/data": "dashboarr_dashboarr-data"
+    },
+    "monitors": [],
+    "stop": []
+  },
+  "flaresolverr": {
+    "group": "applications",
+    "repo": "ghcr.io/flaresolverr/flaresolverr",
+    "tag": "latest",
+    "project": "standalone-migration",
+    "service": "flaresolverr",
+    "mounts": {
+      "/config": "4c7f966b1a0528780eb30c9264c70b1ce38f193eb6aab7436803761b83186255"
+    },
+    "monitors": [
+      72
+    ],
+    "stop": []
+  },
+  "local-pocketrisu": {
+    "group": "applications",
+    "repo": "ghcr.io/pocketrisu/pocketrisu",
+    "tag": "latest",
+    "project": "pocketrisu",
+    "service": "pocketrisu",
+    "mounts": {
+      "/app/save": "pocketrisu_risuai-save"
+    },
+    "monitors": [
+      117
+    ],
+    "stop": []
+  },
+  "nginx-proxy-manager": {
+    "group": "proxy",
+    "repo": "jc21/nginx-proxy-manager",
+    "tag": "2.17.1",
+    "project": "local-proxy",
+    "service": "nginx-proxy-manager",
+    "mounts": {
+      "/data": "D:/Docker/Volumes/nginx-proxy-manager/data",
+      "/etc/letsencrypt": "D:/Docker/Volumes/nginx-proxy-manager/letsencrypt"
+    },
+    "monitors": [
+      4,
+      76,
+      15,
+      18,
+      19,
+      21,
+      26,
+      102,
+      104,
+      106
+    ],
+    "stop": []
+  },
+  "ollama": {
+    "group": "awac",
+    "repo": "ollama/ollama",
+    "tag": "latest",
+    "project": "local-ai",
+    "service": "ollama",
+    "mounts": {
+      "/root/.ollama": "D:/Docker/Volumes/ollama",
+      "/root/.ollama/models": "ollama-native-models-v1"
+    },
+    "monitors": [
+      3,
+      75,
+      86
+    ],
+    "stop": []
+  },
+  "ollama-cpu": {
+    "group": "inference",
+    "repo": "ollama/ollama",
+    "tag": "latest",
+    "project": "ollama-dynamic-router",
+    "service": "ollama-cpu",
+    "mounts": {
+      "/root/.ollama": "ollama-dynamic-router_cpu-models"
+    },
+    "monitors": [],
+    "stop": []
+  },
+  "photoprism": {
+    "group": "photos",
+    "repo": "photoprism/photoprism",
+    "tag": "latest",
+    "project": "standalone-migration",
+    "service": "photoprism",
+    "mounts": {
+      "/photoprism/storage": "D:/Docker/Volumes/photoprism"
+    },
+    "monitors": [
+      25,
+      26,
+      55,
+      56
+    ],
+    "stop": []
+  },
+  "photoprism-mariadb": {
+    "group": "mariadb",
+    "repo": "mariadb",
+    "tag": "13.0",
+    "project": "standalone-migration",
+    "service": "photoprism-mariadb",
+    "mounts": {
+      "/var/lib/mysql": "photoprism-mariadb-clean-20261116-011801"
+    },
+    "monitors": [
+      25,
+      26,
+      55,
+      56
+    ],
+    "stop": [
+      "photoprism"
+    ]
+  },
+  "seerr": {
+    "group": "applications",
+    "repo": "ghcr.io/seerr-team/seerr",
+    "tag": "latest",
+    "project": "unowned-services",
+    "service": "seerr",
+    "mounts": {
+      "/app/config": "local-seerr-data"
+    },
+    "monitors": [
+      23,
+      71
+    ],
+    "stop": []
+  }
+}

@@ -71,6 +71,8 @@ $safeTargets=@{
     $identity = ''
     if ($DashboardId) {
         $targets['open-webui'] = 'ghcr.io/open-webui/open-webui'
+        $manual = Get-Content "$PSScriptRoot\Manual.json" -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($entry in $manual.Keys) { $targets[$entry]=$manual[$entry].repo }
         $inventory = Get-DashboardCandidate $targets
         $identity = $script:dashboardContainerId
         $targets = @{$inventory.Container=$targets[$inventory.Container]}
@@ -85,7 +87,8 @@ $safeTargets=@{
     foreach ($name in $targets.Keys) {
         $repo = $targets[$name]
         $row = @($inventory | Where-Object Container -CEQ $name)
-        $channel = if ($name -ceq 'open-webui') {':main'} else {':latest'}
+        $special = $DashboardId -and $manual.Contains($name)
+        $channel = if ($special) {$row[0].Source.Substring($repo.Length)} elseif ($name -ceq 'open-webui') {':main'} else {':latest'}
         if ($row.Count -ne 1 -or $row[0].Source -cne ($repo+$channel) -or $row[0].Health -cne 'healthy') {throw "Invalid media inventory for $name"}
         if ($row[0].Status -ceq 'UpstreamUnchanged') { $report.Media[$name]='Current'; continue }
         if ($row[0].Status -cne 'DigestChangedReview' -or $row[0].RemoteDigest -cnotmatch '^sha256:[a-f0-9]{64}$') {throw "Unverified candidate for $name"}
@@ -93,6 +96,20 @@ $safeTargets=@{
         $live = Get-ContainerInfo $name
         if ($live.Image -ceq $row[0].RemoteDigest) { $report.Media[$name]='Current'; continue }
         Invoke-V19ImmutablePull $expectedImage
+        if ($special) {
+            $guard = Open-TransactionLock (Join-Path $maintenance 'managed-update.lock')
+            try {
+                & "$PSScriptRoot\Assert-WUDV16Readiness.ps1" -ManagedLock $guard -ExpectedPolicySHA256 $policyHash
+                # AWAC takes the same lock inside its authenticated mode and update commands.
+                if ($name -ceq 'ollama') { $guard.Dispose() }
+                $python = 'C:\Program Files\AWAC\.venv\Scripts\python.exe'
+                & $python -I -B "$PSScriptRoot\Manual.py" $name $identity $row[0].Source $row[0].RemoteDigest $DashboardId
+                if ($LASTEXITCODE) { throw "Manual update withheld or rolled back for $name" }
+                $report.Media[$name]=$expectedImage
+                Write-Report
+                continue
+            } finally { $guard.Dispose() }
+        }
         $approval = @{Schema=1;Enabled=$true;ExpiresUtc=[datetimeoffset]::UtcNow.AddMinutes(15).ToString('o')
             AutomaticOpenWebUI=$false;ManualCandidates=@(@{Container=$name;CandidateImage=$expectedImage})}
         Save-StageText 'media-approval.json' ($approval | ConvertTo-Json -Compress -Depth 4)

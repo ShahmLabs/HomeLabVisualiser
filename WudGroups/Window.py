@@ -36,7 +36,8 @@ def check_scope():
 
 name = sys.argv[1]
 title = 'WUD update - ' + name
-ids = json.loads(Path(__file__).with_name('media-kuma.json').read_text())[name]['Monitors']
+policy = Path(sys.argv[3]) if len(sys.argv) == 4 else Path(__file__).with_name('media-kuma.json')
+ids = json.loads(policy.read_text())[name]['Monitors']
 mid = int(sys.argv[2])
 if mid:
     check_scope()
@@ -45,7 +46,8 @@ if mid:
         raise RuntimeError('Kuma window still active')
 else:
     now = datetime.now(timezone.utc)
-    dates = [(now + timedelta(seconds=s)).strftime('%Y-%m-%d %H:%M:%S') for s in (-15, 600)]
+    seconds = 1800 if len(sys.argv) == 4 else 600
+    dates = [(now + timedelta(seconds=s)).strftime('%Y-%m-%d %H:%M:%S') for s in (-15, seconds)]
     mid = rpc('addMaintenance', dict(title=title, description='Verified WUD deployment',
               strategy='single', active=False, dateRange=dates, timeRange=[],
               timezoneOption='UTC'))['maintenanceID']

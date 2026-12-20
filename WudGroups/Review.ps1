@@ -1,5 +1,5 @@
 #requires -Version 7.5
-param([string]$Approve)
+param([string]$Approve,[switch]$Verify)
 $ErrorActionPreference='Stop'
 $root='D:\Docker\Maintenance\WUD-Custom-Updates'
 $compose='D:\Docker\Compose\wud'
@@ -18,16 +18,16 @@ function Edit-One($source,$target,$replacement) {
     $source.Replace($target,$replacement)
 }
 $expected=@{
-    $manifest='291388EFEE7AD368DBEF5CF2EBE96BC34C09A5CFE0DDAB53E81738FD98514030'
-    $baseline='F7B91D6CDD972F9D391894B9E2EFB5C3699C01A7E109C3F4D4957EB3B839BEA1'
-    $overlay='76135BE587E46FF52EF5F3E508F7E093A1AE872D788D46C0EB4C2B25B0EF8BC7'
-    $ledger='B7ED716B0C38F1033525CFCDF807E01F279348C739866ADD8D35BB1DFE4EB000'
+    $manifest='B76A2342E125E4263D9FEC43843A58FC5BD167999301591B690B19AD3FBA2405'
+    $baseline='F83DBFBA8E7ED6F6066BF4C7171ACC936080AFF6A0E683CAAF4F987AF8860669'
+    $overlay='813DBBFCEBFB9B0B2966B54F28AABEE18B7335D8F2FE47654319E70C76D421E7'
+    $ledger='5CAAC6810F2744B138F9A31B292CC463F6F147F6925EF5DCE59B5F6D04AF804A'
 }
 $pins=Read-Text $manifest | ConvertFrom-Json -AsHashtable
 foreach($file in $pins.Keys){ $expected["$v\$file"]=$pins[$file] }
 function Assert-Inputs {
     foreach($file in $expected.Keys){ if ((Get-FileHash $file).Hash -cne $expected[$file]) {throw "Changed $file"} }
-    if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {throw 'Worker already installed'}
+    if ((Get-ScheduledTask -TaskName $task).State -notin 'Ready','Running') {throw 'Worker unavailable'}
 }
 Assert-Inputs
 $next=[ordered]@{}
@@ -40,6 +40,9 @@ $service=$cfg.services.wud
 $rt=Read-Text $runtime | ConvertFrom-Json -AsHashtable
 $dir="$root\dashboard-groups"
 $groups=@('indexers','media','libraries','downloads','webui')
+$oldList=ConvertTo-Json -InputObject $groups -Compress
+$manual=Read-Text "$PSScriptRoot\Manual.json"|ConvertFrom-Json -AsHashtable
+$groups+=@($manual.Values.group|Sort-Object -Unique)
 $list=ConvertTo-Json -InputObject $groups -Compress
 $service.environment=[ordered]@{}
 $base.Triggers=@($base.Triggers|Where-Object {$_ -like 'WUD_TRIGGER_COMMAND_INVENTORY_*'})
@@ -51,37 +54,42 @@ foreach($g in $groups){
         $base.Triggers+="$key=$($settings[$k])"
     }
 }
-foreach($file in @('Route.cjs','Request-ManagedUpdate.cjs','dist/triggers/associatedTriggers.js','dist/triggers/providers/command/Command.js','ui/js/386.e1d93fe4.js')){
+foreach($file in @('Route.cjs','Manual.json','dist/watchers/providers/docker/Docker.js','dist/triggers/providers/command/Command.js','ui/js/386.e1d93fe4.js')){
     $target="/home/node/app/$file"
     $path=Join-Path $dir (Split-Path $target -Leaf)
-    if($file -ne 'Route.cjs'){
-        $bytes=docker exec wud node -e "console.log(require('fs').readFileSync('$target').toString('base64'))"
-        $body=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bytes))
+    if(Test-Path $path){
+        $body=Read-Text $path
+        $expected[$path]=$rt[$target].ToUpperInvariant()
         if((Hash $body) -ine $base.SourceHashes[$target]){throw "Drift $file"}
+    }else{
+        $service.volumes+=[ordered]@{type='bind';source=$path.Replace('\','/');target=$target;read_only=$true}
     }
     switch -Wildcard ($file) {
         'Route.cjs' {$body=Read-Text "$PSScriptRoot\Route.cjs"}
-        'Request-ManagedUpdate.cjs' {
-            $body=Edit-One $body "!['local-sonarr','local-prowlarr','qbittorrent'].includes(c.name)" "process.argv.length!==3||require('./Route.cjs').route(c)!==process.argv[2]||c.isSnoozed||c.isCoolingDown"
-            $body=$body.Replace("id+'.json'","id+'.wud'")
+        'Manual.json' {$body=Read-Text "$PSScriptRoot\Manual.json"}
+        '*Docker.js' {
+            $bytes=docker exec wud node -e "console.log(require('fs').readFileSync('$target').toString('base64'))"
+            $body=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bytes))
+            if((Hash $body) -ine $rt[$target]){throw 'Watcher drift'}
+            $anchor='const central = this.configuration.containerdigests?.[containerName]?.watchdigest;'
+            $body=Edit-One $body $anchor ("if (require('/home/node/app/Route.cjs').fixedChannel(containerName) || containerName === 'nginx-proxy-manager') return true;"+[char]10+'        '+$anchor)
+            $body=Edit-One $body 'const tagsCandidates = getTagCandidates(container, tags, logContainer);' "const tagsCandidates = require('/home/node/app/Route.cjs').fixedChannel(container.name) ? [] : getTagCandidates(container, tags, logContainer);"
+            # AWAC pins the image ID. Keep watching the official channel even without a local tag.
+            $anchor='if (isImageId) {'
+            $body=Edit-One $body $anchor @"
+if (isImageId && containerName === 'ollama' && image.RepoDigests?.some(d => d.startsWith('ollama/ollama@sha256:'))) {
+            imageNameToParse = 'ollama/ollama:latest';
+            pinnedDigest = image.RepoDigests.find(d => d.startsWith('ollama/ollama@sha256:')).split('@')[1];
+        } else if (isImageId) {
+"@
         }
-        '*associatedTriggers.js' {
-            $i=$body.IndexOf('if (id === "command.managedupdate")')
-            $j=$body.IndexOf('let isAssociated;', $i)
-            $body=$body.Substring(0,$i)+@'
-const routes = require('../../Route.cjs');
-        const grouped = type === 'command' && routes.groups.includes(name);
-        if (grouped && routes.route(container) !== name) return;
-'@.TrimEnd()+[char]10+$body.Substring($j)
-            $body=Edit-One $body 'isAssociated = trigger.configuration' 'isAssociated = grouped || trigger.configuration'
-        }
-        '*Command.js' { $body=Edit-One $body 'this.name === "managedupdate"' "$list.includes(this.name)" }
-        'ui/*' { $body=Edit-One $body 'this.selectedTrigger?.name==="managedupdate"' "$list.includes(this.selectedTrigger?.name)" }
+        default { $body=Edit-One $body $oldList $list }
     }
-    $body | node --check
-    if($LASTEXITCODE){throw "Invalid $file"}
+    if($file -ne 'Manual.json'){
+        $body | node --check
+        if($LASTEXITCODE){throw "Invalid $file"}
+    }
     $next[$path]=$body
-    $service.volumes+=[ordered]@{type='bind';source=$path.Replace('\','/');target=$target;read_only=$true}
     $base.SourceHashes[$target]=$rt[$target]=(Hash $body).ToLowerInvariant()
     $wud[0].VerifiedRuntimeSources[$target]=Hash $body
 }
@@ -89,38 +97,45 @@ $next[$runtime]=$rt|ConvertTo-Json -Depth 10
 $next[$ledger]=$prov|ConvertTo-Json -Depth 50
 $next[$baseline]=$base|ConvertTo-Json -Depth 10
 $next[$overlay]=$cfg|ConvertTo-Json -Depth 10
-$body=Read-Text $run
-$body=Edit-One $body '[switch]$ScheduledRun)' '[switch]$ScheduledRun,[ValidatePattern(''^[a-f0-9]{32}$'')][string]$DashboardId)'
-$body=Edit-One $body "[Environment]::GetFolderPath('Desktop')" 'Join-Path $PSScriptRoot ''Reports'''
-$start=$body.IndexOf('# Embedded in the pinned V19 runner.')
-$end=$body.IndexOf('function Get-TrialAttempts',$start)
-$body=$body.Substring(0,$start)+(Read-Text "$PSScriptRoot\Receive.ps1")+[char]10+(Read-Text "$PSScriptRoot\Hooks.ps1")+[char]10+(Read-Text "$PSScriptRoot\..\WudMedia.ps1")+[char]10+$body.Substring($end)
-$anchor='Save-StageText ''Invoke-WUDManagedUpdates-GuardedTrial.ps1'' $dispatcherText'
-$body=Edit-One $body $anchor ('Save-StageText ''Window.py'' ([IO.File]::ReadAllText("$PSScriptRoot\Window.py"))'+[char]10+'    $dispatcherText = Add-WindowHooks $dispatcherText'+[char]10+'    '+$anchor)
-$anchor='$authorizationId = ''WUD-V19-'''
-$branch=@'
-if ($DashboardId) {
-        $report.DashboardId=$DashboardId
-        Close-TransactionLocks
-        $trialStarted=$true
-        Invoke-MediaUpdates
-        if ($report.MediaUpdates -ne 1) { throw 'No verified dashboard update' }
-        $report.Status='DashboardVerified'
-        return
+$launcher='DEEB2FA9674463F6D4024641530C6AF05BC7AE425BA61D031D5CF9EA48F7A4C7'
+foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
+    $body=Edit-One (Read-Text $path) 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905' $launcher
+    $body=Edit-One $body '4DDEEA12CEE6E621C99BCE4E078E37F6F59393F3AB6A970462B41121AA4F67BF' '08186829E0E91E5D5A605928509209B0E2D7A73120FD20DCE403052348FE1545'
+    if ($path -eq $run){
+        $start=$body.IndexOf('function Get-DashboardCandidate')
+        $end=$body.IndexOf('function Get-TrialAttempts',$start)
+        $body=$body.Substring(0,$start)+(Read-Text "$PSScriptRoot\Receive.ps1")+[char]10+(Read-Text "$PSScriptRoot\Hooks.ps1")+[char]10+(Read-Text "$PSScriptRoot\..\WudMedia.ps1")+[char]10+$body.Substring($end)
     }
-'@
-$body=Edit-One $body $anchor ($branch+[char]10+'    '+$anchor)
-$null=[scriptblock]::Create($body)
-$next[$run]=$body
-foreach($file in @('Poll.ps1','Window.py')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
-foreach($file in @($run,$runtime,"$v\Poll.ps1","$v\Window.py")){ $pins[(Split-Path $file -Leaf)]=Hash $next[$file] }
+    $null=[scriptblock]::Create($body)
+    $next[$path]=$body
+}
+foreach($file in @('Poll.ps1','Window.py','Manual.py','Manual.json','Services.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
+foreach($file in $next.Keys|Where-Object {$_ -like "$v\*"}){ $pins[(Split-Path $file -Leaf)]=Hash $next[$file] }
 $next[$manifest]=$pins|ConvertTo-Json -Depth 5
 $hashes=[ordered]@{}
 foreach($p in $next.Keys){$hashes[$p]=Hash $next[$p]}
-$preview=Hash ((ConvertTo-Json $hashes -Compress)+(Get-FileHash $PSCommandPath).Hash)
-$hashes[$run];$hashes[$manifest];$preview
+$preview=Hash ((ConvertTo-Json $hashes -Compress)+(Get-FileHash $PSCommandPath).Hash+(Get-FileHash "$PSScriptRoot\Register.ps1").Hash+(Get-FileHash "$PSScriptRoot\ReviewController.ps1").Hash+(Get-FileHash "$PSScriptRoot\TestRoutes.ps1").Hash)
+$hashes[$run];$hashes["$v\Assert-WUDV16Readiness.ps1"];$hashes[$manifest];$preview
+if($Approve -and $Approve -cne $preview){throw 'Preview changed'}
+Assert-Inputs
+if($Verify -or $Approve){
+    $audit=& 'C:\Program Files\AWAC\.venv\Scripts\python.exe' -I -B "$PSScriptRoot\Manual.py" --audit
+    if($LASTEXITCODE -or ($audit -join [char]10) -cne $next["$v\Services.json"].Trim()){throw 'Service audit drift'}
+    & "$PSScriptRoot\TestRoutes.ps1" -Groups $groups -Files $next -Directory $dir
+}
 if(!$Approve){return}
-if($Approve -cne $preview){throw 'Preview changed'}
+function Assert-DeploymentWindow {
+    $now=[datetimeoffset]::UtcNow.ToOffset([timespan]::FromHours(3))
+    if($now.Hour -in 3,4,5,15,16,17 -or ($now.Hour -in 2,14 -and $now.Minute -ge 45)){throw 'Reserved maintenance window'}
+    if((Test-Path "$root\deployment-blocked.json") -or (Test-Path "$root\manual-bridge\enabled.json")){throw 'Deployment blocked'}
+    if(Get-ChildItem "$root\manual-bridge\requests" -Filter '*.wud' -File){throw 'Dashboard requests pending'}
+}
+Assert-DeploymentWindow
+if(!([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Elevated deployment required'}
+if((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){
+    & "$PSScriptRoot\ReviewController.ps1" -Approve '7900B1C26D2CEED5B1B12BC63856A6AF9E08A8ED2E066981836FD3C8B1BBAF28'
+}
+if((Get-FileHash 'C:\Program Files\AWAC\Start-AWACController.ps1').Hash -cne $launcher){throw 'Controller drift'}
 $argsCompose=@('compose','-p','wud','--project-directory',$compose)
 foreach($file in $base.Files){$argsCompose+=@('-f',$file)}
 function Start-ReviewedWud {
@@ -140,7 +155,7 @@ try{
         $locks.Add([IO.File]::Open($f,'OpenOrCreate','ReadWrite','None'))
     }
     Assert-Inputs
-    if((Test-Path "$root\deployment-blocked.json") -or (Test-Path "$root\manual-bridge\enabled.json")){throw 'Deployment blocked'}
+    Assert-DeploymentWindow
     $live=(docker inspect wud|ConvertFrom-Json)[0]
     $config=(docker @argsCompose config --format json|ConvertFrom-Json -AsHashtable).services.wud
     if($LASTEXITCODE -or $live.Image -cne $base.ImageId -or $config.image -cne $base.ImageReference){throw 'Wrong WUD image'}
@@ -156,12 +171,13 @@ try{
     if($LASTEXITCODE -or !(Get-Item "$backup\wud.sqlite").Length){throw 'Backup copy failed'}
     New-Item -ItemType Directory -Force $dir | Out-Null
     foreach($p in $next.Keys){
-        if($expected.ContainsKey($p)){Copy-Item -LiteralPath $p -Destination $backup}
+        if($expected.ContainsKey($p)){Copy-Item -LiteralPath $p -Destination (Join-Path $backup (Split-Path $p -Leaf))}
         elseif(Test-Path $p){throw "Unexpected file $p"}
     }
-    Copy-Item "$PSScriptRoot\Window.py" $backup
-    Set-Content "$backup\media-kuma.json" '{"wud":{"Monitors":[10,57]}}'
-    $window=& $python -I -B "$backup\Window.py" wud 0
+    New-Item -ItemType Directory "$backup\maintenance" | Out-Null
+    [IO.File]::WriteAllText("$backup\maintenance\Window.py",$next["$v\Window.py"])
+    Set-Content "$backup\maintenance\media-kuma.json" '{"wud":{"Monitors":[10,57]}}'
+    $window=& $python -I -B "$backup\maintenance\Window.py" wud 0
     if($LASTEXITCODE -or $window -notmatch '^[1-9][0-9]*$'){throw 'WUD maintenance failed'}
     Assert-Inputs
     foreach($p in $next.Keys){
@@ -173,12 +189,9 @@ try{
     }
     $restart=$true
     Start-ReviewedWud
-    $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action=New-ScheduledTaskAction -Execute 'C:\Program Files\Python313\pythonw.exe' -Argument ('-I -S -B -c "import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))" "C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -File "'+$v+'\Poll.ps1"')
-    $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
-    $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
-    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
+    & "$PSScriptRoot\TestRoutes.ps1" -Groups $groups -Files $next -Directory $dir -Live
+    & "$v\Assert-WUDV16Readiness.ps1" -ManagedLock $locks[4] -ExpectedPolicySHA256 ((Read-Text "$v\V19Baseline.json"|ConvertFrom-Json).PolicySHA256)
+    & "$PSScriptRoot\Register.ps1" -Release $hashes[$manifest]
 }catch{
     foreach($p in $written){
         if((Get-FileHash $p).Hash -cne $hashes[$p]){throw "Concurrent change $p"}
@@ -190,7 +203,7 @@ try{
 }finally{
     foreach($lock in $locks){$lock.Dispose()}
     if($window -match '^[1-9][0-9]*$'){
-        & $python -I -B "$backup\Window.py" wud $window
+        & $python -I -B "$backup\maintenance\Window.py" wud $window
         if($LASTEXITCODE){Write-Warning 'Check expiring WUD window'}
     }
 }

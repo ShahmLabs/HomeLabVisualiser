@@ -597,7 +597,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
-    const string AwacBrokerHash="40F99FCF1353EB45F79BA953DBBB4B2F963110C03DFDBE22A6D54BBA35A95EC6";
+    const string AwacBrokerHash="7D04DDBC4F1717A5051BB1B136165764906AFEF6B3D43125139A53F0E44DC95A";
     const string PolicyBrokerHash="8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0";
     const string ProbeBrokerHash="F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F";
     const string Schedule27BrokerHash="0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0";
@@ -608,7 +608,7 @@ partial class Dashboard {
     const string BrokerHash="51C4BE30391CC69ACEFD5DC99C41FC626333F9CAFBEB51A19A6B9E5888FE757A";
     const string LegacyBrokerHash="FC910411621063D0A9F0243007C76683A8EE77AB182F0F1C0400470F7BAA3CBB";
     const string PowerShellPath=@"C:\Program Files\PowerShell\7\pwsh.exe";
-    const string WatchPath=@"C:\Program Files\HomelabVisualizer\UpdateWatch.ps1";
+    const string WatchPath=@"C:\Program Files\HomeLab\HomeLabVisualiser\Broker\UpdateWatch.ps1";
     static bool WatchInstalled() {
         try {
             if(!File.Exists(WatchPath)) return false;
@@ -616,7 +616,7 @@ partial class Dashboard {
                 if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0) return false;
             using(var file=File.OpenRead(WatchPath))
             using(var sha=System.Security.Cryptography.SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")=="ED00099501847705C1818DE5F85188C26D0256CBA24DB4086485F47031D099E5";
+                return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")=="BA50FA80AC6AA9AAB4E9534A08E99C4AC3ECE5582E184AD5F1E35F30E80101F9";
         } catch(IOException) { return false; }
         catch(UnauthorizedAccessException) { return false; }
     }
@@ -661,7 +661,7 @@ partial class Dashboard {
         } catch(Exception) { if(!IsDisposed) footer.Text="Check the current Windows policy and refresh before retrying."; }
     }
     static string BrokerPath(string hash) {
-        return @"C:\Program Files\HomelabVisualizer\WindowsBroker-"+hash.Substring(0,8)+".ps1";
+        return @"C:\Program Files\HomeLab\HomeLabVisualiser\Broker\WindowsBroker-"+hash.Substring(0,8)+".ps1";
     }
     static bool SessionBroker(string broker) {
         return broker==BrokerPath(AwacBrokerHash) || broker==BrokerPath(PolicyBrokerHash) || broker==BrokerPath(ProbeBrokerHash) || broker==BrokerPath(Schedule27BrokerHash) || broker==BrokerPath(SearchBrokerHash) || broker==BrokerPath(EverythingBrokerHash) || broker==BrokerPath(ServiceBrokerHash) || broker==BrokerPath(BrokerHash) || broker==BrokerPath(ScheduleBrokerHash);

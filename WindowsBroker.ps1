@@ -1,3 +1,26 @@
+<#
+.SYNOPSIS
+Handle reviewed Windows administration requests.
+.DESCRIPTION
+Serve a time-limited session and verify the requested operation before applying changes.
+.EXAMPLE
+Get-Help .\WindowsBroker.ps1 -Full
+.NOTES
+Name: WindowsBroker.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: PowerShell 7.4 or later
+Trigger: Dashboard or MCP operator request
+Parameters: Client, Check, Startup, Everything, Search, EndSession, Minutes, SingleAction
+Dependencies: Local Windows services, registry and named pipes
+Permissions: Standard client and elevated broker
+Inputs: Validated local requests and current system settings
+Outputs: Operation result or session status
+Logging: machine-changes.jsonl in the broker directory
+ExitCodes: Errors terminate the operation
+SideEffects: Approved requests can modify services and machine settings
+Recovery: Check the broker journal and current settings before retrying.
+#>
 #Requires -Version 7.4
 [CmdletBinding(DefaultParameterSetName='Server')]
 param(
@@ -75,7 +98,7 @@ function Get-JellyfinDelay {
         $config.DelayedAutoStart -notin 0,1 -or $service.DelayedAutoStart -isnot [bool] -or
         $service.DelayedAutoStart -ne [bool]$config.DelayedAutoStart -or
         $app.Application -ne "$folder\jellyfin.exe" -or $app.AppDirectory -ne $folder -or
-        $app.AppParameters -cne '--service --datadir "D:\Jellyfin\Data"') { throw 'Unsupported Jellyfin service' }
+        $app.AppParameters -cne '--service --datadir "D:\Services\Jellyfin\Data"') { throw 'Unsupported Jellyfin service' }
     $build = @{
         'nssm.exe'='EEE9C44C29C2BE011F1F1E43BB8C3FCA888CB81053022EC5A0060035DE16D848'
         'jellyfin.exe'='921EA7E511B514708B8FEEBD4CDC09AC8FBFE1F70A326416206422B3A0F3C7F6'
@@ -256,7 +279,12 @@ if ($Client -or $Check -or $EndSession) {
 if (!([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Start WindowsBroker.ps1 from an administrator PowerShell 7 session.'
 }
-$folder = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'HomelabVisualizer'
+$folder = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'HomeLab\HomeLabVisualiser\Broker'
+foreach ($parent in 'C:\Program Files','C:\Program Files\HomeLab','C:\Program Files\HomeLab\HomeLabVisualiser') {
+    if ((Get-Item -LiteralPath $parent -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Unexpected linked broker parent'
+    }
+}
 if (!(Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
 if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked broker folder' }
 $journal = Join-Path $folder 'machine-changes.jsonl'

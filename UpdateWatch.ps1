@@ -1,3 +1,26 @@
+<#
+.SYNOPSIS
+Monitor the configured Windows Update policy.
+.DESCRIPTION
+Inspect the policy or apply a reviewed change to the protected watcher and its scheduled task.
+.EXAMPLE
+.\UpdateWatch.ps1 -Action Inspect
+.NOTES
+Name: UpdateWatch.ps1
+Component: HomeLabVisualiser
+Maintainer: HomeLab
+Execution: PowerShell 7
+Trigger: \HomeLab\Applications\HomeLabVisualiser\MonitorUpdates or dashboard action
+Parameters: Action, ConfirmPlan, Expires
+Dependencies: ScheduledTasks and Windows registry
+Permissions: Administrator for installation and SYSTEM for scheduled checks
+Inputs: Policy settings, watcher state and reviewed plan
+Outputs: Policy status and task configuration
+Logging: Windows registry watcher state
+ExitCodes: Errors terminate the operation
+SideEffects: Approved changes can register, pause or remove the scheduled check
+Recovery: Inspect the policy and task before requesting another change.
+#>
 [CmdletBinding(SupportsShouldProcess)]
 param([ValidateSet('Inspect','Enable','Pause','Remove','Check','Test')][string]$Action='Inspect',
       [string]$ConfirmPlan,[long]$Expires)
@@ -5,8 +28,9 @@ $ErrorActionPreference = 'Stop'
 $expected = [ordered]@{NoAutoUpdate=0; AUOptions=3; NoAutoRebootWithLoggedOnUsers=1}
 $policy = 'SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
 $statePath = 'SOFTWARE\HomelabVisualizer\UpdateWatch'
-$taskName = 'Homelab Visualizer - Update policy'
-$folder = 'C:\Program Files\HomelabVisualizer'
+$taskPath = '\HomeLab\Applications\HomeLabVisualiser\'
+$taskName = 'MonitorUpdates'
+$folder = 'C:\Program Files\HomeLab\HomeLabVisualiser\Broker'
 $target = "$folder\UpdateWatch.ps1"
 $program = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $arguments = '-NoLogo -NoProfile -NonInteractive -File "'+$target+'" -Action Check'
@@ -179,7 +203,7 @@ if ($Action -eq 'Enable' -and $conflict) { throw $conflict }
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 if (!$ConfirmPlan) { $Expires = $now+300 }
 if ($Expires -le $now -or $Expires -gt $now+300) { throw 'Preview expired. Review again.' }
-$plan = [ordered]@{expires=$Expires;action=$Action;computer=$env:COMPUTERNAME;file=$target;sha256=$hash;task=$taskName
+$plan = [ordered]@{expires=$Expires;action=$Action;computer=$env:COMPUTERNAME;file=$target;sha256=$hash;task=($taskPath+$taskName)
     mode=$current.mode;before=$current.values;policy="$policy\AU";desired=$expected;intervalMinutes=10
     rollback='Pause or remove enforcement. Existing Windows policy values stay in place.'}
 $body = $plan | ConvertTo-Json -Compress
@@ -190,7 +214,7 @@ if (!$PSCmdlet.ShouldProcess($taskName,"$Action $fingerprint")) { return }
 if (!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Apply the reviewed fingerprint in administrator PowerShell 7.'
 }
-foreach ($path in 'C:\Program Files',$folder,$target) {
+foreach ($path in 'C:\Program Files','C:\Program Files\HomeLab','C:\Program Files\HomeLab\HomeLabVisualiser',$folder,$target) {
     if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Unexpected link in installation path.'
     }
@@ -211,7 +235,7 @@ foreach ($path in $folder,$target) {
     if (Test-Path -LiteralPath $path) { Assert-ProtectedPath $path }
 }
 if ((Test-Path -LiteralPath $target) -and (Get-FileHash -LiteralPath $target).Hash -cne $hash) { throw 'Protected watcher differs.' }
-$task = Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -eq $taskName
+$task = Get-ScheduledTask -TaskPath $taskPath | Where-Object TaskName -eq $taskName
 if ($task -and ($task.Description -cne "Homelab Visualizer $hash" -or @($task.Actions).Count -ne 1 -or
     $task.Actions[0].Execute -ne $program -or $task.Actions[0].Arguments -cne $arguments)) { throw 'Unexpected task owner or action.' }
 if ($task.State -eq 'Running') { throw 'Wait for the active check to finish.' }
@@ -237,9 +261,9 @@ try {
             $boot = New-ScheduledTaskTrigger -AtStartup
             $timer = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 10)
             $options = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
-            $null = Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $run -Trigger @($boot,$timer) -Settings $options -User SYSTEM -Description "Homelab Visualizer $hash"
+            $null = Register-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Action $run -Trigger @($boot,$timer) -Settings $options -User SYSTEM -Description "Homelab Visualizer $hash"
         } else { $null = Enable-ScheduledTask -InputObject $task }
-        $readback = Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+        $readback = Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath
         if ($readback.Principal.UserId -notin ('SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM') -or
             $readback.Actions[0].Execute -ne $program -or $readback.Actions[0].WorkingDirectory -ne $folder -or
             $readback.Triggers.Repetition.Interval -notcontains 'PT10M' -or

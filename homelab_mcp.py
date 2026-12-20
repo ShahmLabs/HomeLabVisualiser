@@ -182,7 +182,7 @@ def homelab_start() -> dict[str,Any]:
 
 
 POWERSHELL = Path(r"C:\Program Files\PowerShell\7\pwsh.exe")
-BROKER_HASHES = ("40F99FCF1353EB45F79BA953DBBB4B2F963110C03DFDBE22A6D54BBA35A95EC6",
+BROKER_HASHES = ("7D04DDBC4F1717A5051BB1B136165764906AFEF6B3D43125139A53F0E44DC95A",
                  "8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0",
                  "F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F",
                  "0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0",
@@ -198,7 +198,7 @@ def reviewed_broker():
     # Use only the same administrator-installed scripts accepted by the dashboard.
     try:
         for digest in BROKER_HASHES:
-            script = Path(r"C:\Program Files\HomelabVisualizer") / ("WindowsBroker-"+digest[:8]+".ps1")
+            script = Path(r"C:\Program Files\HomeLab\HomeLabVisualiser\Broker") / ("WindowsBroker-"+digest[:8]+".ps1")
             try:
                 script.lstat()
             except FileNotFoundError:

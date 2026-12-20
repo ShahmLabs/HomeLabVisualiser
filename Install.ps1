@@ -86,15 +86,15 @@ if ($PublishOnly) {
 
 if ($BrokerOnly) {
     if ($Portable -or $Rollback -or $StartAtLogon) { throw 'Use -BrokerOnly separately from the dashboard installation.' }
-    $hash = '40F99FCF1353EB45F79BA953DBBB4B2F963110C03DFDBE22A6D54BBA35A95EC6'
+    $hash = '7D04DDBC4F1717A5051BB1B136165764906AFEF6B3D43125139A53F0E44DC95A'
     $source = Join-Path $PSScriptRoot 'WindowsBroker.ps1'
-    $folder = 'C:\Program Files\HomelabVisualizer'
+    $folder = 'C:\Program Files\HomeLab\HomeLabVisualiser\Broker'
     $target = Join-Path $folder ('WindowsBroker-' + $hash.Substring(0,8) + '.ps1')
     $bytes = [IO.File]::ReadAllBytes($source)
     if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $hash) {
         throw 'The broker does not match the reviewed release.'
     }
-    foreach ($path in 'C:\Program Files',$folder,$target) {
+    foreach ($path in 'C:\Program Files','C:\Program Files\HomeLab','C:\Program Files\HomeLab\HomeLabVisualiser',$folder,$target) {
         if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Unexpected link in broker installation path.'
         }

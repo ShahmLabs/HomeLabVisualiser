@@ -14,7 +14,7 @@ Trigger: Developer
 Dependencies: .NET Framework 4.8 compiler, WPF and Windows Forms
 Permissions: Write access to the checkout
 Inputs: C# sources, icon, sensor scripts and pinned packages
-Outputs: HomelabVisualizer.exe and dependencies
+Outputs: HLV.exe and dependencies
 Logging: Standard output and PowerShell errors
 ExitCodes: Success returns normally. Unhandled errors fail the invocation.
 SideEffects: Downloads missing packages and replaces the executable
@@ -57,7 +57,7 @@ try {
     $compiler.UseShellExecute = $false
     $compiler.CreateNoWindow = $true
     $compiler.WorkingDirectory = $PSScriptRoot
-    $compiler.Arguments = "/nologo /target:winexe /win32icon:Homelab.ico /resource:CpuSensors.ps1 /resource:DriveWear.ps1 /platform:x64 /optimize+ /codepage:65001 /out:HomelabVisualizer.exe /reference:`"$framework\WPF\WindowsBase.dll`" /reference:`"$framework\WPF\PresentationCore.dll`" /reference:`"$framework\WPF\PresentationFramework.dll`" /reference:`"$framework\WPF\WindowsFormsIntegration.dll`" /reference:System.Xaml.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /reference:System.Security.dll /reference:OxyPlot.dll /reference:OxyPlot.WindowsForms.dll Dashboard.cs DesktopCharts.cs DesktopSettings.cs DesktopBrief.cs DesktopMap.cs DesktopGraph.cs DesktopProfiles.cs DesktopViews.cs DesktopDetails.cs DesktopOperations.cs DesktopBulk.cs DesktopGuide.cs"
+    $compiler.Arguments = "/nologo /target:winexe /win32icon:Homelab.ico /resource:CpuSensors.ps1 /resource:DriveWear.ps1 /platform:x64 /optimize+ /codepage:65001 /out:HLV.exe /reference:`"$framework\WPF\WindowsBase.dll`" /reference:`"$framework\WPF\PresentationCore.dll`" /reference:`"$framework\WPF\PresentationFramework.dll`" /reference:`"$framework\WPF\WindowsFormsIntegration.dll`" /reference:System.Xaml.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll /reference:System.Security.dll /reference:OxyPlot.dll /reference:OxyPlot.WindowsForms.dll Dashboard.cs DesktopCharts.cs DesktopSettings.cs DesktopBrief.cs DesktopMap.cs DesktopGraph.cs DesktopProfiles.cs DesktopViews.cs DesktopDetails.cs DesktopOperations.cs DesktopBulk.cs DesktopGuide.cs"
     $build = [Diagnostics.Process]::Start($compiler)
     try {
         $build.WaitForExit()

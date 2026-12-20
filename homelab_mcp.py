@@ -2203,7 +2203,7 @@ def desktop_confirm(message, details):
     window = tk.Tk()
     approved = None
     try:
-        window.title("HomeLab Visualiser · Confirm change")
+        window.title("HLV · Confirm change")
         window.configure(bg="#202124",padx=18,pady=16)
         window.attributes("-topmost",True)
         window.update_idletasks()
@@ -2268,7 +2268,7 @@ async def homelab_apply(fingerprint: str, ctx: Context) -> dict[str,Any]:
         raise ToolError("Preview missing, consumed or expired. Preview again.")
     route,approval,view = entry
     named = route in ("deploy","restart","power","config","memory","winget","vhdx","guard")
-    if not await confirm(ctx,"Approve this exact Homelab Visualizer plan?",view):
+    if not await confirm(ctx,"Approve this exact HLV plan?",view):
         return {"applied":False,"reason":"Confirmation declined"}
     if named and not DESKTOP_CONFIRM:
         subject = "Compose recovery record" if view.get("action")=="reconcile" else "Updates worker change" if route=="winget" else "network guard change" if route=="guard" else "cleanup coordinator change" if route=="vhdx" else "live Docker change"

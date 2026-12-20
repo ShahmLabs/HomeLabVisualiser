@@ -1,4 +1,4 @@
-# Homelab Visualizer 0.382.4
+# HLV (Homelab Visualizer) 0.382.4
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -80,7 +80,7 @@ Run `Register-Mcp.ps1` and reconnect Codex to use the local Windows confirmation
 
 Use Windows 11 with .NET Framework 4.8, Python 3.13 including pythonw.exe on PATH, PowerShell 7 and Docker Desktop in their standard Program Files directories. The native dashboard includes no browser. Releases include OxyPlot 2.2.0 and PyYAML 6.0.3 for offline use. PyYAML runs from its ZIP archive, which includes its license. The first source build downloads missing libraries from NuGet and PyPI and checks their SHA-256 hashes. Run `.\Build-Desktop.ps1` before invoking Python tests directly on a new checkout.
 
-For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open Homelab Visualizer from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the dashboard leaves collection running. Source installs compile the dashboard with the Windows .NET Framework C# compiler. The release ZIP includes the compiled application.
+For per-user installation run .\Install.ps1 -WhatIf and then .\Install.ps1 in PowerShell 7. Open HLV from Start. The installer checks application files against SHA256SUMS when present and records hashes, runtime, shortcut and installation scope in installation.json. The bundled hashes detect accidental changes. They do not authenticate the publisher. New installation directories grant access to the installing user, SYSTEM and Administrators. Existing directories keep their permissions. Installation registers no firewall rule or system service. Add -StartAtLogon for a per-user background shortcut in Startup. This requires a signed-in desktop session. Reopening Start connects to the same collector. Closing the dashboard leaves collection running. Source installs compile the dashboard with the Windows .NET Framework C# compiler. The release ZIP includes the compiled application.
 
 Run .\Configure.ps1 -Start to start the installed collector without opening a window. Close the desktop window and run .\Configure.ps1 -Stop before switching releases. A foreground server also accepts Ctrl+C. The new installer checks the instance lock. Stop older consoles manually. Logon startup follows compatible releases and is removed when rolling back to a foreground-only version. Re-enable it with Install.ps1 -StartAtLogon after upgrading again.
 
@@ -138,7 +138,7 @@ The first interactive launch starts the full tour inside the dashboard. Use the 
 
 **Training · Sample data** uses the native dashboard with fictional Cedar services in memory. Follow the highlighted control, use the normal charts and map, or practice editing the example in the Compose editor. The tour simulates changes and outcomes locally. It cannot send collector requests or save production changes. The background collector continues independently.
 
-Open **Homelab Visualizer** from Start. The native window uses the existing local collector. Overview shows host trends and open incidents. Select Inspect for a summary. Ctrl+Tab switches between available detail tabs. Use Connections to inspect neighbors and Evidence for exact identifiers. In Settings, Source includes stored and desired values even when they match the effective value. Select a container for its CPU and memory or a monitor for latency. The default chart ranges are 15m, 1h, 6h and 24h. Hover over the plot to read exact values at the same local time on both resource charts. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
+Open **HLV** from Start. The native window uses the existing local collector. Overview shows host trends and open incidents. Select Inspect for a summary. Ctrl+Tab switches between available detail tabs. Use Connections to inspect neighbors and Evidence for exact identifiers. In Settings, Source includes stored and desired values even when they match the effective value. Select a container for its CPU and memory or a monitor for latency. The default chart ranges are 15m, 1h, 6h and 24h. Hover over the plot to read exact values at the same local time on both resource charts. Copy saves a verified local route to the clipboard without opening it. Environment filters by container. RAM alert opens the local rule. Select an environment key to open its approved preference or local draft when available.
 
 Open a component’s **Notes** tab to record its owner, recovery steps or other local context. Add optional **Family**, **Zone** and **Purpose** labels for topology grouping. **Ctrl+S** saves up to 1,024 characters of text and 48 per label under the same Windows account protection. Clear the text and all three labels and choose **Delete note** to remove it. **Ctrl+P** searches component notes and saved view notes locally. Search for `notes` to find notes on components that disappeared. A new container ID gets its own note, even if its name matches an older container.
 
@@ -204,7 +204,7 @@ The collector serves API responses only. Earlier browser assets remain in the so
 
 ## Monitoring
 
-**Disconnected** means the dashboard lost contact with its collector. Previously observed values are stale. If the collector exited unexpectedly, use `homelab_start` through MCP or reopen Homelab Visualizer from the Start menu. An open dashboard reconnects when a new session becomes available. An intentional collector stop remains in effect until you start it again.
+**Disconnected** means the dashboard lost contact with its collector. Previously observed values are stale. If the collector exited unexpectedly, use `homelab_start` through MCP or reopen HLV from the Start menu. An open dashboard reconnects when a new session becomes available. An intentional collector stop remains in effect until you start it again.
 
 **Storage full · Scan paused** means the collector ran out of storage or SQLite reached its size limit. The dashboard marks the last published inventory stale and MCP reports `collectorError` in `homelab_status`. Check free space on the inventory drive. The collector retries after 15 seconds and clears the warning after a successful scan.
 
@@ -256,7 +256,7 @@ Use **Incidents → Alerts off** to opt into Windows notifications for the curre
 
 Choose **Test notification** and reopen the alerts menu to check delivery. Requested counts attempts, Shown counts Windows display callbacks and Errors counts local notification exceptions. Windows can suppress a request without reporting an error. A display callback does not confirm anyone read the message. Counts reset on a source change or when the alert session ends.
 
-Homelab Visualizer starts in the Windows notification area at sign-in. Its icon stays available when the dashboard opens and after the window closes, even with alerts off. Click to open the dashboard or right-click for Incidents and **Exit dashboard**. The collector keeps running independently.
+HLV starts in the Windows notification area at sign-in. Its icon stays available when the dashboard opens and after the window closes, even with alerts off. Click to open the dashboard or right-click for Incidents and **Exit dashboard**. The collector keeps running independently.
 
 The tray icon stays idle by default. To keep notifications active, enable alerts and select **Keep alerts in tray on close**. This preserves the alert source, mutes and cooldowns until exit or sign-out. Right-click the icon to mute or resume alerts.
 
@@ -901,7 +901,7 @@ Inference receives bounded facts from a fixed vocabulary and numeric observation
 
 ## History limits
 
-In **Configuration → Homelab Visualizer**, select **Chart history** to edit the history limits together. Inspect a field to see stored counts. The chart range follows the time limit.
+In **Configuration → HLV**, select **Chart history** to edit the history limits together. Inspect a field to see stored counts. The chart range follows the time limit.
 
 | Setting | Range | Default |
 |---|---|---|
@@ -919,7 +919,7 @@ MCP can inspect `homelab_settings(target="monitoring", query="history")` and pre
 
 Host CPU and memory alerts use Windows samples. Set cpuPercent or memoryPercent to 1–100 to enable one. Both default to 0 (off). highSamples controls the consecutive readings needed (1–10, default 3). A failed or stale collection breaks a pending streak. An open alert remains until usage falls below the threshold minus five percentage points, with a minimum clearing threshold of 1%. For example, 85% opens after three high samples by default and clears below 80%. CPU and memory share one incident on the host.
 
-In Configuration → Homelab Visualizer, **Network minimum gap** controls how often to sample Windows adapters, routes, listeners and connections. Zero runs it on every regular scan. Choose 1–30 minutes to wait for the next regular scan after that interval. Startup, an explicit collector reload and recovery after a failed probe can run it sooner. This leaves host, Docker and Kuma monitoring on their existing schedules. Cached network rows keep their observation time. Cross-checks with Windows processes and Docker ports wait for the next fresh inventory.
+In Configuration → HLV, **Network minimum gap** controls how often to sample Windows adapters, routes, listeners and connections. Zero runs it on every regular scan. Choose 1–30 minutes to wait for the next regular scan after that interval. Startup, an explicit collector reload and recovery after a failed probe can run it sooner. This leaves host, Docker and Kuma monitoring on their existing schedules. Cached network rows keep their observation time. Cross-checks with Windows processes and Docker ports wait for the next fresh inventory.
 
 Select the **collectors** count on Overview or Containers to open **Operations → Collectors**. The charts show the visualizer’s own CPU and RAM. Fetch measures the latest inventory request through parsing on the desktop. Rows ready includes that fetch and the collector table update, excluding asynchronous chart history and screen painting. Inspect a collector for local API timings at the last snapshot or use `homelab_status().apiTimings` for current totals. Up to 1,024 authenticated completions over 15 minutes are grouped by GET reads, unchanged polls and POST requests. Server time runs from authentication to response headers. Errors count HTTP 400 and above. P95 requires 20 samples per group. No paths or request data are recorded. Hover to compare the same scan in both charts. The summary averages the available readings in the selected window. Each chart shows the peak until it has 20 readings, then the 95th percentile. **Scan settings** opens the monitoring editor directly.
 
@@ -1124,7 +1124,7 @@ $python = Join-Path $env:LOCALAPPDATA 'HomelabVisualizer\mcp-runtime\Scripts\pyt
 
 Use --restore with the exact retained filename. A nightly archive requires the matching Nextcloud files folder named after the double hyphen in the filename. Keep both directories, their NTFS streams, the Windows profile and its DPAPI keys. Manual --retain archives include all indexed originals.
 
-For full indexed coverage, run `./Review-PhotoSchedule.ps1` from the extracted release after installation. Review the account, release, disk and retention terms. Run it again with `-Approve <fingerprint>` to register **Homelab Visualizer - PhotoPrism Recovery** and start the first backup. This optional task uses the signed-in account and Docker Desktop at 00:35 local time, with missed starts enabled. A missing original, snapshot older than 24 hours or changed disk stops the job. Check Last Run Result for zero and verify the filename date.
+For full indexed coverage, run `./Review-PhotoSchedule.ps1` from the extracted release after installation. Review the account, release, disk and retention terms. Run it again with `-Approve <fingerprint>` to register **HLV - PhotoPrism Recovery** and start the first backup. This optional task uses the signed-in account and Docker Desktop at 00:35 local time, with missed starts enabled. A missing original, snapshot older than 24 hours or changed disk stops the job. Check Last Run Result for zero and verify the filename date.
 
 F:\Backups\PhotoPrism\Full holds the encrypted catalog, application data and indexed versions missing from the Nextcloud snapshot. The nightly task reads back the archive and verifies linked originals before retiring the previous pair. Allow space for two Nextcloud copies during rotation. Never discard the linked files folder while its archive is needed.
 

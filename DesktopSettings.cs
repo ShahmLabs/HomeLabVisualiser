@@ -35,7 +35,7 @@ partial class Dashboard {
         if(id=="latency") return "Latency alerts";
         if(id=="watch") return "Service alerts";
         if(nodes.ContainsKey(id)) return ComponentName(nodes.Map(id));
-        if(id=="settings") return "Homelab Visualizer";
+        if(id=="settings") return "HLV";
         if(id=="awac") return "AWAC";
         if(id=="startup") return "Startup";
         if(id=="windows") return "Windows";
@@ -4282,7 +4282,7 @@ partial class Dashboard {
                             int index=links.Rows.Add(client.Str("kind")=="proxy"?"Proxy route":"Kuma monitor",null,
                                 "Via "+client.Str("via"),Sentence(client.Str("state")));
                             links.Rows[index].Cells[1]=new DataGridViewLinkCell { Value=ComponentName(client),Tag=client,
-                                LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,ToolTipText="Inspect in Homelab Visualizer" };
+                                LinkColor=Blue,ActiveLinkColor=Sea,TrackVisitedState=false,ToolTipText="Inspect in HLV" };
                         }
                         if(alias.Num("omitted")>0) links.Rows.Add("More clients",alias.Str("omitted")+" omitted",alias.Str("alias"),"—");
                     }
@@ -4509,7 +4509,7 @@ partial class Dashboard {
         bool ramGroup=route=="ram" && plan.ContainsKey("changes");
         bool reconcile=(route=="config" || route=="deploy") && plan.Str("action")=="reconcile";
         string target=plan.Str("target",plan.Items("changes").Length+(userGroup?" user preferences":mediaGroup?" media apps":" Compose services"));
-        if(route=="settings") target="Homelab Visualizer    ·    Revision "+plan.Str("revision");
+        if(route=="settings") target="HLV    ·    Revision "+plan.Str("revision");
         if(route=="deploy") target="Compose    ·    "+plan.Str("name");
         if(route=="config") {
             heading=ServiceName(plan.Str("name"));

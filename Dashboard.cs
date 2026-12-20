@@ -663,7 +663,7 @@ partial class Dashboard : Form {
         using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent()) {
             var user=new System.Security.Principal.WindowsPrincipal(identity);
             if(user.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) {
-                MessageBox.Show("Open the dashboard from the Start menu without Run as administrator.","Homelab Visualizer");
+                MessageBox.Show("Open the dashboard from the Start menu without Run as administrator.","HLV");
                 return;
             }
         }
@@ -697,7 +697,7 @@ partial class Dashboard : Form {
 
     sealed class DesktopSession : ApplicationContext {
         readonly System.Windows.Forms.Timer poll=new System.Windows.Forms.Timer { Interval=15000 };
-        readonly NotifyIcon icon=new NotifyIcon { Text="Homelab Visualizer",Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath) };
+        readonly NotifyIcon icon=new NotifyIcon { Text="HLV",Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath) };
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         AlertSession background;
         CollectorClient feed;
@@ -729,7 +729,7 @@ partial class Dashboard : Form {
             if(!closed.keepOnClose) { base.OnMainFormClosed(sender,e); return; }
             background=closed.notifications.keep?closed.notifications:new AlertSession();
             MainForm=null;
-            icon.Text="Homelab Visualizer";
+            icon.Text="HLV";
             icon.Visible=true;
             if(background.scope!="") {
                 feed=new CollectorClient();
@@ -753,13 +753,13 @@ partial class Dashboard : Form {
                 var data=await current.Api("alerts");
                 if(feed!=current) return;
                 if(data!=null) {
-                    icon.Text=data.Get("effective")==null?"Homelab · Waiting for collector":"Homelab · "+background.scope+" alerts";
+                    icon.Text=data.Get("effective")==null?"HLV · Waiting for collector":"HLV · "+background.scope+" alerts";
                     Notify(icon,background,data);
                 }
             } catch(Exception) {
                 if(feed!=current) return;
                 current.Reset();
-                icon.Text="Homelab · Collector unavailable";
+                icon.Text="HLV · Collector unavailable";
             }
             if(feed==current) poll.Start();
         }
@@ -773,7 +773,7 @@ partial class Dashboard : Form {
             if(background==null) return;
             poll.Stop();
             if(feed!=null) { feed.Dispose(); feed=null; }
-            icon.Text="Homelab Visualizer";
+            icon.Text="HLV";
             var window=new Dashboard { tray=icon,notifications=background,initialIncident=incident };
             background=null;
             MainForm=window;
@@ -896,7 +896,7 @@ partial class Dashboard : Form {
         training=sample;
         InitDisplay();
         Theme(this);
-        Font=TextFont; Text="Homelab Visualizer"; BackColor=Paper; ForeColor=Ink;
+        Font=TextFont; Text="HLV"; BackColor=Paper; ForeColor=Ink;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None;
         StartPosition=FormStartPosition.CenterScreen; KeyPreview=true; DoubleBuffered=true;
@@ -905,7 +905,7 @@ partial class Dashboard : Form {
         MinimumSize=new Size(Math.Min(work.Width,D(960)),Math.Min(work.Height,D(645)));
         ClientSize=new Size(Math.Min(work.Width-D(44),D(1065)),Math.Min(work.Height-D(74),D(665)));
         var rail=new Panel {Dock=DockStyle.Left,Width=D(189),BackColor=Rail,AutoScroll=true};
-        var brand=Caption("Homelab",new Font("Segoe UI Semibold",16),Color.White);
+        var brand=Caption("HLV",new Font("Segoe UI Semibold",16),Color.White);
         brand.SetBounds(D(51),D(13),D(132),D(38)); rail.Controls.Add(brand);
         rail.Paint+=delegate(object s,PaintEventArgs e) {
             var g=e.Graphics;
@@ -1637,7 +1637,7 @@ partial class Dashboard : Form {
             if(!icon.Visible) return;
             requested++;
             try {
-                icon.ShowBalloonTip(test?5000:8000,test?"Homelab Visualizer":"Homelab incidents",message,ToolTipIcon.Info);
+                icon.ShowBalloonTip(test?5000:8000,test?"HLV":"HLV incidents",message,ToolTipIcon.Info);
                 notifiedIncident=incident;
             } catch(System.ComponentModel.Win32Exception) { failed++; }
             catch(InvalidOperationException) { failed++; }

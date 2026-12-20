@@ -4,7 +4,7 @@ Create a desktop release ZIP.
 .DESCRIPTION
 Check broker and watcher hashes, build the desktop and package files with a checksum manifest.
 .PARAMETER OutputPath
-New ZIP path. Defaults to HomelabVisualizer-0.382.8.zip beside the script.
+New ZIP path. Defaults to HLV-0.382.8.zip beside the script.
 .EXAMPLE
 .\Build-Release.ps1 -OutputPath .\Release.zip
 .NOTES
@@ -23,10 +23,10 @@ SideEffects: Rebuilds desktop and creates a release archive
 Recovery: Fix invalid inputs and build to a new file
 #>
 [CmdletBinding()]
-param([string]$OutputPath = (Join-Path $PSScriptRoot 'HomelabVisualizer-0.382.8.zip'))
+param([string]$OutputPath = (Join-Path $PSScriptRoot 'HLV-0.382.8.zip'))
 $ErrorActionPreference = 'Stop'
 $files = @(
-    'Dashboard.cs','DesktopCharts.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopDetails.cs','DesktopOperations.cs','DesktopBulk.cs','DesktopGuide.cs','Build-Desktop.ps1','Homelab.ico','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt',
+    'Dashboard.cs','DesktopCharts.cs','DesktopSettings.cs','DesktopBrief.cs','DesktopMap.cs','DesktopGraph.cs','DesktopProfiles.cs','DesktopViews.cs','DesktopDetails.cs','DesktopOperations.cs','DesktopBulk.cs','DesktopGuide.cs','Build-Desktop.ps1','Homelab.ico','HLV.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt',
     'Backup.ps1','Review-WinGetScope.ps1','Review-VhdxDrain.ps1','Review-CleanupSchedule.ps1','Review-WudResume.ps1','Review-DockerNetwork.ps1','Review-AwacMemory.py','Review-DockerCache.ps1','Configure.ps1','Install.ps1','Update.ps1','Uninstall.ps1','Export-Diagnostics.ps1',
     'WindowsInventory.ps1','CpuSensors.ps1','DriveWear.ps1','UpdateWatch.ps1','WindowsBroker.ps1','NetworkInventory.ps1','TaskEvents.ps1','Test-Acceptance.ps1','Test-Rollback.py','Test-PhotoRecovery.py','Review-PhotoSchedule.ps1','Test-Mcp.py','Register-Mcp.ps1','Build-Release.ps1',
     'control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','test_control.py',

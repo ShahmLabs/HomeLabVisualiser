@@ -33,7 +33,7 @@ Recovery: Use -Rollback with a known good release
 [CmdletBinding(SupportsShouldProcess)]
 param([switch]$Portable, [switch]$Rollback, [switch]$StartAtLogon, [switch]$BrokerOnly, [switch]$PublishOnly)
 $ErrorActionPreference = 'Stop'
-$files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HomelabVisualizer.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','Test-PhotoRecovery.py','Review-WinGetScope.ps1','Review-VhdxDrain.ps1','UpdateWatch.ps1','WindowsBroker.ps1','local_ai.py','network.py','management.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
+$files = 'server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py','control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','HLV.exe','OxyPlot.dll','OxyPlot.WindowsForms.dll','OxyPlot-LICENSE.txt','Backup.ps1','Test-PhotoRecovery.py','Review-WinGetScope.ps1','Review-VhdxDrain.ps1','UpdateWatch.ps1','WindowsBroker.ps1','local_ai.py','network.py','management.py','NetworkInventory.ps1','monitoring.py','settings.py','WindowsInventory.ps1','TaskEvents.ps1','topology.mjs'
 function Get-ReleaseName($hashes) {
     $bytes = [Text.Encoding]::UTF8.GetBytes(($files | ForEach-Object { "$_=$($hashes[$_])" }) -join '|')
     return 'release-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0,16)
@@ -134,9 +134,9 @@ try {
 } finally { $versionCheck.Dispose() }
 
 $programs = if ($Portable) { $root } else { [Environment]::GetFolderPath('Programs') }
-$shortcut = Join-Path $programs 'Homelab Visualizer.lnk'
+$shortcut = Join-Path $programs 'HLV.lnk'
 $manifest = Join-Path $root 'installation.json'
-$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Homelab Visualizer.lnk'
+$startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'HLV.lnk'
 if ($Portable -and $StartAtLogon) { throw 'Logon startup requires a per-user installation.' }
 if ((Test-Path -LiteralPath $root) -and ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Unexpected linked installation root.'
@@ -149,6 +149,10 @@ $state = @{
 }
 if (Test-Path -LiteralPath $manifest) {
     $state = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable
+    if ($state.shortcut -eq (Join-Path $programs 'Homelab Visualizer.lnk')) {
+        $shortcut = $state.shortcut
+        $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Homelab Visualizer.lnk'
+    }
     if ($state.product -ne 'HomelabVisualizer' -or $state.shortcut -ne $shortcut -or $state.active -notmatch '^release-[A-F0-9]{16}$') {
         throw 'Unexpected installation manifest.'
     }
@@ -182,7 +186,7 @@ if ($Rollback) {
     if ($release -notmatch '^release-[A-F0-9]{16}$') { throw 'No previous release recorded.' }
     $hashes = $state.releases[$release]
     # Only rollback can select releases with the old client.
-    $files += 'index.html','app.js','style.css','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt'
+    $files += 'HomelabVisualizer.exe','index.html','app.js','style.css','Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','WebView2-LICENSE.txt'
     if (!$hashes.Contains('server.py') -or @($hashes.Keys | Where-Object { $_ -notin $files }).Count) {
         throw 'Unexpected previous release manifest.'
     }
@@ -217,12 +221,20 @@ if (!$Portable -and !$Rollback -and $state.programReleases -and !$published) {
 if ($published -and !$Rollback) {
     $state.programReleases = @(@($state.programReleases) + $release | Where-Object { $_ } | Sort-Object -Unique)
 }
+$desktopName = if ($hashes.Contains('HLV.exe')) { 'HLV.exe' } else { 'HomelabVisualizer.exe' }
+$linkName = if ($desktopName -eq 'HLV.exe') { 'HLV.lnk' } else { 'Homelab Visualizer.lnk' }
+$newShortcut = Join-Path $programs $linkName
+$newStartup = Join-Path ([Environment]::GetFolderPath('Startup')) $linkName
+if ($newShortcut -ne $shortcut -and ((Test-Path -LiteralPath $newShortcut) -or
+    ($state.startup -and (Test-Path -LiteralPath $newStartup)))) {
+    throw 'Another shortcut already uses the requested name.'
+}
 $target = Get-ReleaseFolder $release
 if ($release -in $state.programReleases) {
     Assert-ProgramPath $target
     if (!$published) { throw 'Missing protected release.' }
 }
-if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $shortcut")) { return }
+if (!$PSCmdlet.ShouldProcess($target, "Verify files and activate via $newShortcut")) { return }
 if (!(Test-Path -LiteralPath $root)) {
     New-Item -ItemType Directory -Path $root | Out-Null
     $acl = Get-Acl -LiteralPath $root
@@ -240,14 +252,15 @@ if (Test-Path -LiteralPath (Join-Path $root 'instance.lock')) {
     finally { $lock.Dispose() }
 }
 if ($state.active) {
-    $dashboard = Join-Path (Get-ReleaseFolder $state.active) 'HomelabVisualizer.exe'
-    foreach ($app in Get-Process -Name HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dashboard }) {
+    $activeExe = if ($state.releases[$state.active].Contains('HLV.exe')) { 'HLV.exe' } else { 'HomelabVisualizer.exe' }
+    $dashboard = Join-Path (Get-ReleaseFolder $state.active) $activeExe
+    foreach ($app in Get-Process -Name HLV,HomelabVisualizer -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dashboard }) {
         $signal = $null
         if ($app.MainWindowHandle -eq 0 -and [Threading.EventWaitHandle]::TryOpenExisting("Local\HomelabIdleExit-$($app.Id)",[ref]$signal)) {
             try { [void]$signal.Set() } finally { $signal.Dispose() }
             if ($app.WaitForExit(3000)) { continue }
         }
-        if (!$app.HasExited) { throw 'Right-click the Homelab Visualizer tray icon and choose Exit dashboard before updating.' }
+        if (!$app.HasExited) { throw 'Right-click the HLV tray icon and choose Exit dashboard before updating.' }
     }
 }
 $existing = Test-Path -LiteralPath $target
@@ -269,7 +282,7 @@ $entry = Join-Path $target 'server.py'
 $nextLink = Join-Path $root 'activate.lnk'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($nextLink)
 $link.TargetPath = $pythonw
-if ($hashes.Contains('HomelabVisualizer.exe')) { $link.IconLocation = (Join-Path $target 'HomelabVisualizer.exe') + ',0' }
+if ($hashes.Contains($desktopName)) { $link.IconLocation = (Join-Path $target $desktopName) + ',0' }
 $link.Arguments = '-B "' + $entry + '"'
 $link.WorkingDirectory = $target
 $link.Save()
@@ -282,13 +295,19 @@ if ($state.startup) {
     $background.Save()
 }
 if ($state.active -ne $release) { $state.previous = $state.active }
+$state.shortcut = $newShortcut
+if ($state.startup) { $state.startup = $newStartup }
 $state.active = $release
 $state.python = $python
 $state.releases[$release] = $hashes
 $nextManifest = Join-Path $root 'installation.new'
 $state | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $nextManifest
 [IO.File]::Move($nextManifest, $manifest, $true)
-[IO.File]::Move($nextLink, $shortcut, $true)
-if ($state.startup) { [IO.File]::Move($nextStartup, $startup, $true) }
+[IO.File]::Move($nextLink, $newShortcut, ($newShortcut -eq $shortcut))
+if ($state.startup) { [IO.File]::Move($nextStartup, $newStartup, ($newStartup -eq $startup)) }
+if ($newShortcut -ne $shortcut) {
+    if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut }
+    if ($state.startup -and (Test-Path -LiteralPath $startup)) { Remove-Item -LiteralPath $startup }
+}
 if ($removeStartup) { Remove-Item -LiteralPath $startup }
-"Activated $release via $shortcut"
+"Activated $release via $newShortcut"

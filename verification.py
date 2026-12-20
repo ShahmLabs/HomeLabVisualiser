@@ -83,13 +83,13 @@ def installed(root):
         manifest = release_manifest(root)
         files = manifest["releases"][root.name]
         if (manifest["product"] != "HomelabVisualizer" or manifest["active"] != root.name or
-                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HomelabVisualizer.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","Review-WinGetScope.ps1","Review-VhdxDrain.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
+                not {"server.py","verification.py","maintenance.py","control.py","registry.py","media.py","seerr.py","connections.py","qbittorrent.py","HLV.exe","OxyPlot.dll","OxyPlot.WindowsForms.dll","OxyPlot-LICENSE.txt","PyYAML.zip","Backup.ps1","Review-WinGetScope.ps1","Review-VhdxDrain.ps1","topology.mjs","check_pocketrisu.py","check_pocketrisu.cjs","deployment.py"} <= files.keys()):
             raise ValueError
         actual = {}
         for name in files:
             path = root/name
-            size_limit = 2**21 if name == "HomelabVisualizer.exe" else 2**20
-            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Test-PhotoRecovery\.py|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
+            size_limit = 2**21 if name == "HLV.exe" else 2**20
+            if (not re.fullmatch(r"[a-zA-Z_]+\.(py|ps1|mjs)|Test-PhotoRecovery\.py|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HLV\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt",name)
                     or path.resolve(strict=True) != path or path.stat().st_size > size_limit):
                 raise ValueError
             actual[name] = hashlib.sha256(path.read_bytes()).hexdigest().upper()
@@ -126,7 +126,7 @@ def launchers(root,*,signature_only=False):
                 or manifest["active"]!=root.name or manifest["product"]!="HomelabVisualizer"):
             raise ValueError
         runtime = Path(sys.executable).with_name("pythonw.exe")
-        name = "Homelab Visualizer.lnk"
+        name = "HLV.lnk"
         links = {"shortcut":(folder if portable else Path(probe.shell_folder(2)))/name}
         if not portable:
             links["startup"] = Path(probe.shell_folder(7))/name

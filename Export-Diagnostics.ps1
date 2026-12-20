@@ -50,10 +50,10 @@ if report['installed']:
         report['startupConfigured'] = bool(manifest.get('startup'))
         code = Path(r'C:\Program Files\HomeLab\HomeLabVisualiser\Application') if release in manifest.get('programReleases', []) else root
         files = manifest['releases'][release]
-        report['nativeDashboard'] = 'HomelabVisualizer.exe' in files
+        report['nativeDashboard'] = 'HLV.exe' in files
         report['mcpAvailable'] = 'homelab_mcp.py' in files and (root/'mcp-runtime'/'Scripts'/'python.exe').is_file()
         report['filesVerified'] = bool(files) and all(
-            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|Test-PhotoRecovery\.py|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HomelabVisualizer\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll|WebView2Loader\.dll|WebView2-LICENSE\.txt', name)
+            re.fullmatch(r'[a-zA-Z_]+\.(py|ps1|html|js|mjs|css)|Test-PhotoRecovery\.py|Review-(?:WinGetScope|VhdxDrain)\.ps1|check_pocketrisu\.cjs|HLV\.exe|OxyPlot(?:\.WindowsForms)?\.dll|OxyPlot-LICENSE\.txt|PyYAML\.zip|mcp-requirements\.txt|Microsoft\.Web\.WebView2\.(Core|WinForms)\.dll|WebView2Loader\.dll|WebView2-LICENSE\.txt', name)
             and (code/release/name).is_file()
             and (code/release/name).resolve() == code/release/name
             and hashlib.sha256((code/release/name).read_bytes()).hexdigest().upper() == digest

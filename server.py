@@ -1128,7 +1128,7 @@ class Handler(BaseHTTPRequestHandler):
 def open_window(background=False):
     if background and not PROGRAM_RELEASE and ROOT.parent!=Path(os.environ["LOCALAPPDATA"])/"HomelabVisualizer":
         return
-    desktop = ROOT/"HomelabVisualizer.exe"
+    desktop = ROOT/"HLV.exe"
     if not desktop.is_file():
         raise RuntimeError("Run Build-Desktop.ps1 first or use --background for collection only")
     if (PROGRAM_RELEASE or DATA == ROOT.parent) and verification.installed(ROOT)[0] != "Passed":
@@ -1139,10 +1139,10 @@ def open_window(background=False):
 def launch():
     background = "--background" in sys.argv
     if verification.collector_elevated():
-        message = "Start Homelab Visualizer from the Start menu without Run as administrator."
+        message = "Start HLV from the Start menu without Run as administrator."
         if not background and sys.stderr is None:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None,message,"Homelab Visualizer",0x30)
+            ctypes.windll.user32.MessageBoxW(None,message,"HLV",0x30)
         raise SystemExit(message)
     DATA.mkdir(exist_ok=True)
     session = DATA / "session.json"

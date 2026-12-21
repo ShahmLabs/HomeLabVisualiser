@@ -30,6 +30,7 @@ $root = if ($Portable) { Join-Path $PSScriptRoot 'portable' } else { Join-Path $
 $python = (Get-Command python.exe).Source
 @'
 import datetime
+import gzip
 import hashlib
 import json
 import re
@@ -112,10 +113,14 @@ if path.is_file():
         if sample:
             report['collectorResources'] = dict(observed=sample[0],cpuPercent=sample[1],workingSetMiB=sample[2])
     if 'snapshot' in tables:
+        saved = dict(db.execute('SELECT source,body FROM snapshot'))
+        for name in ('Windows','Events'):
+            if name not in saved and name+'.gz' in saved:
+                saved[name] = gzip.decompress(saved[name+'.gz'])
         report['sources'] = {name:dict(lastSuccess=data.get('observed'), nodes=len(data['nodes']),
                                        links=len(data['edges']), waitMs=data.get('waitMs'), cpuMs=data.get('cpuMs'),
                                        durationMs=data.get('durationMs') if 'waitMs' in data else None)
-                             for name,body in db.execute('SELECT source,body FROM snapshot')
+                             for name,body in saved.items()
                              if name in ('WUD','Windows','Docker','Stats','Kuma','Events','WSL','AWAC','Ollama','Backups','Tailscale','DNS','Proxy','Network')
                              for data in [json.loads(body)]}
         row = db.execute("SELECT body FROM snapshot WHERE source='Docker'").fetchone()
@@ -132,8 +137,7 @@ if path.is_file():
             results = [check['result'] for item in docker['environment'] for check in item.get('comparison',{}).values()]
             report['environmentAtLastScan'] = dict(matches=results.count('Matches'),differences=results.count('Differs'),
                 uncertain=results.count('Unknown') + results.count('Partial coverage'),skipped=docker['skipped'])
-        row = db.execute("SELECT body FROM snapshot WHERE source='Events'").fetchone()
-        sync = json.loads(row[0]).get('syncLog') if row else None
+        sync = json.loads(saved['Events']).get('syncLog') if 'Events' in saved else None
         if sync:
             report['syncHoldsAtLastScan'] = {k:sync[k] for k in ('entries','timeouts','latest')
                                               if type(sync.get(k)) is int}

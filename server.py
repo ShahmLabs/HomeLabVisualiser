@@ -36,6 +36,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import compose
@@ -94,10 +95,37 @@ def inventory_graph(source,rows,*,volumes=False):
     return result
 
 
+def saved_source(db, name):
+    # A collector rolled back to an older release writes the plain key again.
+    row = db.execute("SELECT source,body FROM snapshot WHERE source IN (?,?) ORDER BY source LIMIT 1",
+                     (name, name+".gz")).fetchone()
+    if not row:
+        return None
+    if row[0]==name:
+        return json.loads(row[1])
+    try:
+        return json.loads(gzip.decompress(row[1]))
+    except (OSError,EOFError,zlib.error) as exc:
+        raise ValueError("Invalid compressed inventory") from exc
+
+
+def save_source(db, name, current):
+    body = json.dumps(current, separators=(",", ":"))
+    if name in ("Windows","Events"):
+        db.execute("DELETE FROM snapshot WHERE source=?", (name,))
+        name += ".gz"
+        body = gzip.compress(body.encode(),compresslevel=1,mtime=0)
+    db.execute("""INSERT INTO snapshot VALUES(?,?)
+                  ON CONFLICT(source) DO UPDATE SET body=excluded.body
+                  WHERE snapshot.body<>excluded.body""", (name,body))
+
+
 def event_probe(db):
-    anchor = db.execute("""SELECT json_extract(body,'$.records[0].record'),json_extract(body,'$.records[0].at')
-                           FROM snapshot WHERE source='Events'""").fetchone()
-    if anchor and all(type(n) is int and n>0 for n in anchor):
+    records = (saved_source(db,"Events") or {}).get("records",[])
+    if not records:
+        return task_events
+    anchor = (records[0].get("record"),records[0].get("at"))
+    if all(type(n) is int and n>0 for n in anchor):
         return partial(task_events,anchor)
     return task_events
 
@@ -145,8 +173,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
         for name, previous in prior["sources"].items():
             if name in probes:
                 continue
-            row = db.execute("SELECT body FROM snapshot WHERE source=?", (name,)).fetchone()
-            sources[name] = json.loads(row[0]) if row else dict(nodes={}, edges=[])
+            sources[name] = saved_source(db,name) or dict(nodes={}, edges=[])
             if previous.get("error"):
                 sources[name]["error"] = previous["error"]
             if previous.get("reused"):
@@ -154,8 +181,8 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
     # Join resource samples to the same scan's Docker identity and limits.
     for source in sorted(pending,key=lambda name: name in ("Stats","WUD")):
         future = pending[source]
-        previous = db.execute("SELECT body FROM snapshot WHERE source=?", (source,)).fetchone()
-        old = json.loads(previous[0]) if previous else dict(nodes={}, edges=[])
+        previous = saved_source(db,source)
+        old = previous or dict(nodes={}, edges=[])
         try:
             current = future.result()
             if source=="Windows":
@@ -197,10 +224,7 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
                     db.execute("INSERT INTO events(observed,source,uid,name,change) VALUES(?,?,?,?,?)",
                                (current["observed"], source, uid, (after or before)["name"], change))
             network.edge_evidence(source,current)
-            db.execute("""INSERT INTO snapshot VALUES(?,?)
-                          ON CONFLICT(source) DO UPDATE SET body=excluded.body
-                          WHERE snapshot.body<>excluded.body""",
-                       (source, json.dumps(current, separators=(",", ":"))))
+            save_source(db,source,current)
         sources[source] = current
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -365,8 +389,8 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
 
 
 def cached_snapshot(db):
-    sources = {name: dict(json.loads(body), pending=True)
-               for name, body in db.execute("SELECT source, body FROM snapshot") if name in PROBES}
+    sources = {name: dict(data, pending=True) for name in PROBES
+               if (data := saved_source(db,name)) is not None}
     if sources:
         return encode_snapshot(db, sources, dict(values=None, revision=None))
     return b'{"sources":{},"changes":[]}'

@@ -432,6 +432,21 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             update_report(123,[row,row])
 
+    def test_large_snapshot_round_trip_across_upgrade_and_rollback(self):
+        from server import saved_source, save_source
+        for name in ("Windows","Events"):
+            current = dict(nodes={}, edges=[], observed=1, data="value"*1000)
+            save_source(self.db,name,current)
+            self.assertEqual(saved_source(self.db,name),current)
+            size = self.db.execute("SELECT length(body) FROM snapshot WHERE source=?",(name+".gz",)).fetchone()[0]
+            self.assertLess(size,1000)
+            current["observed"] = 2
+            self.db.execute("INSERT INTO snapshot VALUES(?,?)",(name,json.dumps(current)))
+            self.assertEqual(saved_source(self.db,name),current)
+            save_source(self.db,name,current)
+            self.assertEqual(saved_source(self.db,name),current)
+            self.assertIsNone(self.db.execute("SELECT 1 FROM snapshot WHERE source=?",(name,)).fetchone())
+
     def test_cache_preserves_observation_age_without_claiming_current_settings(self):
         original = self.collect(lambda: [])
         cached = json.loads(cached_snapshot(self.db))

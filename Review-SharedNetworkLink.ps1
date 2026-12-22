@@ -1,6 +1,12 @@
 <#
 .SYNOPSIS
 Verify the ARTEX bridge membership check before updating Kuma.
+.DESCRIPTION
+Check the pinned collector and preview the isolated bridge check before deployment.
+.PARAMETER Approve
+Optional SHA-256 digest returned by the preview. Omit it to preview without replacing the collector.
+.EXAMPLE
+.\Review-SharedNetworkLink.ps1
 .NOTES
 Name: Review-SharedNetworkLink.ps1
 Component: HomeLabVisualiser

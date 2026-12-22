@@ -9,6 +9,7 @@ Verify OxyPlot and PyYAML downloads and embed the sensor scripts in the x64 exec
 Name: Build-Desktop.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
+Parameters: None
 Execution: Manual
 Trigger: Developer
 Dependencies: .NET Framework 4.8 compiler, WPF and Windows Forms

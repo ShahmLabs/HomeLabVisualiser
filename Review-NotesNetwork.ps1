@@ -1,6 +1,12 @@
 <#
 .SYNOPSIS
 Preview the Kuma collector exception for isolated OpenCode networks.
+.DESCRIPTION
+Check the pinned collector and preview the OpenCode network exception before deployment.
+.PARAMETER Approve
+Optional SHA-256 digest returned by the preview. Omit it to preview without replacing the collector.
+.EXAMPLE
+.\Review-NotesNetwork.ps1
 .NOTES
 Name: Review-NotesNetwork.ps1
 Component: HomeLabVisualiser

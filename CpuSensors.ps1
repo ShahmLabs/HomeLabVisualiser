@@ -9,6 +9,7 @@ Use the desktop CPU sensor view
 Name: CpuSensors.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
+Parameters: None
 Execution: Application
 Trigger: Desktop sensor launcher
 Dependencies: FanControl LibreHardwareMonitorLib and Windows shared memory

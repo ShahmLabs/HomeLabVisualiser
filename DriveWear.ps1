@@ -9,6 +9,7 @@ Use the desktop drive health view
 Name: DriveWear.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
+Parameters: None
 Execution: Application
 Trigger: Desktop drive health launcher
 Dependencies: Windows Storage CIM provider and shared memory

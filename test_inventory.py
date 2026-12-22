@@ -2215,6 +2215,18 @@ class InventoryTests(unittest.TestCase):
         timing = maintenance.sync_timing(dict(observed=3720,runs={maintenance.discovery.SYNC_TASK:runs}))
         self.assertEqual((timing["completed"],timing["beforeHalf"],timing["latestFinishMs"]),(2,1,62000))
 
+    def test_hevc_stop_requests_cover_current_and_legacy_workers(self):
+        import maintenance
+        from unittest.mock import patch
+        for path, label in (
+            (maintenance.HEVC / "CoordinatorStop.request", "HEVC coordinator stop"),
+            (maintenance.LEGACY_HEVC / "coordinator-stop.request", "Legacy HEVC coordinator stop"),
+        ):
+            with self.subTest(path=path), patch("maintenance.presence",
+                    side_effect=lambda candidate: "Present" if candidate == path else "Absent"):
+                present = [name for name, item in maintenance.markers().items() if item["state"] == "Present"]
+                self.assertEqual(present, [label])
+
     def test_reported_waits_keep_task_observations_separate_from_report_time(self):
         import maintenance
         from unittest.mock import patch

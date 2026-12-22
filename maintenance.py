@@ -101,7 +101,8 @@ TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinat|Recover|Backup|Retention)|Maint
 MARKERS = {
     "HEVC drain request": HEVC/"MaintenanceDrain.request.json",
     "Legacy HEVC drain request": LEGACY_HEVC/"maintenance-drain.request.json",
-    "HEVC coordinator stop": LEGACY_HEVC/"coordinator-stop.request",
+    "HEVC coordinator stop": HEVC/"CoordinatorStop.request",
+    "Legacy HEVC coordinator stop": LEGACY_HEVC/"coordinator-stop.request",
     "AWAC backend rollback": AWAC/"backend-rollback-requested.json",
     "WUD deployment blocker": ROOT/"deployment-blocked.json",
     "WUD production approval": ROOT/"production-deployment-approved.json",

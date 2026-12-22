@@ -41,10 +41,15 @@ ROOT = discovery.WUD_REPORT.parent
 V19 = ROOT / "V19-Automatic"
 HEVC = Path("D:/Services/HEVC/State")
 LEGACY_HEVC = Path("D:/Docker/Automation/Media-HEVC-Worker")
-AWAC = Path("C:/Program Files/AWAC/state")
+AWAC = discovery.AWAC_CONTROLLER / "state"
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
+    "1401a5cc861dfba8288ecb00d356db64fc257cdc565bd9e6cc23df573e35a02d": (
+        "0acb021cdc79b9f3a62f13a8b68ffa04dbc1ea88e6abe1b98ee8a6bb413c7986",
+        "a385a771c6de79b2247ef922b268f7dd02cb1e6c98e380598f82776d0ef90777",
+        "2e2f22f2694345c0d6d30f848afad4247a7d5bbb5f455158b10e092205d54c98",
+    ),
     "fe25905d65102dee1a3fb7d393e9e27ee17b9b3a44a82ebad4d5d3dd3b5cb4f6": (
         "d995fd65cd7ec5a93cefda6ff1ba13e4283f7ac8328422fb342488746e150657",
         "ac7483e50ae5fa5cd0c0e3c11d955d26eb5ac4644998bf6200f6840a6b33e2bc",

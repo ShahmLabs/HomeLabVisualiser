@@ -475,7 +475,8 @@ def kuma(cursor=None, *, latest_only=False, bindings=False):
     return batch
 
 
-SYNC_LOG = Path("C:/Program Files/AWAC/state/whispersubs-monitor-v15/sync.log")
+AWAC_CONTROLLER = Path("C:/Program Files/HomeLab/AWAC/Controller")
+SYNC_LOG = AWAC_CONTROLLER / "state/whispersubs-monitor-v15/sync.log"
 SYNC_PASS = "Maintenance verified by sync log"
 SYNC_TASK = r"\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring"
 UPDATE_TASK = r"\HomeLab\System\Maintenance\InstallUpdates"
@@ -1795,9 +1796,9 @@ def graph(source, rows):
                 preferences=values, choices=PREFERENCES, gaps=gaps, environmentFiles=files)
 
 
-AWAC_CLIENT = """
+AWAC_CLIENT = f"""
 import json, sys
-sys.path.insert(0, r'C:\\Program Files\\AWAC')
+sys.path.insert(0, {str(AWAC_CONTROLLER)!r})
 from win_pipe import client
 """
 

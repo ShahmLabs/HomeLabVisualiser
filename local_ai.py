@@ -179,7 +179,7 @@ def rp_policy_command(action, **values):
     script = """
 import hashlib,json,sys
 from pathlib import Path
-path = Path('C:/Program Files/AWAC/win_pipe.py')
+path = Path('C:/Program Files/HomeLab/AWAC/Controller/win_pipe.py')
 data = path.read_bytes()
 if hashlib.sha256(data).hexdigest()!='1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7':
     raise ValueError('Unexpected AWAC pipe client')

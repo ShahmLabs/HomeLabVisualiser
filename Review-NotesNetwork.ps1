@@ -2,7 +2,7 @@
 .SYNOPSIS
 Preview the Kuma collector exception for isolated OpenCode networks.
 .DESCRIPTION
-Check the pinned collector and preview the OpenCode network exception before deployment.
+Preview the notes network check or migrate its working directory in the reviewed HomeLab collector.
 .PARAMETER Approve
 Optional SHA-256 digest returned by the preview. Omit it to preview without replacing the collector.
 .EXAMPLE
@@ -13,6 +13,7 @@ Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Manual review
 Trigger: Developer
+Parameters: Approve defaults to a read-only preview when omitted.
 Dependencies: PowerShell 7.5 and the local collector
 Permissions: Deployment account with access to the protected service files
 Inputs: Approve, current collector and Docker network layout
@@ -26,17 +27,24 @@ Recovery: Verify and restore the matching .original file.
 param([string]$Approve)
 $ErrorActionPreference = 'Stop'
 $path = 'D:\Docker\Maintenance\Kuma-Collectors\Collect-KumaHealth.ps1'
-$before = '5C3034432B0E2C33681B8D8F31B3C48347B660B0FC08F8DD3D95113591E07C75'
-if ((Get-FileHash $path).Hash -cne $before) { throw 'Collector changed' }
-$source = [IO.File]::ReadAllText($path)
-$anchor = '                                    # ARTEX uses project bridges, never the shared network.'
-if ($source.Split($anchor,[StringSplitOptions]::None).Count -ne 2) { throw 'Collector structure changed' }
-$check = @'
+$bytes = [IO.File]::ReadAllBytes($path)
+$before = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+$original = '5C3034432B0E2C33681B8D8F31B3C48347B660B0FC08F8DD3D95113591E07C75'
+$grouped = 'CF0EA224076EDB69544681621BA20D62133990959FF62B862D9ADA3E62C7FFFF'
+if ($before -cnotin @($original,$grouped)) { throw 'Collector changed' }
+$source = [Text.Encoding]::UTF8.GetString($bytes)
+if ($before -ceq $grouped) {
+    $old = 'D:\AI\OpenCode-Acceptance\notes-round$round'
+    $next = $source.Replace($old,'D:\AI\OpenCode\Acceptance\notes-round$round')
+} else {
+    $anchor = '                                    # ARTEX uses project bridges, never the shared network.'
+    if ($source.Split($anchor,[StringSplitOptions]::None).Count -ne 2) { throw 'Collector structure changed' }
+    $check = @'
                                     if ($hvProject -cmatch '^oc-round([0-9]+)$') {
                                         $round = $Matches[1]
                                         $verifiedContainerCount++
                                         try {
-                                            $projectDir = "D:\AI\OpenCode-Acceptance\notes-round$round"
+                                            $projectDir = "D:\AI\OpenCode\Acceptance\notes-round$round"
                                             $bridge = $hvProject + '_local'
                                             $links = @($c.NetworkSettings.Networks.PSObject.Properties)
                                             $ports = @($c.HostConfig.PortBindings.PSObject.Properties)
@@ -61,9 +69,13 @@ $check = @'
                                         continue
                                     }
 '@
-$next = $source.Replace($anchor, $check + [char]10 + $anchor)
+    $next = $source.Replace($anchor, $check + [char]10 + $anchor)
+}
 $null = [scriptblock]::Create($next)
 $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($next)))
+if ($before -ceq $grouped -and $hash -cne 'F702D0C3B046354A0A0A99905960C2D12978F9BCEFFAD850436794D665376AFA') {
+    throw 'Unexpected path migration result'
+}
 if (!$Approve) { return $hash }
 if ($Approve -cne $hash) { throw 'Collector preview mismatch' }
 $temp = "$path.$hash.tmp"

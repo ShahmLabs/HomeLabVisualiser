@@ -36,6 +36,18 @@ from server import restore_preview
 
 
 class ComposeDeployment(unittest.TestCase):
+    def test_notes_collector_versions_are_recognized_for_display_only(self):
+        import verification
+        for digest, expected in (
+            ("cf0ea224076edb69544681621ba20d62133990959ff62b862d9ada3e62c7ffff","OpenCode path pending"),
+            ("f702d0c3b046354a0a0a99905960c2d12978f9bceffad850436794d665376afa","Stack isolation"),
+            ("0"*64,"Changed"),
+        ):
+            with self.subTest(digest=digest), patch.object(verification.network,"read_config",return_value=("",digest)):
+                self.assertEqual(verification.guard_status(),expected)
+                with self.assertRaisesRegex(ValueError,"Kuma collector changed"):
+                    verification.taskage_layout()
+
     def test_draft_locations_never_echo_editor_contents(self):
         for kind,text,line in (("compose","services:\n  secret: {}\n  secret: {}",3),
                                ("compose",'{"services":\n secret}',2),

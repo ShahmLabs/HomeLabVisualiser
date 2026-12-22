@@ -1435,8 +1435,13 @@ def guard_status():
         stamp = network.read_config(GUARD_SCRIPT)[1]
     except (OSError,ValueError):
         return "Unavailable"
-    return {COLLECTOR_SHA256:"Shared only",PRE_ARTEX_GUARD_SHA256:"Stack isolation",
-            GUARD_SHA256:"Stack isolation"}.get(stamp,"Changed")
+    # Display-only fingerprints. The repair and task-age actions have separate approvals.
+    return {
+        COLLECTOR_SHA256:"Shared only", PRE_ARTEX_GUARD_SHA256:"Stack isolation",
+        GUARD_SHA256:"Stack isolation",
+        "cf0ea224076edb69544681621ba20d62133990959ff62b862d9ada3e62c7ffff":"OpenCode path pending",
+        "f702d0c3b046354a0a0a99905960c2d12978f9bceffad850436794d665376afa":"Stack isolation",
+    }.get(stamp,"Changed")
 
 
 def guard_plan(db,restore=False):

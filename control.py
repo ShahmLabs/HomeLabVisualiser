@@ -1132,8 +1132,8 @@ def maintenance_schedules():
                                 input="schedules", encoding="utf8", timeout=8, capture_output=True,
                                 check=True, creationflags=subprocess.CREATE_NO_WINDOW)
         data = json.loads(result.stdout)
-        if (not isinstance(data,dict) or data.get("expected") != 7 or not isinstance(data.get("rows"),list)
-                or len(data["rows"]) > 7 or type(data.get("observed")) is not int):
+        if (not isinstance(data,dict) or data.get("expected") not in (7,10) or not isinstance(data.get("rows"),list)
+                or len(data["rows"]) > data["expected"] or type(data.get("observed")) is not int):
             raise ValueError
         return data
     except (OSError, subprocess.SubprocessError, ValueError):

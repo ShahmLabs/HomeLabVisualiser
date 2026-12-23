@@ -2286,6 +2286,38 @@ class InventoryTests(unittest.TestCase):
                 with self.subTest(name=name), patch.dict(pins,{name:"0"*64}):
                     self.assertIsNone(maintenance.runner_matches())
 
+    def test_wud_busy_tasks_follow_grouped_paths_and_controller_state(self):
+        import maintenance
+        from time import time
+        from unittest.mock import patch
+        now = time()
+        controller = r"\HomeLab\Applications\AWAC\StartController"
+        startup = r"\HomeLab\Applications\AWAC\WaitForStartup"
+        storage = r"\HomeLab\Docker\Maintenance\MaintainStorage"
+        network = r"\HomeLab\Docker\Networking\MaintainSharedNetwork"
+        rows = [dict(name=name,state="Running") for name in (storage,startup,controller)]
+        nodes = {name:dict(kind="task",name=name,state="Queued") for name in (
+            network, r"\Other\MaintainSharedNetwork", r"\HomeLab\Docker\WUD\StartMobileHost")}
+        snapshot = dict(sources={"Windows":dict(observed=now,nodes=nodes)})
+        with patch("control.maintenance_schedules",return_value=dict(observed=now,rows=rows)):
+            tasks = maintenance.task_evidence(snapshot)
+            self.assertEqual({t["name"] for t in tasks["busy"]},{storage,startup,network})
+            rows[-1]["state"] = "Queued"
+            self.assertIn(controller, {t["name"] for t in maintenance.task_evidence(snapshot)["busy"]})
+
+    def test_protected_schedules_bound_rows_by_broker_version(self):
+        import control
+        from unittest.mock import patch
+        with patch("control.subprocess.run") as run:
+            for count in (7,10):
+                snapshot = dict(observed=123,expected=count,rows=[{}]*count)
+                run.return_value.stdout = json.dumps(snapshot)
+                self.assertEqual(control.maintenance_schedules(),snapshot)
+                snapshot["rows"].append({})
+                run.return_value.stdout = json.dumps(snapshot)
+                with self.assertRaises(ValueError):
+                    control.maintenance_schedules()
+
     def test_reported_waits_keep_task_observations_separate_from_report_time(self):
         import maintenance
         from unittest.mock import patch

@@ -389,6 +389,9 @@ function Get-MaintenanceSchedules {
     $root = $scheduler.GetFolder('\')
     $tasks = @(
         '\HomeLab\Applications\AWAC\MaintainWhisperSubsMonitoring'
+        '\HomeLab\Applications\AWAC\StartController'
+        '\HomeLab\Applications\AWAC\WaitForStartup'
+        '\HomeLab\Docker\Maintenance\MaintainStorage'
         '\HomeLab\Applications\AWAC\RecoverController'
         '\HomeLab\Applications\AWAC\ObserveMemory'
         '\HomeLab\Applications\DynamicIslandStatus\PublishAWACStatus'

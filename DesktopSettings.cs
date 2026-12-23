@@ -597,7 +597,7 @@ partial class Dashboard {
         } catch(Exception ex) { if(!IsDisposed) footer.Text=ex is ApiError?ex.Message:"Check the WUD schedule."; }
         finally { if(!IsDisposed && Board=="WUD updates") secondary.Enabled=true; }
     }
-    const string AwacBrokerHash="F125DC5D2B0DE733F6B83A96203E843636EBE7300432F2D857162F67B7A2C4B7";
+    const string AwacBrokerHash="AD8565710BCC61E36A010CF1F8C1CB545593672568E1024639AFA9F21B836BE1";
     const string PolicyBrokerHash="8E6840BDF5F5B5EB7197F0BEF22BBD7CFB57158B7BB474BDCB0B340FF7CEEBC0";
     const string ProbeBrokerHash="F01B6AE144C8D21BCEBFEA11683905814E749B1A3023F523DB16F0EBDFEEFC2F";
     const string Schedule27BrokerHash="0D1217C6D96E351CF9C1285110ACB68D0924148B5497D62D7C2AE619FF46FDB0";
@@ -769,7 +769,7 @@ partial class Dashboard {
                 if(schedules) {
                     status.Text=online?"One-time access is reserved for a change":"Protected schedules";
                     if(online) detail.Text="End the one-time session or let it expire before starting a full session.";
-                    else if(start.Enabled) detail.Text="Starting a session reads seven maintenance schedules. No tasks will be changed.";
+                    else if(start.Enabled) detail.Text="Starting a session reads up to ten maintenance schedules. No tasks will be changed.";
                 }
             } catch(Exception) {
                 if(!f.IsDisposed) status.Text="Session unavailable. Check the collector and broker.";

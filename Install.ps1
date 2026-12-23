@@ -86,7 +86,7 @@ if ($PublishOnly) {
 
 if ($BrokerOnly) {
     if ($Portable -or $Rollback -or $StartAtLogon) { throw 'Use -BrokerOnly separately from the dashboard installation.' }
-    $hash = 'F125DC5D2B0DE733F6B83A96203E843636EBE7300432F2D857162F67B7A2C4B7'
+    $hash = 'AD8565710BCC61E36A010CF1F8C1CB545593672568E1024639AFA9F21B836BE1'
     $source = Join-Path $PSScriptRoot 'WindowsBroker.ps1'
     $folder = 'C:\Program Files\HomeLab\HomeLabVisualiser\Broker'
     $target = Join-Path $folder ('WindowsBroker-' + $hash.Substring(0,8) + '.ps1')

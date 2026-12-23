@@ -102,7 +102,13 @@ MOBILE_PACKAGES = {
         "92ac569d444867bc4d49b37f5b2ada406e206f118e1e7b2608d7b51769df3192"),
 }
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
-TASKS = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinat|Recover|Backup|Retention)|MaintainSharedNetwork|CompactVirtualDisk|VHDX|FinalMaintenance", re.I)
+# V19 matches legacy task names and grouped scheduler paths separately.
+TASK_LEAF = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)|Docker Shared Network Guard|VHDX|FinalMaintenance", re.I)
+TASK_PATH = re.compile(
+    r"\\HomeLab\\(?:Applications\\AWAC\\.+|Media\\HEVC\\.+|Applications\\DynamicIslandStatus\\PublishAWACStatus|"
+    r"Docker\\(?:WUD\\(?:CoordinateAutomaticUpdates|CoordinateManagedUpdates|MaintainRecoveryRetention|"
+    r"RecoverRegistry|MaintainDatabaseBackups|BackupDatabase)|Maintenance\\(?:CompactVirtualDisk|MaintainStorage)|"
+    r"Networking\\MaintainSharedNetwork))", re.I)
 MARKERS = {
     "HEVC drain request": HEVC/"MaintenanceDrain.request.json",
     "Legacy HEVC drain request": LEGACY_HEVC/"maintenance-drain.request.json",
@@ -403,7 +409,9 @@ def task_evidence(snapshot):
         pass
     busy = []
     for name,task in tasks.items():
-        if task["state"] not in ("Running","Queued") or not TASKS.search(name):
+        if task["state"] not in ("Running","Queued"):
+            continue
+        if not (TASK_LEAF.search(name.rsplit("\\",1)[-1]) or TASK_PATH.fullmatch(name)):
             continue
         if task["state"] == "Running" and name in (r"\HomeLab\Applications\AWAC\StartController",discovery.WUD_TASK):
             continue

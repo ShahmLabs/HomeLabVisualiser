@@ -74,7 +74,7 @@ async def check(entry):
                 details = json.loads(prompts.pop().split("\n",1)[1])
                 assert details["sessionMode"] in ("single","session") and details["sessionExpires"]>0
             if broker["online"] and broker.get("sessionMode")!="single":
-                assert not broker["canRequest"] and broker["schedules"]["expected"]==7
+                assert not broker["canRequest"] and broker["schedules"]["expected"] in (7,10)
                 assert all(set(row)<={"name","state","missed","lastResult","triggers","lastRun","nextRun","componentId"}
                            for row in broker["schedules"]["rows"])
             elif broker["canRequest"]:

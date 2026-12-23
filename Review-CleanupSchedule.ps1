@@ -31,38 +31,53 @@ param([switch]$Restore,[string]$Approve)
 $ErrorActionPreference='Stop'
 $scheduler=New-Object -ComObject Schedule.Service
 $scheduler.Connect()
-$root=$scheduler.GetFolder('\')
 function Get-ScheduleDigest([string]$Text) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text)))
 }
 function Read-Schedule([string]$Name) {
-    $task=$root.GetTask($Name)
+    $group=$scheduler.GetFolder([IO.Path]::GetDirectoryName($Name))
+    $task=$group.GetTask([IO.Path]::GetFileName($Name))
+    if ($task.Path -cne $Name) { throw "Unexpected task path: $Name" }
     $acl=$task.GetSecurityDescriptor(7)
     $xml=$task.Xml.Replace("    <SecurityDescriptor>$acl</SecurityDescriptor>"+[Environment]::NewLine,'')
     if (!$acl -or $task.State -ne 3 -or $task.GetInstances(0).Count) { throw "Not ready: $Name" }
     @{xml=$xml; acl=$acl; digest=Get-ScheduleDigest ($xml+'|'+$acl)}
 }
 $bindings=[ordered]@{
-    'Custom - WUD - Managed Update Coordinator'='72E23C8AAE6AF2BF5179AEBBB6409E49148A0B6F5E22DF92B65548A4946B2F62'
-    'Custom - WUD - Automatic Update Coordinator V19'='4915D7CBDAB357C7F33646B15F51548B4F3C3C79C6E98D106BE2F5B5DCDD9C97'
-    'Custom - Media - HEVC Unattended Coordinator'='88C03E842511739A37576D0EE79267C7227FBEE8A5A0E00210B1B5DF5F870E7B'
-    'Custom - Docker VHDX - Monthly Cleanup & Compaction'='23F64F937E5AA5B1B336E83B52A7CDD1F2A221749E06C05E1A9B0D5FC5D0838B'
+    '\HomeLab\Docker\WUD\CoordinateManagedUpdates'='1870AD10CACE4298503217B0360A3EB3707150F4A98D369CB7ACEEEA2D4491D4'
+    '\HomeLab\Docker\WUD\CoordinateAutomaticUpdates'='F60ED6A88518C0EA8D597956A394F9ADC4B1C395D128B8A3AE61343ECA100EF2'
+    '\HomeLab\Media\HEVC\CoordinateEncoding'='261D8B6FD1A9A55246D3E41B70AEFE3403F2AFFFFF3ABC8A1A24F561C87D2D6D'
+    '\HomeLab\Docker\Maintenance\CompactVirtualDisk'='0CE1C4436590D3A6E2000C3ABC65FE14ABAD201F655077A2C7EE641E13CD0644'
 }
 $changes=foreach ($name in $bindings.Keys) {
     $before=Read-Schedule $name
-    $time=if ($name -like '*HEVC*') {'06:30'} elseif ($name -like '*VHDX*') {'04:20'} else {''}
+    $leaf=[IO.Path]::GetFileName($name)
+    $time=switch ($leaf) {
+        'CoordinateEncoding' { '06:30' }
+        'CompactVirtualDisk' { '04:20' }
+        default { '' }
+    }
     $original=$before.xml
-    if ($Restore -and $time) { $original=$original.Replace("T$($time):00",'T06:00:00') }
+    if ($time) { $original=$original.Replace("T$($time):00",'T06:00:00') }
     if ((Get-ScheduleDigest ($original+'|'+$before.acl)) -cne $bindings[$name]) { throw "Changed task: $name" }
     if (!$time) { continue }
     $updated=$original.Replace('T06:00:00',"T$($time):00")
+    if ($before.xml -cne $original -and $before.xml -cne $updated) { throw "Inconsistent timing: $name" }
     $after=if ($Restore) { $original } else { $updated }
-    if ($before.xml -ceq $after) { throw "Already at target: $name" }
+    if ($before.xml -ceq $after) { continue }
     $target=Get-ScheduleDigest ($after+'|'+$before.acl)
     $definition=$scheduler.NewTask(0)
     $definition.XmlText=$after
     if ($definition.Principal.LogonType -ne 3) { throw 'Unexpected task principal' }
-    [pscustomobject]@{name=$name; before=$before; xml=$after; target=$target; time=($Restore ? '06:00' : $time)}
+    [pscustomobject]@{
+        name=$name; leaf=$leaf; group=$scheduler.GetFolder([IO.Path]::GetDirectoryName($name))
+        before=$before; xml=$after; target=$target; time=($Restore ? '06:00' : $time)
+    }
+}
+if (!$changes) {
+    if ($Approve) { throw 'No pending changes for this approval' }
+    'All reviewed schedules are already at the requested times.'
+    return
 }
 $fingerprint=Get-ScheduleDigest (($changes | ForEach-Object {$_.before.digest+$_.target}) -join '|')
 $changes | Select-Object name,time
@@ -70,10 +85,10 @@ if (!$Approve) { "Review fingerprint $fingerprint"; return }
 if ($Approve -cne $fingerprint -or [DateTimeOffset]::Now.Offset.TotalHours -ne 3 -or (Get-Date).Hour -notin (8..20)) {
     throw 'Use the exact reviewed fingerprint between 08:00 and 21:00 Amman time'
 }
-$folder='C:\Program Files\HomelabVisualizer'
+$folder='C:\Program Files\HomeLab\HomeLabVisualiser'
 if ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked backup folder' }
 foreach ($item in $changes) {
-    $null=$root.RegisterTask($item.name,$item.xml,1,$null,$null,3,$null)
+    $null=$item.group.RegisterTask($item.leaf,$item.xml,1,$null,$null,3,$null)
     $backup=Join-Path $folder ('Schedule-'+$item.before.digest+'.xml')
     if (![IO.File]::Exists($backup)) {
         $file=[IO.File]::Open($backup,'CreateNew','Write','None')
@@ -85,7 +100,7 @@ $done=[Collections.Stack]::new()
 try {
     foreach ($item in $changes) {
         if ((Read-Schedule $item.name).digest -cne $item.before.digest) { throw 'Schedule changed' }
-        $null=$root.RegisterTask($item.name,$item.xml,0x34,$null,$null,3,$item.before.acl)
+        $null=$item.group.RegisterTask($item.leaf,$item.xml,0x34,$null,$null,3,$item.before.acl)
         $done.Push($item)
         if ((Read-Schedule $item.name).digest -cne $item.target) { throw 'Schedule readback mismatch' }
     }
@@ -94,7 +109,7 @@ try {
     foreach ($item in $done) {
         try {
             if ((Read-Schedule $item.name).digest -cne $item.target) { throw 'Inspect changed task' }
-            $null=$root.RegisterTask($item.name,$item.before.xml,0x34,$null,$null,3,$item.before.acl)
+            $null=$item.group.RegisterTask($item.leaf,$item.before.xml,0x34,$null,$null,3,$item.before.acl)
             if ((Read-Schedule $item.name).digest -cne $item.before.digest) { throw 'Restore mismatch' }
         } catch { $failed+=$item.name }
     }

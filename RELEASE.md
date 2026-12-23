@@ -80,7 +80,7 @@ MCP Compose review now reports the saved Nginx port override and FlareSolverr al
 
 ## 0.375 preview
 
-Verification distinguishes a fresh watcher check following a natural reboot from the initial policy approval. Review-CleanupSchedule.ps1 previews a coordinated 04:20 monthly Docker cleanup and 06:30 daily HEVC start. It checks task definitions and permissions and supports backup and reversal. No live schedule change or reboot was performed.
+Verification distinguishes a fresh watcher check following a natural reboot from the initial policy approval. Review-CleanupSchedule.ps1 previews a coordinated 04:20 monthly Docker cleanup and 06:30 daily HEVC start. It verifies the grouped HEVC, Docker maintenance and WUD task definitions and permissions. Run without arguments to check the current schedule or with -Restore to preview the previous 06:00 times. When changes are pending, review the fingerprint before approving. Backups and rollback use the grouped task definitions.
 
 ## 0.374 preview
 

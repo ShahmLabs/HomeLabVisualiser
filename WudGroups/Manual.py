@@ -1,4 +1,7 @@
-"""Manual-only registry services called under the V19 locks and signed request gate.
+"""Summary: Manual-only registry services called under the V19 locks and signed request gate.
+Description: Check the running services against the manual update policy or apply a signed request through the dispatcher.
+Parameters: --audit checks the policy. Deployment requires name, identity, source, digest and request in that order.
+Example: python -I -B Manual.py --audit
 
 Name: Manual.py
 Component: HomeLabVisualiser

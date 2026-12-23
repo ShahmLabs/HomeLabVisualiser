@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Bind the dashboard worker to a reviewed package digest.
+.DESCRIPTION
+Check the release digest against the package before updating the dashboard task registration.
+.EXAMPLE
+Get-Help .\Register.ps1 -Full
 .NOTES
 Name: Register.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Manual review
 Trigger: Developer
+Parameters: Release is the required uppercase SHA256 digest of the reviewed release.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Release SHA256, package manifest and existing task

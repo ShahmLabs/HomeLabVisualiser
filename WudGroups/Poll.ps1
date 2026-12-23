@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Claim fresh WUD dashboard requests and record their outcomes.
+.DESCRIPTION
+Claim pending requests and pass each valid request to the V19 runner before recording its result.
+.EXAMPLE
+Get-Help .\Poll.ps1 -Full
 .NOTES
 Name: Poll.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Scheduled
 Trigger: ProcessDashboardRequests
+Parameters: None. The scheduled task supplies the execution context.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Request files and V19 runner

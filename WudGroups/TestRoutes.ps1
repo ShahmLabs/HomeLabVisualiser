@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Test WUD trigger associations against the supplied groups.
+.DESCRIPTION
+Check group settings and test whether WUD associates each service with the expected dashboard action.
+.EXAMPLE
+Get-Help .\TestRoutes.ps1 -Full
 .NOTES
 Name: TestRoutes.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Developer test
 Trigger: Developer
+Parameters: Groups lists the expected routes. Files maps paths to staged content. Directory locates the files. Live checks the installed routes.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Groups, Files, Directory and Live

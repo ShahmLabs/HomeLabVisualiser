@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Review WUD service groups and deploy a verified revision.
+.DESCRIPTION
+Build the proposed dashboard and worker changes for review before applying an approved release.
+.EXAMPLE
+Get-Help .\Review.ps1 -Full
 .NOTES
 Name: Review.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Manual review
 Trigger: Developer
+Parameters: Approve supplies the review digest. Verify checks the installation. ControlsOnly limits the rollout to dashboard controls.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Approve, Verify, ControlsOnly, policies and deployment files

@@ -1,4 +1,7 @@
-"""Fault injection for the dashboard dispatcher. No daemon or controller calls.
+"""Summary: Fault injection for the dashboard dispatcher. No daemon or controller calls.
+Description: Exercise recovery paths with local fixtures and simulated deployment failures.
+Parameters: Optional unittest selectors and flags.
+Example: python -B test_manual.py -v
 
 Name: test_manual.py
 Component: HomeLabVisualiser

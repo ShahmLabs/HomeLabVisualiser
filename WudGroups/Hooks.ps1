@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Insert bounded Kuma maintenance into the staged dispatcher.
+.DESCRIPTION
+Add dashboard maintenance calls at the expected locations in the staged media dispatcher.
+.EXAMPLE
+Get-Help Add-WindowHooks -Full
 .NOTES
 Name: Hooks.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Called by the V19 runner
 Trigger: V19 dispatcher
+Parameters: The source argument contains the original dispatcher text.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Dispatcher source and exact replacement anchors

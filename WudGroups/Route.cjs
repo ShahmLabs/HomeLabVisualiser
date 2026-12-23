@@ -1,3 +1,22 @@
+/**
+ * Name: Route.cjs
+ * Component: HomeLabVisualiser
+ * Summary: Select a WUD dashboard group for a local container.
+ * Description: Match the watcher, registry and image name against built-in routes and Manual.json.
+ * Maintainer: HomeLab
+ * Execution: CommonJS module loaded by WUD
+ * Trigger: Dashboard action discovery
+ * Parameters: route accepts a container record. fixedChannel accepts a service name.
+ * Dependencies: Node.js and Manual.json
+ * Permissions: Read access to the adjacent policy file
+ * Inputs: Service names, watcher and registry metadata
+ * Outputs: Group names, a fixed-channel flag and the matching route or undefined
+ * Logging: None
+ * ExitCodes: Module load errors propagate to the caller.
+ * SideEffects: Reads Manual.json at load time.
+ * Recovery: Restore the matching module and policy together and rerun TestRoutes.ps1.
+ * Example: node -p "require('./Route.cjs').groups"
+ */
 'use strict';
 const services = {
     'local-prowlarr': ['indexers', 'lscr.public', 'linuxserver/prowlarr'],

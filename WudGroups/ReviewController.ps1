@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Review AWAC controller changes for WUD coordination.
+.DESCRIPTION
+Compare proposed controller changes with the installed files and apply only the reviewed digest.
+.EXAMPLE
+Get-Help .\ReviewController.ps1 -Full
 .NOTES
 Name: ReviewController.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Manual review
 Trigger: Developer
+Parameters: Approve supplies the digest from the preview. Omit it to review the proposal.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Approve, controller files, collector and watchdog

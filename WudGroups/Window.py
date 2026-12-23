@@ -1,4 +1,7 @@
-"""Bounded Kuma maintenance for the one service about to stop.
+"""Summary: Bounded Kuma maintenance for the one service about to stop.
+Description: Create a temporary window for the configured monitors or verify its scope before pausing it.
+Parameters: Service name, window ID (zero to create) and optional policy path.
+Example: python -I -B Window.py <service> <verified-window-id> <policy-path>
 
 Name: Window.py
 Component: HomeLabVisualiser

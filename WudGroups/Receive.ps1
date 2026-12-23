@@ -1,12 +1,17 @@
 <#
 .SYNOPSIS
 Resolve a signed dashboard request against current policy.
+.DESCRIPTION
+Check the controller release and match a signed dashboard request to its permitted registry image.
+.EXAMPLE
+Get-Help Get-DashboardCandidate -Full
 .NOTES
 Name: Receive.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Called by the V19 runner
 Trigger: V19 dispatcher
+Parameters: No script arguments. Get-DashboardCandidate receives the repository map.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: Request ID, service policy, AWAC launcher and registry digest

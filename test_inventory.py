@@ -1583,6 +1583,30 @@ class InventoryTests(unittest.TestCase):
             self.assertIn("gap",reset)
             self.assertEqual(len(reset["runs"]["Example"]),1)
 
+    def test_sync_operator_check_pairs_native_launcher_with_its_host(self):
+        import maintenance
+        from unittest.mock import patch
+        pins = {
+            "Start-AWACController.ps1":"cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799",
+            "monitoring_production.py":"094b54d6b28fbda99ac41ca37968d2202a19b88c3c248d5a9a6c939f0cadb80f",
+            "monitoring_ollama.py":"a104a016f78cb84964f632cf9e3731387dd728a6d4b46d74a28bda6f0adece34",
+            "production_host_memory.py":"64f208df9724be369cc8cfe22a0ed884fb818b1638dc5ffc51e8b48d3940d36f",
+            "production_host.py":"b9475ec184d288573adcf0fe5e8a4c866aef21492d312954be7367c79b730036",
+            "win_pipe.py":"1a25c832a67cde85a3bdb695281fb437beffa108569c9fec7978f18de94630e7",
+            "KumaSync.py":"e0f3d3e866316a54772d613713100ade2bc729bf8acc19313a268751116d681a",
+        }
+        runs = [{"start":1000,"syncSystem":True}]
+        def config(path):
+            if path.name=="config.pending.json":
+                return '{"operators":["S-1-5-18"]}',""
+            return "",pins[path.name]
+        with patch.object(maintenance,"read_config",side_effect=config):
+            self.assertEqual(maintenance.sync_operator_check(runs)["state"],"Listed on disk")
+            pins["production_host_memory.py"]="851ff1357f7528c54beeab86b0fca39d381205d807dcee71e0e27807a22486b5"
+            result = maintenance.sync_operator_check(runs)
+            self.assertEqual(result["state"],"Policy unverified")
+            self.assertEqual(result["unreviewed"],["production_host_memory.py"])
+
     def test_sync_holds_are_redacted_and_only_link_to_unique_completed_runs(self):
         import discovery
         from io import BytesIO

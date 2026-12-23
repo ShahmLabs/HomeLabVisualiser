@@ -562,7 +562,8 @@ def sync_operator_check(runs):
         compact = launcher=="4d5fcd1835ae305e1ca0c1f48977fa4a75c0b49373db76bb461f136efb87bb81"
         policy = launcher in ("5a6fad78fd610831f7ccf940ab43b2effb5aaac9c647d92d86f773d7c5c3fff0",
                               "f0990fc7b8e53dcfb0dbc92e551fb59d845a2b4964a2d0ce4aa47c5aff3afc45")
-        memory = policy or launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
+        native = launcher=="cfe98800deb41767d1b5c34d75e55202c39f908321acd69fedc2c8a39ceab799"
+        memory = native or policy or launcher in ("fab1e7a1459f1864b2577e4f81532eb83bced30e840c2eacd638f6221e1b3b18",
                               "000bf42a4af0f8f686966ee810950092dbc2ab430f3eb471cf21df7786f8c69d",
                               "3d8418e4952aad484757f5433faf4a734ffb8c0387930ab9d809f507cd785592",
                               "c6ee3652ba8ec7b5d9477a1e80bc16a7582cc8a24ec514040e083ddcb654e61b")
@@ -574,6 +575,7 @@ def sync_operator_check(runs):
             changed.append("Controller launcher")
         for path,expected in (
             (root/("state/production_host_memory.py" if memory else "state/production_host_acceptance.py"),
+             "64f208df9724be369cc8cfe22a0ed884fb818b1638dc5ffc51e8b48d3940d36f" if native else
              "851ff1357f7528c54beeab86b0fca39d381205d807dcee71e0e27807a22486b5" if policy else
              "215ce86bc52e10d1003085a71117e2c977752db7465a519cd72f08eb38671d79" if memory else
              "480a05b30577e0a997c64444e9e5376d890e11bf631586b3364a1adbabedf4bd" if compact else

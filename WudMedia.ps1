@@ -1,13 +1,22 @@
 # Embedded in the pinned V19 runner. Reuse its transaction locks, private stage and scan.
+
 <#
 .SYNOPSIS
 Process eligible media updates under the V19 transaction locks.
+.DESCRIPTION
+The V19 runner embeds this function to compare media containers with the
+registry scan, dispatch approved updates and verify each running image.
+.EXAMPLE
+Get-Help Invoke-MediaUpdates -Full
+
+Inspect the function after the runner has loaded it.
 .NOTES
 Name: WudMedia.ps1
 Component: HomeLabVisualiser
 Maintainer: HomeLab
 Execution: Called by the V19 runner
 Trigger: V19 dispatcher
+Parameters: None. The runner supplies the policy, private stage and report.
 Dependencies: PowerShell 7.5 and WUD
 Permissions: Deployment account with access to the protected service files
 Inputs: V19 policy, registry scan, signed request and lock state

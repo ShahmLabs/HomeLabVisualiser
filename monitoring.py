@@ -27,7 +27,7 @@ from statistics import linear_regression, median
 from math import ceil
 
 import control
-from discovery import MOBILE_TASK, CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, task_result_hint, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
+from discovery import WUD_WAIT_LABELS, CLEANUP_PEERS, SYNC_PASS, SYNC_TASK, UPDATE_TASK, WUD_TASK, HEVC_TASK, hevc_evidence, task_result_hint, SONARR_WORKER, sonarr_evidence, VHDX_TASK, WUD_GUARD, vhdx_evidence, scheduler_records, update_failures
 from discovery import UX_TASK, UX_PROGRAM, DEFENDER_TASK, defender_skip, defender_interruption
 from network import fresh, heartbeat_check, monitor_targets
 from settings import initialize_settings
@@ -866,8 +866,7 @@ def incident_findings(snapshot, active, groups, db):
         failure = row.get("taskFailure",{})
         oom = next((e for e in row.get("dockerEvents",[]) if e["action"]=="oom"),None)
         if source=="WUD" and node.get("timeout") and node.get("waitingFor"):
-            labels = {HEVC_TASK[1:]:"HEVC coordinator",SYNC_TASK[1:]:"WhisperSubs Kuma sync",MOBILE_TASK[1:]:"AWAC Mobile Web"}
-            waits = [labels[k] for k in node["waitingFor"] if k in labels]
+            waits = [WUD_WAIT_LABELS[k] for k in node["waitingFor"] if k in WUD_WAIT_LABELS]
             if not waits:
                 continue
             finding.update(candidate="Readiness timeout",confidence="Reported",at=node["finished"],

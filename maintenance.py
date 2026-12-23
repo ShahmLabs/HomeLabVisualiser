@@ -104,11 +104,8 @@ MOBILE_PACKAGES = {
 IMAGE = re.compile(r"sha256:[0-9a-f]{64}")
 # V19 matches legacy task names and grouped scheduler paths separately.
 TASK_LEAF = re.compile(r"AWAC|HEVC|WUD.*(?:Coordinator|Recovery|Backup|Retention)|Docker Shared Network Guard|VHDX|FinalMaintenance", re.I)
-TASK_PATH = re.compile(
-    r"\\HomeLab\\(?:Applications\\AWAC\\.+|Media\\HEVC\\.+|Applications\\DynamicIslandStatus\\PublishAWACStatus|"
-    r"Docker\\(?:WUD\\(?:CoordinateAutomaticUpdates|CoordinateManagedUpdates|MaintainRecoveryRetention|"
-    r"RecoverRegistry|MaintainDatabaseBackups|BackupDatabase)|Maintenance\\(?:CompactVirtualDisk|MaintainStorage)|"
-    r"Networking\\MaintainSharedNetwork))", re.I)
+WAIT_PATHS = {("\\"+path).casefold() for path in discovery.WUD_WAITS}
+WAIT_FOLDERS = ("\\homelab\\applications\\awac\\", "\\homelab\\media\\hevc\\")
 MARKERS = {
     "HEVC drain request": HEVC/"MaintenanceDrain.request.json",
     "Legacy HEVC drain request": LEGACY_HEVC/"maintenance-drain.request.json",
@@ -411,9 +408,10 @@ def task_evidence(snapshot):
     for name,task in tasks.items():
         if task["state"] not in ("Running","Queued"):
             continue
-        if not (TASK_LEAF.search(name.rsplit("\\",1)[-1]) or TASK_PATH.fullmatch(name)):
+        path = name.casefold()
+        if not (path in WAIT_PATHS or path.startswith(WAIT_FOLDERS) or TASK_LEAF.search(name.rsplit("\\",1)[-1])):
             continue
-        if task["state"] == "Running" and name in (r"\HomeLab\Applications\AWAC\StartController",discovery.WUD_TASK):
+        if task["state"] == "Running" and name in (discovery.CONTROLLER_TASK,discovery.WUD_TASK):
             continue
         protected = name in broker_names
         busy.append(dict(name=name,state=task["state"],source="Broker" if protected else "Windows",
@@ -424,8 +422,10 @@ def task_evidence(snapshot):
     for path in discovery.WUD_WAITS:
         if not reports or path not in reports[0]["waitingFor"]:
             continue
-        # A leaf reported by the coordinator must identify a unique task in its expected folder.
-        paths = [name for name in tasks if name.rsplit("\\",1)[-1].casefold()==path.rsplit("\\",1)[-1].casefold()]
+        # The WUD mobile host shares AWAC's leaf but is outside the coordinator's wait filter.
+        leaf = path.rsplit("\\",1)[-1].casefold()
+        paths = [name for name in tasks if name.rsplit("\\",1)[-1].casefold()==leaf
+                 and name.casefold()!=r"\homelab\docker\wud\startmobilehost"]
         wait = dict(name=path,reportedAt=reports[0]["finished"],attempts=len(reports),
                     named=sum(path in r["waitingFor"] for r in reports),
                     state="Ambiguous" if paths else "Unavailable")
@@ -710,6 +710,8 @@ def wait_check(snapshot):
                     wait["hevcLog"] = dict(log,at=log["at"]/1000)
             if not matched or "observed" not in wait or wait["state"] not in ("Running","Queued","Ready","Disabled"):
                 wait["rule"] = "Unknown"
+            elif wait["state"]=="Running" and wait["name"] in (discovery.CONTROLLER_TASK[1:],discovery.WUD_TASK[1:]):
+                wait["rule"] = "Allowed while running"
             elif mode=="Mobile identity check" and wait.get("skipNew") and wait.get("unlimited") and wait["state"]=="Running":
                 wait["rule"] = mode
             else:

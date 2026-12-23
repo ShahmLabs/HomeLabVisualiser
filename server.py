@@ -329,7 +329,7 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     report = sources.get("WUD", {})
     coordinator = report.get("nodes",{}).get("coordinator:wud-v19")
     if coordinator:
-        for name in [WUD_TASK] + ["\\"+task for task in coordinator["waitingFor"]]:
+        for name in [WUD_TASK] + ["\\"+task for task in coordinator["waitingFor"] if task!=WUD_TASK[1:]]:
             task = "task:" + name
             if task not in sources.get("Windows",{}).get("nodes",{}):
                 task = "execution:" + name.casefold()

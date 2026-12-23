@@ -2193,7 +2193,7 @@ class InventoryTests(unittest.TestCase):
         import discovery
         report = dict(Schema=1,Apply=True,TrialOnly=False,Status="PreflightBlocked",
                       StartedUtc="2026-01-01T01:00:00+00:00",FinishedUtc="2026-01-01T01:05:00+00:00",
-                      Error="Maintenance wait expired: AWAC-Mobile-Web, private, CoordinateEncoding",AuthorizationId="private")
+                      Error="Maintenance wait expired: AWAC-Mobile-Web, private, CoordinateEncoding, MaintainStorage, BackupDatabase, MaintainSharedNetwork",AuthorizationId="private")
         path = discovery.WUD_AUTOMATIC/"WUD-V19-Automatic-20260101-010000-000.json"
         with patch.object(discovery,"WUD_AUTOMATIC") as root, patch.object(discovery.network,"read_config",
                 return_value=(json.dumps(report),"hash")):
@@ -2209,7 +2209,9 @@ class InventoryTests(unittest.TestCase):
                 now.return_value += 1801
                 with self.assertRaises(ValueError):
                     discovery.automatic_reports()
-        self.assertEqual(result[0]["waitingFor"], [discovery.MOBILE_TASK[1:],discovery.HEVC_TASK[1:]])
+        self.assertEqual(result[0]["waitingFor"], [
+            discovery.MOBILE_TASK[1:],discovery.HEVC_TASK[1:],r"HomeLab\Docker\Maintenance\MaintainStorage",
+            r"HomeLab\Docker\WUD\BackupDatabase",r"HomeLab\Docker\Networking\MaintainSharedNetwork"])
         self.assertNotIn("private",json.dumps(result))
         self.assertTrue(result[0]["timeout"])
 
@@ -2302,6 +2304,12 @@ class InventoryTests(unittest.TestCase):
         with patch("control.maintenance_schedules",return_value=dict(observed=now,rows=rows)):
             tasks = maintenance.task_evidence(snapshot)
             self.assertEqual({t["name"] for t in tasks["busy"]},{storage,startup,network})
+            snapshot["sources"]["WUD"] = dict(observed=now,automatic=[
+                dict(finished=now-30,waitingFor=[controller[1:],storage[1:]])])
+            with patch("maintenance.runner_matches",return_value="Mobile identity check"):
+                waits = maintenance.wait_check(snapshot)["reportedWaits"]
+                self.assertEqual({w["name"]:w["rule"] for w in waits},
+                                 {controller[1:]:"Allowed while running",storage[1:]:"Would wait"})
             rows[-1]["state"] = "Queued"
             self.assertIn(controller, {t["name"] for t in maintenance.task_evidence(snapshot)["busy"]})
 
@@ -2331,6 +2339,10 @@ class InventoryTests(unittest.TestCase):
         with patch("control.maintenance_schedules",side_effect=ValueError), patch("discovery.sync_records",
                 return_value=[dict(at=now*1000,category="Pipe busy")]), patch("discovery.run",
                 return_value=json.dumps(dict(skipped=2,first=now-120,latest=now-60,instanceId="private"))):
+            windows["nodes"]["wud_host"] = dict(task,name=r"\HomeLab\Docker\WUD\StartMobileHost")
+            del windows["nodes"]["mobile"]
+            self.assertEqual(maintenance.task_evidence(snapshot)["reportedWaits"][0]["state"],"Unavailable")
+            windows["nodes"]["mobile"] = task
             first,second = maintenance.task_evidence(snapshot)["reportedWaits"]
             self.assertEqual(first["instance"],dict(skipped=2,first=now-120,latest=now-60))
             self.assertEqual((first["state"],first["reportedAt"],first["observed"]),("Running",now-3600,now-15))

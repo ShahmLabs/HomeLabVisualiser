@@ -947,10 +947,38 @@ WUD_AUTOMATIC = WUD_REPORT.parent/"V19-Automatic"/"Reports"
 WUD_GUARD = r"\HomeLab\Docker\WUD\MonitorScanAge"
 WUD_TASK = r"\HomeLab\Docker\WUD\CoordinateAutomaticUpdates"
 MOBILE_TASK = r"\HomeLab\Applications\AWAC\StartMobileHost"
-WUD_WAITS = (MOBILE_TASK[1:], SYNC_TASK[1:], HEVC_TASK[1:])
+CONTROLLER_TASK = r"\HomeLab\Applications\AWAC\StartController"
+WUD_WAIT_LABELS = {
+    MOBILE_TASK[1:]: "AWAC Mobile Web",
+    SYNC_TASK[1:]: "WhisperSubs Kuma sync",
+    HEVC_TASK[1:]: "HEVC coordinator",
+    VHDX_TASK[1:]: "Docker disk compaction",
+    r"HomeLab\Docker\Maintenance\MaintainStorage": "Docker storage maintenance",
+    WUD_TASK[1:]: "WUD automatic updates",
+    r"HomeLab\Docker\WUD\CoordinateManagedUpdates": "WUD managed updates",
+    r"HomeLab\Docker\WUD\MaintainRecoveryRetention": "WUD recovery retention",
+    r"HomeLab\Docker\WUD\RecoverRegistry": "WUD registry recovery",
+    r"HomeLab\Docker\WUD\MaintainDatabaseBackups": "WUD database retention",
+    r"HomeLab\Docker\WUD\BackupDatabase": "WUD database backup",
+    r"HomeLab\Docker\Networking\MaintainSharedNetwork": "Docker shared network",
+    CONTROLLER_TASK[1:]: "AWAC controller",
+    r"HomeLab\Applications\AWAC\WaitForStartup": "AWAC startup",
+    r"HomeLab\Applications\AWAC\RecoverController": "AWAC controller recovery",
+    r"HomeLab\Applications\AWAC\ObserveMemory": "AWAC memory observer",
+    r"HomeLab\Applications\AWAC\ReleaseGamingMemory": "AWAC gaming memory relief",
+    r"HomeLab\Applications\AWAC\ReleaseCacheMemory": "AWAC cache relief",
+    r"HomeLab\Applications\DynamicIslandStatus\PublishAWACStatus": "AWAC status",
+    r"HomeLab\Media\HEVC\SendNotifications": "HEVC notifications",
+    r"HomeLab\Media\HEVC\CleanTorrents": "HEVC torrent cleanup",
+    r"HomeLab\Media\HEVC\ValidateEncoding": "HEVC validation",
+    r"HomeLab\Media\HEVC\MaintainStaging": "HEVC staging retention",
+    r"HomeLab\Media\HEVC\ConvertNextcloudMedia": "Nextcloud media conversion",
+}
+WUD_WAITS = tuple(WUD_WAIT_LABELS)
 # Older receipts contain the former root task names. New runs report scheduler leaves.
-WAIT_NAMES = dict(zip(("AWAC-Mobile-Web", "Custom - AWAC - WhisperSubs Kuma Maintenance",
-                       "Custom - Media - HEVC Unattended Coordinator"), WUD_WAITS))
+WAIT_NAMES = {"AWAC-Mobile-Web": MOBILE_TASK[1:],
+              "Custom - AWAC - WhisperSubs Kuma Maintenance": SYNC_TASK[1:],
+              "Custom - Media - HEVC Unattended Coordinator": HEVC_TASK[1:]}
 WAIT_NAMES.update({path.rsplit("\\", 1)[-1]: path for path in WUD_WAITS})
 WUD_STATES = {
     "RegistryCheckFailed": "Registry check failed",

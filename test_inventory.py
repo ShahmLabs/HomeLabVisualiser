@@ -447,6 +447,25 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(saved_source(self.db,name),current)
             self.assertIsNone(self.db.execute("SELECT 1 FROM snapshot WHERE source=?",(name,)).fetchone())
 
+    def test_timing_only_scan_preserves_payload_and_refreshes_age(self):
+        from server import saved_source, save_source
+        for name,key in (("Windows","Windows.gz"),("Docker","Docker")):
+            current = dict(nodes={},edges=[],observed=1,cpuMs=4,data="value"*1000)
+            save_source(self.db,name,current)
+            def body():
+                return self.db.execute("SELECT body FROM snapshot WHERE source=?",(key,)).fetchone()[0]
+            original = body()
+            del current["cpuMs"]
+            for at in (2,3):
+                current.update(observed=at,waitMs=at)
+                save_source(self.db,name,current)
+                self.assertEqual(body(),original)
+                self.assertEqual(saved_source(self.db,name),current)
+            current.update(observed=4,data="changed")
+            save_source(self.db,name,current)
+            self.assertNotEqual(body(),original)
+            self.assertEqual(saved_source(self.db,name),current)
+
     def test_cache_preserves_observation_age_without_claiming_current_settings(self):
         original = self.collect(lambda: [])
         cached = json.loads(cached_snapshot(self.db))

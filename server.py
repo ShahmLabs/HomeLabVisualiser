@@ -95,29 +95,57 @@ def inventory_graph(source,rows,*,volumes=False):
     return result
 
 
+SCAN_TIMING = ("observed","waitMs","durationMs","cpuMs")
+
+
 def saved_source(db, name):
     # A collector rolled back to an older release writes the plain key again.
-    row = db.execute("SELECT source,body FROM snapshot WHERE source IN (?,?) ORDER BY source LIMIT 1",
-                     (name, name+".gz")).fetchone()
+    row = db.execute("""SELECT s.source,s.body,t.body FROM snapshot s
+                        LEFT JOIN snapshot t ON t.source=s.source||'.timing'
+                        WHERE s.source IN (?,?) ORDER BY s.source LIMIT 1""",
+                     (name,name+".gz")).fetchone()
     if not row:
         return None
-    if row[0]==name:
-        return json.loads(row[1])
     try:
-        return json.loads(gzip.decompress(row[1]))
+        data = json.loads(row[1] if row[0]==name else gzip.decompress(row[1]))
     except (OSError,EOFError,zlib.error) as exc:
         raise ValueError("Invalid compressed inventory") from exc
+    if row[2]:
+        base,timing = json.loads(row[2])
+        if base==data.get("observed"):
+            for key in SCAN_TIMING:
+                data.pop(key,None)
+            data.update(timing)
+    return data
 
 
-def save_source(db, name, current):
+def write_snapshot(db, name, current):
     body = json.dumps(current, separators=(",", ":"))
-    if name in ("Windows","Events"):
-        db.execute("DELETE FROM snapshot WHERE source=?", (name,))
-        name += ".gz"
+    if name.endswith(".gz"):
         body = gzip.compress(body.encode(),compresslevel=1,mtime=0)
     db.execute("""INSERT INTO snapshot VALUES(?,?)
                   ON CONFLICT(source) DO UPDATE SET body=excluded.body
                   WHERE snapshot.body<>excluded.body""", (name,body))
+
+
+def save_source(db, name, current):
+    if name in ("Windows","Events"):
+        db.execute("DELETE FROM snapshot WHERE source=?", (name,))
+        name += ".gz"
+    # Retain a complete payload for rollback. Bind timing updates to its observation.
+    previous = db.execute("SELECT body FROM snapshot WHERE source=?", (name,)).fetchone()
+    if previous:
+        old = json.loads(gzip.decompress(previous[0]) if name.endswith(".gz") else previous[0])
+        timing = {k:current[k] for k in SCAN_TIMING if k in current}
+        base = old.get("observed")
+        for key in SCAN_TIMING:
+            old.pop(key,None)
+        old.update(timing)
+        if old==current:
+            write_snapshot(db,name+".timing",(base,timing))
+            return
+    db.execute("DELETE FROM snapshot WHERE source=?", (name+".timing",))
+    write_snapshot(db,name,current)
 
 
 def event_probe(db):
@@ -136,10 +164,9 @@ def scan(db, probes=PROBES, prior=None, *, routine=False, meter=None, task_signa
     sources = {}
     minutes = (config["values"] or {}).get("networkMinutes",0)
     if routine and minutes and "Network" in probes:
-        row = db.execute("""SELECT body FROM snapshot WHERE source='Network' AND NOT EXISTS (
-            SELECT 1 FROM incidents WHERE uid='collector:Network' AND ended IS NULL)""").fetchone()
-        if row:
-            previous = json.loads(row[0])
+        previous = saved_source(db,"Network")
+        if previous and not db.execute("""SELECT 1 FROM incidents
+                WHERE uid='collector:Network' AND ended IS NULL""").fetchone():
             if 0 <= time.time()-previous["observed"] < minutes*60:
                 sources["Network"] = dict(previous,reused=True)
                 probes = {name:probe for name,probe in probes.items() if name!="Network"}

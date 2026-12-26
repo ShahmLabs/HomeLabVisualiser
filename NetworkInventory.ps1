@@ -96,7 +96,7 @@ function Get-FirewallSummary {
         return @{unavailable=$true}
     }
 }
-$addresses = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetIPAddress -Property InterfaceIndex,IPAddress
+$addresses = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetIPAddress -Property InterfaceIndex,InterfaceAlias,IPAddress
 $tcp = Get-CimInstance -Namespace $namespace -ClassName MSFT_NetTCPConnection -Property State,LocalAddress,LocalPort,RemoteAddress,RemotePort,OwningProcess,CreationTime
 $states = @('Unknown','Closed','Listen','SynSent','SynReceived','Established','FinWait1','FinWait2',
             'CloseWait','Closing','LastAck','TimeWait','DeleteTCB')
@@ -114,6 +114,18 @@ $report = @{
             })
             received = $sample.ReceivedBytes
             sent = $sample.SentBytes
+        }
+    }
+    foreach ($group in $addresses | Group-Object InterfaceIndex) {
+        $first = $group.Group[0]
+        if ($first.InterfaceIndex -notin $adapters.InterfaceIndex) {
+            @{
+                name = $first.InterfaceAlias
+                id = "ip-$($first.InterfaceIndex)"
+                index = $first.InterfaceIndex
+                state = 'Unknown'
+                addresses = @($group.Group.IPAddress)
+            }
         }
     })
     routes = @(Get-CimInstance -Namespace $namespace -ClassName MSFT_NetRoute |

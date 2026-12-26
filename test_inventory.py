@@ -63,6 +63,17 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(verification.photo_checks(snap,True)["backup:External"]["status"],"Unknown")
             self.assertEqual(read.call_count,2)
 
+    def test_catalog_membership_is_independent_of_residency(self):
+        models = [dict(name="cold",state="installed"),dict(name="hot",state="resident",device="GPU",epoch=1)]
+        probes = {"Ollama":lambda:models}
+        source = json.loads(scan(self.db,probes))["sources"]["Ollama"]
+        self.assertIn("catalog:AWAC",source["nodes"])
+        self.assertEqual({e["a"] for e in source["edges"] if e["b"]=="catalog:AWAC"},{"model:cold","model:hot"})
+        self.assertEqual({e["b"] for e in source["edges"]},{"catalog:AWAC","device:GPU"})
+        source = json.loads(scan(self.db,dict(probes,AWAC=lambda:{})))["sources"]["Ollama"]
+        self.assertEqual({e["a"]:e["relation"] for e in source["edges"] if e["b"]=="controller:AWAC"},
+                         {"catalog:AWAC":"catalog of","model:hot":"managed by"})
+
     def test_detached_volumes_require_agreement_with_stopped_container_mounts(self):
         import discovery
         from unittest.mock import patch
@@ -74,6 +85,8 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(source["nodes"]["volume:busy"]["consumers"],1)
         self.assertEqual(source["nodes"]["volume:busy"]["state"],"Referenced")
         self.assertEqual(source["nodes"]["volume:unused"]["state"],"Unattached")
+        self.assertEqual({e["a"] for e in source["edges"] if e["b"]=="context:desktop-linux"},
+                         {"volume:busy","volume:race","volume:unused"})
         for name in ("race","new"):
             self.assertEqual(source["nodes"]["volume:"+name]["state"],"Recheck")
 

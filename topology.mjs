@@ -17,7 +17,7 @@
  * Recovery: Reload the source graph and rerun the projection
  * Example: Run node --test test_topology.mjs
  */
-const contextual = new Set(['attached to', 'grouped under', 'registered on', 'same binding',
+const contextual = new Set(['recorded on', 'listed in', 'catalog of', 'attached to', 'grouped under', 'registered on', 'same binding',
   'matching publication', 'started by', 'publishes', 'mentions script', 'possible backup of', 'same container name',
   'execution of', 'reported wait', 'coordinator task'])
 // A peer relationship or a check can exist without a runtime dependency.
@@ -43,7 +43,7 @@ const conditional = new Map([
 
 export function evidence(edge) {
   if (edge.evidence) return edge.evidence
-  if (['same container name','reported wait','coordinator task','execution of','managed by','collector checks','possible monitor target'].includes(edge.relation)) return 'correlated'
+  if (['same container name','reported wait','coordinator task','execution of','catalog of','managed by','collector checks','possible monitor target'].includes(edge.relation)) return 'correlated'
   if (['path on','same binding','matching publication','proxies to','matches A template','mentions script','possible backup of'].includes(edge.relation))
     return 'correlated'
   if (['depends on','requires service','requires driver','configured on','configured certificate','references script','configured to launch','uses image','configured data disk','grouped under','registered on'].includes(edge.relation))

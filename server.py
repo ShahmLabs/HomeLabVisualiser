@@ -356,6 +356,8 @@ def encode_snapshot(db, sources, config, duration=None, scanned_at=None, space=N
     controller = sources.get("AWAC", {})
     if ("controller:AWAC" in controller.get("nodes", {}) and not controller.get("error")
             and not models.get("error")):
+        if "catalog:AWAC" in models.get("nodes", {}):
+            models["edges"].append(dict(a="catalog:AWAC", relation="catalog of", b="controller:AWAC"))
         for uid, model in models.get("nodes", {}).items():
             if model["kind"] == "model" and model["state"] == "resident":
                 models["edges"].append(dict(a=uid, relation="managed by", b="controller:AWAC"))

@@ -382,11 +382,11 @@ _RELATIONS = {
     "correlated": {"same container name","reported wait","coordinator task","execution of",
                    "possible monitor target","path on","same binding","matching publication",
                    "proxies to","matches A template","mentions script","possible backup of",
-                   "managed by","collector checks"},
+                   "managed by","catalog of","collector checks"},
     "configured": {"depends on","requires service","requires driver","configured on","configured certificate",
                    "references script","configured to launch","uses image","configured data disk",
                    "grouped under","registered on"},
-    "observed": {"runs on","attached to","located on","hosted by","started by","active on GPU engine",
+    "observed": {"recorded on","listed in","uses firewall profile","runs on","attached to","located on","hosted by","started by","active on GPU engine",
                  "TCP peer","active on","bound on","opened by","uses interface","instantiated by",
                  "joins","mounts","publishes","placed on","active connection","known peer of","system disk"},
 }
@@ -647,6 +647,12 @@ def correlate(sources):
                         if origin and origin == windows["nodes"].get(volume, {}).get("driveId"):
                             backup["sharedDrive"] = "Same reported disk as a PhotoPrism mount. Verify independent copies."
     if windows and not windows.get("error"):
+        host = next((uid for uid,n in windows["nodes"].items() if n["kind"]=="host"),None)
+        events = sources.get("Events",{})
+        if host and not events.get("error"):
+            for uid,node in events.get("nodes",{}).items():
+                if node["kind"]=="execution":
+                    events["edges"].append(dict(a=uid,relation="recorded on",b=host))
         disks = {node["name"].upper(): uid for uid, node in windows["nodes"].items() if node["kind"] == "disk"}
         wsl = sources.get("WSL",{})
         if not wsl.get("error"):

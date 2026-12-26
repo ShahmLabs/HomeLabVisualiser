@@ -234,11 +234,15 @@ def volume_inventory(result):
             consumers.setdefault(edge["b"],set()).add(edge["a"])
     result["volumeCoverage"] = "Complete"
     nodes = result["nodes"]
+    context = "context:desktop-linux"
+    nodes[context] = dict(kind="context",name="desktop-linux")
+    result["edges"].append(dict(a=context,relation="registered on",b="host:"+HOST))
     for name in sorted(listing.keys() | detached | {uid[7:] for uid in consumers}):
         uid = "volume:"+name
         node = nodes.setdefault(uid,dict(kind="volume",name=name))
         node["consumers"] = len(consumers.get(uid,()))
         if name in listing:
+            result["edges"].append(dict(a=uid,relation="listed in",b=context))
             node["driver"],node["scope"] = listing[name]
         if name not in listing or (name in detached) == bool(node["consumers"]):
             node["state"] = "Recheck"
@@ -1537,6 +1541,8 @@ def graph(source, rows):
     if source == "Network":
         result = network.local_graph(rows)
         for uid,node in result["nodes"].items():
+            if node["kind"]=="interface":
+                result["edges"].append(dict(a=uid,relation="attached to",b="host:"+HOST))
             if node["kind"]=="firewall" and "active" in node:
                 result["edges"].append(dict(a=uid,relation="active on" if node["active"] else "configured on",b="host:"+HOST))
         return result
@@ -1566,8 +1572,10 @@ def graph(source, rows):
         return result
 
     if source == "Ollama":
+        catalog = node("catalog", "AWAC model catalog", "AWAC")
         for row in rows:
             uid = node("model", **row)
+            edge(uid, "listed in", catalog)
             if row.get("device"):
                 edge(uid, "placed on", node("device", row["device"]), epoch=row["epoch"])
         return dict(nodes=nodes, edges=edges, observed=time.time())

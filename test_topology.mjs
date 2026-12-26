@@ -109,6 +109,14 @@ test('cycle blocks ordering and context links do not imply impact', () => {
   assert.deepEqual(result.unknown,['missing'])
 })
 
+test('inventory membership connects the map without propagating impact', () => {
+  const nodes = {model:{kind:'model'},catalog:{kind:'catalog'},controller:{kind:'controller'}}
+  const edges = [{a:'model',b:'catalog',relation:'listed in'}, {a:'catalog',b:'controller',relation:'catalog of'}]
+  assert.equal(project(nodes,edges,'model','out',new Set()).links.length,2)
+  assert.deepEqual(desktopGraph({nodes,edges,root:'controller'}).rows,[])
+  assert.deepEqual(desktopGraph({nodes,edges,root:'catalog'}).rows,[])
+})
+
 test('stack groups retain all network links when collapsed and split on expansion', () => {
   const nodes = {
     one:{name:'one',kind:'container'}, two:{name:'two',kind:'container'},

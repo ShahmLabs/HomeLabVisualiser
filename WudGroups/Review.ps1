@@ -129,6 +129,18 @@ foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
     if ($path -eq $run){
         $anchor='    $authorizationId = ''WUD-V19-'''
         $body=Edit-One $body $anchor ('    if (!(Test-AiRelease)) { $report.Status=''AwaitingControllerReview''; return }'+[char]10+$anchor)
+        $anchor="    Write-Host 'PASS: package parser, internal fingerprints and protected sources.'"
+        $intake=@'
+    # Validate the signed request within its two-minute intake window, before the Docker preflight.
+    if ($DashboardId) {
+        $allowed = Get-MediaTargets
+        $allowed['open-webui'] = 'ghcr.io/open-webui/open-webui'
+        $rules = Get-Content "$PSScriptRoot\Manual.json" -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($entry in $rules.Keys) { $allowed[$entry] = $rules[$entry].repo }
+        $dashboardRequest = Read-DashboardRequest $allowed
+    }
+'@
+        $body=Edit-One $body $anchor ($intake+[char]10+$anchor)
         $start=$body.IndexOf('function Get-DashboardCandidate')
         $end=$body.IndexOf('function Get-TrialAttempts',$start)
         $body=$body.Substring(0,$start)+(Read-Text "$PSScriptRoot\Receive.ps1")+[char]10+(Read-Text "$PSScriptRoot\Hooks.ps1")+[char]10+(Read-Text "$PSScriptRoot\..\WudMedia.ps1")+[char]10+$body.Substring($end)

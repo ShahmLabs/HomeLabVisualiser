@@ -45,10 +45,10 @@ AWAC = discovery.AWAC_CONTROLLER / "state"
 REVIEW = threading.Lock()
 RUNNER = "8ab67148612fa8fd1d6c7261cac796f6bbc0ec227b6c027a188bc91405e99c23"
 MOBILE_PACKAGES = {
-    "2a245eeef7eb2dee7e15e98f595dbd072436daffcf163bc23e404d9fa4fce558": (
+    "8637ac952f1d5e97d6a7388cbd491bef61ee1a387877a49779caf13c84f0a3d4": (
         "363e00361ea12654455dd026a1d2a7979e30888df769f168466bc443d4e3afee",
         "a385a771c6de79b2247ef922b268f7dd02cb1e6c98e380598f82776d0ef90777",
-        "f5da038cb18b495f16e1153996e78577f37faa29327117c3aaabe9a23f04e1c8",
+        "55cdce7b360cf8f37e31efc14a3f65aca05da3586f9727c2fa09f805b8bc0cae",
     ),
     "1401a5cc861dfba8288ecb00d356db64fc257cdc565bd9e6cc23df573e35a02d": (
         "0acb021cdc79b9f3a62f13a8b68ffa04dbc1ea88e6abe1b98ee8a6bb413c7986",

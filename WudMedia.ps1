@@ -26,8 +26,8 @@ ExitCodes: Returns normally on success. Errors stop the caller.
 SideEffects: Can deploy an approved image and open a service maintenance window.
 Recovery: Inspect the receipt and use the verified recovery image and data.
 #>
-function Invoke-MediaUpdates {
-    $targets = [ordered]@{
+function Get-MediaTargets {
+    return [ordered]@{
         'local-prowlarr' = 'lscr.io/linuxserver/prowlarr'
         'local-sonarr' = 'lscr.io/linuxserver/sonarr'
         'local-radarr' = 'lscr.io/linuxserver/radarr'
@@ -36,6 +36,10 @@ function Invoke-MediaUpdates {
         'kavita' = 'ghcr.io/kareadita/kavita'
         'qbittorrent' = 'lscr.io/linuxserver/qbittorrent'
     }
+}
+
+function Invoke-MediaUpdates {
+    $targets = Get-MediaTargets
     $report.Media = [ordered]@{}
     foreach ($path in @('manual-bridge\worker.lock','coordinator.lock')) {
         $heldLocks.Add((Open-TransactionLock (Join-Path $maintenance $path)))

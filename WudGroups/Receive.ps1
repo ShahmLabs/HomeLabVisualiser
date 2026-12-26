@@ -25,14 +25,25 @@ Recovery: Review the failed check before issuing a new request.
 function Test-AiRelease {
     (Get-FileHash 'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').Hash -ceq 'D0B1FF9479028543834B241555A826886E0131CBF15A26F30B53DA427892F3C6'
 }
-function Get-DashboardCandidate($repos) {
+function Read-DashboardRequest($repos) {
     $bridge = Join-Path $maintenance 'manual-bridge'
     $worker = [IO.File]::ReadAllText("$bridge\Invoke-ManagedRequest.ps1")
     $first = $worker.IndexOf('function Test-ApprovedPlatformDigest')
     . ([scriptblock]::Create($worker.Substring($first,$worker.IndexOf('if($SelfTest)')-$first)))
     $key = [Convert]::FromHexString((Get-Content "$bridge\key\secret" -Raw).Trim())
     $claim = "$bridge\claims\$DashboardId.wud"
-    $r = Read-Request (Get-Content -LiteralPath $claim -Raw | ConvertFrom-Json -AsHashtable) $key $DashboardId
+    return Read-Request (Get-Content -LiteralPath $claim -Raw | ConvertFrom-Json -AsHashtable) $key $DashboardId
+}
+
+function Get-DashboardCandidate($repos) {
+    $r = $dashboardRequest
+    if (!$repos.Contains($r.container) -or ([datetimeoffset]::UtcNow - [datetimeoffset]$r.created).TotalMinutes -gt 15) {
+        throw 'Dashboard target unavailable or preflight exceeded the deployment window'
+    }
+    $bridge = Join-Path $maintenance 'manual-bridge'
+    $worker = [IO.File]::ReadAllText("$bridge\Invoke-ManagedRequest.ps1")
+    $first = $worker.IndexOf('function Test-ApprovedPlatformDigest')
+    . ([scriptblock]::Create($worker.Substring($first,$worker.IndexOf('if($SelfTest)')-$first)))
     if ($r.container -in 'ollama','ollama-cpu','open-webui' -and !(Test-AiRelease)) {throw 'AI updates staged pending controller review'}
     $live = Get-ContainerInfo $r.container
     if ($live.Id -cne $r.containerId -or $live.State.Health.Status -cne 'healthy') { throw 'Container changed or unhealthy' }

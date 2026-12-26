@@ -30,7 +30,7 @@ $path = 'D:\Docker\Maintenance\Kuma-Collectors\Collect-KumaHealth.ps1'
 $bytes = [IO.File]::ReadAllBytes($path)
 $before = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
 $original = '5C3034432B0E2C33681B8D8F31B3C48347B660B0FC08F8DD3D95113591E07C75'
-$grouped = 'CF0EA224076EDB69544681621BA20D62133990959FF62B862D9ADA3E62C7FFFF'
+$grouped = '780B78B9CDAF7F01D959D61F3F7F3017531E8FD3111B06FB9EBAF2396307791F'
 if ($before -cnotin @($original,$grouped)) { throw 'Collector changed' }
 $source = [Text.Encoding]::UTF8.GetString($bytes)
 if ($before -ceq $grouped) {
@@ -73,7 +73,7 @@ if ($before -ceq $grouped) {
 }
 $null = [scriptblock]::Create($next)
 $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($next)))
-if ($before -ceq $grouped -and $hash -cne 'F702D0C3B046354A0A0A99905960C2D12978F9BCEFFAD850436794D665376AFA') {
+if ($before -ceq $grouped -and $hash -cne '54E391F34AF96D4473C5B503394C5669029D6364864796AB3E0D36BC04839B35') {
     throw 'Unexpected path migration result'
 }
 if (!$Approve) { return $hash }

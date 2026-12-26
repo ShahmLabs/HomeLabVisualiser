@@ -1026,7 +1026,7 @@ class Handler(BaseHTTPRequestHandler):
                             result["target"],result["policy"],result["fileChain"]):
                         service = result["target"].split("/")[-1]
                         if (service in deployment.FILE_ALIASES and result["model"]["aliasChanges"]==[
-                                dict(network="local-ai-network",alias="local-"+service,side="Docker only")]):
+                                dict(network="homelab-network",alias="local-"+service,side="Docker only")]):
                             result["aliasKey"] = deployment.FILE_ALIASES[service][0]
                     if result["model"].get("aliasChanges"):
                         network.alias_consumers(json.loads(latest),result["uid"],result["model"]["aliasChanges"])

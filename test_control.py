@@ -40,6 +40,7 @@ class ComposeDeployment(unittest.TestCase):
         import verification
         for digest, expected in (
             ("cf0ea224076edb69544681621ba20d62133990959ff62b862d9ada3e62c7ffff","OpenCode path pending"),
+            ("780b78b9cdaf7f01d959d61f3f7f3017531e8fd3111b06fb9ebaf2396307791f","OpenCode path pending"),
             ("f702d0c3b046354a0a0a99905960c2d12978f9bceffad850436794d665376afa","Stack isolation"),
             ("0"*64,"Changed"),
         ):
@@ -461,22 +462,22 @@ class ComposeDeployment(unittest.TestCase):
 
     def test_flare_alias_preserves_network_and_rejects_other_aliases(self):
         def document(networks):
-            data = {"services":{"flaresolverr":{"networks":networks},"other":{"networks":["local-ai-network"]}}}
+            data = {"services":{"flaresolverr":{"networks":networks},"other":{"networks":["homelab-network"]}}}
             return json.dumps(data,indent=2).replace("\n","\r\n").encode()
-        raw = document(["local-ai-network"])
+        raw = document(["homelab-network"])
         values = {"flareAlias":"Included"}
         before,after = deployment.patch_preferences(raw,"flaresolverr",values)
-        self.assertEqual(after,document({"local-ai-network":{"aliases":["local-flaresolverr"]}}))
+        self.assertEqual(after,document({"homelab-network":{"aliases":["local-flaresolverr"]}}))
         self.assertEqual(deployment.patch_preferences(after,"flaresolverr",before)[1],raw)
         with self.assertRaises(ValueError):
-            deployment.patch_preferences(document({"local-ai-network":{"aliases":["custom"]}}),"flaresolverr",values)
+            deployment.patch_preferences(document({"homelab-network":{"aliases":["custom"]}}),"flaresolverr",values)
 
     def test_kavita_alias_restores_empty_network_options_and_rejects_other_services(self):
-        original = {"services":{"kavita":{"networks":{"local-ai-network":{}}},"other":{"image":"unchanged"}}}
+        original = {"services":{"kavita":{"networks":{"homelab-network":{}}},"other":{"image":"unchanged"}}}
         raw = json.dumps(original,indent=2).replace("\n","\r\n").encode()
         values = {"kavitaAlias":"Included"}
         before,after = deployment.patch_preferences(raw,"kavita",values)
-        original["services"]["kavita"]["networks"]["local-ai-network"]["aliases"] = ["local-kavita"]
+        original["services"]["kavita"]["networks"]["homelab-network"]["aliases"] = ["local-kavita"]
         self.assertEqual(json.loads(after),original)
         self.assertEqual(deployment.patch_preferences(after,"kavita",before)[1],raw)
         with self.assertRaises(ValueError):
@@ -1618,7 +1619,7 @@ class ComposeOverrides(unittest.TestCase):
     def test_pocketrisu_replacement_requires_idle_clients_and_empty_backup_folder(self):
         row = self.row
         row[1:8] = ["/local-pocketrisu",compose.POCKET_CURRENT_IMAGE,"image","running",None,"pocketrisu","pocketrisu"]
-        row[9] = {"local-ai-network":{},"pocketrisu_default":{}}
+        row[9] = {"homelab-network":{},"pocketrisu_default":{}}
         row[10] = {"6001/tcp":[{"HostIp":"127.0.0.1","HostPort":"6001"}]}
         row[11] = [dict(Destination="/app/save",RW=True)]
         row[15] = str(compose.REVIEW_PROJECTS["pocketrisu"])

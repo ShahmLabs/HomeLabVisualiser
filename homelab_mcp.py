@@ -1299,17 +1299,17 @@ def remember(adapter, approval):
         elif "sharedNetwork" in plan["after"]:
             view["impact"] = ("Keep Ollama on the private AWAC network for future deployments. No restart or live network change."
                               if plan["after"]["sharedNetwork"]=="Omitted" else
-                              "Future deployments will also attach Ollama to local-ai-network, allowing shared network access.")
+                              "Future deployments will also attach Ollama to homelab-network, allowing shared network access.")
         elif "cpuAlias" in plan["after"]:
             view["impact"] = ("Preserve local-ollama-cpu for future deployments. Original health file unverified. No restart."
                               if plan["after"]["cpuAlias"]=="Included" else
                               "Future deployments may break clients using local-ollama-cpu. Docker keeps the current alias.")
         elif "kavitaAlias" in plan["after"]:
-            view["impact"] = ("Keep local-kavita on local-ai-network for future deployments. No live network change."
+            view["impact"] = ("Keep local-kavita on homelab-network for future deployments. No live network change."
                               if plan["after"]["kavitaAlias"]=="Included" else
                               "Future deployments may break clients using local-kavita. Docker keeps the current alias.")
         elif "flareAlias" in plan["after"]:
-            view["impact"] = ("Keep local-flaresolverr on local-ai-network for future deployments. No live network change."
+            view["impact"] = ("Keep local-flaresolverr on homelab-network for future deployments. No live network change."
                               if plan["after"]["flareAlias"]=="Included" else
                               "Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.")
         elif "portOverride" in plan["after"]:

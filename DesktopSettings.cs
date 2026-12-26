@@ -2281,7 +2281,7 @@ partial class Dashboard {
             case "httpProbe":return "HTTP check · 60 s";
             case "workerNetwork":return "whispersubs-worker_default";
             case "networks":return "Networks";
-            case "sharedNetwork":return "local-ai-network";
+            case "sharedNetwork":return "homelab-network";
             case "cpuAlias":return "local-ollama-cpu";
             case "kavitaAlias":return "local-kavita";
             case "flareAlias":return "local-flaresolverr";
@@ -4676,12 +4676,12 @@ partial class Dashboard {
                 plan.Map("after").Str("workerNetwork")=="Omitted"?"Future deployments keep Kuma off the worker network. RustDesk and memory limits stay unchanged. No restart.":
                 plan.Map("after").Str("workerNetwork")=="Included"?"Future deployments reconnect Kuma to whispersubs-worker_default. Docker stays unchanged.":
                 plan.Map("after").Str("sharedNetwork")=="Omitted"?"Keep Ollama on the private AWAC network for future deployments. No restart or live network change.":
-                plan.Map("after").Str("sharedNetwork")=="Included"?"Future deployments will also attach Ollama to local-ai-network, allowing shared network access. Docker stays unchanged.":
+                plan.Map("after").Str("sharedNetwork")=="Included"?"Future deployments will also attach Ollama to homelab-network, allowing shared network access. Docker stays unchanged.":
                 plan.Map("after").Str("cpuAlias")=="Included"?"Keep local-ollama-cpu for future deployments. The original health file remains unverified. No restart.":
                 plan.Map("after").Str("cpuAlias")=="Omitted"?"Future deployments may break clients using local-ollama-cpu. Docker keeps its current alias.":
-                plan.Map("after").Str("kavitaAlias")=="Included"?"Keep local-kavita on local-ai-network for future deployments. No restart or live network change.":
+                plan.Map("after").Str("kavitaAlias")=="Included"?"Keep local-kavita on homelab-network for future deployments. No restart or live network change.":
                 plan.Map("after").Str("kavitaAlias")=="Omitted"?"Future deployments may break clients using local-kavita. Docker keeps the current alias.":
-                plan.Map("after").Str("flareAlias")=="Included"?"Keep local-flaresolverr on local-ai-network for future deployments. No restart or live network change.":
+                plan.Map("after").Str("flareAlias")=="Included"?"Keep local-flaresolverr on homelab-network for future deployments. No restart or live network change.":
                 plan.Map("after").Str("flareAlias")=="Omitted"?"Future deployments may break clients using local-flaresolverr. Docker keeps the current alias.":
                 plan.Map("after").Str("portOverride")=="Included"?"Future deployments use Docker's restricted bindings. "+
                     (plan.Map("historical").Count>0?"Earlier limits, name and aliases explain the hash difference. ":"")+"No restart or live port changes.":

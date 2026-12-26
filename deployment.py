@@ -1642,10 +1642,10 @@ def set_probe(check,values,options=PROBE_CHOICES):
             check[key] = value[:-1]+"000000000ns" if check[key].endswith("ns") else value
 
 
-FLARE_NETWORKS = {"Omitted":["local-ai-network"],"Included":{"local-ai-network":{"aliases":["local-flaresolverr"]}}}
+FLARE_NETWORKS = {"Omitted":["homelab-network"],"Included":{"homelab-network":{"aliases":["local-flaresolverr"]}}}
 
 
-KAVITA_NETWORKS = {"Omitted":{"local-ai-network":{}},"Included":{"local-ai-network":{"aliases":["local-kavita"]}}}
+KAVITA_NETWORKS = {"Omitted":{"homelab-network":{}},"Included":{"homelab-network":{"aliases":["local-kavita"]}}}
 FILE_ALIASES = {"flaresolverr":("flareAlias",FLARE_NETWORKS),"kavita":("kavitaAlias",KAVITA_NETWORKS)}
 
 
@@ -1653,11 +1653,11 @@ def running_alias(row,rows):
     alias = "local-"+row[7]
     key = "cpuAlias" if row[7]=="ollama-cpu" else FILE_ALIASES[row[7]][0]
     for peer in rows:
-        net = peer[9].get("local-ai-network",{})
+        net = peer[9].get("homelab-network",{})
         if peer[0]!=row[0] and any(a.lower()==alias for a in
                                    (net.get("Aliases") or [])+(net.get("DNSNames") or [])):
             raise ValueError(f"Another container uses {alias}.")
-    if alias not in (row[9].get("local-ai-network",{}).get("Aliases") or []):
+    if alias not in (row[9].get("homelab-network",{}).get("Aliases") or []):
         raise ValueError(f"Docker no longer has the {alias} alias.")
     return {key:"Included"}
 
@@ -1792,7 +1792,7 @@ def verify_flare_migration(db,row,paths,original,model):
             raise ValueError
         env[matches[0]] = key+"="+initial
     hashes = mapping.project_config(row[6],paths,hashes=True,replacement=json.dumps(data))
-    expected = [] if included else [dict(network="local-ai-network",alias="local-flaresolverr",side="Docker only")]
+    expected = [] if included else [dict(network="homelab-network",alias="local-flaresolverr",side="Docker only")]
     if hashes.get(row[7])!=row[19] or mapping.alias_changes(row,model)!=expected:
         raise ValueError
 
@@ -2474,7 +2474,7 @@ def pocket_runtime(rows,expected,*,idle=False):
     if (not single_service(row,rows) or len(row)<34 or row[19]!=expected or row[2]!=mapping.POCKET_CURRENT_IMAGE
             or row[15]!=str(mapping.REVIEW_PROJECTS["pocketrisu"]) or row[22]!="always"
             or row[10]!={"6001/tcp":[{"HostIp":"127.0.0.1","HostPort":"6001"}]}
-            or set(row[9])!={"local-ai-network","pocketrisu_default"} or not standard_policy(row)
+            or set(row[9])!={"homelab-network","pocketrisu_default"} or not standard_policy(row)
             or not any(m["Destination"]=="/app/save" and m["RW"] for m in row[11])
             or row[5]!=("healthy" if enabled else None)
             or (probe_schedule(row)!=dict(mapping.PROBE_TIMING,retries="3") if enabled else row[33] is not None)):
@@ -2750,7 +2750,7 @@ def kuma_network_edit(text,restore):
 def network_file_plan(db,rows,draft,restore,target):
     kuma = target==mapping.KUMA_TARGET
     field = "workerNetwork" if kuma else "sharedNetwork"
-    live = {"local-ai-network","rustdesk_default"} if kuma else {"awac-ollama-private"}
+    live = {"homelab-network","rustdesk_default"} if kuma else {"awac-ollama-private"}
     item = mapping.registry(db,rows,review=True).get(target)
     row = next((r for r in rows if item and "container:"+r[0]==item.get("uid")),None)
     if (not single_service(row,rows) or row[4:6]!=["running","healthy"] or set(row[9])!=live
@@ -2798,7 +2798,7 @@ def network_file_plan(db,rows,draft,restore,target):
         if extended["networks"]["whispersubs-worker"]["name"]!="whispersubs-worker_default":
             raise ValueError("The worker network changed.")
     else:
-        attachments["local-ai-network"] = {"aliases":["local-ollama","ollama"]}
+        attachments["homelab-network"] = {"aliases":["local-ollama","ollama"]}
         if mapping.alias_changes(row,aligned)!=[]:
             raise ValueError("Ollama's private network aliases changed.")
     if (unresolved or any(v is not True for v in checks.values()) or ports or networks or extended!=expected
@@ -2854,7 +2854,7 @@ def cpu_alias_plan(db,rows,draft,restore):
     if mapping.alias_changes(row,aliased)!=[]:
         raise ValueError("The saved alias would not reproduce Docker networking.")
     expected = json.loads(json.dumps(plain))
-    expected["services"][service]["networks"]["local-ai-network"]["aliases"].append("local-ollama-cpu")
+    expected["services"][service]["networks"]["homelab-network"]["aliases"].append("local-ollama-cpu")
     if expected!=aliased:
         raise ValueError("Only the Ollama CPU network alias can change.")
     plan = dict(target="config/"+project,serviceTarget=mapping.CPU_TARGET,scope="config",name=service,
@@ -3222,12 +3222,12 @@ def file_plan(db,draft,restore=None,*,snapshot=None):
                 return compose_probe(probe_part(entries))
             return {k:str(mapping.memory_bytes(v)) for k,v in entries.items()} if memory and not mapped_memory_edit else entries
         if alias:
-            networks = KAVITA_NETWORKS if service=="kavita" else {"Omitted":{"local-ai-network":None},"Included":FLARE_NETWORKS["Included"]}
+            networks = KAVITA_NETWORKS if service=="kavita" else {"Omitted":{"homelab-network":None},"Included":FLARE_NETWORKS["Included"]}
             if unresolved or spec["networks"]!=networks[before[alias_key]]:
                 raise ValueError
             if not restore:
                 changes = mapping.alias_changes(row,model)
-                if (changes!=[dict(network="local-ai-network",alias="local-"+service,side="Docker only")]
+                if (changes!=[dict(network="homelab-network",alias="local-"+service,side="Docker only")]
                         or not mapping.alias_draft(row,model,paths,changes)):
                     raise ValueError
             spec["networks"] = networks[values[alias_key]]
@@ -3402,7 +3402,7 @@ def recover_member(prior,rows,services,target,rid,request,pocket,members=None,re
     keys = prior["after"].keys()
     if "sharedNetwork" in keys and set(row[9])!={"awac-ollama-private"}:
         raise ValueError("Check the private Ollama network before recovery.")
-    if "workerNetwork" in keys and set(row[9])!={"local-ai-network","rustdesk_default"}:
+    if "workerNetwork" in keys and set(row[9])!={"homelab-network","rustdesk_default"}:
         raise ValueError("Check Kuma's current networks before recovery.")
     running = ({"workerNetwork":"Omitted"} if "workerNetwork" in keys else
                {"sharedNetwork":"Omitted"} if "sharedNetwork" in keys else

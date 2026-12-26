@@ -1061,7 +1061,7 @@ def probe_nanoseconds(value):
 
 
 def ollama_override(shared):
-    spec = {"networks":{"local-ai-network":{"aliases":["local-ollama","ollama"]}}} if shared else {}
+    spec = {"networks":{"homelab-network":{"aliases":["local-ollama","ollama"]}}} if shared else {}
     spec["container_name"] = "ollama"
     return json.dumps({"services":{"ollama":spec}},indent=2).replace("\n","\r\n")
 
@@ -1462,16 +1462,16 @@ def review(db,draft,docker):
             report["steps"].append("Review the worker network entry before deployment. The file edit keeps current limits and RustDesk.")
     if (target==OLLAMA_TARGET and inspect and row[4:6]==["running","healthy"] and not row[17]
             and set(row[9])=={"awac-ollama-private"}
-            and model.get("networkChanges")==[dict(network="local-ai-network",side="Map only")]):
+            and model.get("networkChanges")==[dict(network="homelab-network",side="Map only")]):
         try:
             if read_config(ollama_paths(item)[2])[0]==ollama_override(True):
                 report.update(networkEditable=True,networkKey="sharedNetwork")
-                report["steps"] = ["Review local-ai.rename.json. It adds local-ai-network on the next deployment.",
+                report["steps"] = ["Review local-ai.rename.json. It adds homelab-network on the next deployment.",
                                    "Preview removal of the shared network. Docker stays on the private AWAC network."]
         except maintenance.READ_ERRORS:
             pass
     if (target==CPU_TARGET and alias_export and model.get("historical") and row[5]=="healthy"
-            and model["aliasChanges"]==[dict(network="local-ai-network",alias="local-ollama-cpu",side="Docker only")]):
+            and model["aliasChanges"]==[dict(network="homelab-network",alias="local-ollama-cpu",side="Docker only")]):
         path = REVIEW_PROJECTS[row[6]]
         paths = [path,path.with_name("compose.health.yaml")]
         if (report["mappedFiles"]==list(map(str,paths)) and read_config(path)[1]==CPU_BASE

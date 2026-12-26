@@ -53,6 +53,9 @@ class BriefTests(unittest.TestCase):
             return {r["key"]:r["status"] for r in ai.placement(self.snapshot)}
         self.assertEqual(statuses(),dict(awacProfile="Matches",runner4B="Matches",runner12B="Matches",
                                          rpMaxOutputTokens="Reported"))
+        controller["pressureHold"] = True
+        self.assertEqual(statuses()["awacProfile"], "Memory hold")
+        controller["pressureHold"] = False
         models["runner4B"]["device"] = "CUDA0"
         models["runner12B"]["digest"] = "a"*64
         self.assertEqual(statuses()["runner4B"],"Mismatch")

@@ -49,6 +49,7 @@ LOCK = threading.Lock()
 CACHE = OrderedDict()
 USAGE = Counter()
 HOLDS = {
+    "Gaming":"AWAC is freeing memory for a game. Retry when pressure clears.",
     "Controller":"AWAC is not ready for normal inference.",
     "Maintenance":"Maintenance or training clearance is unconfirmed.",
     "Gateway":"The gateway is busy or closed.",
@@ -264,7 +265,7 @@ def placement(snapshot):
     if not node or not fresh(snapshot,awac):
         return [dict(key="awacProfile",status="Stale" if node else "Unavailable",observedAt=awac.get("observed"))]
     profile, policy = node.get("profile"), node.get("policy",{})
-    state = ("Matches" if node.get("placementStable") else "Memory hold" if node.get("pressureHold") else
+    state = ("Memory hold" if node.get("pressureHold") else "Matches" if node.get("placementStable") else
              "Changing" if node.get("residency") in ("loading","unloading","recovering") else "Unverified")
     rows = [dict(key="awacProfile",expected=node.get("requestedProfile"),effective=profile,status=state,
                  observedAt=awac["observed"])]

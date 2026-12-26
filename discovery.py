@@ -1892,6 +1892,19 @@ print(json.dumps({'briefHold': hold, 'state': data['Controller health'], 'gates'
 """
 
 
+def gaming_relief(path, now):
+    try:
+        sample = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(sample, dict) or type(sample.get("at")) is not int or not 0 <= now - sample["at"] <= 360:
+        return None
+    if sample.get("stage") in ("Observing", "Return to 4B", "Waiting for 4B", "Waiting for idle workloads",
+                               "Waiting for idle Whisper", "Whisper paused", "Recovering"):
+        return sample["stage"]
+    return None
+
+
 def awac(*args):
     status = json.loads(run(sys.executable, "-I", "-c", AWAC, *args))
     # AWAC also routes the small model in committed dual-runner profiles.
@@ -1903,6 +1916,11 @@ def awac(*args):
         (state=="unloaded" and desired is False and target==profile=="normal") or
         (state=="loaded" and desired is True and (
             (target=="rp" and profile in ("rp","rp-intel")) or target==profile=="large")))
+    relief = gaming_relief(Path(r"C:\ProgramData\HomeLab\AWAC\gaming-pressure.json"), time.time())
+    if relief:
+        status["pressureHold"] = True
+        status["briefHold"] = status["briefHold"] or "Gaming"
+        status["workloads"].append("Gaming memory relief · " + relief)
     status["placementStable"] = stable
     if not stable and not status["briefHold"]:
         status["briefHold"] = "Placement"

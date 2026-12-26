@@ -40,7 +40,7 @@ class ComposeDeployment(unittest.TestCase):
         import verification
         for digest, expected in (
             ("cf0ea224076edb69544681621ba20d62133990959ff62b862d9ada3e62c7ffff","OpenCode path pending"),
-            ("780b78b9cdaf7f01d959d61f3f7f3017531e8fd3111b06fb9ebaf2396307791f","OpenCode path pending"),
+            ("422a7b741e5b55279f79c5662e5498cfe33b3e21a4c786fbc93ba6931148cfbf","OpenCode path pending"),
             ("f702d0c3b046354a0a0a99905960c2d12978f9bceffad850436794d665376afa","Stack isolation"),
             ("0"*64,"Changed"),
         ):

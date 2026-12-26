@@ -63,7 +63,13 @@ def healthy(row):
 
 
 def mounts(row):
-    return {m['Destination']: m['Name'] if m['Type'] == 'volume' else m['Source'].replace('\\', '/')
+    def source(m):
+        if m['Type'] == 'volume':
+            return m['Name']
+        path = m['Source'].replace('\\', '/')
+        return re.sub(r'^/run/desktop/mnt/host/d/', 'D:/', path)
+
+    return {m['Destination']: source(m)
             for m in row['Mounts'] if m['RW']}
 
 
@@ -396,7 +402,9 @@ def main(name, identity, source, digest, request):
     require(new != previous and target['Os'] == 'linux' and target['Architecture'] == 'amd64', 'Invalid candidate')
     if not resolve(canonical(name)[0], name)[0].get('healthcheck'):
         require(target['Config'].get('Healthcheck', {}).get('Test', ['NONE'])[0] != 'NONE', 'Healthcheck missing')
-    check_idle(name)
+    # The database must be idle after its declared clients have stopped.
+    if not (rule['group'] == 'postgres' and rule['stop']):
+        check_idle(name)
     ids = rule['monitors']
     monitors(ids)
     directory = ROOT / 'managed-receipts' / ('manual-' + request)

@@ -1,5 +1,5 @@
 {
-  "artex-postgres-1": {
+  "artex-db": {
     "group": "postgres",
     "repo": "postgres",
     "tag": "16-alpine",
@@ -10,8 +10,8 @@
     },
     "monitors": [],
     "stop": [
-      "artex-artex-1",
-      "artex-artex-runner-1"
+      "artex-web",
+      "artex-runner"
     ]
   },
   "databases-postgres-1": {
@@ -132,7 +132,8 @@
     "project": "ollama-dynamic-router",
     "service": "ollama-cpu",
     "mounts": {
-      "/root/.ollama": "ollama-dynamic-router_cpu-models"
+      "/root/.ollama": "ollama-dynamic-router_cpu-models",
+      "/root/.ollama/models": "D:/AI/Models/OllamaCPU"
     },
     "monitors": [],
     "stop": []

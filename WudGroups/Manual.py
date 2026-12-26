@@ -394,6 +394,8 @@ def main(name, identity, source, digest, request):
     old = inspect(name)
     check_live(name, old)
     require(identity == old['Id'] and not BLOCK.exists(), 'Stale request or deployment breaker')
+    if name != 'ollama':
+        docker('image', 'inspect', ALPINE)  # Backup runs with --pull never after stopping the service.
     pins = json.loads((HERE / 'Services.json').read_bytes())
     require(pins[name] == projection(name, old), 'Unreviewed Compose changes')
     networks = sorted(old['NetworkSettings']['Networks'])

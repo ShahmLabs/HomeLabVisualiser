@@ -53,7 +53,7 @@ def require(ok,reason):
 
 def docker(*args,data=None,timeout=90):
     run = subprocess.run([discovery.DOCKER,"--context","desktop-linux",*args],input=data,
-                         capture_output=True,timeout=timeout)
+                         capture_output=True,timeout=timeout,creationflags=subprocess.CREATE_NO_WINDOW)
     require(not run.returncode,"Docker "+args[0]+" failed")
     return run.stdout.strip()
 
@@ -234,7 +234,8 @@ def media_chunks(stream,files,identity,*,sources=None,shared=None):
 
 def recovery_disk():
     reply = subprocess.check_output([verification.PS,"-NoProfile","-NonInteractive","-File",
-                                    str(Path(__file__).with_name("Backup.ps1")),"-Targets","-PhotoRecovery"],timeout=20)
+                                    str(Path(__file__).with_name("Backup.ps1")),"-Targets","-PhotoRecovery"],timeout=20,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
     disks = [d for d in json.loads(reply) if Path(d["folder"])==RECOVERY and d["dockerDisk"]!=d["disk"]
              and d["dockerDisk"] is not None]
     require(len(disks)==1 and RECOVERY.resolve(strict=True)==RECOVERY,"Private recovery disk unavailable")
@@ -314,7 +315,8 @@ def fill_volume(cid,chunks):
     # Stream verified records to an anonymous Docker volume without extracting on the host.
     with subprocess.Popen([discovery.DOCKER,"--context","desktop-linux","exec","-i",cid,
                            "tar","-xf","-","-C","/photoprism/originals"],
-                          stdin=subprocess.PIPE,stderr=subprocess.DEVNULL) as upload:
+                          stdin=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          creationflags=subprocess.CREATE_NO_WINDOW) as upload:
         remaining = 0
         for path,size,block in chunks:
             if not remaining:
@@ -387,7 +389,8 @@ def start_app(db,sql,volume,storage):
             require(generated,"No thumbnails generated")
             print("Generated a thumbnail from restored Photos",flush=True)
         proc = subprocess.Popen([discovery.DOCKER,"--context","desktop-linux","exec","-i",app,"sh","-c",command],
-                                stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                                stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             proc.stdin.write((password+"\n").encode())
             proc.stdin.close()

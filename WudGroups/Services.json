@@ -7,8 +7,8 @@
   "local-pocketrisu": "51083b7ff5e503380ae8787fb5613544d0440c96d9f687c065a07abf6f25edb6",
   "nginx-proxy-manager": "b688462ed7eea05bdec53f7835903523fc49d2d16764b52b8b1ce9adc874c6dc",
   "ollama": "cc7eb62d48b07a44943b8c2eaebbeb8c8922ba78a182486423c77aa9edcf68ca",
-  "ollama-cpu": "75d69694f76fe8346812206e2ba132ce9bf400d18d7e2bbe576a9a42abd8065b",
+  "ollama-cpu": "27101b8487a1a33f6dd14cea5f73cfd6db941726b9c80f9b93cd4cacfd254bc0",
   "photoprism": "bcb7f40576aea7c7b887b996b37e37d7cb088f3329a4b2d5b35edcb820f643e8",
-  "photoprism-mariadb": "dba11a12b50dbc619f5c3c1990b2faefe43c55e7eb08de340487432554638f74",
+  "photoprism-mariadb": "dff32c648406809e1640fd7e9eb3c372b5a584f193e2c0d0c73b5f4cc633eeb4",
   "seerr": "da15367a62cb6c227f04b11955d69f9f45bafe65f4220f4ce394d947a914c385"
 }

@@ -197,16 +197,19 @@ def media_chunks(stream,files,identity,*,sources=None,shared=None):
             require(re.fullmatch(r"files-\d{8}-\d{6}",name),"Invalid shared snapshot")
             shared = COPIES/name
             embedded = set(indices)
+    shared_hashes = nextcloud_receipt(shared) if shared and not write else None
     cipher = AESGCM(key)
     for index,(path,(size,checksum)) in enumerate(files.items()):
         digest = hashlib.sha1()
         source = None
         linked = shared and index not in embedded
+        snapshot_digest = hashlib.sha256() if linked and not write else None
         if write and linked:
             continue
         if write or linked:
             live = shared/path if linked else sources[path]
-            require(live.resolve(strict=True)==live and live.is_file() and live.stat().st_nlink==1,"Original changed")
+            require(live.resolve(strict=True)==live and live.is_file() and live.stat().st_size==size and
+                    (linked or live.stat().st_nlink==1),"Original changed")
             source = live.open("rb")
         try:
             for offset in range(0,max(size,1),CHUNK):
@@ -224,7 +227,11 @@ def media_chunks(stream,files,identity,*,sources=None,shared=None):
                         raise ValueError("Media authentication failed") from None
                 require(len(data)==count,"Media length changed")
                 digest.update(data)
+                if snapshot_digest:
+                    snapshot_digest.update(data)
                 yield path,size,data
+            if snapshot_digest:
+                require(snapshot_digest.hexdigest().upper()==shared_hashes.get(str(path)),"Shared snapshot hash mismatch")
             require(digest.hexdigest()==checksum and (not source or not source.read(1)),"Media hash mismatch")
         finally:
             if source:

@@ -207,7 +207,9 @@ def update(old, digest, request):
                     require(docker('image', 'inspect', row['Config']['Image'], '--format', '{{.Id}}') == row['Image'],
                             'AIO child does not match the downloaded image')
             record['VersionAfter'] = status()
-            require(record['VersionAfter'].split('.')[0] == before.split('.')[0], 'Unexpected major version')
+            if record['VersionAfter'].split('.')[0] != before.split('.')[0]:
+                stage('MajorVersionNeedsReview')
+                raise RuntimeError('Major version changed. Verify the database and apps before releasing the hold.')
             stage('CheckingKuma')
         finally:
             window(directory, MASTER, mid)

@@ -1,8 +1,11 @@
 --- a/MonitorNextcloud.ps1
 +++ b/MonitorNextcloud.ps1
-@@ -288,6 +288,24 @@
-     $firstRun = -not $state.ContainsKey('Initialized')
-     $graceMinutes = 5
+@@ -13,3 +13,3 @@
+ Trigger: Scheduled monitor
+-Parameters: -Test . Defaults and requirements â€” Test = off
++Parameters: -Test . Defaults and requirements — Test = off
+ Dependencies: Nextcloud and local monitor settings
+@@ -290,2 +290,20 @@
      $failureThreshold = 3
 +    $plannedAio = $false
 +    $recoveries = @()
@@ -23,37 +26,24 @@
 +        } catch { Write-Log 'Unable to verify WUD maintenance. Keeping alerts enabled.' }
 +    }
      foreach ($name in $names) {
-         $obj = $inspected[$name]
-         if ($null -eq $obj) {
-@@ -319,6 +337,10 @@
-         if ($current.Status -eq 'running' -and $current.Health -eq 'starting' -and -not $startup) { $isFailure = $true }
-         # When Docker has just returned, do not classify the first few minutes as outages.
+@@ -321,2 +339,6 @@
          if ($startup) { $isFailure = $false }
 +        if ($plannedAio -and $name -ne 'nextcloud-aio-mastercontainer' -and
 +            $current.Status -eq 'exited' -and $obj.State.ExitCode -eq 0 -and -not $obj.State.OOMKilled) {
 +            $isFailure = $false
 +        }
          if ($isFailure) {
-             $alert.Failures = [int]$alert.Failures + 1
-             if (-not $firstRun -and -not [bool]$alert.Alerted -and $alert.Failures -ge $failureThreshold) {
-@@ -328,12 +350,12 @@
-         } else {
-             $alert.Failures = 0
+@@ -330,3 +352,3 @@
              if ([bool]$alert.Alerted -and $current.Status -eq 'running' -and $current.Health -in @('healthy','none')) {
 -                if (Send-Discord 'Nextcloud | Container Recovered' "Container: ``$name`` `nStatus: $($current.Status)`nHealth: $($current.Health)" $green) { $alert.Alerted = $false }
 +                $recoveries += $name
              }
-         }
-         if (-not $firstRun -and $null -ne $previous) {
+@@ -335,3 +357,3 @@
              if ($previous.Image -and $current.Image -and $previous.Image -ne $current.Image) {
 -                $null = Send-Discord 'Nextcloud | Container Image Changed' "Container: ``$name`` `nThe container image ID changed." $blue
 +                $imageChanges += $name
              }
-             # Restart timestamps are tracked for diagnostics, not alerted during startup.
-             if ($previous.StartedAt -and $current.StartedAt -and $previous.StartedAt -ne $current.StartedAt) {
-@@ -343,6 +365,13 @@
-         $alert.LastStart = $current.StartedAt
-         $state.Containers[$name] = $current
+@@ -345,2 +367,9 @@
      }
 +    if ($recoveries.Count -and (Send-Discord 'Nextcloud | Containers Recovered' ($recoveries -join ', ') $green)) {
 +        foreach ($recovered in $recoveries) { $state.Alerts[$recovered].Alerted = $false }
@@ -63,5 +53,29 @@
 +    }
 +
      # Nextcloud application status (read-only). Cannot query while container is stopped.
-     $appContainer = $inspected['nextcloud-aio-nextcloud']
-     if ($appContainer -and $appContainer.State.Running) {
+@@ -390,3 +419,4 @@
+         }
+-        if ($checkApps) {
++        if ($checkApps -and -not $plannedAio -and $appContainer.State.Health.Status -eq 'healthy' -and
++            $LASTEXITCODE -eq 0 -and $status.installed -and -not $status.maintenance -and -not $status.needsDbUpgrade) {
+             try {
+@@ -404,2 +434,3 @@
+                 }
++                $changes = @()
+                 if ($state.Apps.Count -gt 0) {
+@@ -409,8 +440,13 @@
+                         if ($old -and $old.Version -ne $new.Version) {
+-                            $null = Send-Discord 'Nextcloud | App Updated' "App: ``$appName`` `nVersion: $($old.Version) -> $($new.Version)" $blue
++                            $changes += "$appName $($old.Version) -> $($new.Version)"
+                         }
+                         if ($old -and [bool]$old.Enabled -ne [bool]$new.Enabled) {
+-                            $null = Send-Discord 'Nextcloud | App State Changed' "App: ``$appName`` `nEnabled: $($new.Enabled)" $amber
++                            $changes += "$appName enabled=$($new.Enabled)"
+                         }
+                     }
++                }
++                if ($changes.Count) {
++                    $summary = ($changes | Select-Object -First 18) -join [Environment]::NewLine
++                    if ($changes.Count -gt 18) { $summary += [Environment]::NewLine + "And $($changes.Count - 18) more changes" }
++                    $null = Send-Discord 'Nextcloud | App Changes' $summary $blue
+                 }

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Homelab · Topology</title>
+<link rel="stylesheet" href="/style.css">
+<header><strong>Homelab</strong><button id="home" disabled>Overview</button><button id="explore" disabled>Explore map</button><button id="ops">Operations</button><button id="views">Views · Ctrl K</button><button id="coverage">Discovering infrastructure…</button></header>
+<main>
+<button id="browse" aria-expanded="false" aria-controls="sidebar">Search inventory</button>
+<aside id="sidebar">
+<nav><button id="host" disabled>Host</button><button id="monitors" disabled>Kuma</button></nav>
+<input id="query" type="search" placeholder="Search inventory" aria-label="Search inventory">
+<select id="kind" aria-label="Component type"><option value="">All types</option></select>
+<div class="filters">
+<select id="health" aria-label="Status"><option value="">All states</option></select>
+<select id="provider" aria-label="Collector"><option value="">All sources</option></select>
+</div>
+<div id="inventory"></div>
+</aside>
+<section>
+<div class="bar"><b id="total"></b><button id="routes" disabled>Proxy routes</button><button id="environment">Environment</button><button id="settings">Settings</button><button id="export">Export</button></div>
+<div class="bar"><h1 id="title"></h1><button id="openBrief" disabled>Component brief</button></div>
+<div id="status"></div>
+<div id="metrics"></div>
+<div id="overview" hidden>
+<div id="space"></div>
+<button id="updates"></button>
+<div class="bar"><h2 id="serviceCount"></h2><button id="resources">Resources</button><input type="search" id="findService" placeholder="Filter services" aria-label="Filter services">
+<select id="serviceOrder" aria-label="Service order"><option value="state">Issues first</option><option value="name">Name</option><option value="cpu">Highest CPU</option><option value="memory">Highest memory</option></select></div>
+<small id="serviceSample"></small>
+<table><thead><tr><th>Container</th><th>State / probe</th><th>CPU</th><th>Memory</th><th>Actions</th></tr></thead><tbody id="services"></tbody></table>
+</div>
+<div id="component">
+<div id="runs"></div>
+<svg id="diagram" role="img"></svg>
+<div id="map"></div>
+<details open><summary>Evidence</summary><dl id="facts"></dl></details>
+</div>
+</section>
+<article>
+<h2 id="incidentCount">Incidents</h2>
+<div id="incidents"></div>
+<details id="alerts"><summary>Desktop alerts</summary>
+<select id="notify" aria-label="Notify about">
+<option value="">Off</option><option value="all">All incidents</option>
+<option value="Kuma">Kuma only</option><option value="Docker">Docker only</option><option value="Windows">Windows only</option>
+</select>
+<select id="quiet" aria-label="Alert cooldown">
+<option value="60">1 minute cooldown</option><option value="300" selected>5 minute cooldown</option>
+<option value="900">15 minute cooldown</option>
+</select>
+<button id="snooze">Mute for 1 hour</button>
+<small id="alertStatus">This tab only. New incidents and recovery while monitoring.</small>
+</details>
+<h2>Simulate impact</h2>
+<select id="scenario" aria-label="Failure scenario"><option value="loss">Loss of component</option><option value="degradation">Degraded performance</option></select>
+<button id="simulate">Trace dependents</button>
+<div id="impact"></div>
+<h2>Docker activity</h2>
+<div id="activity"></div>
+<h2>Recent changes</h2>
+<div id="changes"></div>
+</article>
+</main>
+<dialog id="viewPicker" aria-labelledby="viewHeading">
+<div class="bar"><h2 id="viewHeading">Commands and saved views</h2><button id="closeViews">Close</button></div>
+<input id="command" type="search" aria-label="Find command or component" placeholder="Search settings, services, keys and views" autofocus>
+<div id="commands"></div>
+<details><summary>Save selection and filters</summary>
+<form id="saveView">
+<input id="viewName" maxlength="80" placeholder="View name" aria-label="View name" required>
+<input id="note" maxlength="512" placeholder="Operator note (optional, no secrets)" aria-label="Operator note">
+<button>Save view</button></form></details>
+<small id="viewStatus" role="status"></small>
+</dialog>
+<dialog id="operations" aria-labelledby="opsTitle">
+<div class="bar"><h2 id="opsTitle">Operations</h2><button id="readSchedules" hidden>Read broker schedules</button><button id="checkMaintenance" hidden>Check maintenance</button><button id="runChecks" hidden>Run checks</button><button id="fullscreen">Full screen</button><button id="closeOps">Close</button></div>
+<div class="filters"><select id="board" aria-label="Dashboard">
+<option value="monitor">Kuma health</option><option value="container">Docker health</option>
+<option value="reliability">Service reliability</option>
+<option value="resources">Container resources</option>
+<option value="storage">Storage and backups</option><option value="maintenance">Workload coordination</option>
+<option value="readiness">Maintenance review</option>
+<option value="update">WUD registry report</option>
+<option value="task">Scheduled tasks</option><option value="execution">Task verification</option>
+<option value="verification">Live verification</option>
+<option value="matrix">Dependency matrix</option><option value="filtered">Filtered inventory</option>
+</select><select id="taskScope" aria-label="Task scope" hidden>
+<option value="all">All tasks</option><option value="upcoming">Upcoming</option><option value="logon">Sign-in triggers</option>
+<option value="running">Running</option><option value="disabled">Disabled</option><option value="missed">Missed runs</option>
+<option value="review">Event review</option><option value="unavailable">Event log only</option>
+<option value="broker">Broker schedules</option>
+</select><select id="resourceOrder" aria-label="Resource order" hidden>
+<option value="memory">Highest RAM %</option><option value="usage">Most RAM used</option>
+<option value="cpu">Highest CPU</option><option value="peak">Peak RAM % · 1h</option>
+<option value="pids">Most PIDs</option><option value="memoryLimit">Largest RAM limit</option>
+<option value="uncapped">No RAM cap only</option><option value="name">Container name</option>
+</select><input type="search" id="findTile" aria-label="Filter dashboard" placeholder="Filter components"></div>
+<p id="opsStatus"></p><div id="tiles"></div>
+</dialog>
+<dialog id="ramEditor" aria-labelledby="ramTitle">
+<div class="bar"><h2 id="ramTitle">RAM alert</h2><button id="closeRam">Close</button></div>
+<p id="ramScope"></p>
+<form id="ramDraft">
+<label>Docker RAM at or above (%)<input type="number" name="percent" min="0" max="100" required><small>Uses the limit reported by Docker stats. Set 0 to disable.</small></label>
+<label>Consecutive samples<input type="number" name="required" min="1" max="10" required></label>
+<div class="bar"><button type="submit">Preview change</button><button type="button" id="restoreRam">Load previous</button></div>
+</form>
+<div id="ramReview" role="status"></div>
+</dialog>
+<dialog id="registry" aria-labelledby="registryTitle">
+<div class="bar"><h2 id="registryTitle">Environment registry</h2><button id="windowsSettings">Windows</button><button id="closeRegistry">Close</button></div>
+<p id="registryStatus"></p>
+<div class="filters"><select id="envView" aria-label="Environment view"><option value="all">All observations</option><option value="compare">Compose vs Docker</option><option value="gaps">Coverage gaps</option></select>
+<input id="findKey" type="search" placeholder="Key, source or consumer" aria-label="Filter environment">
+<select id="consumer" aria-label="Environment scope"></select></div>
+<div class="bar"><span id="keyCount"></span><button id="makeDraft" disabled>Draft changes</button><button id="compare" disabled>Compare .env</button><button id="template" disabled>Export blank template</button></div>
+<form id="envDraft" hidden>
+<div id="composeStatus" role="status"></div>
+<details id="profiles">
+<summary>Reusable profiles</summary>
+<div class="bar">
+<select id="baseProfile" aria-label="Base profile"></select>
+<button type="button" id="loadProfile">Load values</button><button type="button" id="removeProfile">Remove</button>
+</div>
+<small id="profileValues"></small>
+<div class="bar">
+<input id="profileName" aria-label="New profile name" placeholder="New profile name" maxlength="48" autocomplete="off">
+<select id="profileScope" aria-label="Profile visibility"></select>
+<button type="button" id="saveProfile">Save new</button>
+</div>
+<small id="profileMessage" role="status"></small>
+</details>
+<div id="envChoices"></div>
+<div id="envImpact"></div>
+<div class="bar"><button id="saveEnv" disabled>Download changes</button><button id="reviewEnv" type="button" hidden>Review recreation</button><button id="stageEnv" type="button" hidden>Preview staging</button><button id="priorEnv" type="button" hidden>Load previous</button><button id="discardEnv" type="button">Close draft</button></div>
+<div id="composeReview"></div>
+</form>
+<input type="file" id="envFile" hidden>
+<div id="comparison" role="status"></div>
+<div id="registryRows"><table><thead><tr id="envHead"></tr></thead><tbody id="keys"></tbody></table></div>
+<small id="envHelp"></small>
+</dialog>
+<dialog id="brief" aria-labelledby="briefTitle">
+<div class="bar"><h2 id="briefTitle">Component brief</h2><button id="closeBrief">Close</button></div>
+<p id="briefSource"></p>
+<div id="briefFacts"></div>
+<h2>Local AI review</h2>
+<p>Only numbered observations and the selected goal go to the resident model. Settings proposals require separate review and approval.</p>
+<form id="rankFacts">
+<label>Focus<select id="topic">
+<option value="health">Health and incidents</option>
+<option value="dependencies">Dependencies and impact</option>
+<option value="resources">Resource pressure</option>
+<option value="configuration">Compose settings and coverage</option>
+<option value="operations">Automation and side effects</option>
+<option value="faster">Draft faster monitoring</option>
+<option value="lighter">Draft lighter monitoring</option>
+</select></label>
+<label>Gateway<select id="endpoint"><option value="loopback">AWAC loopback</option><option value="https">AWAC HTTPS</option></select></label>
+<label>Resident model<select id="model"></select></label>
+<button id="rank" disabled>Prioritize checks</button>
+</form>
+<div id="briefResult" role="status"></div>
+</dialog>
+<dialog id="download" aria-labelledby="exportHeading">
+<div class="bar"><h2 id="exportHeading">Export topology</h2><button id="cancelDownload">Close</button></div>
+<label>Scope<select id="scope">
+<option value="local">Selection and direct neighbors</option>
+<option value="filtered">Filtered inventory</option>
+<option value="all">All components</option>
+<option value="full">Full monitoring snapshot (JSON)</option>
+</select></label>
+<label>Format<select id="format">
+<option value="graphml">GraphML</option>
+<option value="mmd">Mermaid</option>
+<option value="html">HTML</option>
+<option value="md">Markdown</option>
+<option value="json">JSON</option>
+</select></label>
+<label><input type="checkbox" id="anonymous" checked> Replace component names with IDs</label>
+<p id="exportSummary"></p>
+<button id="saveGraph">Download</button>
+</dialog>
+<dialog id="explorer" aria-label="Topology explorer">
+<div class="tools">
+<button id="back">Back</button>
+<select id="mode" aria-label="Map view">
+<option value="both">Neighborhood</option>
+<option value="in">Incoming / 2 hops</option>
+<option value="out">Outgoing / 2 hops</option>
+<option value="stacks">Docker stacks</option>
+</select>
+<input type="search" id="findNode" placeholder="Filter map" aria-label="Filter map">
+<button id="minus" aria-label="Zoom out">&minus;</button><button id="plus" aria-label="Zoom in">+</button>
+<button id="fit">Fit</button><button id="reset">Reset layout</button>
+<button id="leave">Close</button>
+</div>
+<div id="viewport">
+<svg id="scene" aria-label="Interactive topology" tabindex="0"></svg>
+<svg id="mini" aria-label="Minimap"></svg>
+</div>
+<div id="legend"><span id="mapStats"></span><span class="observed">Observed</span><span class="configured">Configured</span><span class="correlated">Correlated</span><button id="inspect">Inspect selection</button></div>
+</dialog>
+<dialog id="sources" aria-labelledby="sourceTitle">
+<div class="bar"><h2 id="sourceTitle">Collector status</h2><button id="dismiss">Close</button></div>
+<dl id="samples"></dl>
+<h2>Local AI since launch</h2><p id="aiUsage"></p>
+<h2>Windows TCP states</h2>
+<div id="states"></div>
+</dialog>
+<dialog id="editor" aria-labelledby="settingsTitle">
+<div class="bar"><h2 id="settingsTitle">Settings</h2><button id="close">Close</button></div>
+<nav id="settingsNav" aria-label="Settings sections">
+<button data-page="monitoring">Monitoring</button><button data-page="windows">Windows</button><button data-page="startup">Startup</button><button data-page="compose">Compose</button><button data-page="media">Media apps</button><button data-page="backups">Recovery</button><button data-page="receipts">History</button>
+</nav>
+<div id="monitoring">
+<p id="revision"></p>
+<form id="draft">
+<div id="fields"></div>
+<div class="bar"><button type="submit">Preview changes</button><button type="button" id="restore">Load previous values</button></div>
+</form>
+<div id="review"></div>
+</div>
+<div id="preferences" hidden>
+<div id="preferenceList"></div>
+<form id="mediaForm" hidden>
+<div class="bar"><h2 id="mediaName"></h2><button id="returnMedia" type="button">Back</button></div>
+<div id="mediaTabs"></div>
+<p id="mediaStatus"></p>
+<div id="mediaFields"></div>
+<div class="bar"><button type="submit">Preview changes</button><button type="button" id="mediaRestore">Load previous</button></div>
+<div id="mediaDrift"></div>
+<div id="mediaReview"></div>
+<div id="mediaJobs"></div>
+</form>
+<details id="seerrConnection" hidden>
+<summary>Seerr connection</summary>
+<form id="connectSeerr" autocomplete="off">
+<small>Use an existing Seerr API key. Windows protects it for this account. Only this container can receive it.</small>
+<label>API key<input id="seerrKey" type="password" autocomplete="new-password" required minlength="16" maxlength="256" spellcheck="false"></label>
+<label>Expires in days<input id="seerrDays" type="number" min="1" max="365" value="90" required></label>
+<button type="submit">Preview connection</button>
+</form>
+<button type="button" id="disconnectSeerr">Preview disconnect</button>
+<div id="connectionReview"></div>
+</details>
+<form id="preferenceForm" hidden>
+<div class="bar"><h2 id="preferenceName"></h2><button id="returnPreferences" type="button">Back</button></div>
+<dl id="preferenceFacts"></dl>
+<label>Desired value<select id="preferenceValue"></select></label>
+<small id="preferenceImpact"></small>
+<div class="bar"><button type="submit">Preview change</button><button type="button" id="undoPreference">Load previous</button></div>
+<div id="driftActions"></div>
+<div id="preferenceReview"></div>
+</form>
+</div>
+<p role="status" id="message"></p>
+</dialog>
+<script type="module" src="/app.js"></script>
+</html>

@@ -1,0 +1,19 @@
+--- a/Collect-KumaHealth.ps1
++++ b/Collect-KumaHealth.ps1
+@@ -410,2 +410,16 @@
+                                     $wudKuma91ContainerName = $c.Name.TrimStart('/')
++                                    if ($wudKuma91ContainerName -ceq 'nextcloud-aio-borgbackup') {
++                                        $aioLinks = @($c.NetworkSettings.Networks.PSObject.Properties)
++                                        $aioRepo = @($c.Mounts | Where-Object Destination -CEQ '/mnt/borgbackup')
++                                        if ($c.Config.Image -cne 'ghcr.io/nextcloud-releases/aio-borgbackup:latest' -or
++                                            $c.HostConfig.Privileged -ne $false -or $c.HostConfig.NetworkMode -cne 'nextcloud-aio' -or
++                                            $aioLinks.Count -ne 1 -or $aioLinks[0].Name -cne 'nextcloud-aio' -or
++                                            $aioLinks[0].Value.NetworkID -cnotmatch '^[a-f0-9]{64}$' -or
++                                            $aioLinks[0].Value.NetworkID -cne $containers['nextcloud-aio-mastercontainer'].NetworkSettings.Networks.'nextcloud-aio'.NetworkID -or
++                                            @($c.HostConfig.PortBindings.PSObject.Properties).Count -or
++                                            $aioRepo.Count -ne 1 -or $aioRepo[0].Source -cne '/run/desktop/mnt/host/d/Nextcloud/Backups') {
++                                            $missing += 'AIO Borg (backup network or identity drift)'
++                                        } else { $verifiedContainerCount++ }
++                                        continue
++                                    }
+                                     # A Visualizer network must be owned by the same Compose project as every member.

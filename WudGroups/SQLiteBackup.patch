@@ -1,0 +1,45 @@
+--- a/Invoke-WUD-SQLite-Backup.ps1
++++ b/Invoke-WUD-SQLite-Backup.ps1
+@@ -115,7 +115,28 @@
+ }
+
++function Wait-BackupPrerequisites {
++    # Wait outside the shared update locks while Docker Desktop and WUD start.
++    $deadline = [datetime]::UtcNow.AddMinutes(8)
++    do {
++        try {
++            $null = Get-ProductionWudSnapshot
++            $probe = Invoke-Docker -Arguments @('image','inspect',$script:HelperImagePinned) -AllowFailure
++            if ($probe.ExitCode -ne 0) {
++                Write-Log 'Restoring missing SQLite helper by immutable digest.'
++                $null = Invoke-Docker -Arguments @('pull',$script:HelperImagePinned) -TimeoutSeconds 120
++            }
++            Get-HelperImage
++            return
++        } catch {
++            if ([datetime]::UtcNow -ge $deadline) { throw }
++            Write-Log "WAIT: backup prerequisites unavailable. $($_.Exception.Message)"
++            Start-Sleep -Seconds 20
++        }
++    } while ($true)
++}
++
+ function Get-HelperImage {
+     $raw = Invoke-Docker -Arguments @(
+-        'image','inspect',$script:HelperImage,'--format','{{json .RepoDigests}}'
++        'image','inspect',$script:HelperImagePinned,'--format','{{json .RepoDigests}}'
+     )
+     $digests = @()
+@@ -127,5 +148,5 @@
+     $match = @($digests | Where-Object { ([string]$_).EndsWith($expected, [StringComparison]::OrdinalIgnoreCase) })
+     if ($match.Count -lt 1) {
+-        throw "Pinned helper image digest is unavailable. Expected $expected. No image pull will be attempted."
++        throw "Pinned helper image digest is unavailable. Expected $expected."
+     }
+
+@@ -931,4 +952,5 @@
+         Write-Log 'Lock order: coordinator.lock -> managed-update.lock -> sqlite-backup.lock.'
+
++        Wait-BackupPrerequisites
+         # Match the established lock order used by the production coordinator and recovery retention.
+         $locks = Enter-WudSQLiteLocks -Root $script:Root -Wait

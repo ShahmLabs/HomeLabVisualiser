@@ -1,0 +1,9 @@
+--- a/Invoke-WUD-Reconciliation.ps1
++++ b/Invoke-WUD-Reconciliation.ps1
+@@ -52,3 +52,5 @@
+  $inventory=@(foreach($c in $containers){[pscustomobject]@{Name=$c.Name.TrimStart('/');ImageId=$c.Image;ImageReference=$c.Config.Image;State=$c.State.Status;Health=$c.State.Health.Status;Project=$c.Config.Labels.'com.docker.compose.project'}})
+- foreach($p in $policy){$containerMatches=@($inventory | Where-Object Name -ceq $p.Container);if($containerMatches.Count -ne 1 -or $containerMatches[0].State -ne 'running' -or $containerMatches[0].Health -ne 'healthy'){$issues.Add("Production container missing or not healthy: $($p.Container)")}}
++ foreach($p in $policy){
++  $liveName=if($p.Container -ceq 'nginx-proxy-manager' -and $p.Project -ceq 'local-proxy'){'local-nginx-proxy-manager'}else{$p.Container}
++  $containerMatches=@($inventory | Where-Object Name -ceq $liveName);if($containerMatches.Count -ne 1 -or $containerMatches[0].State -ne 'running' -or $containerMatches[0].Health -ne 'healthy'){$issues.Add("Production container missing or not healthy: $($p.Container)")}}
+  $images=@((Docker @('image','ls','--no-trunc','--format','{{json .}}')) -split '\r?\n' | Where-Object {$_} | ForEach-Object {$_ | ConvertFrom-Json -AsHashtable})

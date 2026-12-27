@@ -1,0 +1,4 @@
+WindowsBroker.ps1 text eol=crlf
+UpdateWatch.ps1 text eol=crlf
+WudMedia.ps1 text eol=lf
+WudGroups/* text eol=lf

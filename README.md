@@ -1,4 +1,6 @@
-# HLV (Homelab Visualizer) 0.382.4
+# HomeLabVisualiser
+
+Windows dashboard for homelab services, Docker containers, network inventory and maintenance. See [Run](#run) for setup, [Backup and recovery](#backup-and-recovery) for restore instructions or [Releases](https://github.com/ShahmLabs/HomeLabVisualiser/releases) for packaged builds.
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 

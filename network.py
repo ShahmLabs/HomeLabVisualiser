@@ -168,8 +168,19 @@ def ttl_layout(text, digest):
                 expected.append("rcode NOERROR")
             expected.append("}")
         expected.append("}")
+    # Permit only the approved Interactsh forwarding zone.
+    callback = [
+        "callbacks.lab.home.arpa:53 {",
+        "errors",
+        "reload 30s 5s",
+        "forward . 192.0.2.3:8053",
+        "}",
+    ]
+    actual = [line for _,line in content]
+    if actual[-len(callback):] == callback:
+        expected.extend(callback)
     if [line for _,line in content]!=expected or any(c in text for c in "\v\f\x85\u2028\u2029"):
-        raise ValueError("Corefile differs from the supported two-zone configuration")
+        raise ValueError("Corefile differs from the approved DNS configuration")
     return templates,{key:content[pos][0] for key,pos in positions.items()}
 
 
@@ -204,7 +215,7 @@ def local_dns_answer(template, protocol, *, loopback_port=None):
     """Check one authoritative A answer on this host only, without using the system resolver."""
     address = template["address"]
     labels = ("hv-check." + template["name"][2:]).split(".")
-    if (ipaddress.IPv4Address(address) not in ipaddress.IPv4Network("192.0.2.1/10")
+    if (ipaddress.IPv4Address(address) not in ipaddress.IPv4Network("100.64.0.0/10")
             or sum(len(label)+1 for label in labels)>254 or any(not 1<=len(label)<=63 for label in labels)):
         raise ValueError("Unsupported local DNS template")
     question = b"".join(bytes([len(label)])+label.encode("ascii") for label in labels)+b"\0\0\1\0\1"

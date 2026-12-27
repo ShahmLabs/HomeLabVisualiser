@@ -323,7 +323,7 @@ class InventoryTests(unittest.TestCase):
             for kind in ("A","AAAA","HTTPS"):
                 lines.extend([f"template IN {kind} {zone} {{",
                               'match "^[^.]+[.]'+zone.replace(".","[.]")+'[.]$"',
-                              'answer "{{ .Name }} 60 IN A 192.0.2.3"' if kind=="A" else "rcode NOERROR","}"])
+                              'answer "{{ .Name }} 60 IN A 100.64.0.1"' if kind=="A" else "rcode NOERROR","}"])
             lines.append("}")
         text = "\r\n".join(lines)
         def digest(body):
@@ -395,7 +395,7 @@ class InventoryTests(unittest.TestCase):
         from unittest.mock import patch
         import network
         import verification
-        address = "192.0.2.2"
+        address = "100.64.0.2"
         image = "sha256:72ac66121c747b7cb5fc9034e7f3e93454a01094630f54e3b08e972ce937802d"
         ports = {"53/"+p:[dict(HostIp=address,HostPort="53")] for p in ("tcp","udp")}
         mount = dict(Type="bind",Source=str(network.COREFILE),Destination="/Corefile",RW=False)

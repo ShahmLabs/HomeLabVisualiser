@@ -1,4 +1,6 @@
-# HLV (Homelab Visualizer) 0.382.4
+# HomeLabVisualiser
+
+Windows dashboard for homelab services, Docker containers, network inventory and maintenance. See [Run](#run) for setup, [Backup and recovery](#backup-and-recovery) for restore instructions or [Releases](https://github.com/ShahmLabs/HomeLabVisualiser/releases) for packaged builds.
 
 In **Environment**, inspect a variable and check **Editing** for the next step when no editor is available. The same guidance appears in `homelab_environment` as `editGuidance`.
 
@@ -1252,3 +1254,8 @@ All API calls require the current launch bearer. POST requests require JSON, a l
 ## Verification
 
 Run .\Test-Acceptance.ps1 with PowerShell 7, Python 3.13 and Node.js 26 for offline checks. Add -Live for authenticated comparisons with this homelab after a completed scan. Use -Portable for the portable instance. Run .\Build-Release.ps1 to build a new archive from the explicit allowlist. See RELEASE.md for observed results and outstanding gates.
+
+
+## Public distribution
+
+Review the example network addresses and local paths before configuring this Windows deployment. OxyPlot and PyYAML retain their own licenses.

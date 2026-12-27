@@ -15,3 +15,16 @@ WebView2-LICENSE.txt
 Homelab-Diagnostics.json
 session.json
 .env
+*.env
+*.key
+*.jks
+*.keystore
+*.pfx
+*.pem
+*.log
+local.properties
+.gradle/
+build/
+bin/
+obj/
+target/

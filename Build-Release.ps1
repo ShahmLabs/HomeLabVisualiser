@@ -32,7 +32,7 @@ $files = @(
     'control.py','registry.py','compose.py','check_pocketrisu.py','check_pocketrisu.cjs','deployment.py','PyYAML.zip','verification.py','maintenance.py','media.py','seerr.py','connections.py','qbittorrent.py','test_control.py',
     'topology.mjs','server.py','homelab_mcp.py','mcp-requirements.txt','discovery.py','probe.py','environment.py',
     'local_ai.py','monitoring.py','network.py','management.py','settings.py','test_inventory.py','test_local_ai.py',
-    'test_network.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md','.env.example'
+    'test_network.py','test_interactsh_dns_layout.py','test_settings.py','test_topology.mjs','README.md','progress.json','RELEASE.md','.env.example'
 )
 $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if (Test-Path -LiteralPath $destination) { throw 'Choose a new output ZIP.' }

@@ -227,6 +227,10 @@ sha256sum -c "$1.sha256"'''
 def audit():
     result = {}
     for name, rule in POLICY.items():
+        if rule['group'] == 'aio':
+            aio_module().preflight(inspect(name))
+            monitors(rule['monitors'])
+            continue
         row = inspect(name)
         check_live(name, row)
         result[name] = projection(name, row)
@@ -559,6 +563,12 @@ def deploy(name, old, new, ref, directory, volume, networks):
     return True
 
 
+def aio_module():
+    sys.path.insert(0, str(HERE))
+    import Aio
+    return Aio
+
+
 def main(name, identity, source, digest, request):
     rule = POLICY[name]
     require(re.fullmatch('[a-f0-9]{32}', request) and re.fullmatch('sha256:[a-f0-9]{64}', digest), 'Request format')
@@ -566,6 +576,9 @@ def main(name, identity, source, digest, request):
     require(repo == rule['repo'] and (tag == rule['tag'] or
             (rule['group'] == 'proxy' and re.fullmatch(r'2\.\d+\.\d+', tag))), 'Channel mismatch')
     old = inspect(name)
+    if rule['group'] == 'aio':
+        require(identity == old['Id'] and not BLOCK.exists(), 'Stale AIO request or deployment breaker')
+        return aio_module().update(old, digest, request)
     check_live(name, old)
     require(identity == old['Id'] and not BLOCK.exists(), 'Stale request or deployment breaker')
     if name != 'ollama':

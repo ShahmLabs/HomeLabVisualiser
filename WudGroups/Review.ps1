@@ -94,6 +94,9 @@ foreach($file in @('Route.cjs','Manual.json','dist/watchers/providers/docker/Doc
             $bytes=docker exec wud node -e "console.log(require('fs').readFileSync('$target').toString('base64'))"
             $body=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bytes))
             if((Hash $body) -ine $rt[$target]){throw 'Watcher drift'}
+            $anchor="if (wudWatchLabelValue !== undefined && wudWatchLabelValue !== '') {"
+            $body=Edit-One $body $anchor ("if (containerName === 'nextcloud-aio-mastercontainer') return true;"+[char]10+'    '+$anchor)
+            $body=Edit-One $body 'if (wudWatchAttr !== undefined &&' "if (eventName !== 'nextcloud-aio-mastercontainer' && wudWatchAttr !== undefined &&"
             $anchor='const central = this.configuration.containerdigests?.[containerName]?.watchdigest;'
             $body=Edit-One $body $anchor ("if (require('/home/node/app/Route.cjs').fixedChannel(containerName) || containerName === 'local-nginx-proxy-manager') return true;"+[char]10+'        '+$anchor)
             $body=Edit-One $body 'const tagsCandidates = getTagCandidates(container, tags, logContainer);' "const tagsCandidates = require('/home/node/app/Route.cjs').fixedChannel(container.name) ? [] : getTagCandidates(container, tags, logContainer);"
@@ -148,7 +151,7 @@ foreach($path in @($run,"$v\Assert-WUDV16Readiness.ps1")){
     $null=[scriptblock]::Create($body)
     $next[$path]=$body
 }
-foreach($file in @('Poll.ps1','Window.py','Manual.py','Manual.json','Services.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
+foreach($file in @('Poll.ps1','Window.py','Manual.py','Aio.py','Manual.json','Services.json')){$next["$v\$file"]=Read-Text "$PSScriptRoot\$file"}
 foreach($file in $next.Keys|Where-Object {$_ -like "$v\*"}){ $pins[(Split-Path $file -Leaf)]=Hash $next[$file] }
 $next[$manifest]=$pins|ConvertTo-Json -Depth 5
 $hashes=[ordered]@{}

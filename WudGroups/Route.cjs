@@ -35,7 +35,7 @@ for (const [name, {group,repo}] of Object.entries(manual)) {
         ghcr ? repo.slice(8) : repo.includes('/') ? repo : 'library/' + repo];
 }
 exports.groups = [...new Set(Object.values(services).map(row => row[0]))];
-exports.fixedChannel = name => ['postgres','redis','mariadb'].includes(manual[name]?.group);
+exports.fixedChannel = name => ['postgres','redis','mariadb','aio'].includes(manual[name]?.group);
 exports.route = c => {
     const row = services[c?.name];
     if (Array.isArray(row) && c.watcher === 'local' && c.image?.registry?.name === row[1] &&

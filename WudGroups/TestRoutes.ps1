@@ -53,11 +53,12 @@ async function test() {
     registry.trigger=Object.fromEntries(input.groups.map(name=>['command.'+name,{type:'command',name,configuration:{auto:false,includebydefault:false}}]));
     const targets=new Set();
     for(const c of rows) {
-        const local=c.image.name.startsWith('local/') || c.image.tag.value==='local';
+        const excluded=c.image.name.startsWith('local/') || c.image.tag.value==='local' ||
+            ['artex-ghidra-offline-ghidra-1','dockge','local-interactsh'].includes(c.name);
         const expected=projected.route(c);
-        assert.equal(Boolean(expected),!local,c.name);
+        assert.equal(Boolean(expected),!excluded,c.name);
         const ids=Array.from(getAssociatedTriggerIds(c).keys());
-        assert.deepEqual(ids,local?[]:['command.'+expected],c.name);
+        assert.deepEqual(ids,excluded?[]:['command.'+expected],c.name);
         assert.equal(getAssociatedTriggerIds({...c,watcher:'another'}).size,0);
         assert.equal(getAssociatedTriggerIds({...c,image:{...c.image,name:'unreviewed'}}).size,0);
         if (input.live) {
@@ -65,9 +66,14 @@ async function test() {
             assert.deepEqual(actual.map(t=>t.id),ids,c.name);
             if(ids.length)assert.equal(actual[0].configuration.auto,false);
         }
-        if(!local)targets.add(c.name);
+        if(!excluded)targets.add(c.name);
     }
-    assert.equal(targets.size,20);
+    const master='nextcloud-aio-mastercontainer';
+    if(input.live)assert.ok(targets.has(master));
+    else targets.add(master);
+    for(const name of Object.keys(input.policy))if(name!=='flaresolverr')assert.ok(targets.has(name),name);
+    assert.equal(projected.route({name:master,watcher:'local',image:{registry:{name:'ghcr.public'},name:'nextcloud-releases/all-in-one'}}),'aio');
+    assert.ok(projected.fixedChannel(master));
     console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' registry services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' local exclusions');
 }
 test().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});

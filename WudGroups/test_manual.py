@@ -26,6 +26,33 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import Manual as m
+import Aio as aio
+
+
+class AioSafety(unittest.TestCase):
+    def test_backup_must_create_one_checked_archive(self):
+        for values, calls in (([set(), set()], 1), ([set(), {'new'}, set()], 2)):
+            with patch.object(aio, 'archives', side_effect=values), patch.object(aio, 'borg') as job:
+                with self.assertRaises(RuntimeError):
+                    aio.backup()
+                self.assertEqual(job.call_count, calls)
+        with patch.object(aio, 'archives', side_effect=[set(), {'new'}, {'new'}]), \
+                patch.object(aio, 'borg', side_effect=['backup', 'check']):
+            self.assertEqual(aio.backup(), dict(archive='new', backup='backup', check='check'))
+
+    def test_resume_only_on_verified_replacement(self):
+        for image, count in [('new', 2), ('other', 1)]:
+            with patch.object(aio, 'daily', side_effect=[RuntimeError(), None]) as daily, \
+                    patch.object(aio, 'running', return_value={aio.MASTER}), \
+                    patch.object(aio, 'inspect', return_value=dict(Id='replacement', Image=image)), \
+                    patch.object(aio, 'healthy', return_value=True), \
+                    patch.object(aio, 'until', lambda check, _, reason: aio.require(check(), reason)):
+                if count == 2:
+                    aio.upgrade(dict(Id='old'), 'new')
+                else:
+                    with self.assertRaises(RuntimeError):
+                        aio.upgrade(dict(Id='old'), 'new')
+                self.assertEqual(daily.call_count, count)
 
 
 class Rollback(unittest.TestCase):
@@ -99,7 +126,7 @@ class Rollback(unittest.TestCase):
                     self.assertNotIn('rollback', events)
 
     def test_compose_targets(self):
-        for name in m.POLICY.keys() - {'ollama'}:
+        for name in m.POLICY.keys() - {'ollama', 'nextcloud-aio-mastercontainer'}:
             for failure in ('', 'backup', 'health'):
                 with self.subTest(name=name, failure=failure):
                     self.exercise(name, failure)

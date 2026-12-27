@@ -1,4 +1,10 @@
 {
+  "nextcloud-aio-mastercontainer": {
+    "group": "aio",
+    "repo": "ghcr.io/nextcloud-releases/all-in-one",
+    "tag": "latest",
+    "monitors": [24, 61]
+  },
   "artex-db": {
     "group": "postgres",
     "repo": "postgres",

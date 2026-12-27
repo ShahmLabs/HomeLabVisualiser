@@ -105,18 +105,61 @@ class Rollback(unittest.TestCase):
                     self.exercise(name, failure)
 
     def test_controller_rollback(self):
-        calls = []
-        def send(action, **kw):
-            calls.append((action, kw.get('image')))
-            return kw
-        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, {'wud_baseline': unittest.mock.Mock(accepted=lambda s: None)}), \
-                patch.multiple(m, awac=send, inspect=lambda n: dict(Image='old'), mode=lambda s: None,
-                               check_idle=lambda n: None, wait_service=unittest.mock.Mock(side_effect=[RuntimeError(), None])):
-            # An update which committed but failed subsequent health verification.
-            with patch.object(m, 'inspect', side_effect=[dict(Image='old'), dict(Image='new')]), \
-                    patch.object(m, 'Path', return_value=Path(folder)):
-                self.assertFalse(m.run_ollama('new', 'old', []))
-        self.assertEqual(calls, [('maintenance', None), ('update', 'new'), ('update', 'old'), ('normal', None)])
+        saved = dict(target='rp', profile='rp', draft=2, context=262144, compact_4b=True)
+        for failure in ('', 'health', 'restart', 'preset', 'offline'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                calls = []
+                live = ['old']
+                def send(action, **kw):
+                    calls.append((action, kw.get('image')))
+                    if action == 'status':
+                        if failure == 'offline':
+                            raise OSError()
+                        return dict(mode='normal' if failure == 'preset' else 'maintenance', target=None)
+                    if action == 'update':
+                        live[0] = kw['image']
+                    return kw
+
+                def wait(_, image, networks):
+                    self.assertEqual(live[0], image)
+                    if image == 'new' and failure == 'health':
+                        raise RuntimeError()
+
+                def resume(p):
+                    self.assertEqual(p, saved)
+                    if failure == 'preset' and live[0] == 'new':
+                        raise RuntimeError()
+
+                def recover(*args):
+                    live[0] = 'old'
+
+                root = Path(folder)
+                compose = root / 'compose.yaml'
+                compose.write_bytes(b'original')
+                with patch.dict(sys.modules, {'wud_baseline': unittest.mock.Mock(accepted=lambda s: None)}), \
+                        patch.multiple(m, awac=send, inspect=lambda n: dict(Image=live[0]), mode=lambda s: None,
+                                       check_idle=lambda n: None, wait_service=wait, preset=lambda: saved,
+                                       Path=lambda p: compose if str(p).endswith('yaml') else root,
+                                       offline_rollback=recover, resume_awac=resume), \
+                        patch.object(m, 'restart_controller') as restart:
+                    if failure in ('restart', 'offline'):
+                        restart.side_effect = RuntimeError()
+                    self.assertEqual(m.run_ollama('new', 'old', [], saved), not failure)
+                self.assertEqual(live[0], 'old' if failure else 'new')
+                if failure and failure != 'offline':
+                    self.assertIn(('update', 'old'), calls)
+                if not failure:
+                    restart.assert_called_once()
+
+    def test_preserve_rp(self):
+        saved = dict(target='rp', profile='rp', draft=2, context=262144, compact_4b=True)
+        steps = [dict(state='unloaded', can_change=True), dict(state='loading'),
+                 dict(saved, state='loaded', desired=True)]
+        with patch.object(m, 'awac', return_value={'accepted': True}) as send, \
+                patch.object(m, 'mode'), patch.object(m.time, 'sleep'), \
+                patch.object(m, 'residency', side_effect=steps):
+            m.resume_awac(saved)
+            self.assertEqual([c.args[0] for c in send.call_args_list], ['normal', 'residency-load-rp-mtp2'])
 
 
 if __name__ == '__main__':

@@ -168,7 +168,7 @@ def check_idle(name):
 
 def awac(action, **params):
     from win_pipe import client
-    reply = client('AWAC-Production', dict(action=action, **params), timeout=180)
+    reply = client('AWAC-Production', dict(action=action, **params), timeout=12 if action == 'status' else 360)
     require(reply.get('ok') is True, 'AWAC rejected ' + action)
     return reply['result']
 
@@ -234,25 +234,200 @@ def audit():
     return result
 
 
-def run_ollama(image, previous, networks):
-    # The controller owns Docker replacement, topology verification, admission and recovery.
+def residency():
+    from win_pipe import client
+    reply = client('AWAC-Telemetry', {'action': 'telemetry'}, timeout=20)
+    require(reply.get('ok'), 'AWAC telemetry unavailable')
+    return reply['result']['Native residency']
+
+
+def preset():
+    r = residency()
+    if r['state'] == 'unloaded' and r['target'] == 'normal' and not r['desired']:
+        return None
+    require(r['state'] == 'loaded' and r['desired'] and r['can_change'] and
+            r['profile'] == r['target'] == 'rp' and r['draft'] in range(5), 'AWAC profile busy or unsupported')
+    return {k: r[k] for k in ('target', 'profile', 'draft', 'context', 'compact_4b')}
+
+
+def resume_awac(saved):
+    awac('normal')
+    mode('normal')
+    if not saved:
+        return
+    deadline = time.monotonic() + 420
+    requested = False
+    while time.monotonic() < deadline:
+        try:
+            r = residency()
+        except OSError:
+            time.sleep(3)
+            continue
+        if r['state'] == 'loaded':
+            require(r['desired'] and all(r.get(k) == v for k, v in saved.items()), 'AWAC profile mismatch')
+            mode('normal')
+            return
+        if r['state'] == 'unloaded' and r['can_change']:
+            require(not requested, 'AWAC model load failed')
+            suffix = '-mtp' + str(saved['draft']) if saved['draft'] else ''
+            require(awac('residency-load-rp' + suffix).get('accepted'), 'AWAC preset rejected')
+            requested = True
+        time.sleep(3)
+    raise RuntimeError('AWAC residency timeout')
+
+
+def restart_controller(start_only=False):
+    if not start_only:
+        mode('maintenance')
+    script = r"""
+$ErrorActionPreference = 'Stop'
+$path = '\HomeLab\Applications\AWAC\'
+$task = Get-ScheduledTask -TaskPath $path -TaskName StartController
+if ($args[0] -eq 'start') {
+    if ($task.State -ne 'Ready') { throw 'Controller busy' }
+    Start-ScheduledTask -InputObject $task
+    exit 0
+}
+if ($task.State -ne 'Running') { throw 'Controller unavailable' }
+Stop-ScheduledTask -InputObject $task
+for ($n=0; $n -lt 60; $n++) {
+    Start-Sleep -Seconds 1
+    if ((Get-ScheduledTask -TaskName StartController -TaskPath $path).State -eq 'Ready') {
+        try {
+            $lock = [IO.File]::Open('C:\Program Files\HomeLab\AWAC\Controller\state\boot.lock','Open','ReadWrite','None')
+            $lock.Dispose()
+        } catch [IO.IOException] { continue }
+        Start-ScheduledTask -InputObject $task
+        exit 0
+    }
+}
+throw 'Controller failed to stop'
+"""
+    subprocess.run([r'C:\Program Files\PowerShell\7\pwsh.exe', '-NoProfile', '-NonInteractive',
+                    '-Command', '& { ' + script + '} ' + ('start' if start_only else 'restart')], check=True, timeout=90, capture_output=True)
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        try:
+            status = awac('status')
+            require(status['mode'] == 'maintenance' and not status['fault'], 'Unsafe controller restart')
+            if status['ready'] and status['target'] is None:
+                return
+            time.sleep(3)
+        except OSError:
+            time.sleep(3)
+    raise RuntimeError('Controller did not restart')
+
+
+def offline_rollback(state, before, previous, image, networks):
+    """Recover a stopped controller only under its exclusive boot and deployment locks."""
+    import sqlite3
+    from contextlib import closing
+    from production_host import WudLock
+    from renewal import Client
+    from runtime_host import InstanceLock
+    from update_transaction import UpdateTransaction
+    from whisper_admission import keyfile
+
+    path = Path(r'D:\Docker\Compose\ollama\compose.yaml')
+    marker = path.with_name('.awac-update-ambiguous.json')
+    client = Client(('127.0.0.1', 11435), keyfile(state / 'gateway.key'))
+
+    def maintenance():
+        with closing(sqlite3.connect((state / 'controller.db').as_uri() + '?mode=ro', uri=True)) as db:
+            row = json.loads(db.execute('SELECT data FROM coordination WHERE id=1').fetchone()[0])
+            require(row['target'] is None and not db.execute('SELECT 1 FROM ownership LIMIT 1').fetchone(),
+                    'Controller ownership changed')
+            return row['mode']
+
+    def drained():
+        row = client.command('status')
+        return row['admitting'] is False and row['drained'] is True and row['active'] == 0
+
+    def replace(target):
+        require(target == previous, 'Rollback target drift')
+        original = json.loads(before)
+        ref = original['services']['ollama']['image']
+        require(docker('image', 'inspect', ref, '--format', '{{.Id}}') == previous, 'Old tag drift')
+        original['services']['ollama']['image'] = image
+        candidate = (json.dumps(original, indent=2) + '\n').encode()
+        require(path.read_bytes() in (candidate, before), 'Concurrent Compose change')
+        if marker.exists():
+            require(json.loads(marker.read_bytes()) == dict(target=image, before_sha256=hashlib.sha256(before).hexdigest(),
+                    candidate_sha256=hashlib.sha256(candidate).hexdigest()), 'Unknown Docker operation')
+        tmp = path.with_suffix('.rollback')
+        with tmp.open('xb') as f:
+            f.write(before)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        if current() == image:
+            docker('compose', '--project-directory', str(path.parent), '-f', str(path),
+                   '-f', str(path.with_name('compose.stability.yaml')), 'up', '-d', '--no-deps',
+                   '--no-build', '--pull', 'never', '--force-recreate', 'ollama', timeout=180)
+
+    def current():
+        row = inspect('ollama')
+        require(row['Config']['Labels']['com.docker.compose.project'] == 'local-ai' and
+                row['Image'] in (previous, image) and mounts(row) == POLICY['ollama']['mounts'], 'Backend drift')
+        return row['Image']
+
+    def verify(target):
+        wait_service('ollama', target, networks)
+        require(path.read_bytes() == before and drained(), 'Recovery verification failed')
+        require(docker('exec', 'awac-gateway', 'python', '-c',
+                       "import urllib.request,json;print(json.load(urllib.request.urlopen("
+                       "'http://awac-backend:11434/api/version',timeout=5))['version'])"), 'Ollama unavailable')
+        if (state / 'image-state.json').exists():
+            write(state / 'image-state.json', {'image': previous})
+        return True
+
+    with WudLock():
+        lock = InstanceLock(state / 'boot.lock')
+        try:
+            tx = UpdateTransaction(state / 'update.db', maintenance, drained, current, replace, verify)
+            if tx.pending() == (previous, image):
+                tx.rollback()
+            else:
+                require(not tx.pending() and current() == image and not marker.exists(), 'Unknown update')
+                tx.apply(previous)
+            if marker.exists():
+                marker.rename(marker.with_suffix('.recovered-' + str(time.time_ns())))
+        finally:
+            lock.close()
+    restart_controller(start_only=True)
+
+
+def run_ollama(image, previous, networks, saved):
     from wud_baseline import accepted
+    from contextlib import closing
+    import sqlite3
     state = Path(r'C:\Program Files\HomeLab\AWAC\Controller\state')
     require(not accepted(state), 'AWAC reservation baseline requires coordinated migration')
     mode('normal')
     check_idle('ollama')
+    require(preset() == saved, 'AWAC preset changed')
+    before = Path(r'D:\Docker\Compose\ollama\compose.yaml').read_bytes()
     awac('maintenance')
     try:
         mode('maintenance')
         require(inspect('ollama')['Image'] == previous, 'Ollama changed')
         require(awac('update', image=image)['image'] == image, 'AWAC image mismatch')
         wait_service('ollama', image, networks)
-    except (TimeoutError, subprocess.TimeoutExpired):
-        raise
+        restart_controller()
+        wait_service('ollama', image, networks)
+        resume_awac(saved)
     except Exception:
-        # Roll back only our own transaction, never another operator's pending update.
-        import sqlite3
-        from contextlib import closing
+        # Reconcile only this request. Never replace a concurrent update.
+        try:
+            status = awac('status')
+        except OSError:
+            offline_rollback(state, before, previous, image, networks)
+            resume_awac(saved)
+            return False
+        require(status['target'] is None and status['mode'] in ('normal', 'maintenance'), 'AWAC busy')
+        if status['mode'] == 'normal':
+            awac('maintenance')
+        mode('maintenance')
         pending = None
         if (state / 'update.db').exists():
             with closing(sqlite3.connect((state / 'update.db').as_uri() + '?mode=ro', uri=True)) as db:
@@ -263,11 +438,8 @@ def run_ollama(image, previous, networks):
         elif inspect('ollama')['Image'] == image:
             awac('update', image=previous)
         wait_service('ollama', previous, networks)
-        awac('normal')
-        mode('normal')
+        resume_awac(saved)
         return False
-    awac('normal')
-    mode('normal')
     return True
 
 
@@ -409,6 +581,7 @@ def main(name, identity, source, digest, request):
         check_idle(name)
     ids = rule['monitors']
     monitors(ids)
+    saved = preset() if name == 'ollama' else None
     directory = ROOT / 'managed-receipts' / ('manual-' + request)
     directory.mkdir()
     volume = 'wud-backup-' + request
@@ -418,6 +591,8 @@ def main(name, identity, source, digest, request):
     record = dict(Container=name, Previous=previous, Candidate=new, RecoveryTag=tag,
                   Backup=volume if name != 'ollama' else 'AWAC', Status='TransactionInProgress')
     receipt = directory / 'receipt.json'
+    if name == 'ollama':
+        record['Preset'] = saved
     write(receipt, record)
     write(directory / 'media-kuma.json', {name: {'Monitors': ids}})
     mid = window(directory, name) if ids else 0
@@ -426,7 +601,7 @@ def main(name, identity, source, digest, request):
         with BLOCK.open('x') as f:
             json.dump(dict(Container=name, Receipt=str(directory), Status=record['Status']), f)
         if name == 'ollama':
-            ok = run_ollama(new, previous, networks)
+            ok = run_ollama(new, previous, networks, saved)
         else:
             ok = deploy(name, old, new, source + '@' + digest, directory, volume, networks)
         wait_service(name, new if ok else previous, networks)

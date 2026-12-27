@@ -144,7 +144,9 @@ class Rollback(unittest.TestCase):
                         patch.object(m, 'restart_controller') as restart:
                     if failure in ('restart', 'offline'):
                         restart.side_effect = RuntimeError()
-                    self.assertEqual(m.run_ollama('new', 'old', [], saved), not failure)
+                    record = {}
+                    self.assertEqual(m.run_ollama('new', 'old', [], saved, record), not failure)
+                    self.assertEqual('Failure' in record, bool(failure))
                 self.assertEqual(live[0], 'old' if failure else 'new')
                 if failure and failure != 'offline':
                     self.assertIn(('update', 'old'), calls)

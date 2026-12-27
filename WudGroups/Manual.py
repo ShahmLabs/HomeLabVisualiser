@@ -397,7 +397,7 @@ def offline_rollback(state, before, previous, image, networks):
     restart_controller(start_only=True)
 
 
-def run_ollama(image, previous, networks, saved):
+def run_ollama(image, previous, networks, saved, record=None):
     from wud_baseline import accepted
     from contextlib import closing
     import sqlite3
@@ -416,7 +416,9 @@ def run_ollama(image, previous, networks, saved):
         restart_controller()
         wait_service('ollama', image, networks)
         resume_awac(saved)
-    except Exception:
+    except Exception as exc:
+        if record is not None:
+            record['Failure'] = str(exc)[:160] if type(exc) is RuntimeError else type(exc).__name__
         # Reconcile only this request. Never replace a concurrent update.
         try:
             status = awac('status')
@@ -601,7 +603,7 @@ def main(name, identity, source, digest, request):
         with BLOCK.open('x') as f:
             json.dump(dict(Container=name, Receipt=str(directory), Status=record['Status']), f)
         if name == 'ollama':
-            ok = run_ollama(new, previous, networks, saved)
+            ok = run_ollama(new, previous, networks, saved, record)
         else:
             ok = deploy(name, old, new, source + '@' + digest, directory, volume, networks)
         wait_service(name, new if ok else previous, networks)

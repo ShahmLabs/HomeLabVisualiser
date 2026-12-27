@@ -1,0 +1,67 @@
+--- a/MonitorNextcloud.ps1
++++ b/MonitorNextcloud.ps1
+@@ -288,6 +288,24 @@
+     $firstRun = -not $state.ContainsKey('Initialized')
+     $graceMinutes = 5
+     $failureThreshold = 3
++    $plannedAio = $false
++    $recoveries = @()
++    $imageChanges = @()
++    $rootWud = 'D:\Docker\Maintenance\WUD-Custom-Updates'
++    if (Test-Path "$rootWud\deployment-blocked.json") {
++        try {
++            $block = Get-Content "$rootWud\deployment-blocked.json" -Raw -ErrorAction Stop | ConvertFrom-Json
++            if ($block.Container -ceq 'nextcloud-aio-mastercontainer' -and
++                $block.Receipt -cmatch ('^' + [regex]::Escape("$rootWud\managed-receipts\manual-") + '[a-f0-9]{32}$')) {
++                $file = Get-Item -LiteralPath "$($block.Receipt)\receipt.json" -ErrorAction Stop
++                $tx = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop | ConvertFrom-Json
++                $plannedAio = $tx.Container -ceq $block.Container -and
++                    $tx.Status -cin @('BackupInProgress','UpgradeInProgress') -and
++                    $file.LastWriteTimeUtc -gt [datetime]::UtcNow.AddMinutes(-30) -and
++                    (Get-ScheduledTask -TaskPath '\HomeLab\Docker\WUD\' -TaskName ProcessDashboardRequests -ErrorAction Stop).State -eq 'Running'
++            }
++        } catch { Write-Log 'Unable to verify WUD maintenance. Keeping alerts enabled.' }
++    }
+     foreach ($name in $names) {
+         $obj = $inspected[$name]
+         if ($null -eq $obj) {
+@@ -319,6 +337,10 @@
+         if ($current.Status -eq 'running' -and $current.Health -eq 'starting' -and -not $startup) { $isFailure = $true }
+         # When Docker has just returned, do not classify the first few minutes as outages.
+         if ($startup) { $isFailure = $false }
++        if ($plannedAio -and $name -ne 'nextcloud-aio-mastercontainer' -and
++            $current.Status -eq 'exited' -and $obj.State.ExitCode -eq 0 -and -not $obj.State.OOMKilled) {
++            $isFailure = $false
++        }
+         if ($isFailure) {
+             $alert.Failures = [int]$alert.Failures + 1
+             if (-not $firstRun -and -not [bool]$alert.Alerted -and $alert.Failures -ge $failureThreshold) {
+@@ -328,12 +350,12 @@
+         } else {
+             $alert.Failures = 0
+             if ([bool]$alert.Alerted -and $current.Status -eq 'running' -and $current.Health -in @('healthy','none')) {
+-                if (Send-Discord 'Nextcloud | Container Recovered' "Container: ``$name`` `nStatus: $($current.Status)`nHealth: $($current.Health)" $green) { $alert.Alerted = $false }
++                $recoveries += $name
+             }
+         }
+         if (-not $firstRun -and $null -ne $previous) {
+             if ($previous.Image -and $current.Image -and $previous.Image -ne $current.Image) {
+-                $null = Send-Discord 'Nextcloud | Container Image Changed' "Container: ``$name`` `nThe container image ID changed." $blue
++                $imageChanges += $name
+             }
+             # Restart timestamps are tracked for diagnostics, not alerted during startup.
+             if ($previous.StartedAt -and $current.StartedAt -and $previous.StartedAt -ne $current.StartedAt) {
+@@ -343,6 +365,13 @@
+         $alert.LastStart = $current.StartedAt
+         $state.Containers[$name] = $current
+     }
++    if ($recoveries.Count -and (Send-Discord 'Nextcloud | Containers Recovered' ($recoveries -join ', ') $green)) {
++        foreach ($recovered in $recoveries) { $state.Alerts[$recovered].Alerted = $false }
++    }
++    if ($imageChanges.Count) {
++        $null = Send-Discord 'Nextcloud | Container Images Changed' ($imageChanges -join ', ') $blue
++    }
++
+     # Nextcloud application status (read-only). Cannot query while container is stopped.
+     $appContainer = $inspected['nextcloud-aio-nextcloud']
+     if ($appContainer -and $appContainer.State.Running) {

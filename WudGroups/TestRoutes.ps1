@@ -70,11 +70,12 @@ async function test() {
     }
     const master='nextcloud-aio-mastercontainer';
     if(input.live)assert.ok(targets.has(master));
-    else targets.add(master);
-    for(const name of Object.keys(input.policy))if(name!=='flaresolverr')assert.ok(targets.has(name),name);
+    for(const name of Object.keys(input.policy)){
+        if(name!=='flaresolverr' && (input.live || name!==master))assert.ok(targets.has(name),name);
+    }
     assert.equal(projected.route({name:master,watcher:'local',image:{registry:{name:'ghcr.public'},name:'nextcloud-releases/all-in-one'}}),'aio');
     assert.ok(projected.fixedChannel(master));
-    console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' registry services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' local exclusions');
+    console.log((input.live?'Live':'Staged')+' WUD associations verified: '+targets.size+' registry services, '+input.groups.length+' manual groups, '+(rows.length-targets.size)+' exclusions');
 }
 test().then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1)});
 '@

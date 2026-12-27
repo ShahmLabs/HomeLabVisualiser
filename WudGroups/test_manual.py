@@ -30,6 +30,22 @@ import Aio as aio
 
 
 class AioSafety(unittest.TestCase):
+    def test_restore_only_prior_network_members(self):
+        name = 'nextcloud-aio-redis'
+        prior = {name: dict(network='shared', image='redis', alias=True)}
+        row = dict(Id='id', Config=dict(Image='redis'), HostConfig=dict(NetworkMode='nextcloud-aio'),
+                   NetworkSettings=dict(Networks={}))
+        with patch.object(aio, 'inspect', return_value=row), patch.object(aio, 'healthy', return_value=True), \
+                patch.object(aio, 'docker') as docker:
+            with self.assertRaises(RuntimeError):
+                aio.restore_links({'nextcloud-aio-borgbackup': prior[name]})
+            docker.assert_not_called()
+            networks = row['NetworkSettings']['Networks']
+            docker.side_effect = lambda *args: networks.update({'homelab-network': dict(NetworkID='shared')})
+            aio.restore_links(prior)
+            aio.restore_links(prior)
+            docker.assert_called_once_with('network', 'connect', '--alias', name, 'shared', 'id')
+
     def test_backup_must_create_one_checked_archive(self):
         for values, calls in (([set(), set()], 1), ([set(), {'new'}, set()], 2)):
             with patch.object(aio, 'archives', side_effect=values), patch.object(aio, 'borg') as job:

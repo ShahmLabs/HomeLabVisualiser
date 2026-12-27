@@ -4,7 +4,6 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import time
 
 from Manual import BLOCK, POLICY, ROOT, docker, healthy, inspect, monitors, require, window, write
@@ -130,17 +129,38 @@ def ready():
     return all(healthy(inspect(n)) for n in CHILDREN + [MASTER])
 
 
+def restore_links(links):
+    for name, prior in links.items():
+        row = inspect(name)
+        nets = row['NetworkSettings']['Networks']
+        if 'homelab-network' not in nets:
+            require(name in CHILDREN and row['HostConfig']['NetworkMode'] == 'nextcloud-aio'
+                    and row['Config']['Image'] == prior['image'] and healthy(row), 'Unexpected AIO member')
+            aliases = ['--alias', name] if prior['alias'] else []
+            docker('network', 'connect', *aliases, prior['network'], row['Id'])
+            nets = inspect(name)['NetworkSettings']['Networks']
+        require(nets['homelab-network']['NetworkID'] == prior['network'], 'Shared bridge changed')
+
+
 def update(old, digest, request):
     before = preflight(old)
     require(old['Image'] != digest and docker('image', 'inspect', RULE['repo'] + '@' + digest,
             '--format', '{{.Id}} {{.Os}}/{{.Architecture}}') == digest + ' linux/amd64', 'Unexpected AIO image')
-    ids = RULE['monitors']
+    ids = [*RULE['monitors'], 60, *range(62, 67), 69]
     monitors(ids)
     directory = ROOT / 'managed-receipts' / ('manual-' + request)
     directory.mkdir()
     receipt = directory / 'receipt.json'
     record = dict(Container=MASTER, Previous=old['Image'], Candidate=digest, VersionBefore=before)
-    original = {n: inspect(n)['Id'] for n in CHILDREN}
+    original = {}
+    links = {}
+    for name in CHILDREN:
+        row = inspect(name)
+        original[name] = row['Id']
+        net = row['NetworkSettings']['Networks'].get('homelab-network')
+        if net:
+            require(net['Aliases'] in (None, [], [name]), 'Unexpected network alias')
+            links[name] = dict(network=net['NetworkID'], alias=bool(net['Aliases']), image=row['Config']['Image'])
 
     def stage(value):
         record['Status'] = value
@@ -180,6 +200,12 @@ def update(old, digest, request):
                     raise
                 outcome = 'Healthy'
             until(ready, 600, 'AIO service health timeout')
+            restore_links(links)
+            if outcome == 'Healthy':
+                for name in CHILDREN:
+                    row = inspect(name)
+                    require(docker('image', 'inspect', row['Config']['Image'], '--format', '{{.Id}}') == row['Image'],
+                            'AIO child does not match the downloaded image')
             record['VersionAfter'] = status()
             require(record['VersionAfter'].split('.')[0] == before.split('.')[0], 'Unexpected major version')
             stage('CheckingKuma')

@@ -5,7 +5,7 @@
   "dashboarr-backend": "d7749eb065db9f7e1af21019db7c8c08b9b3f172f58fe8d1545599bc5b7133f9",
   "flaresolverr": "fb87fb21d9db835f607554cec7ec88a422504be7b169f1890eabe60853e07ca6",
   "local-pocketrisu": "6370583fb8972715f5455e62ac2bff7ddca304e3bc18004a15fcdb7e14e54e77",
-  "nginx-proxy-manager": "5f59c20f807a78f5d8ba89c20822d0cb7e02157787a39aa6e41e17628defea0d",
+  "local-nginx-proxy-manager": "a6920b563f645a2c91f96a61cfc566424dada537b2c652e93813589c26625a62",
   "ollama": "cc7eb62d48b07a44943b8c2eaebbeb8c8922ba78a182486423c77aa9edcf68ca",
   "ollama-cpu": "27101b8487a1a33f6dd14cea5f73cfd6db941726b9c80f9b93cd4cacfd254bc0",
   "photoprism": "2bdc62d83106b2b9d638e1e444c35f79201a118528968e30732ab74074ced5ee",

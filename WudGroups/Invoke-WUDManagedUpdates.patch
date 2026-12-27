@@ -1,0 +1,8 @@
+--- a/Invoke-WUDManagedUpdates.ps1
++++ b/Invoke-WUDManagedUpdates.ps1
+@@ -311,3 +311,4 @@
+    try{
+-    $c=Get-ManagedContainerInspect $n;$health=$c.State.Health.Status
++    $liveName=if($n -ceq 'nginx-proxy-manager' -and $p.Project -ceq 'local-proxy'){'local-nginx-proxy-manager'}else{$n}
++    $c=Get-ManagedContainerInspect $liveName;$health=$c.State.Health.Status
+     if($sourceFiles.ContainsKey($n)){

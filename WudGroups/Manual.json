@@ -84,7 +84,7 @@
     ],
     "stop": []
   },
-  "nginx-proxy-manager": {
+  "local-nginx-proxy-manager": {
     "group": "proxy",
     "repo": "jc21/nginx-proxy-manager",
     "tag": "2.17.1",

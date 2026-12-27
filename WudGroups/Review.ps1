@@ -95,7 +95,7 @@ foreach($file in @('Route.cjs','Manual.json','dist/watchers/providers/docker/Doc
             $body=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bytes))
             if((Hash $body) -ine $rt[$target]){throw 'Watcher drift'}
             $anchor='const central = this.configuration.containerdigests?.[containerName]?.watchdigest;'
-            $body=Edit-One $body $anchor ("if (require('/home/node/app/Route.cjs').fixedChannel(containerName) || containerName === 'nginx-proxy-manager') return true;"+[char]10+'        '+$anchor)
+            $body=Edit-One $body $anchor ("if (require('/home/node/app/Route.cjs').fixedChannel(containerName) || containerName === 'local-nginx-proxy-manager') return true;"+[char]10+'        '+$anchor)
             $body=Edit-One $body 'const tagsCandidates = getTagCandidates(container, tags, logContainer);' "const tagsCandidates = require('/home/node/app/Route.cjs').fixedChannel(container.name) ? [] : getTagCandidates(container, tags, logContainer);"
             # AWAC pins the image ID. Keep watching the official channel even without a local tag.
             $anchor='if (isImageId) {'

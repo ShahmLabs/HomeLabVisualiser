@@ -49,7 +49,7 @@ function Get-DashboardCandidate($repos) {
     if ($live.Id -cne $r.containerId -or $live.State.Health.Status -cne 'healthy') { throw 'Container changed or unhealthy' }
     $repo = $repos[$r.container]
     $channel = if ($manual.Contains($r.container)) { ':'+$manual[$r.container].tag } elseif ($r.container -ceq 'open-webui') {':main'} else {':latest'}
-    if ($r.container -ceq 'nginx-proxy-manager') {
+    if ($r.container -ceq 'local-nginx-proxy-manager') {
         $current = $live.Config.Image.Split('@')[0].Split(':')[-1]
         if ($current -cnotmatch '^2\.\d+\.\d+$') {throw 'Unrecognised proxy channel'}
         if ($r.kind -ceq 'tag') {

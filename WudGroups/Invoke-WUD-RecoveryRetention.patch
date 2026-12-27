@@ -1,0 +1,13 @@
+--- a/Invoke-WUD-RecoveryRetention.ps1
++++ b/Invoke-WUD-RecoveryRetention.ps1
+@@ -43,3 +43,9 @@
+  $inventory=@(ReadJson "$root\update-policy.json")
+- foreach($entry in $inventory){$c=@($containers | Where-Object {$_.Name.TrimStart('/') -ceq $entry.Container});if($c.Count -ne 1 -or $c[0].State.Status -ne 'running' -or $c[0].State.Health.Status -ne 'healthy'){throw "Unhealthy production service: $($entry.Container)"}}
++ foreach($entry in $inventory){
++  $proxy=$entry.Container -ceq 'nginx-proxy-manager' -and $entry.Project -ceq 'local-proxy'
++  $liveName=if($proxy){'local-nginx-proxy-manager'}else{$entry.Container}
++  $c=@($containers | Where-Object {$_.Name.TrimStart('/') -ceq $liveName})
++  if($c.Count -ne 1 -or $c[0].State.Status -ne 'running' -or $c[0].State.Health.Status -ne 'healthy' -or
++     ($proxy -and $c[0].Config.Labels.'com.docker.compose.project' -cne 'local-proxy')){throw "Unhealthy production service: $liveName"}
++ }
+  # Report preserves incomplete transactions without admitting them to cleanup.
